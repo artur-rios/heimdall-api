@@ -14,8 +14,9 @@ public class SensitiveDiagnosticsGuardTests
 
     private static PublicHostSettings Hosts(
         string? publicHost = null, string? uiHost = null, string? verificationUrl = null,
-        string? resetUrl = null, string? corsOrigins = null) =>
-        new(publicHost, uiHost, verificationUrl, resetUrl, corsOrigins);
+        string? resetUrl = null, string? corsOrigins = null, string? registrationInvitationUrl = null,
+        string? adminInvitationUrl = null) =>
+        new(publicHost, uiHost, verificationUrl, resetUrl, corsOrigins, registrationInvitationUrl, adminInvitationUrl);
 
     [UnitFact]
     public void GivenNoDiagnostics_WhenEvaluatingWithPublicHosts_ThenTheyAreOff()
@@ -140,6 +141,41 @@ public class SensitiveDiagnosticsGuardTests
         // Then — read as a host name, and only the host is named
         Assert.Equal(SensitiveDiagnosticsDecision.Suppressed, diagnostics.Decision);
         Assert.Equal([$"{variable}={UiHost}"], diagnostics.PublicHosts);
+    }
+
+    [UnitTheory]
+    [InlineData("https://heimdall-dev.example.com/register", null, PublicHostSettings.RegistrationInvitationUrlVariable)]
+    [InlineData(null, "https://heimdall-dev.example.com/admin-registration", PublicHostSettings.AdminInvitationUrlVariable)]
+    [InlineData("heimdall-dev.example.com/register", null, PublicHostSettings.RegistrationInvitationUrlVariable)]
+    [InlineData(null, "heimdall-dev.example.com:8443/admin-registration", PublicHostSettings.AdminInvitationUrlVariable)]
+    public void GivenOnlyAnInvitationLinkNamesAPublicHost_WhenEvaluating_ThenDiagnosticsAreOff(
+        string? registrationInvitationUrl, string? adminInvitationUrl, string variable)
+    {
+        // Given no other setting — the logging sender writes invitation codes, so an invitation link to a public
+        // page says the instance is reached from outside as much as a verification link does
+        var hosts = Hosts(registrationInvitationUrl: registrationInvitationUrl, adminInvitationUrl: adminInvitationUrl);
+
+        // When
+        var diagnostics = SensitiveDiagnosticsGuard.Evaluate(true, true, hosts, null);
+
+        // Then — the host is named, and nothing else of the value
+        Assert.Equal(SensitiveDiagnosticsDecision.Suppressed, diagnostics.Decision);
+        Assert.Equal([$"{variable}={UiHost}"], diagnostics.PublicHosts);
+    }
+
+    [UnitFact]
+    public void GivenLocalOrPlaceholderInvitationLinks_WhenEvaluating_ThenTheInstanceIsPrivate()
+    {
+        // Given the local template's link and the tracked Environments/.env template's placeholder
+        var hosts = Hosts(
+            registrationInvitationUrl: "http://localhost:8081/register",
+            adminInvitationUrl: "[[admin-invitation-url]]");
+
+        // When
+        var diagnostics = SensitiveDiagnosticsGuard.Evaluate(true, true, hosts, null);
+
+        // Then
+        Assert.Equal(SensitiveDiagnosticsDecision.Private, diagnostics.Decision);
     }
 
     [UnitFact]
