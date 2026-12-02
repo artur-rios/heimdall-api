@@ -431,8 +431,13 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
         var usedNew = Invitation(now.AddDays(-20), usedAt: now.AddDays(-29));
         var revokedNew = Invitation(now.AddDays(-20), revokedAt: now.AddDays(-29));
         var expiredNew = Invitation(now.AddDays(-29));
+        // Expired, then revoked later by a new send to the address: it ended at its expiry, the earlier of the two
+        var expiredThenRevokedOld = Invitation(now.AddDays(-31), revokedAt: now.AddDays(-1));
+        var expiredThenRevokedNew = Invitation(now.AddDays(-29), revokedAt: now.AddDays(-1));
         var pending = Invitation(now.AddDays(5));
-        context.RegistrationInvitations.AddRange(usedOld, revokedOld, expiredOld, usedNew, revokedNew, expiredNew, pending);
+        context.RegistrationInvitations.AddRange(
+            usedOld, revokedOld, expiredOld, expiredThenRevokedOld,
+            usedNew, revokedNew, expiredNew, expiredThenRevokedNew, pending);
         await context.SaveChangesAsync();
 
         // When
@@ -440,14 +445,18 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
 
         // Then
         Assert.True(output.Success);
-        Assert.True(output.Data!.RegistrationInvitationsPurged >= 3);
+        Assert.True(output.Data!.RegistrationInvitationsPurged >= 4);
         await using var check = fixture.CreateContext();
-        var ids = new[] { usedOld, revokedOld, expiredOld, usedNew, revokedNew, expiredNew, pending }
+        var ids = new[]
+            {
+                usedOld, revokedOld, expiredOld, expiredThenRevokedOld,
+                usedNew, revokedNew, expiredNew, expiredThenRevokedNew, pending
+            }
             .Select(x => x.PublicId).ToList();
         var left = await check.RegistrationInvitations.AsNoTracking()
             .Where(x => ids.Contains(x.PublicId)).Select(x => x.PublicId).ToListAsync();
         Assert.Equal(
-            new[] { usedNew, revokedNew, expiredNew, pending }.Select(x => x.PublicId).Order(),
+            new[] { usedNew, revokedNew, expiredNew, expiredThenRevokedNew, pending }.Select(x => x.PublicId).Order(),
             left.Order());
     }
 }

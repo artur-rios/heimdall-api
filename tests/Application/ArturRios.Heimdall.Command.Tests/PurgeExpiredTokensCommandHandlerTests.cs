@@ -622,7 +622,9 @@ public class PurgeExpiredTokensCommandHandlerTests
 
     private static RegistrationInvitation EndedInvitation(string kind, DateTime end)
     {
-        // A used or revoked invitation ends at that moment; an expired or exhausted one, at its expiry.
+        // A used or revoked invitation ends at that moment; an expired or exhausted one, at its expiry. One that
+        // expired and was revoked later — superseded by a new send, which revokes any unused, unrevoked
+        // invitation of the address — ended at its expiry, the earlier of the two.
         var invitation = new RegistrationInvitation
         {
             PublicId = Guid.NewGuid(),
@@ -643,6 +645,9 @@ public class PurgeExpiredTokensCommandHandlerTests
             case "exhausted":
                 invitation.FailedAttempts = RegistrationInvitation.MaxFailedAttempts;
                 break;
+            case "expired-then-revoked":
+                invitation.RevokedAt = DateTime.UtcNow.AddDays(-1);
+                break;
         }
 
         return invitation;
@@ -653,6 +658,7 @@ public class PurgeExpiredTokensCommandHandlerTests
     [InlineData("revoked")]
     [InlineData("expired")]
     [InlineData("exhausted")]
+    [InlineData("expired-then-revoked")]
     public async Task GivenInvitationsEndedThirtyOneAndTwentyNineDaysAgo_WhenPurged_ThenOnlyTheOlderIsRemoved(string kind)
     {
         // Given
