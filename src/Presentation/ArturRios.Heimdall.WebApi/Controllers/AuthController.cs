@@ -62,26 +62,73 @@ public class AuthController(CommandMediator commandMediator, QueryMediator query
     }
 
     /// <summary>
-    ///     Registers a password <c>User</c> in a scope that has opened self-registration (UC-47,
-    ///     FR-SR-03…FR-SR-09). Open to anonymous callers — someone without an account cannot hold a
-    ///     token.
+    ///     Registers a password <c>User</c> in a scope, as the scope's registration mode allows (FR-RI-20): through a
+    ///     confirmation link where the scope is open to self-registration (UC-47, FR-SR-03…FR-SR-09), or at once with
+    ///     an <c>invitationCode</c> where it accepts invitations (UC-68, FR-RI-21). Open to anonymous callers —
+    ///     someone without an account cannot hold a token.
     /// </summary>
     /// <remarks>
-    ///     Answers 202 with the same message whether the address was free or taken (AF-47b), and in the
-    ///     same time: a pending registration is written and its link mailed, or the holder told of the
-    ///     attempt, after the response, by <c>RegistrationDispatcher</c>. No <c>User</c> exists until
-    ///     that link is followed (UC-14, FR-SR-07). A missing, deleted or closed scope answers 403
-    ///     (AF-47a); a malformed request 400 (AF-47c). Neither says anything about an address.
+    ///     <para>
+    ///         Without a code (UC-47) it answers 202 with the same message whether the address was free or taken
+    ///         (AF-47b), and in the same time: a pending registration is written and its link mailed, or the holder
+    ///         told of the attempt, after the response, by <c>RegistrationDispatcher</c>. No <c>User</c> exists until
+    ///         that link is followed (UC-14, FR-SR-07). An <c>InviteOnly</c> scope answers 403 "This scope accepts
+    ///         registrations by invitation only." (AF-47n), so a client knows to ask for a code.
+    ///     </para>
+    ///     <para>
+    ///         With a code (UC-68) the request is decided before it is answered. 201 "Your account is ready. You can
+    ///         sign in now." with the new person's <c>personId</c>: the <c>User</c> exists with its address already
+    ///         verified, and the code is spent, in one transaction. Every failure of the code — malformed, unknown,
+    ///         used, revoked, expired, exhausted, another scope's or Heimdall's, another address's, spent by a
+    ///         concurrent registration, or given to an <c>OpenWithoutInvites</c> scope — answers 400 "This invitation
+    ///         code is not valid." (AF-68b); another address is charged one of the code's five wrong-address attempts
+    ///         first (FR-RI-11). An address already held in the scope answers 409 "This address already has an
+    ///         account. Sign in instead." and the code is not spent (AF-68c).
+    ///     </para>
+    ///     <para>
+    ///         A missing, deleted or closed scope answers 403 "This instance is not accepting new accounts." with or
+    ///         without a code (AF-47a, AF-68a); a malformed request 400 (AF-47c, AF-68d).
+    ///     </para>
     /// </remarks>
     [HttpPost("register")]
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitingConfiguration.AuthEndpointRateLimitPolicy)]
+    [ProducesResponseType<DataOutput<RegisterCommandOutput>>(StatusCodes.Status201Created)]
     [ProducesResponseType<DataOutput<RegisterCommandOutput>>(StatusCodes.Status202Accepted)]
     public async Task<ActionResult<DataOutput<RegisterCommandOutput?>>> Register(
         [FromBody] RegisterCommand command)
     {
         var result = await commandMediator
             .ExecuteCommandAsync<RegisterCommand, RegisterCommandOutput>(command);
+
+        return result.ToActionResult(statusMap: AuthMessageMap.StatusCodes);
+    }
+
+    /// <summary>
+    ///     Registers a <c>SystemAdmin</c> with a Heimdall invitation code a System Admin sent to the address (UC-69,
+    ///     FR-RI-22). Open to anonymous callers — the code is the caller's whole authority — and rate-limited with the
+    ///     other anonymous authentication endpoints.
+    /// </summary>
+    /// <remarks>
+    ///     201 "Your account is ready. You can sign in now." with the new administrator's <c>personId</c>: a
+    ///     <c>SystemAdmin</c> with its address already verified and no scope exists, and the code is spent, in one
+    ///     transaction. While Heimdall's registration mode is <c>Closed</c> it answers 403 "Sign-up is closed." and
+    ///     the code is not looked at (AF-69a). A missing code, and every failure of one — malformed, unknown, used,
+    ///     revoked, expired, exhausted, a scope's, another address's (charged one of the code's five wrong-address
+    ///     attempts first, FR-RI-11), or spent by a concurrent registration — answers 400 "This invitation code is
+    ///     not valid." (AF-69b). An address a live <c>ScopeAdmin</c> or <c>SystemAdmin</c> holds answers 409 "This
+    ///     address already has an account. Sign in instead." and the code is not spent (AF-69c). A malformed name,
+    ///     email or password answers 400 with UC-06 path b's message (AF-69d).
+    /// </remarks>
+    [HttpPost("admin-registration")]
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitingConfiguration.AuthEndpointRateLimitPolicy)]
+    [ProducesResponseType<DataOutput<RegisterAdminCommandOutput>>(StatusCodes.Status201Created)]
+    public async Task<ActionResult<DataOutput<RegisterAdminCommandOutput?>>> RegisterAdmin(
+        [FromBody] RegisterAdminCommand command)
+    {
+        var result = await commandMediator
+            .ExecuteCommandAsync<RegisterAdminCommand, RegisterAdminCommandOutput>(command);
 
         return result.ToActionResult(statusMap: AuthMessageMap.StatusCodes);
     }

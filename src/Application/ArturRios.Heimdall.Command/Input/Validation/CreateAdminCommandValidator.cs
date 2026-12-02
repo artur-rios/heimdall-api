@@ -12,17 +12,11 @@ public class CreateAdminCommandValidator : AbstractValidator<CreateAdminCommand>
 {
     public CreateAdminCommandValidator()
     {
-        RuleFor(command => command.Name)
-            .NotEmpty().WithMessage(PersonMessages.NameRequired)
-            .MaximumLength(200).WithMessage(PersonMessages.NameTooLong);
+        RuleFor(command => command.Name).PersonName();
 
-        RuleFor(command => command.Email)
-            .NotEmpty().WithMessage(PersonMessages.EmailRequired)
-            .DeliverableEmail();
+        RuleFor(command => command.Email).AdministratorEmail();
 
-        RuleFor(command => command.Password)
-            .NotEmpty().WithMessage(PersonMessages.PasswordRequired)
-            .MinimumLength(8).WithMessage(PersonMessages.PasswordTooShort);
+        RuleFor(command => command.Password).PersonPassword();
 
         RuleFor(command => command.Role)
             .Must(role => role == (int)Roles.SystemAdmin || role == (int)Roles.ScopeAdmin)

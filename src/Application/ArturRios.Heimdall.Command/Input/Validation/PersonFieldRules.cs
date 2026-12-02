@@ -5,8 +5,9 @@ using FluentValidation;
 namespace ArturRios.Heimdall.Command.Input.Validation;
 
 /// <summary>
-///     The field rules for a password person, shared by every command that creates one (UC-06 path a,
-///     UC-47), so an administrator and a self-registering caller can never be held to different rules.
+///     The field rules for a password person, shared by every command that creates one (UC-06 paths a and b,
+///     UC-47, UC-68, UC-69), so an administrator and a self-registering caller can never be held to different
+///     rules.
 /// </summary>
 public static class PersonFieldRules
 {
@@ -60,6 +61,14 @@ public static class PersonFieldRules
 
     private static bool HasDeliverableDomain(string domain) =>
         domain.Contains('.') && !domain.EndsWith('.') && !domain.StartsWith('[');
+
+    /// <summary>
+    ///     An administrator's address, as UC-06 path b checks it (AF-06d): present and deliverable. Shared with
+    ///     UC-69, which creates a <c>SystemAdmin</c> under the same rules.
+    /// </summary>
+    public static IRuleBuilderOptions<T, string> AdministratorEmail<T>(this IRuleBuilder<T, string> rule) =>
+        rule.NotEmpty().WithMessage(PersonMessages.EmailRequired)
+            .DeliverableEmail();
 
     public static IRuleBuilderOptions<T, string> PersonPassword<T>(this IRuleBuilder<T, string> rule) =>
         rule.NotEmpty().WithMessage(PersonMessages.PasswordRequired)

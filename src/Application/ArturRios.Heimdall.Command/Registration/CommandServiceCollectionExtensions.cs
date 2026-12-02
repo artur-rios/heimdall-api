@@ -78,8 +78,13 @@ public static class CommandServiceCollectionExtensions
         services.AddAuditedCommandHandler<LoginCommand, LoginCommandOutput, LoginCommandHandler>();
         services.AddScoped<IValidator<PasswordRecoveryCommand>, PasswordRecoveryCommandValidator>();
         services.AddAuditedCommandHandler<PasswordRecoveryCommand, PasswordRecoveryCommandOutput, PasswordRecoveryCommandHandler>();
+        // UC-68, UC-69 and UC-25's Google sign-up: a registration invitation code claimed, then spent with
+        // the identity it creates, in one transaction (FR-RI-10, FR-RI-11, FR-RI-21).
+        services.AddScoped<IInvitationRedemption, InvitationRedemption>();
         services.AddScoped<IValidator<RegisterCommand>, RegisterCommandValidator>();
         services.AddAuditedCommandHandler<RegisterCommand, RegisterCommandOutput, RegisterCommandHandler>();
+        services.AddScoped<IValidator<RegisterAdminCommand>, RegisterAdminCommandValidator>();
+        services.AddAuditedCommandHandler<RegisterAdminCommand, RegisterAdminCommandOutput, RegisterAdminCommandHandler>();
         services.AddScoped<IValidator<ResetPasswordCommand>, ResetPasswordCommandValidator>();
         services.AddAuditedCommandHandler<ResetPasswordCommand, ResetPasswordCommandOutput, ResetPasswordCommandHandler>();
         services.AddScoped<IValidator<VerifyEmailCommand>, VerifyEmailCommandValidator>();

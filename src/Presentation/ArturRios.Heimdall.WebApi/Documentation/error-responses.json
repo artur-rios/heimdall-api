@@ -307,14 +307,42 @@
   },
   "Auth_Register": {
     "400": [
+      "AuthMessages.InvitationCodeInvalid",
       "AuthMessages.ScopeRequired",
       "IValidator"
     ],
     "403": [
+      "AuthMessages.RegistrationByInvitationOnly",
       "AuthMessages.RegistrationUnavailable"
     ],
+    "409": [
+      "AuthMessages.AddressAlreadyRegistered",
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage"
+    ],
     "503": [
-      "PasswordHashGate"
+      "PasswordHashGate",
+      "RelationalErrors.TransientMessage"
+    ]
+  },
+  "Auth_RegisterAdmin": {
+    "400": [
+      "AuthMessages.InvitationCodeInvalid",
+      "IValidator"
+    ],
+    "403": [
+      "AuthMessages.AdminRegistrationClosed"
+    ],
+    "409": [
+      "AuthMessages.AddressAlreadyRegistered",
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage"
+    ],
+    "503": [
+      "PasswordHashGate",
+      "RelationalErrors.TransientMessage"
     ]
   },
   "Auth_RequestErasure": {
@@ -466,12 +494,7 @@
   "Person_CreateAdmin": {
     "400": [
       "IValidator",
-      "PersonMessages.EmailRequired",
-      "PersonMessages.InvalidRole",
-      "PersonMessages.NameRequired",
-      "PersonMessages.NameTooLong",
-      "PersonMessages.PasswordRequired",
-      "PersonMessages.PasswordTooShort"
+      "PersonMessages.InvalidRole"
     ],
     "409": [
       "PersonMessages.EmailAlreadyExists",
