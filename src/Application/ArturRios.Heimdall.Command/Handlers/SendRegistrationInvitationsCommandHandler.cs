@@ -104,6 +104,12 @@ public class SendRegistrationInvitationsCommandHandler(
             command.LifetimeInSeconds ?? SendRegistrationInvitationsCommand.DefaultLifetimeInSeconds);
         var results = new List<InvitationSendResult>();
 
+        // One address after another, each email sent before the next is looked at, inside the request: a send
+        // of 50 waits on up to 50 emails in turn, and a Hermes that hangs holds the request open — each email up
+        // to the Hermes client's 25-second timeout, so about 21 minutes for 50 at worst. Deliberately not
+        // parallel or queued: the 50-address cap bounds the wait, the account-creation rate limit bounds how many
+        // such requests an actor makes, and the answer can say what happened to each address. The operations
+        // document says so.
         foreach (var email in command.DistinctEmails())
         {
             results.Add(await SendOneAsync(email, scope, inviter, now, lifetime, cancellationToken));
@@ -131,7 +137,9 @@ public class SendRegistrationInvitationsCommandHandler(
             return Refused(InvitationSendOutcomes.AlreadyRegistered);
         }
 
-        // AF-64i: the cooldown bounds how often one target mails one address; the earlier code keeps working.
+        // AF-64i: the cooldown bounds how often one target mails one address. It counts any invitation created in
+        // the window, one revoked or ended since included, so the earlier code keeps working unless it was
+        // revoked or has ended; a revoked address can be invited again once the cooldown passes.
         var scopeId = scope?.Id;
         var since = now - adminEmail.Cooldown;
 

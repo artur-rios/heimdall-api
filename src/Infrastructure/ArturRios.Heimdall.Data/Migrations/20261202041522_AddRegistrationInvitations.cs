@@ -38,6 +38,10 @@ namespace ArturRios.Heimdall.Data.Migrations
     ///         Down drops the triggers, restores the function as <c>AddScopeOwnerInvitation</c> left it, drops
     ///         the two tables, and maps each mode back to the flag: <c>true</c> for the two modes open to
     ///         self-registration (1 and 3), <c>false</c> otherwise. Invitations and Heimdall's mode are lost.
+    ///         A scope that is <c>InviteOnly</c> with Google sign-in on comes back as self-registration off with
+    ///         Google on, which under the old model lets anyone with a Google account sign up to it — Google
+    ///         sign-up had no code to ask for. Where that matters, turn the scope's Google sign-in off before
+    ///         rolling back.
     ///     </para>
     /// </remarks>
     public partial class AddRegistrationInvitations : Migration

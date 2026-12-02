@@ -13,10 +13,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   in a scope — `Closed`, `InviteOnly`, `OpenWithInvites` or `OpenWithoutInvites`, by name (a number naming a mode is
   accepted too) — for System Admins and the scope's owners. Every scope response carries `registrationMode` beside
   `selfRegistrationEnabled`. The migration maps each scope's former flag: open to `OpenWithoutInvites`, closed to
-  `Closed`, and closed with Google sign-in on to `InviteOnly`, so no scope loses Google sign-in ([#315]).
+  `Closed`, and closed with Google sign-in on to `InviteOnly`, which keeps Google sign-in on but changes who may
+  sign up with it (see Changed) (#315).
 - Heimdall's own registration mode (UC-63): `GET` and `PUT /api/system/registration-mode`, System Admins only,
   `Closed` or `InviteOnly` and never an open mode (the validator and a check constraint both refuse one). It lives in
-  a new one-row `system_settings` table and starts `InviteOnly` ([#315]).
+  a new one-row `system_settings` table and starts `InviteOnly` (#315).
 - Registration invitations (UC-64 to UC-67). System Admins and a scope's owners invite up to 50 addresses at once to
   a scope whose mode accepts invitations (`POST /api/scopes/{id}/registration-invitations`), and System Admins invite
   System Admins to Heimdall (`POST /api/system/registration-invitations`). Each address is emailed its own
@@ -30,42 +31,49 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   email links to the new optional `HEIMDALL_REGISTRATION_INVITATION_URL` (scopes) and `HEIMDALL_ADMIN_INVITATION_URL`
   (Heimdall), or to a scope's own `registrationInvitationUrl`, set with `PUT /api/scopes/{id}/email-links`; without
   a link it carries the code alone. Both send routes share the account-creation rate limit, 30 requests a minute
-  per acting person and 30 per address, which counts requests rather than addresses ([#315]).
+  per acting person and 30 per address, which counts requests rather than addresses (#315).
 - Register by invitation (UC-68): `POST /api/auth/register` takes an optional `invitationCode`. With one, in a scope
   whose mode accepts invitations, the User is created at once with its address verified and the code spent, in one
-  transaction, answering `201 Created` with `personId`. Every failure of the code answers the same `400` ([#315]).
+  transaction, answering `201 Created` with `personId`. Every failure of the code answers the same `400` (#315).
 - System Admin sign-up by invitation (UC-69): `POST /api/auth/admin-registration` `{ name, email, password,
   invitationCode }`, anonymous and rate-limited, creates a verified System Admin with a Heimdall code while
-  Heimdall's mode is `InviteOnly`, and answers `403` while it is `Closed` ([#315]).
+  Heimdall's mode is `InviteOnly`, and answers `403` while it is `Closed` (#315).
 - Google sign-up by registration mode (FR-RI-23): `POST /api/auth/google` takes an optional `invitationCode`. A first
   sign-in to an `InviteOnly` scope needs the code mailed to the Google account's address (`403` without one), an
   `OpenWithInvites` scope takes one, and an `OpenWithoutInvites` scope refuses one (`400`). A code that creates the
-  Google User is spent with it; an existing Google User signs in as before ([#315]).
+  Google User is spent with it; an existing Google User signs in as before (#315).
 - Registration-mode lookup: `GET /api/auth/registration-mode?scopeId=`, anonymous and rate-limited, answers a
   scope's mode so a sign-up page knows whether to ask for a code; a missing or deleted scope reads `Closed`, and no
-  `scopeId` reads Heimdall's mode ([#315]).
-- `GET /api/about`, public: the release version the instance runs, `{ "version": "6.0.0" }` ([#315]).
+  `scopeId` reads Heimdall's mode (#315).
+- `GET /api/about`, public: the release version the instance runs, `{ "version": "6.0.0" }` (#315).
 - Ended registration invitations — used, revoked, expired or exhausted — are purged 30 days after they end by the
-  scheduled single-use-token purge, and an erased person is cleared as the sender of the invitations they sent
-  ([#315]).
+  scheduled single-use-token purge, an unused one counting from the earlier of its revocation and its expiry. An
+  erased person is cleared as the sender of the invitations they sent, and an erased person's or Google User's
+  used invitation, which holds their address, is deleted with the erasure (#315).
 
 ### Changed
 
+- **Behavior change:** a scope whose self-registration was off while Google sign-in was on is migrated to
+  `InviteOnly`, so from this deploy a new Google sign-up to it needs an invitation code mailed to that Google
+  account's address (`403` without one); its existing Google Users keep signing in as before. Check each scope's
+  registration mode after deploying: Fortuna's new Google sign-ups need a code until fortuna-api and fortuna-ui pass
+  one. Rolling the migration back turns such a scope into self-registration off with Google on, which under the old
+  model lets anyone sign up with Google: turn its Google sign-in off first if that matters (#315).
 - **Behavior change:** `selfRegistrationEnabled`, in every scope response, now means "open to self-registration":
   `true` for `OpenWithInvites` and `OpenWithoutInvites`, `false` for `Closed` and `InviteOnly`. A codeless
   `POST /api/auth/register` to an `InviteOnly` scope answers `403` "This scope accepts registrations by invitation
-  only." ([#315]).
+  only." (#315).
 - `PUT /api/scopes/{id}/self-registration` is kept for older clients and now sets the registration mode: `true` sets
-  `OpenWithoutInvites` and `false` sets `Closed`, under UC-62's rules ([#315]).
+  `OpenWithoutInvites` and `false` sets `Closed`, under UC-62's rules (#315).
 - **Behavior change:** Google sign-in cannot be on in a `Closed` scope, held by a check constraint. Turning it on in
   a `Closed` scope answers `409 Conflict` "Open the scope's registration before enabling Google sign-in.", and
   closing a scope whose Google sign-in is on answers `409` "Turn off Google sign-in before closing registration.";
-  neither switches the other setting ([#315]).
+  neither switches the other setting (#315).
 - The Privacy Notice is at version 1.3: it describes invitations to register — the invited address, who sent it,
-  and its 30-day retention — and identities created from now on record 1.3 ([#315]).
+  and its 30-day retention — and identities created from now on record 1.3 (#315).
 - The release version is now kept in the source, as `<Version>` in `Directory.Build.shared.props`, which
   `GET /api/about` reports. A release bumps it with the CHANGELOG heading (CONTRIBUTING.md), and `ApiVersionTests`
-  fails when the two differ ([#315]).
+  fails when the two differ (#315).
 - The command handlers now forward the `CancellationToken` they receive to validation, EF Core and the services
   they call (145 calls in 49 handlers), and rule CA2016 now holds the Command project to that as it does the rest of
   the solution. Neither the controllers nor the retention services dispatch a command with a token, so commands
@@ -184,7 +192,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `HEIMDALL_REGISTRATION_INVITATION_URL` and `HEIMDALL_ADMIN_INVITATION_URL` now count as public hosts for NFR-28,
   as the verification and reset links do: an instance whose invitation links name a public host runs with EF Core's
   sensitive logging and the developer exception page off unless `HEIMDALL_ALLOW_SENSITIVE_DIAGNOSTICS` is `true`
-  ([#315]).
+  (#315).
 
 ## [6.0.0] - 2026-11-10
 
@@ -1267,5 +1275,3 @@ First release.
 [1.1.1]: https://github.com/artur-rios/heimdall-api/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/artur-rios/heimdall-api/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/artur-rios/heimdall-api/releases/tag/v1.0.0
-
-[#315]: https://git.techcraftsmen.net/artur-rios/heimdall-api/issues/315

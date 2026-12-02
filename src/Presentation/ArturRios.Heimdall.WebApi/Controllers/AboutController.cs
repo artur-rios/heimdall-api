@@ -9,9 +9,9 @@ namespace ArturRios.Heimdall.WebApi.Controllers;
 public sealed record AboutResponse(string Version);
 
 /// <summary>
-///     Reports the version the API runs (FR-RI-24, §5). Public, like the liveness check: it reveals a
-///     release number the CHANGELOG already publishes, reads nothing, and so is left without a rate-limit
-///     policy, as <see cref="HealthCheckController" />'s anonymous endpoints are.
+///     Reports the version the API runs (System Requirements Document §5.8, <c>GET /api/about</c>). Public, like
+///     the liveness check: it reveals a release number the CHANGELOG already publishes, reads nothing, and so is
+///     left without a rate-limit policy, as <see cref="HealthCheckController" />'s anonymous endpoints are.
 /// </summary>
 [Route("api/about")]
 public class AboutController : Controller

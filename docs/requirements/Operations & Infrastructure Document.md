@@ -227,6 +227,20 @@ sign-up page. Like the verification and reset links, a public host in either mak
 public for NFR-28. Heimdall's own registration mode starts `InviteOnly` on a new database (FR-RI-06),
 so `HEIMDALL_ADMIN_INVITATION_URL` is worth setting wherever System Admins will be invited.
 
+**Deploying registration invitations (migration `20261202041522_AddRegistrationInvitations`).** The
+migration maps each scope's self-registration flag to a mode, and a scope whose self-registration was
+off while Google sign-in was on becomes `InviteOnly`: from the deploy, a new Google sign-up there needs
+an invitation code, while its existing Google Users keep signing in. Check each scope's mode after
+deploying (heimdall-ui's sign-in settings, or `GET /api/auth/registration-mode?scopeId=`): Fortuna's new
+Google sign-ups need a code until fortuna-api and fortuna-ui pass one. Rolling the migration back
+turns such a scope into self-registration off with Google on, which under the old model lets anyone
+with a Google account sign up to it; turn the scope's Google sign-in off first if that matters.
+
+**Sending invitations is serial.** A send (UC-64) mails its addresses one after another inside the
+request, so a Hermes that hangs keeps the request open — each email up to the Hermes client's
+25-second timeout. The wait is bounded by the 50-address cap, and how many such requests one actor
+makes by the account-creation rate limit (thirty a minute).
+
 The supported database setup gives each environment an owner role of its own for the migrations
 (`HEIMDALL_MIGRATIONS_CONNECTIONSTRING`) and an API login that owns nothing and has only the row
 privileges it needs (NFR-29, Threat Model TH-18). `scripts/sql` holds the scripts that set it up,

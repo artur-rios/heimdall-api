@@ -3126,7 +3126,7 @@ sequenceDiagram
 | AF-64f | The target's mode does not accept invitations — a scope that is `Closed` or `OpenWithoutInvites`, or Heimdall `Closed` | `409 Conflict` — "Registration here doesn't accept invitations." Nothing is sent |
 | AF-64g | An address fails the person-email rules | That address's result is `Invalid`; the others are processed |
 | AF-64h | An address is already held in the target | That address's result is `AlreadyRegistered`; nothing is sent to it. The caller may see the target's identities anyway |
-| AF-64i | The target sent the address an invitation within the cooldown | That address's result is `CoolingDown`; it gets no new email and its earlier code keeps working |
+| AF-64i | The target sent the address an invitation within the cooldown — any invitation created in the window counts, one revoked or ended since included | That address's result is `CoolingDown`; it gets no new email, and its earlier code keeps working unless it was revoked or has ended; a revoked address can be invited again after the cooldown |
 | AF-64j | The email cannot be delivered | Logged and swallowed, as for every email this API sends; the result is still `Sent`, and the owner can send again once the cooldown passes |
 | AF-64k | More than thirty requests a minute by the actor, or from their address, to the account-creation endpoints, these two routes included (System Admin included) | `429 Too Many Requests` — "Too many requests." with `Retry-After`. Nothing is sent |
 
