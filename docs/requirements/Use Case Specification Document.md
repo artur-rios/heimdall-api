@@ -11,7 +11,7 @@ description: "The actor-facing use cases, each with its main flow and numbered a
 
 ### 1.1 Purpose
 
-This document specifies the actor-facing use cases for the **Heimdall API** — UC-01 through UC-29 and UC-31 through UC-40. Each describes actor interactions, preconditions, postconditions, main flows, and alternative/exception flows.
+This document specifies the actor-facing use cases for the **Heimdall API** — UC-01 through UC-29 and UC-31 through UC-69. Each describes actor interactions, preconditions, postconditions, main flows, and alternative/exception flows.
 
 UC-30 (Check API Health) is specified in the [Operations & Infrastructure Document](Operations%20%26%20Infrastructure%20Document.md), §3.5, alongside the FR-HC requirements it realises: it describes how the system is operated rather than what it does for an actor, and keeping it with the monitoring requirements keeps the two together.
 
@@ -107,6 +107,17 @@ graph LR
         UC40[UC-40: Regenerate Recovery Codes]
     end
 
+    subgraph "Registration Invitations"
+        UC62[UC-62: Set a Scope's Registration Mode]
+        UC63[UC-63: Set Heimdall's Registration Mode]
+        UC64[UC-64: Send Registration Invitations]
+        UC65[UC-65: List Registration Invitations]
+        UC66[UC-66: Revoke a Registration Invitation]
+        UC67[UC-67: Check an Invitation Code]
+        UC68[UC-68: Register by Invitation]
+        UC69[UC-69: Register as a System Admin by Invitation]
+    end
+
     SA --> UC01 & UC02 & UC03 & UC04 & UC05
     SA --> UC21 & UC22 & UC23
     SCA --> UC02 & UC21 & UC22 & UC23
@@ -137,6 +148,10 @@ graph LR
     AN --> UC38
     UC36 --> ES
     UC38 --> ES
+    SA & SCA --> UC62 & UC64 & UC65 & UC66
+    SA --> UC63
+    UC64 --> ES
+    AN --> UC67 & UC68 & UC69
 ```
 
 ---
@@ -1367,7 +1382,7 @@ sequenceDiagram
 | **Name** | Enable/Disable Google Sign-In |
 | **Actors** | System Admin, Scope Admin (existing owner) |
 | **Description** | Turn Google Sign-In on or off for a scope, controlling whether Users of that scope may sign up/sign in with a Google account |
-| **Preconditions** | Actor is authenticated with `SystemAdmin` role, or is an existing owner of the target scope; the scope exists |
+| **Preconditions** | Actor is authenticated with `SystemAdmin` role, or is an existing owner of the target scope; the scope exists; to enable, the scope's registration mode is not `Closed` (FR-RI-03) |
 | **Postconditions** | The scope's `GoogleSignInEnabled` flag is updated |
 
 **Main Flow:**
@@ -1381,7 +1396,7 @@ sequenceDiagram
     Admin->>API: PUT /api/scopes/{id}/google-signin { enabled }
     API->>DB: Verify scope exists
     DB-->>API: Scope found
-    API->>DB: Set scope.GoogleSignInEnabled = enabled
+    API->>DB: Set scope.GoogleSignInEnabled = enabled (to enable, only while RegistrationMode ≠ Closed)
     DB-->>API: Updated
     API-->>Admin: 200 OK { scope }
 ```
@@ -1392,8 +1407,10 @@ sequenceDiagram
 4. The system checks authorization: System Admin, or an existing owner of the scope.
 5. The system sets `GoogleSignInEnabled` to the requested value — that flag and `UpdatedAt` alone, and only
    while the scope is not logically deleted (#205): the scope's name, description and other settings are
-   left as they stand, and a scope deleted since step 3 is answered as AF-24a. Self-registration (FR-SR-02)
-   and the email links are written the same way by their own endpoints.
+   left as they stand, and a scope deleted since step 3 is answered as AF-24a. Enabling also requires the
+   scope's registration mode not to be `Closed` in the same write (FR-RI-03), so a scope closed since step 3
+   is answered as AF-24d. The registration mode (UC-62) and the email links are written the same way by
+   their own endpoints.
 6. The system returns the updated scope.
 
 **Alternative Flows:**
@@ -1403,6 +1420,7 @@ sequenceDiagram
 | AF-24a | Scope not found | Return `404 Not Found` |
 | AF-24b | Actor not authorized (not System Admin nor an existing owner) | Return `403 Forbidden` |
 | AF-24c | `enabled` not supplied | Return `400 Bad Request` |
+| AF-24d | `enabled` is `true` and the scope's registration mode is `Closed` (FR-RI-03) | Return `409 Conflict` — "Open the scope's registration before enabling Google sign-in." Google sign-in stays off. Disabling is never refused for this reason |
 
 > **On AF-24c.** The request body carries a single boolean, so an omitted `enabled` cannot be
 > distinguished from an explicit `false` once bound — a malformed request would silently perform the
@@ -1419,9 +1437,9 @@ sequenceDiagram
 | **ID** | UC-25 |
 | **Name** | Sign Up / Sign In via Google |
 | **Actors** | Anonymous, Google Identity Platform |
-| **Description** | Authenticate with a Google account against a specific scope. If no Google User exists yet for that Google account in that scope, one is created (sign-up); otherwise the existing Google User is authenticated (sign-in). Only usable for scopes with `GoogleSignInEnabled = true`, and only ever produces a `User`-equivalent identity |
-| **Preconditions** | The target scope exists, is not logically deleted, and has `GoogleSignInEnabled = true`; the caller holds a valid Google ID token |
-| **Postconditions** | A Google User record exists for this Google account within the scope (created if this was the first sign-in), with its stored `EmailVerified` refreshed from the token's claims when they differ, or left unchanged when the token carries no `email_verified` claim (FR-GO-19); an authentication token is issued, and the response reports whether the account's email is verified |
+| **Description** | Authenticate with a Google account against a specific scope. If no Google User exists yet for that Google account in that scope, one is created (sign-up); otherwise the existing Google User is authenticated (sign-in). Only usable for scopes with `GoogleSignInEnabled = true`, and only ever produces a `User`-equivalent identity. Whether a sign-up needs an invitation code is set by the scope's registration mode (FR-RI-23) |
+| **Preconditions** | The target scope exists, is not logically deleted, and has `GoogleSignInEnabled = true` (so its registration mode is not `Closed`, FR-RI-03); the caller holds a valid Google ID token; for a sign-up to an `InviteOnly` scope, the caller holds an invitation code sent to the Google account's address |
+| **Postconditions** | A Google User record exists for this Google account within the scope (created if this was the first sign-in), with its stored `EmailVerified` refreshed from the token's claims when they differ, or left unchanged when the token carries no `email_verified` claim (FR-GO-19); an invitation code that created it is spent; an authentication token is issued, and the response reports whether the account's email is verified |
 
 **Main Flow:**
 
@@ -1434,7 +1452,7 @@ sequenceDiagram
 
     Caller->>GIP: Authenticate with Google
     GIP-->>Caller: ID token { sub, email, email_verified, name, picture }
-    Caller->>API: POST /api/auth/google { scopeId, idToken, nonce? }
+    Caller->>API: POST /api/auth/google { scopeId, idToken, nonce?, invitationCode? }
     API->>GIP: Verify ID token signature, issuer, audience, expiration
     GIP-->>API: Token valid, claims
     API->>DB: Verify scope exists, is not logically deleted, and GoogleSignInEnabled = true
@@ -1442,9 +1460,13 @@ sequenceDiagram
     API->>DB: Find GOOGLE_USER by GoogleId (sub) and scopeId
     alt Google User does not exist
         API->>API: Require email_verified == true
+        API->>API: Gate by the scope's registration mode: code required, optional or refused (FR-RI-23)
+        opt An invitation code is given
+            API->>DB: Find the open code for this scope, charge it first if for another address (FR-RI-11)
+        end
         API->>DB: Check email uniqueness in scope (jointly with User persons)
         DB-->>API: Email is unique
-        API->>DB: Insert GOOGLE_USER row { GoogleId, Name, Email, EmailVerified, ProfilePictureUrl, ScopeId }
+        API->>DB: BEGIN — insert GOOGLE_USER row { GoogleId, Name, Email, EmailVerified, ProfilePictureUrl, ScopeId }, spend the code if any — COMMIT
         DB-->>API: Google User created
     else Google User exists
         API->>DB: Check IsDeleted == false
@@ -1456,12 +1478,12 @@ sequenceDiagram
 ```
 
 1. The caller authenticates with Google (outside this API) and obtains a signed ID token.
-2. The caller sends the ID token and target scope ID to the API, and optionally the `nonce` it sent Google when asking for the token.
+2. The caller sends the ID token and target scope ID to the API, optionally the `nonce` it sent Google when asking for the token, and optionally an invitation code (FR-RI-23).
 3. The system verifies the ID token's signature, issuer, audience, and expiration. When the request carries a `nonce`, the token's `nonce` claim must equal it (FR-GO-20, AF-25g).
 4. The system verifies the target scope exists, is not logically deleted, and has `GoogleSignInEnabled = true`.
 5. The system looks up a Google User by `GoogleId` (the token's `sub` claim) within the scope.
-6. If none exists: the system requires the token's `email_verified` claim to be `true` (AF-25f), verifies the token's `email` is unique within the scope (jointly with `User` persons' emails), then creates a new Google User populated from the token's claims (`Name`, `Email`, `EmailVerified`, `ProfilePictureUrl`).
-7. If one exists: the system confirms it is not under a restriction on processing (AF-25e) and not logically deleted, and refreshes the stored `EmailVerified` from the token's claims when the two differ (FR-GO-19). A token carrying no `email_verified` claim asserts nothing about the address, so the stored value is left as it stands. The refresh writes the flag and `UpdatedAt` alone, and only while the account is still neither deleted, restricted nor anonymised (#205); one that became so since this step's checks is answered as AF-25d.
+6. If none exists: the system requires the token's `email_verified` claim to be `true` (AF-25f), then applies the scope's registration mode (FR-RI-23): an `InviteOnly` scope requires an invitation code (AF-25h), an `OpenWithInvites` scope takes one optionally, and an `OpenWithoutInvites` scope refuses one (AF-25i). A code given must be open, for this scope and for the token's `email`, compared case-insensitively; one for another address is charged a wrong-address attempt before it is answered (FR-RI-11, AF-25i). The system then verifies the token's `email` is unique within the scope (jointly with `User` persons' emails), and creates a new Google User populated from the token's claims (`Name`, `Email`, `EmailVerified`, `ProfilePictureUrl`), spending the code, if one was given, in the same transaction (FR-RI-10); if the code was spent by someone else meanwhile, nothing is created (AF-25i).
+7. If one exists: an invitation code, if given, is ignored — neither checked nor spent. The system confirms it is not under a restriction on processing (AF-25e) and not logically deleted, and refreshes the stored `EmailVerified` from the token's claims when the two differ (FR-GO-19). A token carrying no `email_verified` claim asserts nothing about the address, so the stored value is left as it stands. The refresh writes the flag and `UpdatedAt` alone, and only while the account is still neither deleted, restricted nor anonymised (#205); one that became so since this step's checks is answered as AF-25d.
 8. The system issues an authentication token containing the Google User's ID, display name, `role = User`, and the scope ID. When Google supplied no name, the verified email is used as the display name.
 
 **Alternative Flows:**
@@ -1470,11 +1492,13 @@ sequenceDiagram
 | ---- | ----------- | --------- |
 | AF-25a | ID token invalid, expired, already used (FR-GO-21), or fails verification; or, for a first sign-in that would create a Google User, the token carries a missing or blank `email` claim (as when it was issued without the `email` scope) | Return `401 Unauthorized` — "Google authentication failed.". Nothing is created |
 | AF-25b | Scope not found, logically deleted, or `GoogleSignInEnabled = false` | Return `403 Forbidden` |
-| AF-25c | Email from the token already used by another Google User or `User` person in the scope | Return `409 Conflict` |
+| AF-25c | Email from the token already used by another Google User or `User` person in the scope | Return `409 Conflict`. An invitation code given is not spent |
 | AF-25d | Existing Google User is logically deleted, and not under a restriction on processing | Return `401 Unauthorized` |
 | AF-25e | Existing Google User is under a restriction on processing (NFR-24), whether or not logically deleted | Return `200 OK` with a subject-rights-only token and `processingRestricted: true`, as UC-11's AF-11i. Nothing is refreshed from the ID token, since that would be processing the record |
 | AF-25f | No Google User exists yet and the token's `email_verified` claim is not `true` — false or absent (FR-GO-07); checked before AF-25c | Return `403 Forbidden` — "Google sign-up requires a verified email address." Nothing is created |
 | AF-25g | The request carries a `nonce` and the token's `nonce` claim is absent or differs (FR-GO-20); checked with AF-25a, before the scope is read | As AF-25a: `401 Unauthorized` — "Google authentication failed." |
+| AF-25h | No Google User exists yet, the scope is `InviteOnly`, and no invitation code is given (FR-RI-23); checked after AF-25f | Return `403 Forbidden` — "This scope accepts registrations by invitation only." Nothing is created |
+| AF-25i | No Google User exists yet and the code given is not valid — malformed, unknown, used, revoked, expired, exhausted, another target's, for another address (which is charged, FR-RI-11), or spent by a concurrent registration — or the scope is `OpenWithoutInvites` and a code is given; checked after AF-25h and before AF-25c | Return `400 Bad Request` — "This invitation code is not valid." One message for every cause. Nothing is created |
 
 ---
 
@@ -2081,8 +2105,8 @@ sequenceDiagram
 | **ID** | UC-47 |
 | **Name** | Register a Password User |
 | **Actors** | Anonymous |
-| **Description** | Create a password `User` in a scope without an administrator, where the scope's owners have opened self-registration |
-| **Preconditions** | The scope exists, is not logically deleted, and has `SelfRegistrationEnabled = true` (FR-SR-01, FR-SR-02) |
+| **Description** | Create a password `User` in a scope without an administrator, where the scope's owners have opened self-registration. A registration that carries an invitation code is UC-68 instead |
+| **Preconditions** | The scope exists, is not logically deleted, and its registration mode is open to self-registration — `OpenWithInvites` or `OpenWithoutInvites` (FR-SR-01, FR-RI-02); the request carries no invitation code |
 | **Postconditions** | Either a pending registration exists and its link was sent, or the holder of the address was told of the attempt. The caller cannot tell which. No `User` exists until the link is followed with the password chosen at sign-up (FR-SR-07, FR-SR-09) |
 
 **Main Flow:**
@@ -2113,7 +2137,7 @@ sequenceDiagram
 
 1. Caller sends a name, an email address, a password and the scope's `PublicId`.
 2. The system validates the request with the rules UC-06 path a applies (FR-SR-03).
-3. The system confirms the scope exists, is live and is open to self-registration.
+3. The system confirms the scope exists, is live and is open to self-registration (its mode is `OpenWithInvites` or `OpenWithoutInvites`). A request with an `invitationCode` leaves this flow for UC-68.
 4. The system hashes the password, queues the request and answers `202 Accepted` with a fixed message.
 5. Afterwards, the system re-checks the scope and confirms the address is held by no live person and no Google User of the scope (FR-SR-04).
 6. The system writes a pending registration — name, address, password hash and salt, and the hash of a single-use token, expiring with the email-verification token lifetime (FR-SR-08) — and mails the token's link (FR-EV-01/02), in a message that tells the registrant to enter the password chosen at sign-up. It creates no `User`.
@@ -2124,12 +2148,12 @@ sequenceDiagram
 
 | ID | Condition | Outcome |
 | ---- | ----------- | --------- |
-| AF-47a | The scope is missing, logically deleted, or has self-registration off | `403 Forbidden` with one message for all three. Nothing is queued |
+| AF-47a | The scope is missing, logically deleted, or `Closed` — with or without an invitation code | `403 Forbidden` — "This instance is not accepting new accounts.", one message for all three. Nothing is queued |
 | AF-47b | The address is already held in the scope by a live person or a Google User | `202 Accepted`, identical to the main flow. Nothing is created; the holder is emailed, at the address on their record, that someone tried to register their address, unless their processing is restricted (NFR-24) or they are a Google User who has been logically deleted, who could not act on it (FR-SR-05) |
 | AF-47c | The request is malformed | `400 Bad Request` with the field's message. Nothing is queued |
-| AF-47d | The scope is closed or deleted while the request waits | Nothing is created or sent |
+| AF-47d | The scope is deleted, or its mode stops being open to self-registration, while the request waits | Nothing is created or sent |
 | AF-47e | The link is followed after it expired | UC-14 AF-14a: `400 Bad Request` — "Token expired". No `User` is created |
-| AF-47f | The scope is closed or deleted, or the address is taken, before the link is followed | UC-14 AF-14c: `400 Bad Request` — "Invalid token". No `User` is created |
+| AF-47f | The scope is deleted or its mode stops being open to self-registration, or the address is taken, before the link is followed | UC-14 AF-14c: `400 Bad Request` — "Invalid token". No `User` is created |
 | AF-47g | The registrant signs in before following the link | UC-11 AF-11a: `401 Unauthorized`, identical to a wrong password — no `Person` exists to find |
 | AF-47h | The link is followed without the password chosen at sign-up | `422 Unprocessable Entity` — "Enter the password you chose when you signed up to finish creating your account." The registration is not consumed (FR-SR-09) |
 | AF-47i | The link is followed with a wrong password | `401 Unauthorized` — "That password does not match the one chosen when signing up." The registration is not consumed, but the guess is charged before it is compared (NFR-27): on the 10th wrong password the registration is discarded, that attempt is still answered `401`, and the link then answers UC-14 AF-14c (FR-SR-09) |
@@ -2137,6 +2161,7 @@ sequenceDiagram
 | AF-47k | The address already has three live pending registrations in the scope (FR-SR-13) | `202 Accepted`, identical to the main flow. Nothing is stored or mailed; the three links already sent keep working |
 | AF-47l | The address is held (AF-47b), and three attempt notices have gone to it within the current day, whichever scopes they were for (FR-SR-14) | `202 Accepted`, identical to the main flow. Nothing is created and no notice is sent |
 | AF-47m | The address is free, but the scope already holds `HEIMDALL_REGISTRATION_MAX_PENDING_PER_SCOPE` (1000 by default) live pending registrations, whatever their addresses (FR-SR-15) | `202 Accepted`, identical to the main flow. Nothing is stored or mailed; a Warning with the marker `REGISTRATION_CAP_REACHED` and the scope's id is logged, never the address |
+| AF-47n | The scope is `InviteOnly` and the request carries no invitation code (FR-RI-20) | `403 Forbidden` — "This scope accepts registrations by invitation only.", so a client knows to ask for a code; the scope is addressed by an unguessable identifier, so this discloses nothing about any person. Nothing is queued. With a code, see UC-68 |
 
 > **On the single answer.** As UC-12 and UC-46 do, this anonymous route answers a free and a taken address alike, in content and in time (FR-SR-06). Everything whose cost depends on the answer runs after the response. The scope check stays on the request path because it says nothing about any address.
 
@@ -2944,6 +2969,424 @@ sequenceDiagram
 
 ---
 
+### UC-62: Set a Scope's Registration Mode
+
+| Field | Value |
+| ------- | ------- |
+| **ID** | UC-62 |
+| **Name** | Set a Scope's Registration Mode |
+| **Actors** | System Admin, Scope Admin (existing owner) |
+| **Description** | Choose how anonymous callers may register in a scope — `Closed`, `InviteOnly`, `OpenWithInvites` or `OpenWithoutInvites` (FR-RI-01) — via `PUT /api/scopes/{id}/registration-mode` `{ mode }`. It replaces the boolean `PUT /api/scopes/{id}/self-registration`, which stays for older clients and maps `true` to `OpenWithoutInvites` and `false` to `Closed` under this use case's rules (FR-SR-02) |
+| **Preconditions** | Actor is authenticated as a System Admin or an existing owner of the scope; the scope exists and is not logically deleted; to close it, its Google sign-in is off (FR-RI-03) |
+| **Postconditions** | The scope's `RegistrationMode` and `UpdatedAt` are updated, nothing else; the change is audited with the old and the new mode. Open invitations are not revoked: they work while the mode accepts invitations (FR-RI-05) |
+
+**Main Flow:**
+
+```mermaid
+sequenceDiagram
+    actor A as System Admin / Existing Owner
+    participant API as Heimdall API
+    participant DB as Database
+
+    A->>API: PUT /api/scopes/{id}/registration-mode { mode }
+    API->>API: Validate the mode
+    API->>DB: Find the live scope, confirm the actor may manage it
+    API->>DB: Set RegistrationMode — only while the scope is live and, for Closed, Google sign-in is off
+    DB-->>API: Updated
+    API->>DB: Write the audit entry (old and new mode)
+    API-->>A: 200 OK { scope }
+```
+
+1. The actor sends the mode, by name, for a scope.
+2. The system validates it: one of the four modes (FR-RI-01).
+3. The system confirms the scope exists and is not logically deleted.
+4. The system checks authorization: a System Admin, or an existing owner of the scope.
+5. The system writes the mode and `UpdatedAt` alone, by one conditional write that requires the scope still not to be logically deleted and, when the mode is `Closed`, Google sign-in to be off (FR-RI-03, FR-RI-04). Invitations already sent are left as they are (FR-RI-05).
+6. The system records the change in the audit trail with the old and the new mode, and answers `200 OK` — "Registration mode updated successfully." with the scope, whose `registrationMode` is the new mode and whose `selfRegistrationEnabled` is `true` for the two open modes (FR-RI-02).
+
+**Alternative Flows:**
+
+| ID | Condition | Outcome |
+| ---- | ----------- | --------- |
+| AF-62a | The mode is missing, or is a number that names none of the four | `400 Bad Request` — "Registration mode is required."; a name that is none of the four, or a body that does not parse, "The request is malformed." (NFR-10). Checked before the scope is read. Nothing changes |
+| AF-62b | The scope is not found or is logically deleted, including one deleted between steps 3 and 5 | `404 Not Found` — "Scope not found." |
+| AF-62c | The actor is neither a System Admin nor an owner of the scope | `403 Forbidden` — "You are not an owner of the target scope."; a `User` `403`, an anonymous caller `401` |
+| AF-62d | The mode is `Closed` and the scope's Google sign-in is on, including one turned on between steps 3 and 5 (FR-RI-03) | `409 Conflict` — "Turn off Google sign-in before closing registration." The mode is unchanged; Google sign-in is not switched off |
+
+> **On open invitations.** Switching to a mode that does not accept invitations suspends a scope's open
+> invitations rather than revoking them: UC-67 answers them as invalid and UC-68 refuses them while the
+> mode stays so, and they work again if an accepting mode comes back before they expire. An owner who
+> wants them gone for good revokes them (UC-66).
+
+---
+
+### UC-63: Set Heimdall's Registration Mode
+
+| Field | Value |
+| ------- | ------- |
+| **ID** | UC-63 |
+| **Name** | Set Heimdall's Registration Mode |
+| **Actors** | System Admin |
+| **Description** | Read whether System Admins may be registered by invitation, via `GET /api/system/registration-mode`, and set it, via `PUT /api/system/registration-mode` `{ mode }`: `Closed` or `InviteOnly` (FR-RI-06) |
+| **Preconditions** | Actor is authenticated as a System Admin |
+| **Postconditions** | For a `PUT`, the single `SYSTEM_SETTINGS` row holds the new mode and `UpdatedAt`; the change is audited with the old and the new mode. Open Heimdall invitations are not revoked (FR-RI-05) |
+
+**Main Flow:**
+
+```mermaid
+sequenceDiagram
+    actor SA as System Admin
+    participant API as Heimdall API
+    participant DB as Database
+
+    SA->>API: GET /api/system/registration-mode
+    API->>DB: Read SYSTEM_SETTINGS
+    API-->>SA: 200 OK { mode, updatedAt }
+    SA->>API: PUT /api/system/registration-mode { mode }
+    API->>API: Validate: Closed or InviteOnly
+    API->>DB: Set RegistrationMode, UpdatedAt
+    API->>DB: Write the audit entry (old and new mode)
+    API-->>SA: 200 OK { mode, updatedAt }
+```
+
+1. The System Admin reads Heimdall's registration mode; the system answers `200 OK` with the mode and when it was last set. A fresh installation answers `InviteOnly`, which the migration sets.
+2. The System Admin sends a new mode, by name.
+3. The system validates it: `Closed` or `InviteOnly`, and nothing else (FR-RI-06).
+4. The system writes the mode and `UpdatedAt`, records the change in the audit trail with the old and the new mode, and answers `200 OK` — "Heimdall's registration mode updated successfully." with the mode and `UpdatedAt`.
+
+**Alternative Flows:**
+
+| ID | Condition | Outcome |
+| ---- | ----------- | --------- |
+| AF-63a | The mode is missing, or is a number that names no mode | `400 Bad Request` — "Registration mode is required."; a name that is no mode, or a body that does not parse, "The request is malformed." Nothing changes |
+| AF-63b | The mode is `OpenWithInvites` or `OpenWithoutInvites` | `400 Bad Request` — "Heimdall's registration can only be Closed or InviteOnly." Nothing changes |
+| AF-63c | The caller is not a System Admin | `403 Forbidden`; an anonymous caller `401` |
+
+> **Why no open mode.** An open Heimdall registration would let anyone become a System Admin, so the
+> value is refused by the validator and by a check constraint in the database alike: it cannot be
+> represented, not merely not offered. Turning invite mode "off" means `Closed`.
+
+---
+
+### UC-64: Send Registration Invitations
+
+| Field | Value |
+| ------- | ------- |
+| **ID** | UC-64 |
+| **Name** | Send Registration Invitations |
+| **Actors** | System Admin, Scope Admin (existing owner) for a scope; System Admin for Heimdall; Email Service |
+| **Description** | Invite up to 50 addresses at once to register — in a scope, as `User`s, via `POST /api/scopes/{id}/registration-invitations`, or in Heimdall, as `SystemAdmin`s, via `POST /api/system/registration-invitations` — with `{ emails, lifetimeInSeconds? }`. Each invited address is emailed its own single-use code |
+| **Preconditions** | Actor is authenticated and may manage the target (for a scope, a System Admin or an owner; for Heimdall, a System Admin); a scope target exists and is not logically deleted; the target's mode accepts invitations (FR-RI-02) |
+| **Postconditions** | Each `Sent` address has one open invitation, bound to it and the target, whose code was emailed and is stored only as its digest; an earlier unused, unrevoked invitation of that address to the target is revoked; each new invitation is audited with the invitation as target. Nothing changes for any other address |
+
+**Main Flow:**
+
+```mermaid
+sequenceDiagram
+    actor A as System Admin / Existing Owner
+    participant API as Heimdall API
+    participant DB as Database
+    participant ES as Email Service
+
+    A->>API: POST /api/scopes/{id}/registration-invitations { emails, lifetimeInSeconds? }
+    API->>API: Validate: 1 to 50 addresses after collapsing duplicates, lifetime bounds
+    API->>DB: Find the live scope, confirm the actor may manage it
+    API->>DB: Confirm the scope's mode accepts invitations
+    loop each address
+        API->>DB: Held in the scope? Sent an invitation within the cooldown?
+        API->>API: Generate a code
+        API->>DB: Revoke the address's unused invitation, insert the new one (code digest only)
+        API->>ES: Send the code and its link
+        API->>DB: Write the audit entry (target: the invitation)
+    end
+    API-->>A: 200 OK — a result per address
+```
+
+1. The actor sends a list of addresses and, optionally, how long the codes stay valid, in seconds.
+2. The system trims the addresses and collapses duplicates, compared case-insensitively. It refuses the request if none remain or more than 50 do, or if the lifetime is outside 3600 to 2592000 seconds; without one, it uses 604800 (seven days) (FR-RI-12).
+3. For a scope, the system confirms it exists and is not logically deleted, and that the actor is a System Admin or an owner of it. For Heimdall, only a System Admin reaches this step.
+4. The system confirms the target's mode accepts invitations: a scope's mode is `InviteOnly` or `OpenWithInvites`; Heimdall's is `InviteOnly`.
+5. For each address, in the order given, the system decides its result (FR-RI-13):
+   - `Invalid` when it fails the person-email rules;
+   - `AlreadyRegistered` when it is already held — in a scope, by a live person or a Google User of the scope; for Heimdall, by any `ScopeAdmin` or `SystemAdmin` that is not logically deleted;
+   - `CoolingDown` when the target sent it an invitation within `HEIMDALL_ADMIN_EMAIL_COOLDOWN_IN_SECONDS` (five minutes by default);
+   - otherwise `Sent`.
+6. For each `Sent` address, the system generates a code (FR-RI-09) and, in one write, revokes the address's earlier unused, unrevoked invitation to the target, if any, and stores the new one with the code's digest, the sender and `ExpiresAt` = now + the lifetime (FR-RI-08). It emails the code, and a link with the code in it when a link base is configured (FR-RI-14), and records the invitation in the audit trail with the invitation as target (FR-RI-15).
+7. The system answers `200 OK` — "Invitations processed." with each address's result, and for a `Sent` one the new invitation's identifier and expiry. The code is never in the answer.
+
+**Alternative Flows:**
+
+| ID | Condition | Outcome |
+| ---- | ----------- | --------- |
+| AF-64a | No address is given | `400 Bad Request` — "At least one email address is required." Nothing is sent |
+| AF-64b | More than 50 distinct addresses are given | `400 Bad Request` — "At most 50 email addresses can be invited at once." Nothing is sent |
+| AF-64c | The lifetime is below 3600 or above 2592000 seconds | `400 Bad Request` — "An invitation must be valid for between 1 hour and 30 days." It is not clamped. Nothing is sent |
+| AF-64d | The scope is not found or is logically deleted | `404 Not Found` — "Scope not found." |
+| AF-64e | The actor is neither a System Admin nor an owner of the scope; for Heimdall, not a System Admin | `403 Forbidden` — "You are not an owner of the target scope." for a Scope Admin aiming at a scope they do not own; a `User`, or a Scope Admin on the Heimdall path, `403` by the role gate; an anonymous caller `401` |
+| AF-64f | The target's mode does not accept invitations — a scope that is `Closed` or `OpenWithoutInvites`, or Heimdall `Closed` | `409 Conflict` — "Registration here doesn't accept invitations." Nothing is sent |
+| AF-64g | An address fails the person-email rules | That address's result is `Invalid`; the others are processed |
+| AF-64h | An address is already held in the target | That address's result is `AlreadyRegistered`; nothing is sent to it. The caller may see the target's identities anyway |
+| AF-64i | The target sent the address an invitation within the cooldown | That address's result is `CoolingDown`; it gets no new email and its earlier code keeps working |
+| AF-64j | The email cannot be delivered | Logged and swallowed, as for every email this API sends; the result is still `Sent`, and the owner can send again once the cooldown passes |
+
+> **On the mail an address can be sent.** The 50-address cap bounds one request, and the per-address
+> cooldown bounds how often one target can mail one address, so an owner's session cannot be used to
+> flood an inbox. The cooldown reuses the administrator-mail setting rather than adding a new one.
+
+---
+
+### UC-65: List Registration Invitations
+
+| Field | Value |
+| ------- | ------- |
+| **ID** | UC-65 |
+| **Name** | List Registration Invitations |
+| **Actors** | System Admin, Scope Admin (existing owner) for a scope; System Admin for Heimdall |
+| **Description** | List a target's registration invitations — `GET /api/scopes/{id}/registration-invitations` or `GET /api/system/registration-invitations` — paginated, newest first, optionally filtered by status |
+| **Preconditions** | Actor is authenticated and may manage the target, as in UC-64; a scope target exists and is not logically deleted |
+| **Postconditions** | None; the use case reads |
+
+**Main Flow:**
+
+```mermaid
+sequenceDiagram
+    actor A as System Admin / Existing Owner
+    participant API as Heimdall API
+    participant DB as Database
+
+    A->>API: GET /api/scopes/{id}/registration-invitations?pageNumber&pageSize&status
+    API->>DB: Find the live scope, confirm the actor may manage it
+    API->>DB: Read the target's REGISTRATION_INVITATION rows, newest first
+    API-->>A: 200 OK — a page of invitations
+```
+
+1. The actor requests a target's invitations, paging the result and optionally naming one status: `Pending`, `Used`, `Exhausted`, `Expired` or `Revoked`.
+2. For a scope, the system confirms it exists, is not logically deleted, and that the actor may manage it.
+3. The system answers with the target's invitations of that status, or of every status, newest first (FR-RI-16). Each has its identifier, address, status, when it was created and expires, when it was used or revoked, and the identifier and name of whoever sent it, absent once that person is removed or anonymised.
+4. Each status is the first that applies of: `Used` (the code was spent); `Exhausted` (5 wrong-address attempts); `Expired` (`ExpiresAt` no later than `RevokedAt`, or than now when it is not revoked); `Revoked`; `Pending`. So an invitation that ran out before a newer one replaced it lists as `Expired`, not `Revoked`.
+
+**Alternative Flows:**
+
+| ID | Condition | Outcome |
+| ---- | ----------- | --------- |
+| AF-65a | The scope is not found or is logically deleted | `404 Not Found` — "Scope not found." |
+| AF-65b | The actor may not manage the target | As AF-64e |
+| AF-65c | The page or the status is invalid | `400 Bad Request` — the pagination message, or for a status that is not one of the five, "The request is malformed." |
+| AF-65d | No invitation matches | `200 OK` with an empty page |
+
+> **On the code.** The list never shows a code or its digest, and nothing else does: the code exists
+> only in the email (FR-RI-09). An owner who has lost one sends a new invitation, which revokes the
+> old code.
+
+---
+
+### UC-66: Revoke a Registration Invitation
+
+| Field | Value |
+| ------- | ------- |
+| **ID** | UC-66 |
+| **Name** | Revoke a Registration Invitation |
+| **Actors** | System Admin, Scope Admin (existing owner) for a scope; System Admin for Heimdall |
+| **Description** | Make an open invitation's code stop working, via `DELETE /api/scopes/{id}/registration-invitations/{invitationId}` or `DELETE /api/system/registration-invitations/{invitationId}` |
+| **Preconditions** | Actor is authenticated and may manage the target, as in UC-64; the invitation belongs to the target and is open |
+| **Postconditions** | The invitation is revoked (`RevokedAt` set) and its code answers as invalid everywhere; the revocation is audited with the invitation as target |
+
+**Main Flow:**
+
+```mermaid
+sequenceDiagram
+    actor A as System Admin / Existing Owner
+    participant API as Heimdall API
+    participant DB as Database
+
+    A->>API: DELETE /api/scopes/{id}/registration-invitations/{invitationId}
+    API->>DB: Find the live scope, confirm the actor may manage it
+    API->>DB: Find the invitation within that target
+    API->>DB: Set RevokedAt — only while it is open
+    API->>DB: Write the audit entry (target: the invitation)
+    API-->>A: 200 OK — "Invitation revoked."
+```
+
+1. The actor asks to revoke an invitation, by the identifier UC-64 or UC-65 returned.
+2. For a scope, the system confirms it exists, is not logically deleted, and that the actor may manage it.
+3. The system finds the invitation among the target's.
+4. The system sets `RevokedAt` by one conditional write that takes only while the invitation is open (FR-RI-17), records the revocation in the audit trail with the invitation as target, and answers `200 OK` — "Invitation revoked." with its identifier.
+
+**Alternative Flows:**
+
+| ID | Condition | Outcome |
+| ---- | ----------- | --------- |
+| AF-66a | The scope is not found or is logically deleted | `404 Not Found` — "Scope not found." |
+| AF-66b | The actor may not manage the target | As AF-64e |
+| AF-66c | No invitation with that identifier belongs to the target — unknown, or another scope's or Heimdall's | `404 Not Found` — "Invitation not found." Exactly as a missing one. Nothing changes |
+| AF-66d | The invitation's code was already spent, including a moment earlier | `409 Conflict` — "This invitation was already used." |
+| AF-66e | The invitation was already revoked | `409 Conflict` — "This invitation was already revoked." |
+| AF-66f | The invitation has expired or was exhausted (FR-RI-11) | `409 Conflict` — "This invitation has already expired." |
+
+---
+
+### UC-67: Check an Invitation Code
+
+| Field | Value |
+| ------- | ------- |
+| **ID** | UC-67 |
+| **Name** | Check an Invitation Code |
+| **Actors** | Anonymous |
+| **Description** | Ask whether an invitation code would be accepted for a target, via `POST /api/auth/invitations/check` `{ code, scopeId? }` (no `scopeId` names Heimdall), so a sign-up page can say so as soon as the code is typed or prefilled from the emailed link |
+| **Preconditions** | None |
+| **Postconditions** | None: nothing is written, and no wrong-address attempt is charged |
+
+**Main Flow:**
+
+```mermaid
+sequenceDiagram
+    actor U as Anonymous
+    participant API as Heimdall API
+    participant DB as Database
+
+    U->>API: POST /api/auth/invitations/check { code, scopeId? }
+    API->>API: Normalise the code and digest it
+    API->>DB: Find the invitation by digest
+    API->>DB: Open? For this target? Target live and accepting invitations?
+    API-->>U: 200 OK { valid: true, expiresAt } or { valid: false }
+```
+
+1. The caller sends a code and, for a scope, the scope's identifier.
+2. The system normalises the code (case, hyphens, whitespace and Crockford's aliases, FR-RI-09) and finds the invitation by its digest.
+3. The system answers `200 OK` with `valid: true` and the invitation's `expiresAt` when the invitation is open, is for the named target, and that target is live and its mode accepts invitations now (FR-RI-18).
+
+**Alternative Flows:**
+
+| ID | Condition | Outcome |
+| ---- | ----------- | --------- |
+| AF-67a | The code is missing, malformed or unknown; the invitation is used, revoked, expired or exhausted; it is for another scope or for Heimdall (or a Heimdall code checked against a scope); or the target is deleted or its mode does not accept invitations now | `200 OK` with `valid: false` and nothing else. One answer for every cause |
+| AF-67b | The body does not parse | `400 Bad Request` — "The request is malformed." |
+| AF-67c | More requests from the caller's address than the anonymous authentication endpoints' rate limit allows | `429 Too Many Requests` — "Too many requests." with `Retry-After` |
+
+> **On disclosure.** The answer never carries the address the invitation was sent to, its sender, or
+> anything else about it: only whether the code would work, and until when. It is a `POST` so the code
+> stays out of access logs. Guessing codes is bounded by the code's 80 bits and the rate limit.
+
+> **Looking up the registration mode.** A sign-up page that has no code yet asks
+> `GET /api/auth/registration-mode?scopeId=` whether to show a code field at all (FR-RI-19). It is
+> anonymous and rate-limited like this use case, and answers `200 OK` with `{ mode }`: the scope's
+> mode, `Closed` for a scope that is missing or logically deleted alike, and Heimdall's mode when no
+> `scopeId` is given.
+
+---
+
+### UC-68: Register by Invitation
+
+| Field | Value |
+| ------- | ------- |
+| **ID** | UC-68 |
+| **Name** | Register by Invitation |
+| **Actors** | Anonymous |
+| **Description** | Create a password `User` in a scope at once, with an invitation code that an owner or a System Admin sent to the registrant's address (UC-64), via `POST /api/auth/register` `{ name, email, password, scopeId, invitationCode }`. A registration without a code is UC-47 |
+| **Preconditions** | The scope exists, is not logically deleted, and its mode accepts invitations (`InviteOnly` or `OpenWithInvites`); the caller holds an open invitation code for this scope, sent to the address they register |
+| **Postconditions** | A `User` of the scope exists with its address verified and its legal basis recorded, and the code is spent — both or neither. No pending registration or confirmation link is involved |
+
+**Main Flow:**
+
+```mermaid
+sequenceDiagram
+    actor U as Anonymous
+    participant API as Heimdall API
+    participant DB as Database
+
+    U->>API: POST /api/auth/register { name, email, password, scopeId, invitationCode }
+    API->>API: Validate the request
+    API->>DB: Confirm the scope is live and its mode accepts invitations
+    API->>DB: Find the open code for this scope
+    API->>DB: Another address? Charge a wrong-address attempt first (FR-RI-11)
+    API->>API: Hash the password
+    API->>DB: BEGIN — insert the User, verified, unless the address is held, and spend the code only while open — COMMIT
+    API-->>U: 201 Created { personId } — "Your account is ready. You can sign in now."
+```
+
+1. The caller sends a name, an email address, a password, the scope's `PublicId` and the invitation code, typed or taken from the emailed link.
+2. The system validates the request with the rules UC-06 path a applies, as UC-47 does (AF-47c).
+3. The system confirms the scope exists, is live and is not `Closed` (AF-47a), and that its mode accepts invitations: `InviteOnly` or `OpenWithInvites` (FR-RI-20).
+4. The system normalises the code and finds an open invitation by its digest, for this scope (FR-RI-09, FR-RI-10).
+5. The system compares the invitation's address with the one given, case-insensitively. When they differ, it first charges the invitation a wrong-address attempt, then refuses (FR-RI-11, AF-68b).
+6. The system hashes the password, then, in one transaction, creates the `User` — `EmailVerified = true`, since the invitation email proved the address, with its `SCOPE_USER` row and its legal basis recorded (NFR-23) — unless the address is now held in the scope by a live person or a Google User (AF-68c), and spends the code by a conditional write that takes only while it is open, recording the new person's public identifier on the invitation (FR-RI-10, FR-RI-21). If either fails, nothing is kept.
+7. The system answers `201 Created` — "Your account is ready. You can sign in now." with the new person's public identifier. The person can sign in (UC-11) at once.
+
+**Alternative Flows:**
+
+| ID | Condition | Outcome |
+| ---- | ----------- | --------- |
+| AF-68a | The scope is missing, logically deleted or `Closed` | As AF-47a: `403 Forbidden` — "This instance is not accepting new accounts." The code is not looked at |
+| AF-68b | The code is not valid: malformed, unknown, used, revoked, expired or exhausted; for another scope or for Heimdall; for another address (which is charged first, FR-RI-11); spent by a concurrent registration in the moment before step 6's write; or given to an `OpenWithoutInvites` scope, which takes no invitations | `400 Bad Request` — "This invitation code is not valid." One message for every cause. Nothing is created |
+| AF-68c | The address is already held in the scope by a live person or a Google User | `409 Conflict` — "This address already has an account. Sign in instead." The code is not spent and no attempt is charged: the caller has shown they hold the code mailed to that address, so this tells a stranger nothing |
+| AF-68d | The request is malformed | As AF-47c: `400 Bad Request` with the field's message. Nothing is created |
+| AF-68e | The scope is `InviteOnly` and no code is given | As AF-47n: `403 Forbidden` — "This scope accepts registrations by invitation only." |
+| AF-68f | More requests from the caller's address than the anonymous authentication endpoints' rate limit allows | `429 Too Many Requests` — "Too many requests." with `Retry-After` |
+
+> **Why not UC-47's queue.** UC-47 answers every request alike and decides afterwards, because its
+> caller has proven nothing about the address. A registrant here presents a code that was mailed to
+> that address alone, so the request is decided before it is answered, the account is created verified,
+> and no confirmation link is sent. The wrong-address budget (FR-RI-11) keeps a leaked code from being
+> turned into a way to discover, or register, the address it was meant for.
+
+> **Two registrations, one code.** Of simultaneous registrations with the same code, exactly one creates
+> a `User`; the conditional write of step 6 refuses the others, which are answered as AF-68b, and their
+> transaction leaves nothing behind (NFR-27).
+
+---
+
+### UC-69: Register as a System Admin by Invitation
+
+| Field | Value |
+| ------- | ------- |
+| **ID** | UC-69 |
+| **Name** | Register as a System Admin by Invitation |
+| **Actors** | Anonymous |
+| **Description** | Create a `SystemAdmin` with a Heimdall invitation code a System Admin sent to the registrant's address (UC-64), via `POST /api/auth/admin-registration` `{ name, email, password, invitationCode }` |
+| **Preconditions** | Heimdall's registration mode is `InviteOnly` (UC-63); the caller holds an open Heimdall invitation code sent to the address they register |
+| **Postconditions** | A `SystemAdmin` exists with its address verified, no scope, and its legal basis recorded, and the code is spent — both or neither |
+
+**Main Flow:**
+
+```mermaid
+sequenceDiagram
+    actor U as Anonymous
+    participant API as Heimdall API
+    participant DB as Database
+
+    U->>API: POST /api/auth/admin-registration { name, email, password, invitationCode }
+    API->>API: Validate the request
+    API->>DB: Read Heimdall's registration mode
+    API->>DB: Find the open Heimdall code, charge it first if for another address
+    API->>API: Hash the password
+    API->>DB: BEGIN — insert the SystemAdmin, verified, unless an administrator holds the address, and spend the code only while open — COMMIT
+    API-->>U: 201 Created { personId } — "Your account is ready. You can sign in now."
+```
+
+1. The caller sends a name, an email address, a password and the invitation code.
+2. The system validates the request with the rules UC-06 path b applies.
+3. The system reads Heimdall's registration mode, and refuses while it is `Closed` (AF-69a).
+4. The system finds an open Heimdall invitation by the code's digest (FR-RI-09, FR-RI-10); a scope's code does not qualify.
+5. The system compares the invitation's address with the one given, case-insensitively, charging a wrong-address attempt first when they differ (FR-RI-11).
+6. The system hashes the password, then, in one transaction, creates the person with `RoleId = SystemAdmin`, `EmailVerified = true`, no scope membership and its legal basis recorded (NFR-23) — unless the address is now held by any `ScopeAdmin` or `SystemAdmin` (FR-PE-09, AF-69c) — and spends the code by a conditional write that takes only while it is open (FR-RI-10, FR-RI-22). If either fails, nothing is kept.
+7. The system answers `201 Created` — "Your account is ready. You can sign in now." with the new person's public identifier.
+
+**Alternative Flows:**
+
+| ID | Condition | Outcome |
+| ---- | ----------- | --------- |
+| AF-69a | Heimdall's registration mode is `Closed` | `403 Forbidden` — "Sign-up is closed." The code is not looked at |
+| AF-69b | The code is missing or not valid: malformed, unknown, used, revoked, expired or exhausted; a scope's code; for another address (which is charged first, FR-RI-11); or spent by a concurrent registration | `400 Bad Request` — "This invitation code is not valid." One message for every cause. Nothing is created |
+| AF-69c | The address is already held by a `ScopeAdmin` or `SystemAdmin` (as AF-06a) | `409 Conflict` — "This address already has an account. Sign in instead." The code is not spent |
+| AF-69d | The request is malformed | `400 Bad Request` with the field's message, as UC-06 path b (AF-06d) |
+| AF-69e | More requests from the caller's address than the anonymous authentication endpoints' rate limit allows | `429 Too Many Requests` — "Too many requests." with `Retry-After` |
+
+> **On the stakes.** A Heimdall code makes its holder a System Admin. That is why Heimdall has no open
+> mode (UC-63), why the code is bound to one address with five wrong-address attempts (FR-RI-11), and
+> why the endpoint is rate-limited with the other anonymous authentication endpoints.
+
+---
+
 ## 3. Use Case — Requirements Traceability
 
 | Use Case | Requirements Covered |
@@ -2971,8 +3414,8 @@ sequenceDiagram
 | UC-21: Add Scope Owner | FR-SC-08, FR-SC-09, FR-SC-14, FR-SC-18 |
 | UC-22: Remove Scope Owner | FR-SC-08, FR-SC-10 |
 | UC-23: Promote User to Scope Owner | FR-SC-08, FR-SC-13, FR-RO-03 |
-| UC-24: Enable/Disable Google Sign-In | FR-GO-01, FR-GO-02 |
-| UC-25: Sign Up / Sign In via Google | FR-GO-03 through FR-GO-11, FR-GO-19, FR-GO-20 |
+| UC-24: Enable/Disable Google Sign-In | FR-GO-01, FR-GO-02, FR-RI-03 |
+| UC-25: Sign Up / Sign In via Google | FR-GO-03 through FR-GO-11, FR-GO-19, FR-GO-20, FR-RI-09 through FR-RI-11, FR-RI-23, NFR-27 |
 | UC-26: Sign Out via Google | FR-GO-18 |
 | UC-27: View Google User | FR-GO-14, FR-GO-17 |
 | UC-28: Logical Delete Google User | FR-GO-15, FR-GO-17 |
@@ -2988,7 +3431,7 @@ sequenceDiagram
 | UC-39: Disable Two-Factor Authentication | FR-2F-11, FR-AU-11, FR-AU-13 |
 | UC-40: Regenerate Recovery Codes | FR-2F-12, FR-2F-20, FR-AU-11, FR-AU-13, NFR-27 |
 | UC-46: Resend Second-Factor Email Code | FR-2F-03, FR-2F-13, FR-2F-16, FR-AU-11, NFR-27 |
-| UC-47: Register a Password User | FR-SR-01 through FR-SR-10, FR-SR-13 through FR-SR-15, FR-EV-01, FR-EV-02, NFR-23, NFR-24 |
+| UC-47: Register a Password User | FR-SR-01 through FR-SR-10, FR-SR-13 through FR-SR-15, FR-RI-02, FR-RI-20, FR-EV-01, FR-EV-02, NFR-23, NFR-24 |
 | UC-48: List the Audit Trail | FR-AT-01, FR-AT-02, NFR-09, NFR-21 |
 | UC-49: List Pending Registrations | FR-SR-11 |
 | UC-50: Discard a Pending Registration | FR-SR-12, NFR-09 |
@@ -3003,6 +3446,14 @@ sequenceDiagram
 | UC-59: List My Scope Invitations | FR-SC-16 |
 | UC-60: Accept a Scope Owner Invitation | FR-SC-17, FR-SC-18, NFR-09, NFR-24 |
 | UC-61: Decline a Scope Owner Invitation | FR-SC-17, NFR-09, NFR-24 |
+| UC-62: Set a Scope's Registration Mode | FR-SR-01, FR-SR-02, FR-RI-01 through FR-RI-05, NFR-09 |
+| UC-63: Set Heimdall's Registration Mode | FR-RI-05, FR-RI-06, NFR-09 |
+| UC-64: Send Registration Invitations | FR-RI-02, FR-RI-08, FR-RI-09, FR-RI-12 through FR-RI-15, FR-SR-10, NFR-09, NFR-22 |
+| UC-65: List Registration Invitations | FR-RI-16 |
+| UC-66: Revoke a Registration Invitation | FR-RI-17, NFR-09, NFR-27 |
+| UC-67: Check an Invitation Code | FR-RI-09, FR-RI-18, FR-RI-19 |
+| UC-68: Register by Invitation | FR-RI-09 through FR-RI-11, FR-RI-20, FR-RI-21, FR-SR-03, NFR-23, NFR-27 |
+| UC-69: Register as a System Admin by Invitation | FR-RI-06, FR-RI-09 through FR-RI-11, FR-RI-21, FR-RI-22, FR-PE-09, NFR-23, NFR-27 |
 
 ---
 

@@ -139,8 +139,12 @@ same write and issues a new code, so the address never holds two working codes.
 
 ### 5.2 The code
 
-- 12 characters of Crockford base32 from a CSPRNG (60 bits), shown and mailed as `XXXX-XXXX-XXXX`.
-  Matching ignores case, hyphens and spaces, and maps `O→0` and `I/L→1`, as Crockford does.
+- 16 characters of Crockford base32 from a CSPRNG (80 bits), shown and mailed as
+  `XXXX-XXXX-XXXX-XXXX`. Matching ignores case, hyphens and spaces, and maps `O→0` and `I/L→1`, as
+  Crockford does. *(Changed from 12 characters during planning: the encoder the recovery codes already
+  use, `RecoveryCodes.Encode`, takes whole 5-byte groups, so 10 random bytes give 16 characters and
+  the code shares the recovery codes' alphabet, shape and normaliser instead of a second encoder.
+  The extra 20 bits cost the registrant four more characters, which the emailed link types for them.)*
 - Bound to **one address and one target** (a scope, or Heimdall). A code for scope A answers as invalid
   for scope B and for Heimdall.
 - **Single use.** It is spent by a conditional `UPDATE … SET UsedAt WHERE open` in the same transaction
@@ -423,7 +427,7 @@ Calls made here, which the owner can overturn:
 - `selfRegistrationEnabled` is true for the two open modes.
 - The About page shows both the UI and the API version, which adds `GET /api/about` and the `<Version>`
   bump to the API's release flow. The author link is `https://www.artur-rios.tech`.
-- The code format (12 Crockford base32 characters).
+- The code format (16 Crockford base32 characters, §5.2).
 
 Left to the builder: exact message texts, the shape of the migration, file and class names beyond those
 named, and the UI layouts within the existing design system.
