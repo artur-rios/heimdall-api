@@ -7,6 +7,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [7.0.0] - 2026-12-02
+
+### Upgrading from 6.x to 7.0
+
+- **Scopes:** the migration turns a scope whose self-registration was off while Google sign-in was on into
+  `InviteOnly`, so a new Google sign-up to it needs an invitation code from this deploy on; its existing Google Users
+  sign in as before. Check each scope's registration mode after deploying. Rolling the migration back turns such a
+  scope into self-registration off with Google on, which under the old model lets anyone sign up with Google: turn its
+  Google sign-in off first if that matters.
+- **API clients:** `selfRegistrationEnabled` now means "open to self-registration", so it is `false` for an
+  `InviteOnly` scope too. A codeless `POST /api/auth/register` to an `InviteOnly` scope answers `403`, and turning
+  Google sign-in on in a `Closed` scope, or closing a scope whose Google sign-in is on, answers `409`.
+  `PUT /api/scopes/{id}/self-registration` still works. Release fortuna-api and fortuna-ui with this one, so Fortuna's
+  sign-up passes invitation codes, and heimdall-ui for the registration-mode and invitation screens.
+- **Operators:** the bundled `Environments/.env` file no longer overrides a variable the process already has
+  (`ArturRios.Configuration` 2.0.0): a value set in the container's environment now wins, so check it is the one you
+  want. `HEIMDALL_REGISTRATION_INVITATION_URL` and `HEIMDALL_ADMIN_INVITATION_URL` are new and optional: without them
+  an invitation's email carries the code alone, and a public host in either turns sensitive diagnostics off unless
+  `HEIMDALL_ALLOW_SENSITIVE_DIAGNOSTICS` is `true`.
+
 ### Added
 
 - Scope registration modes (UC-62): `PUT /api/scopes/{id}/registration-mode` sets how anonymous callers may register
@@ -1256,7 +1276,8 @@ First release.
 - Deployment with Docker Compose against a host PostgreSQL, applying pending EF Core migrations at container
   start-up.
 
-[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v6.0.0...HEAD
+[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v7.0.0...HEAD
+[7.0.0]: https://github.com/artur-rios/heimdall-api/compare/v6.0.0...v7.0.0
 [6.0.0]: https://github.com/artur-rios/heimdall-api/compare/v5.0.0...v6.0.0
 [5.0.0]: https://github.com/artur-rios/heimdall-api/compare/v4.3.0...v5.0.0
 [4.3.0]: https://github.com/artur-rios/heimdall-api/compare/v4.2.0...v4.3.0
