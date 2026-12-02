@@ -1,0 +1,17 @@
+meta {
+  name: API version
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{host}}/api/about
+  body: none
+  auth: none
+}
+
+docs {
+  Anonymous.
+
+  The release the instance runs, as in the CHANGELOG: a "version" such as "6.0.0". The body is the object itself, not the DataOutput envelope.
+}

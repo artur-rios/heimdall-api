@@ -689,6 +689,40 @@ One create test pins an absence rather than a rule: `GivenDuplicateName_…ThenB
 purpose — if uniqueness is ever wanted, it is a specification change and this test is what fails
 first.
 
+Registration invitations (UC-62 to UC-69, #315) added the classes below. Each use case has a unit and
+a functional half, as §3 asks; the shared pieces — the code, the entity's status and the redemption
+both registrations and Google sign-up go through — have classes of their own.
+
+| Use case | Unit | Functional |
+| --- | --- | --- |
+| UC-62: Set a Scope's Registration Mode | `SetScopeRegistrationModeCommandHandlerTests`; `SetSelfRegistrationCommandHandlerTests` and `SetGoogleSignInCommandHandlerTests` for the older toggle's mapping and the `Closed`/Google conflict both ways | `ScopeControllerSetRegistrationModeTests`, `ScopeControllerSetSelfRegistrationTests`, `ScopeControllerSetGoogleSignInTests`; `RegistrationModeMigrationTests` for the migration's mapping of the old flag |
+| UC-63: Set Heimdall's Registration Mode | `SetHeimdallRegistrationModeCommandHandlerTests`, `GetHeimdallRegistrationModeQueryHandlerTests` | `SystemControllerRegistrationModeTests`; `RegistrationInvitationSchemaTests` for the single-row and `Closed`/`InviteOnly` check constraints |
+| UC-64: Send Registration Invitations | `SendRegistrationInvitationsCommandHandlerTests`, `SendRegistrationInvitationsCommandValidatorTests`, `InvitationCodeTests` (Shared) | `RegistrationInvitationControllerSendTests`, `MailgunRegistrationInvitationSenderTests`, `EmailSenderRegistrationTests` |
+| UC-65: List Registration Invitations | `ListRegistrationInvitationsQueryHandlerTests`, `RegistrationInvitationTests` (Domain: the status order) | `RegistrationInvitationControllerListAndRevokeTests` |
+| UC-66: Revoke a Registration Invitation | `RevokeRegistrationInvitationCommandHandlerTests` | `RegistrationInvitationControllerListAndRevokeTests` |
+| UC-67: Check an Invitation Code (and the mode lookup, FR-RI-19) | `CheckInvitationCodeQueryHandlerTests` | `AuthControllerInvitationCheckTests` |
+| UC-68: Register by Invitation | `RegisterCommandHandlerTests`, `InvitationRedemptionTests` | `AuthControllerRegisterByInvitationTests`, `AuthControllerRegisterRoutingTests` |
+| UC-69: Register as a System Admin by Invitation | `RegisterAdminCommandHandlerTests`, `RegisterAdminCommandValidatorTests`, `InvitationRedemptionTests` | `AuthControllerAdminRegistrationTests` |
+| UC-25, amended (Google sign-up by mode, FR-RI-23) | `GoogleSignInCommandHandlerTests` | `AuthControllerGoogleSignInTests` |
+
+Beside them: `RegistrationInvitationsPersistenceTests` runs the conditional writes — spend, charge,
+revoke, and the open-per-address index — against PostgreSQL; `RegistrationInvitationMessageMapTests`
+pins each message's status; `PurgeExpiredTokensCommandHandlerTests` and `TokenRetentionPurgeTests` the
+30-day purge (FR-RI-24); `AnonymiseExpiredDeletionsCommandHandlerTests`, `ErasedPersonInvitationsTests`
+and `ReapplyErasuresCommandHandlerTests` the inviter cleared on erasure; `AboutControllerTests` and
+`ApiVersionTests` `GET /api/about` and the `<Version>` kept equal to the newest CHANGELOG release.
+
+Three shapes are worth copying:
+
+- **A race is run, not reasoned about.** Two registrations with one code, password or admin, run
+  concurrently against PostgreSQL and exactly one identity exists afterwards; the loser is answered as
+  an invalid code (NFR-27).
+- **A charge is asserted where it is stored.** Every wrong-address test reads `failed_attempts` back,
+  and every refusal that must not charge — the check, a held address — asserts it stayed put.
+- **A filtered page is cut after the filter.** The list's status filter is one SQL expression per
+  status, so the paging test seeds more invitations of other statuses than fit on a page and asserts
+  the filtered page and its total.
+
 ### 10.1 Functional database
 
 `PostgresFixture` starts a `postgres:18-alpine` container, the PostgreSQL major the deployed

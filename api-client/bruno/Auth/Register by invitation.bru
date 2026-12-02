@@ -1,0 +1,33 @@
+meta {
+  name: Register by invitation
+  type: http
+  seq: 15
+}
+
+post {
+  url: {{host}}/api/auth/register
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "name": "Invited User",
+    "email": "invitee@example.com",
+    "password": "ChangeMe1!",
+    "scopeId": "{{scopeId}}",
+    "invitationCode": "paste-the-invitation-code-here"
+  }
+}
+
+docs {
+  UC-68. Anonymous.
+
+  For a scope whose registration mode accepts invitations. The code is the one mailed to this address; with the logging sender configured, copy it from the API's log. Case, hyphens and spaces do not matter. Answers 201 with personId, and the User can sign in at once: the address is already verified. Every failure of the code answers the same 400 "This invitation code is not valid.".
+
+  Without invitationCode this is self-registration (UC-47), which answers 202 and mails a confirmation link instead.
+}

@@ -87,6 +87,8 @@ Authorization: Bearer {{token}}
 # issues. The scope must have Google Sign-In enabled (UC-24) or this answers 403. A first sign-in
 # whose token lacks email_verified: true answers 403 and creates nothing. An optional "nonce" — the
 # one sent to Google for this token — must equal the token's nonce claim, or the answer is 401.
+# A first sign-in follows the scope's registration mode: an InviteOnly scope also needs
+# "invitationCode", the code mailed to the Google account's address (403 without it).
 POST {{host}}/api/auth/google
 Content-Type: application/json
 
@@ -106,6 +108,52 @@ Content-Type: application/json
 # may call this.
 POST {{host}}/api/auth/google/sign-out
 Authorization: Bearer {{googleToken}}
+
+### Register a password User with an invitation code (UC-68) — anonymous.
+# For a scope whose mode accepts invitations. The code is the one mailed to this address (with the
+# logging sender, copy it from the API's log); case, hyphens and spaces do not matter. Answers 201 with
+# personId, and the User can sign in at once: the address is already verified. Without
+# invitationCode this is self-registration (UC-47), which answers 202 and mails a link instead.
+POST {{host}}/api/auth/register
+Content-Type: application/json
+
+{
+  "name": "Invited User",
+  "email": "invitee@example.com",
+  "password": "ChangeMe1!",
+  "scopeId": "{{scopeId}}",
+  "invitationCode": "paste-the-invitation-code-here"
+}
+
+### Register as a System Admin with a Heimdall invitation code (UC-69) — anonymous.
+# Heimdall's registration mode must be InviteOnly (system.http). Every failure of the code answers
+# the same 400; an address other than the invited one is charged one of the code's five attempts.
+POST {{host}}/api/auth/admin-registration
+Content-Type: application/json
+
+{
+  "name": "Invited Admin",
+  "email": "new-admin@example.com",
+  "password": "ChangeMe1!",
+  "invitationCode": "paste-the-invitation-code-here"
+}
+
+### Check an invitation code (UC-67) — anonymous.
+# valid, with expiresAt, when the code would be accepted for the target now; otherwise valid: false
+# and nothing else, whatever the cause. Leave scopeId out to check a Heimdall code. Never charges an
+# attempt and never returns the address.
+POST {{host}}/api/auth/invitations/check
+Content-Type: application/json
+
+{
+  "code": "paste-the-invitation-code-here",
+  "scopeId": "{{scopeId}}"
+}
+
+### Look up a registration mode (FR-RI-19) — anonymous.
+# The scope's mode, so a sign-up page knows whether to ask for a code; a missing or deleted scope
+# reads Closed. Without scopeId, Heimdall's own mode.
+GET {{host}}/api/auth/registration-mode?scopeId={{scopeId}}
 
 ### Begin two-factor setup (UC-36) — authenticated, always on the caller themselves.
 # methods is any of "App", "Email", or both. Setup stays inactive until confirmed below.

@@ -1,0 +1,17 @@
+meta {
+  name: Revoke a Heimdall registration invitation
+  type: http
+  seq: 5
+}
+
+delete {
+  url: {{host}}/api/system/registration-invitations/{{heimdallInvitationId}}
+  body: none
+  auth: inherit
+}
+
+docs {
+  UC-66. System Admin.
+
+  A scope's invitation answers 404 here, as an unknown one does.
+}

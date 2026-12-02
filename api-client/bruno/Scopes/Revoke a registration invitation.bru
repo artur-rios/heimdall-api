@@ -1,0 +1,17 @@
+meta {
+  name: Revoke a registration invitation
+  type: http
+  seq: 13
+}
+
+delete {
+  url: {{host}}/api/scopes/{{scopeId}}/registration-invitations/{{invitationId}}
+  body: none
+  auth: inherit
+}
+
+docs {
+  UC-66. System Admin, or the Scope Admin who owns the scope.
+
+  The code stops working at once. An invitation of another scope answers 404, exactly like a missing one; one already used, revoked or expired answers 409 saying which.
+}

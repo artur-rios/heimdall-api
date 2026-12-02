@@ -58,7 +58,7 @@ assesses it.
 
 | Test | Assessment |
 | --- | --- |
-| **Lawful basis** | Contract performance for identity and credentials; legitimate interests for security data; legal obligation for erasure records. Recorded per identity since NFR-23. Consent is used for nothing and is not selectable, because it would be withdrawable and an identity provider that stopped verifying passwords on withdrawal would be broken rather than compliant |
+| **Lawful basis** | Contract performance for identity and credentials; legitimate interests for security data and for invitation addresses, which belong to people who have not asked for anything yet (R-09); legal obligation for erasure records. Recorded per identity since NFR-23. Consent is used for nothing and is not selectable, because it would be withdrawable and an identity provider that stopped verifying passwords on withdrawal would be broken rather than compliant |
 | **Purpose limitation** | Every column has a stated purpose (Data Protection Document §5.1), enforced by a test that fails the build when a new one has none |
 | **Data minimisation** | Reviewed. One field — `GoogleUser.ProfilePictureUrl` — is recorded as the weakest justification in the system and marked for removal if no client reads it |
 | **Storage limitation** | Every category has a period; all but the backup regime are enforced by scheduled passes |
@@ -240,6 +240,38 @@ person looks. The last cannot: nothing here can tell whether the message was ope
 and the mailbox are controls the controller operates, not ones this repository can enforce, which is
 what keeps the residual at Low rather than removing it.
 
+### R-09 · Invitations mail people who never asked, and a leaked code opens an account
+
+| | |
+| --- | --- |
+| **Risk to the person** | Two, from one feature (UC-64 to UC-69). Someone with no account receives email they did not ask for, because an owner or a System Admin typed their address; their address then sits in a table they do not know about. And a code that leaks — a forwarded email, a shared screen — lets whoever holds it open an account the invitee meant to open, or find out whom it was for; a Heimdall code opens a System Admin account |
+| **Severity** | Medium · **Likelihood** Medium · **Residual** Low |
+
+Controls:
+
+- **Address binding.** A code registers only the address it was sent to (FR-RI-08). A different
+  address is answered exactly as an invalid code, so a holder of a leaked code learns nothing about
+  whom it was for.
+- **Five wrong-address attempts.** Each different address is charged to the invitation before the
+  comparison is answered, by one conditional write (FR-RI-11, NFR-27); the fifth exhausts it
+  everywhere. A leaked code cannot be used to guess the address in more than five tries.
+- **The cooldown and the cap.** One target mails one address at most once per
+  `HEIMDALL_ADMIN_EMAIL_COOLDOWN_IN_SECONDS` (five minutes by default), and a request names at most
+  50 addresses (FR-RI-12, FR-RI-13). Only the owners of a scope whose mode accepts invitations, or a
+  System Admin, can send at all, and every invitation sent is audited against its sender (FR-RI-15).
+- **Hash-only storage.** Only the SHA-256 digest of the code is stored (FR-RI-09); the code is never
+  in a response, the audit trail or, in Production, a log line, so a copy of the database or the
+  logs yields no working code. Codes carry 80 bits, are single-use and expire (at most 30 days).
+- **A short life for the address.** The invitation is purged 30 days after it ends, used or not
+  (FR-RI-24, Data Retention Schedule), and the email says who sent it and that it can be ignored.
+
+*Residual.* An invitee who never registers is still mailed once per cooldown by each target that
+chooses to, and an owner is not bounded in how many distinct addresses they invite over time: what
+bounds them is the audit trail and the tenant's own obligations under the
+[DPA](Data%20Processing%20Agreement.md), not the API. Someone who holds both the code and the
+invited address — the invitee's mailbox, in practice — can register, as they could follow a
+password-reset link; that is the mailbox's security, not the code's (Threat Model TH-46).
+
 ## 5. Summary
 
 | Risk | Residual |
@@ -252,6 +284,7 @@ what keeps the residual at Low rather than removing it.
 | R-06 · Exercising rights | Low |
 | R-07 · Cross-border email delivery | Low |
 | R-08 · A breach nobody notices | Low |
+| R-09 · Invitations to people who never asked | Low |
 
 **No residual risk is rated High**, and Art. 36 prior consultation is not required.
 

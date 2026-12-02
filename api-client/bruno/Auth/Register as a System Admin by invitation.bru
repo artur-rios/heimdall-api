@@ -1,0 +1,30 @@
+meta {
+  name: Register as a System Admin by invitation
+  type: http
+  seq: 16
+}
+
+post {
+  url: {{host}}/api/auth/admin-registration
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "name": "Invited Admin",
+    "email": "new-admin@example.com",
+    "password": "ChangeMe1!",
+    "invitationCode": "paste-the-invitation-code-here"
+  }
+}
+
+docs {
+  UC-69. Anonymous.
+
+  Heimdall's registration mode must be InviteOnly (System > Set Heimdall's registration mode), or this answers 403. Every failure of the code, a missing one included, answers the same 400; an address other than the invited one is charged one of the code's five attempts. Answers 201 with the new administrator's personId.
+}

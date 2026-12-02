@@ -205,13 +205,27 @@ env files of the three VPS environments are kept on the VPS (`/etc/yggdrasil/<en
 in from the repository's `docker/<environment>.env.example` templates.
 
 **Development and homologation hold no real personal data.** Development and homologation run without real email delivery, so the
-API logs verification tokens, reset tokens and 2FA codes instead of sending them, and EF Core logs
-parameter values outside Production — which is what TH-23 in the
+API logs verification tokens, reset tokens, 2FA codes and registration invitation codes instead of
+sending them, and EF Core logs parameter values outside Production — which is what TH-23 in the
 [Threat Model Document](Threat%20Model%20Document.md) accepts for non-production deployments, on the
 condition that no real person's data is in them. They are tested with made-up people, and production
 data is never copied into them. Because both serve public hosts, the API runs there with EF Core's
 parameter logging and the developer exception page off (NFR-28), unless the env file sets
 `HEIMDALL_ALLOW_SENSITIVE_DIAGNOSTICS=true`; the templates leave it empty.
+
+**Invitation links are set per environment.** A registration invitation email (FR-RI-14) carries its
+code and, when a base link is configured, a link with the code in it. Two optional variables give the
+bases, each the sign-up page of the environment's own front end:
+
+| Variable | Where the link points |
+| --- | --- |
+| `HEIMDALL_REGISTRATION_INVITATION_URL` | A scope invitation's sign-up page, when the scope sets no `RegistrationInvitationUrl` of its own (FR-SR-10). The link appends `?code=<code>&scope=<scopeId>` |
+| `HEIMDALL_ADMIN_INVITATION_URL` | heimdall-ui's System Admin sign-up page, for Heimdall's own invitations. The link appends `?code=<code>` |
+
+Left empty, the email carries the code alone, which still works: the invitee types it into the
+sign-up page. Like the verification and reset links, a public host in either makes the instance
+public for NFR-28. Heimdall's own registration mode starts `InviteOnly` on a new database (FR-RI-06),
+so `HEIMDALL_ADMIN_INVITATION_URL` is worth setting wherever System Admins will be invited.
 
 The supported database setup gives each environment an owner role of its own for the migrations
 (`HEIMDALL_MIGRATIONS_CONNECTIONSTRING`) and an API login that owns nothing and has only the row

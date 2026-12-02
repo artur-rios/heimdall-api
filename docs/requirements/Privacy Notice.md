@@ -7,7 +7,7 @@ description: "What Heimdall does with personal data, told to the people it belon
 
 # Privacy Notice — Heimdall API
 
-**Version 1.2 — 5 October 2026**
+**Version 1.3 — 2 December 2026**
 
 ## 1. What this is
 
@@ -48,6 +48,13 @@ raise anything with the address above, and it will be answered or passed to them
 | **Your Google account identifier, name, address and profile picture** | Only if you sign in with Google, and only what Google gives us |
 | **Failed sign-in attempts and lockout state** | To stop somebody guessing your password |
 | **A record of actions taken on your account** | To be able to say what happened, and when, if it is ever disputed |
+| **If you were invited to register: your email address, who invited you, and when** | To send you the invitation code, and to let you — and only you, at that address — register with it. Kept even if you never register, until the invitation is purged (§6). The code itself is not kept, only a fingerprint that recognises it |
+
+**An invitation can reach you before you have an account.** An organisation using Heimdall, or one
+of Heimdall's own administrators, may type your address to invite you to register. You did not ask
+for that email, so it says who sent it and that you can ignore it; if you do, nothing else happens,
+and the address is deleted on the schedule in §6. If you do not want to be invited again, tell
+whoever invited you, or write to the address in §2.
 
 Your IP address is recorded, with the time, in the service's logs for every request you make, so
 that attempts to break into accounts can be detected and investigated. It is also used briefly, in
@@ -60,8 +67,10 @@ you is made automatically.
 
 Almost everything here is held because it is **necessary to run an account you asked for** — LGPD
 Art. 7 V, GDPR Art. 6(1)(b). The security data is held on **legitimate interests** (LGPD Art. 7 IX,
-GDPR Art. 6(1)(f)): defending accounts against people trying to break into them. The erasure records
-are held because the **law requires** it (LGPD Art. 7 II, GDPR Art. 6(1)(c)).
+GDPR Art. 6(1)(f)): defending accounts against people trying to break into them. An invitation to
+register is held on the **legitimate interest** of whoever invited you, in offering you an account
+they expect you to want; for an organisation's invitation, that organisation decides it. The erasure
+records are held because the **law requires** it (LGPD Art. 7 II, GDPR Art. 6(1)(c)).
 
 We do not ask you to consent to any of it, deliberately. Consent can be withdrawn at any moment, and
 an identity service that stopped checking passwords when you withdrew it would not be protecting
@@ -72,8 +81,8 @@ happening.
 
 | | |
 | --- | --- |
-| **Mailgun** (United States) | Receives your email address to deliver verification, password reset and two-factor messages |
-| **The organisation whose system you use** | Sees the accounts in its own scope |
+| **Mailgun** (United States) | Receives your email address to deliver verification, password reset, invitation and two-factor messages |
+| **The organisation whose system you use** | Sees the accounts in its own scope, and the invitations it sent: the address, who sent it, and whether it was used |
 | **The hosting provider** (Brazil) | Stores the database |
 
 Data is held in **Brazil**, and your email address is sent to the **United States** to deliver the
@@ -98,6 +107,7 @@ short version:
 | **If you ask to be erased** | Anonymised within **30 days** |
 | **If an administrator deletes your account** | Anonymised after **90 days**, so a mistake can be undone |
 | **Password reset and verification links** | A week after they expire |
+| **An invitation to register** | 30 days after it ends: when it is used, withdrawn, or expires |
 | **Records of actions on your account** | 18 months, then stripped of anything identifying you |
 | **Logs of your requests, including your IP address** | 12 months, then deleted |
 
@@ -133,6 +143,7 @@ recorded against your account.
 
 | Version | Date | Change |
 | --- | --- | --- |
+| 1.3 | 2 December 2026 | Invitations to register: the invited address, who sent it and when, kept until 30 days after the invitation ends |
 | 1.2 | 5 October 2026 | Your IP address is now recorded in the request logs, kept for 12 months |
 | 1.1 | 10 September 2026 | Confirmed the GDPR applies; corrected Google's role from recipient to source |
 | 1.0 | 9 September 2026 | First published |

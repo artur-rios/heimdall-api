@@ -7,8 +7,64 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Scope registration modes (UC-62): `PUT /api/scopes/{id}/registration-mode` sets how anonymous callers may register
+  in a scope — `Closed`, `InviteOnly`, `OpenWithInvites` or `OpenWithoutInvites`, by name (a number naming a mode is
+  accepted too) — for System Admins and the scope's owners. Every scope response carries `registrationMode` beside
+  `selfRegistrationEnabled`. The migration maps each scope's former flag: open to `OpenWithoutInvites`, closed to
+  `Closed`, and closed with Google sign-in on to `InviteOnly`, so no scope loses Google sign-in ([#315]).
+- Heimdall's own registration mode (UC-63): `GET` and `PUT /api/system/registration-mode`, System Admins only,
+  `Closed` or `InviteOnly` and never an open mode (the validator and a check constraint both refuse one). It lives in
+  a new one-row `system_settings` table and starts `InviteOnly` ([#315]).
+- Registration invitations (UC-64 to UC-67). System Admins and a scope's owners invite up to 50 addresses at once to
+  a scope whose mode accepts invitations (`POST /api/scopes/{id}/registration-invitations`), and System Admins invite
+  System Admins to Heimdall (`POST /api/system/registration-invitations`). Each address is emailed its own
+  single-use code, 16 Crockford base32 characters shown as `XXXX-XXXX-XXXX-XXXX`, bound to that address, valid for
+  1 hour to 30 days (7 by default) and stored only as a SHA-256 digest: never in a response, the audit trail or a
+  Production log. The answer is a result per address: `Sent`, `AlreadyRegistered`, `CoolingDown` (one invitation
+  per address per `HEIMDALL_ADMIN_EMAIL_COOLDOWN_IN_SECONDS`) or `Invalid`. A new invitation revokes the address's
+  open one; five wrong-address attempts exhaust a code. The same actors list a target's invitations by status
+  (`GET`) and revoke one (`DELETE .../registration-invitations/{invitationId}`), and anyone may check a code with
+  `POST /api/auth/invitations/check`, rate-limited, which answers `valid` and the expiry and never the address. The
+  email links to the new optional `HEIMDALL_REGISTRATION_INVITATION_URL` (scopes) and `HEIMDALL_ADMIN_INVITATION_URL`
+  (Heimdall), or to a scope's own `registrationInvitationUrl`, set with `PUT /api/scopes/{id}/email-links`; without
+  a link it carries the code alone ([#315]).
+- Register by invitation (UC-68): `POST /api/auth/register` takes an optional `invitationCode`. With one, in a scope
+  whose mode accepts invitations, the User is created at once with its address verified and the code spent, in one
+  transaction, answering `201 Created` with `personId`. Every failure of the code answers the same `400` ([#315]).
+- System Admin sign-up by invitation (UC-69): `POST /api/auth/admin-registration` `{ name, email, password,
+  invitationCode }`, anonymous and rate-limited, creates a verified System Admin with a Heimdall code while
+  Heimdall's mode is `InviteOnly`, and answers `403` while it is `Closed` ([#315]).
+- Google sign-up by registration mode (FR-RI-23): `POST /api/auth/google` takes an optional `invitationCode`. A first
+  sign-in to an `InviteOnly` scope needs the code mailed to the Google account's address (`403` without one), an
+  `OpenWithInvites` scope takes one, and an `OpenWithoutInvites` scope refuses one (`400`). A code that creates the
+  Google User is spent with it; an existing Google User signs in as before ([#315]).
+- Registration-mode lookup: `GET /api/auth/registration-mode?scopeId=`, anonymous and rate-limited, answers a
+  scope's mode so a sign-up page knows whether to ask for a code; a missing or deleted scope reads `Closed`, and no
+  `scopeId` reads Heimdall's mode ([#315]).
+- `GET /api/about`, public: the release version the instance runs, `{ "version": "6.0.0" }` ([#315]).
+- Ended registration invitations — used, revoked, expired or exhausted — are purged 30 days after they end by the
+  scheduled single-use-token purge, and an erased person is cleared as the sender of the invitations they sent
+  ([#315]).
+
 ### Changed
 
+- **Behavior change:** `selfRegistrationEnabled`, in every scope response, now means "open to self-registration":
+  `true` for `OpenWithInvites` and `OpenWithoutInvites`, `false` for `Closed` and `InviteOnly`. A codeless
+  `POST /api/auth/register` to an `InviteOnly` scope answers `403` "This scope accepts registrations by invitation
+  only." ([#315]).
+- `PUT /api/scopes/{id}/self-registration` is kept for older clients and now sets the registration mode: `true` sets
+  `OpenWithoutInvites` and `false` sets `Closed`, under UC-62's rules ([#315]).
+- **Behavior change:** Google sign-in cannot be on in a `Closed` scope, held by a check constraint. Turning it on in
+  a `Closed` scope answers `409 Conflict` "Open the scope's registration before enabling Google sign-in.", and
+  closing a scope whose Google sign-in is on answers `409` "Turn off Google sign-in before closing registration.";
+  neither switches the other setting ([#315]).
+- The Privacy Notice is at version 1.3: it describes invitations to register — the invited address, who sent it,
+  and its 30-day retention — and identities created from now on record 1.3 ([#315]).
+- The release version is now kept in the source, as `<Version>` in `Directory.Build.shared.props`, which
+  `GET /api/about` reports. A release bumps it with the CHANGELOG heading (CONTRIBUTING.md), and `ApiVersionTests`
+  fails when the two differ ([#315]).
 - The command handlers now forward the `CancellationToken` they receive to validation, EF Core and the services
   they call (145 calls in 49 handlers), and rule CA2016 now holds the Command project to that as it does the rest of
   the solution. Neither the controllers nor the retention services dispatch a command with a token, so commands
@@ -121,6 +177,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
     are listed, that handler statuses are an upper bound, and which answers no operation can list: the router's
     `404` and `405`, Traefik's own refusals, its `404` while no instance is routed and its HTTPS redirect,
     Cloudflare's error pages, closed or reset connections, and the developer exception page.
+
+### Security
+
+- `HEIMDALL_REGISTRATION_INVITATION_URL` and `HEIMDALL_ADMIN_INVITATION_URL` now count as public hosts for NFR-28,
+  as the verification and reset links do: an instance whose invitation links name a public host runs with EF Core's
+  sensitive logging and the developer exception page off unless `HEIMDALL_ALLOW_SENSITIVE_DIAGNOSTICS` is `true`
+  ([#315]).
 
 ## [6.0.0] - 2026-11-10
 
@@ -1203,3 +1266,5 @@ First release.
 [1.1.1]: https://github.com/artur-rios/heimdall-api/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/artur-rios/heimdall-api/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/artur-rios/heimdall-api/releases/tag/v1.0.0
+
+[#315]: https://git.techcraftsmen.net/artur-rios/heimdall-api/issues/315

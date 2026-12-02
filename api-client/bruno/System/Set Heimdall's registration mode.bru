@@ -1,0 +1,27 @@
+meta {
+  name: Set Heimdall's registration mode
+  type: http
+  seq: 2
+}
+
+put {
+  url: {{host}}/api/system/registration-mode
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "mode": "InviteOnly"
+  }
+}
+
+docs {
+  UC-63. System Admin.
+
+  Closed or InviteOnly, by name. An open mode would let anyone become a System Admin, so it is refused with 400.
+}

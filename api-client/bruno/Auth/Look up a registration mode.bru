@@ -1,0 +1,17 @@
+meta {
+  name: Look up a registration mode
+  type: http
+  seq: 18
+}
+
+get {
+  url: {{host}}/api/auth/registration-mode?scopeId={{scopeId}}
+  body: none
+  auth: none
+}
+
+docs {
+  FR-RI-19. Anonymous.
+
+  The scope's registration mode, so a sign-up page knows whether to ask for a code. A missing or logically deleted scope reads Closed. Without scopeId, Heimdall's own mode.
+}

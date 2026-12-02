@@ -72,6 +72,14 @@ Two consequences that are easy to miss:
 | --- | --- |
 | Persons — `User`, `ScopeAdmin`, `SystemAdmin` | `PERSON` |
 | Google-authenticated users | `GOOGLE_USER` |
+| Invited addresses — people a scope's owners or a System Admin invited to register, who may hold no account yet (FR-RI-12) | `REGISTRATION_INVITATION` |
+
+An invited address is the one category here that need not have asked for anything: the invitee's
+address is typed by someone else. A scope invitation is the tenant's processing, on the same footing
+as the identities in its scope (§3), and Heimdall processes it for them; a Heimdall invitation, which
+registers a `SystemAdmin`, is Heimdall's own. Once the code is used the invitee is a person or a
+Google User like any other, and the invitation row only records which account it opened, until it
+is purged.
 
 `APPLICATION` rows are out of scope: an application is a non-human identity representing another
 system. Its `OwnerId` names a person, but the row describes the system.
@@ -89,6 +97,7 @@ system. Its `OwnerId` names a person, but the row describes the system.
 | Deletion and erasure state | `DeletedAt`, `DeletionKind`, `AnonymisedAt`, `ErasureRequestedAt`, `ErasureDueAt`, `ErasureBlockedReason` | Honour erasure within the statutory deadline and show that it was honoured | Art. 7 II (obrigação legal) | Art. 6(1)(c) legal obligation |
 | Network | Client IP address: the rate limiter's partition key (in memory), and every request's entry in the application logs (12 months) | Bound anonymous request rates; detect and investigate attacks on accounts | Art. 7 IX, Art. 46 | Art. 6(1)(f), Art. 32 |
 | Delivery | Recipient address passed to Mailgun | Send verification, reset and second-factor emails, and the notice of an email change to the previous address (FR-PE-15) | Art. 7 V | Art. 6(1)(b) |
+| Invitation addresses | `RegistrationInvitation.Email`, the sender (`InvitedByPersonId`), the code's digest, and the times it was sent, used, revoked or expires | Send the invitation and its code, and let only that address register with it (FR-RI-08 to FR-RI-14); show the target's owners what they sent (FR-RI-16). Purged 30 days after the invitation ends (Data Retention Schedule) | Art. 7 IX (legítimo interesse) of the inviting controller — the tenant for a scope invitation, Heimdall for its own; Art. 7 V once the invitee registers | Art. 6(1)(f); Art. 6(1)(b) once the invitee registers |
 
 **Consent is not a basis anywhere in this table**, and that is deliberate. Every processing operation
 here is necessary to run an identity service the account holder is a party to, or is required of the
@@ -262,9 +271,11 @@ while the inviter is neither logically deleted nor restricted.
 
 The target's owners and System Admins can read an invitation's id, address, status, creation and expiry
 times, when it was used or revoked, and the id and name of whoever sent it through the API (UC-65); the
-sender's name is absent once they are removed or anonymised. The code and its digest are never returned,
-logged or audited (FR-RI-09, FR-RI-15). A code check (UC-67) tells the caller only whether the code is
-open for the target and when it expires, never the address.
+sender's id and name are withheld while they are processing-restricted (NFR-24), and absent once they
+are removed or anonymised. The code and its digest are never returned or audited (FR-RI-09, FR-RI-15);
+the code is logged only by the logging sender of a deployment without email delivery, which Production
+refuses to start as (Threat Model TH-23). A code check (UC-67) tells the caller only whether the code
+is open for the target and when it expires, never the address.
 
 ### Two decisions this review settled
 
@@ -293,8 +304,8 @@ weighed against the same test.
 
 | Recipient | What reaches them | Why |
 | --- | --- | --- |
-| **Mailgun** (Sinch) | Recipient email address, message body | Delivering verification, password reset and second-factor emails |
-| **Tenant scope organisations** | The identities within their own scope, and the self-registrations awaiting confirmation in it (UC-49: name, address, timestamps, guesses left) | They are the controller for those; see §3 |
+| **Mailgun** (Sinch) | Recipient email address, message body | Delivering verification, password reset, registration invitation and second-factor emails |
+| **Tenant scope organisations** | The identities within their own scope, the self-registrations awaiting confirmation in it (UC-49: name, address, timestamps, guesses left), and the registration invitations sent to it (UC-65: address, status, timestamps, sender) | They are the controller for those; see §3 |
 | **Hosting provider** | Everything, at rest | Running the database and the API |
 
 The current sub-processor list is maintained in the

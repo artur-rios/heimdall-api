@@ -1482,7 +1482,7 @@ sequenceDiagram
 3. The system verifies the ID token's signature, issuer, audience, and expiration. When the request carries a `nonce`, the token's `nonce` claim must equal it (FR-GO-20, AF-25g).
 4. The system verifies the target scope exists, is not logically deleted, and has `GoogleSignInEnabled = true`.
 5. The system looks up a Google User by `GoogleId` (the token's `sub` claim) within the scope.
-6. If none exists: the system requires the token's `email_verified` claim to be `true` (AF-25f), then applies the scope's registration mode (FR-RI-23): an `InviteOnly` scope requires an invitation code (AF-25h), an `OpenWithInvites` scope takes one optionally, and an `OpenWithoutInvites` scope refuses one (AF-25i). A code given must be open, for this scope and for the token's `email`, compared case-insensitively; one for another address is charged a wrong-address attempt before it is answered (FR-RI-11, AF-25i). The system then verifies the token's `email` is unique within the scope (jointly with `User` persons' emails), and creates a new Google User populated from the token's claims (`Name`, `Email`, `EmailVerified`, `ProfilePictureUrl`), spending the code, if one was given, in the same transaction (FR-RI-10); if the code was spent by someone else meanwhile, nothing is created (AF-25i).
+6. If none exists: the system requires the token's `email_verified` claim to be `true` (AF-25f), then applies the scope's registration mode (FR-RI-23): an `InviteOnly` scope requires an invitation code (AF-25h), an `OpenWithInvites` scope takes one optionally, and an `OpenWithoutInvites` scope refuses one (AF-25i). A code given must be open, for this scope and for the token's `email`, compared case-insensitively; one for another address is charged a wrong-address attempt before it is answered (FR-RI-11, AF-25i). The system then verifies the token's `email` is unique within the scope (jointly with `User` persons' emails), and creates a new Google User populated from the token's claims (`Name`, `Email`, `EmailVerified`, `ProfilePictureUrl`), spending the code, if one was given, in the same transaction (FR-RI-10); if the code was spent by someone else meanwhile, nothing is created (AF-25i). The sign-up is audited with the created Google User as target (NFR-09).
 7. If one exists: an invitation code, if given, is ignored — neither checked nor spent. The system confirms it is not under a restriction on processing (AF-25e) and not logically deleted, and refreshes the stored `EmailVerified` from the token's claims when the two differ (FR-GO-19). A token carrying no `email_verified` claim asserts nothing about the address, so the stored value is left as it stands. The refresh writes the flag and `UpdatedAt` alone, and only while the account is still neither deleted, restricted nor anonymised (#205); one that became so since this step's checks is answered as AF-25d.
 8. The system issues an authentication token containing the Google User's ID, display name, `role = User`, and the scope ID. When Google supplied no name, the verified email is used as the display name.
 
@@ -2978,7 +2978,7 @@ sequenceDiagram
 | **Actors** | System Admin, Scope Admin (existing owner) |
 | **Description** | Choose how anonymous callers may register in a scope — `Closed`, `InviteOnly`, `OpenWithInvites` or `OpenWithoutInvites` (FR-RI-01) — via `PUT /api/scopes/{id}/registration-mode` `{ mode }`. It replaces the boolean `PUT /api/scopes/{id}/self-registration`, which stays for older clients and maps `true` to `OpenWithoutInvites` and `false` to `Closed` under this use case's rules (FR-SR-02) |
 | **Preconditions** | Actor is authenticated as a System Admin or an existing owner of the scope; the scope exists and is not logically deleted; to close it, its Google sign-in is off (FR-RI-03) |
-| **Postconditions** | The scope's `RegistrationMode` and `UpdatedAt` are updated, nothing else; the change is audited with the old and the new mode. Open invitations are not revoked: they work while the mode accepts invitations (FR-RI-05) |
+| **Postconditions** | The scope's `RegistrationMode` and `UpdatedAt` are updated, nothing else; the change is audited by its action, with the scope as target (NFR-09). Open invitations are not revoked: they work while the mode accepts invitations (FR-RI-05) |
 
 **Main Flow:**
 
@@ -2993,16 +2993,16 @@ sequenceDiagram
     API->>DB: Find the live scope, confirm the actor may manage it
     API->>DB: Set RegistrationMode — only while the scope is live and, for Closed, Google sign-in is off
     DB-->>API: Updated
-    API->>DB: Write the audit entry (old and new mode)
+    API->>DB: Write the audit entry (target: the scope)
     API-->>A: 200 OK { scope }
 ```
 
-1. The actor sends the mode, by name, for a scope.
+1. The actor sends the mode, by name, for a scope (a number that names a mode is accepted too, FR-RI-01).
 2. The system validates it: one of the four modes (FR-RI-01).
 3. The system confirms the scope exists and is not logically deleted.
 4. The system checks authorization: a System Admin, or an existing owner of the scope.
 5. The system writes the mode and `UpdatedAt` alone, by one conditional write that requires the scope still not to be logically deleted and, when the mode is `Closed`, Google sign-in to be off (FR-RI-03, FR-RI-04). Invitations already sent are left as they are (FR-RI-05).
-6. The system records the change in the audit trail with the old and the new mode, and answers `200 OK` — "Registration mode updated successfully." with the scope, whose `registrationMode` is the new mode and whose `selfRegistrationEnabled` is `true` for the two open modes (FR-RI-02).
+6. The system records the change in the audit trail, with the scope as target, and answers `200 OK` — "Registration mode updated successfully." with the scope, whose `registrationMode` is the new mode and whose `selfRegistrationEnabled` is `true` for the two open modes (FR-RI-02).
 
 **Alternative Flows:**
 
@@ -3029,7 +3029,7 @@ sequenceDiagram
 | **Actors** | System Admin |
 | **Description** | Read whether System Admins may be registered by invitation, via `GET /api/system/registration-mode`, and set it, via `PUT /api/system/registration-mode` `{ mode }`: `Closed` or `InviteOnly` (FR-RI-06) |
 | **Preconditions** | Actor is authenticated as a System Admin |
-| **Postconditions** | For a `PUT`, the single `SYSTEM_SETTINGS` row holds the new mode and `UpdatedAt`; the change is audited with the old and the new mode. Open Heimdall invitations are not revoked (FR-RI-05) |
+| **Postconditions** | For a `PUT`, the single `SYSTEM_SETTINGS` row holds the new mode and `UpdatedAt`; the change is audited by its action (NFR-09). Open Heimdall invitations are not revoked (FR-RI-05) |
 
 **Main Flow:**
 
@@ -3045,14 +3045,14 @@ sequenceDiagram
     SA->>API: PUT /api/system/registration-mode { mode }
     API->>API: Validate: Closed or InviteOnly
     API->>DB: Set RegistrationMode, UpdatedAt
-    API->>DB: Write the audit entry (old and new mode)
+    API->>DB: Write the audit entry
     API-->>SA: 200 OK { mode, updatedAt }
 ```
 
 1. The System Admin reads Heimdall's registration mode; the system answers `200 OK` with the mode and when it was last set. A fresh installation answers `InviteOnly`, which the migration sets.
 2. The System Admin sends a new mode, by name.
 3. The system validates it: `Closed` or `InviteOnly`, and nothing else (FR-RI-06).
-4. The system writes the mode and `UpdatedAt`, records the change in the audit trail with the old and the new mode, and answers `200 OK` — "Heimdall's registration mode updated successfully." with the mode and `UpdatedAt`.
+4. The system writes the mode and `UpdatedAt`, records the change in the audit trail, and answers `200 OK` — "Heimdall's registration mode updated successfully." with the mode and `UpdatedAt`.
 
 **Alternative Flows:**
 
@@ -3162,7 +3162,7 @@ sequenceDiagram
 
 1. The actor requests a target's invitations, paging the result and optionally naming one status: `Pending`, `Used`, `Exhausted`, `Expired` or `Revoked`.
 2. For a scope, the system confirms it exists, is not logically deleted, and that the actor may manage it.
-3. The system answers with the target's invitations of that status, or of every status, newest first (FR-RI-16). Each has its identifier, address, status, when it was created and expires, when it was used or revoked, and the identifier and name of whoever sent it, absent once that person is removed or anonymised.
+3. The system answers with the target's invitations of that status, or of every status, newest first (FR-RI-16). Each has its identifier, address, status, when it was created and expires, when it was used or revoked, and the identifier and name of whoever sent it, withheld while that person's processing is restricted (NFR-24) and absent once they are removed or anonymised.
 4. Each status is the first that applies of: `Used` (the code was spent); `Exhausted` (5 wrong-address attempts); `Expired` (`ExpiresAt` no later than `RevokedAt`, or than now when it is not revoked); `Revoked`; `Pending`. So an invitation that ran out before a newer one replaced it lists as `Expired`, not `Revoked`.
 
 **Alternative Flows:**
@@ -3220,8 +3220,8 @@ sequenceDiagram
 | AF-66b | The actor may not manage the target | As AF-64e |
 | AF-66c | No invitation with that identifier belongs to the target — unknown, or another scope's or Heimdall's | `404 Not Found` — "Invitation not found." Exactly as a missing one. Nothing changes |
 | AF-66d | The invitation's code was already spent, including a moment earlier | `409 Conflict` — "This invitation was already used." |
-| AF-66e | The invitation was already revoked | `409 Conflict` — "This invitation was already revoked." |
-| AF-66f | The invitation has expired or was exhausted (FR-RI-11) | `409 Conflict` — "This invitation has already expired." |
+| AF-66e | The invitation was already revoked, before it expired | `409 Conflict` — "This invitation was already revoked." |
+| AF-66f | The invitation has expired or was exhausted (FR-RI-11), including one revoked after it expired: the reason follows UC-65's status order (FR-RI-17) | `409 Conflict` — "This invitation has already expired." |
 
 ---
 
@@ -3310,7 +3310,7 @@ sequenceDiagram
 4. The system normalises the code and finds an open invitation by its digest, for this scope (FR-RI-09, FR-RI-10).
 5. The system compares the invitation's address with the one given, case-insensitively. When they differ, it first charges the invitation a wrong-address attempt, then refuses (FR-RI-11, AF-68b).
 6. The system hashes the password, then, in one transaction, creates the `User` — `EmailVerified = true`, since the invitation email proved the address, with its `SCOPE_USER` row and its legal basis recorded (NFR-23) — unless the address is now held in the scope by a live person or a Google User (AF-68c), and spends the code by a conditional write that takes only while it is open, recording the new person's public identifier on the invitation (FR-RI-10, FR-RI-21). If either fails, nothing is kept.
-7. The system answers `201 Created` — "Your account is ready. You can sign in now." with the new person's public identifier. The person can sign in (UC-11) at once.
+7. The system answers `201 Created` — "Your account is ready. You can sign in now." with the new person's public identifier, and audits the registration with the new person as target: the request is anonymous, so the entry has no actor (NFR-09). The person can sign in (UC-11) at once.
 
 **Alternative Flows:**
 
@@ -3369,7 +3369,7 @@ sequenceDiagram
 4. The system finds an open Heimdall invitation by the code's digest (FR-RI-09, FR-RI-10); a scope's code does not qualify.
 5. The system compares the invitation's address with the one given, case-insensitively, charging a wrong-address attempt first when they differ (FR-RI-11).
 6. The system hashes the password, then, in one transaction, creates the person with `RoleId = SystemAdmin`, `EmailVerified = true`, no scope membership and its legal basis recorded (NFR-23) — unless the address is now held by any `ScopeAdmin` or `SystemAdmin` (FR-PE-09, AF-69c) — and spends the code by a conditional write that takes only while it is open (FR-RI-10, FR-RI-22). If either fails, nothing is kept.
-7. The system answers `201 Created` — "Your account is ready. You can sign in now." with the new person's public identifier.
+7. The system answers `201 Created` — "Your account is ready. You can sign in now." with the new person's public identifier, and audits the registration with the new administrator as target, without an actor (NFR-09).
 
 **Alternative Flows:**
 

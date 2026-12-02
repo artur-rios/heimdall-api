@@ -1,0 +1,17 @@
+meta {
+  name: List registration invitations
+  type: http
+  seq: 12
+}
+
+get {
+  url: {{host}}/api/scopes/{{scopeId}}/registration-invitations?pageNumber=1&pageSize=20
+  body: none
+  auth: inherit
+}
+
+docs {
+  UC-65. System Admin, or the Scope Admin who owns the scope.
+
+  Newest first: each invitation's id, address, status, when it was created, expires, was used or revoked, and who sent it. Add &status=Pending (or Used, Exhausted, Expired, Revoked) to list one status. Never the code or its digest.
+}
