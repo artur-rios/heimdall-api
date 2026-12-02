@@ -209,8 +209,9 @@ public class Person : Entity<long>
     ///     matching the application's check exactly, so nothing about the rule changes; only who
     ///     enforces it does.
     ///
-    ///     Kept in step with <see cref="ScopeMembership" /> at the three places that write it:
-    ///     UC-06 path a sets both, UC-23 and UC-08's role change clear both.
+    ///     Kept in step with <see cref="ScopeMembership" /> at every place that writes it: UC-06 path a,
+    ///     UC-47's confirmation and UC-68's registration by invitation set both, UC-23 and UC-08's role
+    ///     change clear both.
     /// </remarks>
     public long? ScopeId { get; set; }
 

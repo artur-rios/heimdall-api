@@ -94,6 +94,11 @@ public class AuditingCommandHandler<TCommand, TOutput>(
             return null;
         }
 
+        if (output is IAuditTarget target)
+        {
+            return target.AuditTargetId();
+        }
+
         var property = typeof(TOutput).GetProperty("Id") ?? typeof(TOutput).GetProperty("PublicId");
 
         return property is not null && property.PropertyType == typeof(Guid)

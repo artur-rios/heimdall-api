@@ -88,7 +88,7 @@ public class RegisterCommandHandler(
             return output.WithError(AuthMessages.InvitationCodeInvalid);
         }
 
-        return await RedeemAsync(command, scope, output);
+        return await RedeemAsync(command, scope, output, cancellationToken);
     }
 
     /// <summary>UC-47 steps 4 onward, deferred.</summary>
@@ -108,7 +108,8 @@ public class RegisterCommandHandler(
 
     /// <summary>UC-68 steps 4 to 7.</summary>
     private async Task<DataOutput<RegisterCommandOutput?>> RedeemAsync(
-        RegisterCommand command, Scope scope, DataOutput<RegisterCommandOutput?> output)
+        RegisterCommand command, Scope scope, DataOutput<RegisterCommandOutput?> output,
+        CancellationToken cancellationToken)
     {
         var now = DateTime.UtcNow;
         var address = command.Email.Trim();
@@ -144,12 +145,12 @@ public class RegisterCommandHandler(
         var failure = await redemption.RedeemAsync(invitation, address, async _ =>
         {
             // AF-68c, checked inside the transaction; the per-scope unique index is the guard under concurrency.
-            if (await AddressTakenAsync(address.ToLowerInvariant(), scope.Id))
+            if (await AddressTakenAsync(address.ToLowerInvariant(), scope.Id, cancellationToken))
             {
                 return (false, null, null);
             }
 
-            var creation = await personWriter.CreateAsync(person);
+            var creation = await personWriter.CreateAsync(person, cancellationToken);
 
             if (creation.Success)
             {
@@ -180,12 +181,12 @@ public class RegisterCommandHandler(
     ///     Held in the scope, as FR-SR-04 and FR-RI-13 compare it: by a live person whose membership is the scope, or
     ///     by a Google User of the scope, deleted or not (FR-GO-07).
     /// </summary>
-    private async Task<bool> AddressTakenAsync(string email, long scopeId) =>
+    private async Task<bool> AddressTakenAsync(string email, long scopeId, CancellationToken cancellationToken) =>
         await personReader.Query().AnyAsync(person =>
             !person.IsDeleted && person.Email.ToLower() == email &&
-            person.ScopeMembership != null && person.ScopeMembership.ScopeId == scopeId) ||
+            person.ScopeMembership != null && person.ScopeMembership.ScopeId == scopeId, cancellationToken) ||
         await googleUserReader.Query().AnyAsync(googleUser =>
-            googleUser.ScopeId == scopeId && googleUser.Email.ToLower() == email);
+            googleUser.ScopeId == scopeId && googleUser.Email.ToLower() == email, cancellationToken);
 
     private static string Message(RedemptionFailures failure) =>
         failure == RedemptionFailures.AddressTaken

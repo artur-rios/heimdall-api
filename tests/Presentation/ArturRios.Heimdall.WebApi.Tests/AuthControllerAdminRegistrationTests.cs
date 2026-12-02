@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ArturRios.Configuration.Enums;
+using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
@@ -123,6 +124,13 @@ public class AuthControllerAdminRegistrationTests(PostgresFixture db) : WebApiTe
         var invitation = await InvitationAsync(seeded);
         Assert.NotNull(invitation.UsedAt);
         Assert.Equal(personId, invitation.RegisteredPersonPublicId);
+
+        // And the audit entry names the created administrator, the only thing tying an anonymous entry to it (NFR-09)
+        await using var context = db.CreateContext();
+        var entry = await context.AuditLogs.AsNoTracking()
+            .SingleAsync(x => x.Action == nameof(RegisterAdminCommand) && x.TargetId == personId);
+        Assert.True(entry.Succeeded);
+        Assert.Null(entry.ActorPersonId);
     }
 
     [FunctionalFact]
