@@ -42,6 +42,10 @@ public static class CommandServiceCollectionExtensions
         services.AddAuditedCommandHandler<SetScopeRegistrationModeCommand, SetScopeRegistrationModeCommandOutput, SetScopeRegistrationModeCommandHandler>();
         services.AddScoped<IValidator<SetHeimdallRegistrationModeCommand>, SetHeimdallRegistrationModeCommandValidator>();
         services.AddAuditedCommandHandler<SetHeimdallRegistrationModeCommand, SetHeimdallRegistrationModeCommandOutput, SetHeimdallRegistrationModeCommandHandler>();
+        // UC-64 (FR-RI-12 to FR-RI-15): a scope's or Heimdall's registration invitations. Each invitation sent is
+        // audited as its own entry, through the output's IAuditedSideEffects.
+        services.AddScoped<IValidator<SendRegistrationInvitationsCommand>, SendRegistrationInvitationsCommandValidator>();
+        services.AddAuditedCommandHandler<SendRegistrationInvitationsCommand, SendRegistrationInvitationsCommandOutput, SendRegistrationInvitationsCommandHandler>();
         services.AddScoped<IValidator<SetScopeEmailLinksCommand>, SetScopeEmailLinksCommandValidator>();
         services.AddAuditedCommandHandler<SetScopeEmailLinksCommand, SetScopeEmailLinksCommandOutput, SetScopeEmailLinksCommandHandler>();
         // UC-50 (FR-SR-12): no validator — both identifiers are route values already constrained to

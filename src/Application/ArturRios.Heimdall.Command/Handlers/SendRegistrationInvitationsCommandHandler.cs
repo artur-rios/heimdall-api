@@ -1,0 +1,183 @@
+using ArturRios.Data.Relational.Core.Interfaces;
+using ArturRios.Heimdall.Command.Input;
+using ArturRios.Heimdall.Command.Input.Validation;
+using ArturRios.Heimdall.Command.Output;
+using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Domain.Persistence;
+using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Security;
+using ArturRios.Heimdall.Shared.Services;
+using ArturRios.Mediator.Command.Interfaces;
+using ArturRios.Output;
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+
+namespace ArturRios.Heimdall.Command.Handlers;
+
+/// <summary>
+///     Handles <see cref="SendRegistrationInvitationsCommand" /> (UC-64, FR-RI-12 to FR-RI-15): validates the
+///     request's bounds (AF-64a to AF-64c); for a scope, finds it live (AF-64d) and checks a Scope Admin actor owns
+///     it (AF-64e) — Heimdall's System Admin requirement is the controller's; confirms the target's mode accepts
+///     invitations (AF-64f); then decides each distinct address in the order given: <c>Invalid</c>,
+///     <c>AlreadyRegistered</c>, <c>CoolingDown</c>, or <c>Sent</c>, which stores a new invitation with the
+///     address's earlier code revoked and emails the code.
+/// </summary>
+/// <remarks>
+///     Each invitation is stored by <see cref="IRegistrationInvitations.OpenAsync" /> in a transaction of its own,
+///     so one address's failure never undoes another's code that was already mailed. The entries of the audit
+///     trail (FR-RI-15) are the output's, through <see cref="Auditing.IAuditedSideEffects" />.
+/// </remarks>
+public class SendRegistrationInvitationsCommandHandler(
+    IValidator<SendRegistrationInvitationsCommand> validator,
+    IAsyncReadOnlyRepository<Scope, long> scopeReader,
+    IAsyncReadOnlyRepository<SystemSettings, long> settingsReader,
+    IAsyncReadOnlyRepository<Person, long> personReader,
+    IAsyncReadOnlyRepository<GoogleUser, long> googleUserReader,
+    IAsyncReadOnlyRepository<RegistrationInvitation, long> invitationReader,
+    IScopeOwnershipChecker scopeOwnership,
+    IRegistrationInvitations invitations,
+    IRegistrationInvitationSender sender,
+    AdminEmailOptions adminEmail)
+    : ICommandHandlerAsync<SendRegistrationInvitationsCommand, SendRegistrationInvitationsCommandOutput>
+{
+    private const string HeimdallName = "Heimdall";
+    private const string UnnamedInviter = "An administrator";
+
+    public async Task<DataOutput<SendRegistrationInvitationsCommandOutput?>> HandleAsync(
+        SendRegistrationInvitationsCommand command, CancellationToken cancellationToken = default)
+    {
+        var output = DataOutput<SendRegistrationInvitationsCommandOutput?>.New;
+
+        // AF-64a to AF-64c: nothing is sent when the request itself is out of bounds.
+        var validation = await validator.ValidateAsync(command, cancellationToken);
+
+        if (!validation.IsValid)
+        {
+            return output.WithErrors(validation.Errors.Select(failure => failure.ErrorMessage));
+        }
+
+        Scope? scope = null;
+        RegistrationModes mode;
+
+        if (command.ScopeId is { } scopeId)
+        {
+            // AF-64d, then AF-64e, in FR-RI-04's order: a stranger learns nothing about a scope that is gone.
+            scope = await scopeReader.Query()
+                .FirstOrDefaultAsync(x => x.PublicId == scopeId && !x.IsDeleted, cancellationToken);
+
+            if (scope is null)
+            {
+                return output.WithError(ScopeMessages.ScopeNotFound);
+            }
+
+            if (!await scopeOwnership.ActorMayManageScopeAsync(
+                    command.ActingRole, command.ActingPersonId, scope.Id, cancellationToken))
+            {
+                return output.WithError(ScopeMessages.NotScopeOwner);
+            }
+
+            mode = scope.RegistrationMode;
+        }
+        else
+        {
+            // The migration writes the row and a check constraint keeps it the only one, so its absence is a
+            // damaged installation rather than a request to answer.
+            var settings = await settingsReader.Query()
+                               .FirstOrDefaultAsync(x => x.Id == SystemSettings.SingletonId, cancellationToken)
+                           ?? throw new InvalidOperationException("The system settings row is missing.");
+
+            mode = settings.RegistrationMode;
+        }
+
+        // AF-64f (FR-RI-02).
+        if (!mode.AcceptsInvitations())
+        {
+            return output.WithError(RegistrationInvitationMessages.InvitationsNotAccepted);
+        }
+
+        var inviter = await personReader.Query()
+            .FirstOrDefaultAsync(x => x.PublicId == command.ActingPersonId, cancellationToken);
+        var now = DateTime.UtcNow;
+        var lifetime = TimeSpan.FromSeconds(
+            command.LifetimeInSeconds ?? SendRegistrationInvitationsCommand.DefaultLifetimeInSeconds);
+        var results = new List<InvitationSendResult>();
+
+        foreach (var email in command.DistinctEmails())
+        {
+            results.Add(await SendOneAsync(email, scope, inviter, now, lifetime, cancellationToken));
+        }
+
+        return output
+            .WithData(new SendRegistrationInvitationsCommandOutput { Results = results })
+            .WithMessage(RegistrationInvitationMessages.InvitationsProcessed);
+    }
+
+    /// <summary>UC-64 step 5 and 6 for one address (FR-RI-13): only a <c>Sent</c> one changes anything.</summary>
+    private async Task<InvitationSendResult> SendOneAsync(
+        string email, Scope? scope, Person? inviter, DateTime now, TimeSpan lifetime,
+        CancellationToken cancellationToken)
+    {
+        if (!PersonFieldRules.IsPersonEmail(email))
+        {
+            return Refused(InvitationSendOutcomes.Invalid);
+        }
+
+        var address = email.ToLowerInvariant();
+
+        if (await TakenAsync(address, scope, cancellationToken))
+        {
+            return Refused(InvitationSendOutcomes.AlreadyRegistered);
+        }
+
+        // AF-64i: the cooldown bounds how often one target mails one address; the earlier code keeps working.
+        var scopeId = scope?.Id;
+        var since = now - adminEmail.Cooldown;
+
+        if (await invitationReader.Query().AnyAsync(
+                x => x.ScopeId == scopeId && x.Email.ToLower() == address && x.CreatedAt > since, cancellationToken))
+        {
+            return Refused(InvitationSendOutcomes.CoolingDown);
+        }
+
+        // FR-RI-09: the code exists only in the email; the invitation holds its digest.
+        var code = InvitationCode.New();
+        var invitation = await invitations.OpenAsync(scopeId, email, code.Hash, inviter?.Id, now, now + lifetime);
+
+        // AF-64j: the sender logs a failed delivery and never throws, so the invitation stands as Sent.
+        await sender.SendAsync(new RegistrationInvitationEmail(
+            email, code.Display, scope?.Name ?? HeimdallName, inviter?.Name ?? UnnamedInviter, invitation.ExpiresAt,
+            scope?.PublicId, scope?.RegistrationInvitationUrl));
+
+        return new InvitationSendResult(email, InvitationSendOutcomes.Sent, invitation.PublicId, invitation.ExpiresAt);
+
+        InvitationSendResult Refused(InvitationSendOutcomes outcome) => new(email, outcome, null, null);
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="address" /> (lower-cased) is already held in the target (FR-RI-13): in a scope by
+    ///     a live person whose membership is the scope or by a Google User of the scope, as FR-SR-04 compares them;
+    ///     in Heimdall by a live <c>ScopeAdmin</c> or <c>SystemAdmin</c>, as <see cref="CreateAdminCommandHandler" />
+    ///     does (FR-PE-09).
+    /// </summary>
+    /// <remarks>
+    ///     A Google User blocks its address whether or not it is deleted (FR-GO-07), as it does for UC-47.
+    /// </remarks>
+    private async Task<bool> TakenAsync(string address, Scope? scope, CancellationToken cancellationToken)
+    {
+        if (scope is null)
+        {
+            return await personReader.Query().AnyAsync(person =>
+                !person.IsDeleted && person.Email.ToLower() == address &&
+                (person.RoleId == (long)Roles.SystemAdmin || person.RoleId == (long)Roles.ScopeAdmin),
+                cancellationToken);
+        }
+
+        return await personReader.Query().AnyAsync(person =>
+                   !person.IsDeleted && person.Email.ToLower() == address &&
+                   person.ScopeMembership != null && person.ScopeMembership.ScopeId == scope.Id, cancellationToken)
+               || await googleUserReader.Query().AnyAsync(googleUser =>
+                   googleUser.ScopeId == scope.Id && googleUser.Email.ToLower() == address, cancellationToken);
+    }
+}

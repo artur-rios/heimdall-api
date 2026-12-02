@@ -10098,6 +10098,405 @@
         ]
       }
     },
+    "/api/scopes/{id}/registration-invitations": {
+      "post": {
+        "tags": [
+          "RegistrationInvitation"
+        ],
+        "summary": "Invites up to 50 addresses to register in the scope as `User`s (UC-64, FR-RI-12): each is emailed a\ncode of its own, valid for `lifetimeInSeconds` (3600 to 2592000; seven days when omitted). Answers\neach address's result in the order given — `Sent` with the invitation's id and expiry,\n`AlreadyRegistered`, `CoolingDown` or `Invalid`. The code is never in the answer. A\nSystem Admin or an owner of the scope may call it; the scope's mode must accept invitations.",
+        "description": "**Requires role:** System Admin or Scope Admin.",
+        "operationId": "RegistrationInvitation_SendForScope",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendRegistrationInvitationsCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendRegistrationInvitationsCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendRegistrationInvitationsCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. The request could not be bound: its body or a query value is malformed or missing. The handler refused the request with a message the operation's status map answers with this status. Kestrel refused the request body as the action read it: it was cut short of its Content-Length, or badly chunked. The body's `data` is an empty string. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. The token is missing, malformed, expired or revoked, is a 2FA challenge token, or names an identity that no longer exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout. Kestrel refused the request body as the action read it: it arrived slower than the minimum data rate (240 bytes a second by default). The body's `data` is an empty string. Kestrel refused the request before the API saw it: its headers arrived too slowly. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large. Kestrel refused the request body as the action read it: it is larger than the maximum request body size (30,000,000 bytes by default). The body's `data` is an empty string.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "URI Too Long. Kestrel refused the request before the API saw it: its request line is longer than the limit (8 KB by default). No body."
+          },
+          "415": {
+            "description": "Unsupported Media Type. The body's `Content-Type` is missing or is one no input formatter reads: only JSON is (`application/json`, `text/json` and `application/*+json`). MVC answers with no body."
+          },
+          "431": {
+            "description": "Request Header Fields Too Large. Kestrel refused the request before the API saw it: its headers are larger than the limit (32 KB, or 100 headers, by default). No body."
+          },
+          "500": {
+            "description": "Internal Server Error. An unexpected failure: the body's `data` is an empty string. If a failure escapes the exception middleware before an answer has started, in the middleware ahead of it or while it writes its own, Kestrel answers instead, with no body. Traefik, in front of the API in production, failed to relay the request for another reason: the `text/plain` status text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway. Traefik, in front of the API in production, could not reach an instance, or the connection to it broke: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "505": {
+            "description": "HTTP Version Not Supported. Kestrel refused the request before the API saw it: it names an HTTP version Kestrel does not speak. No body."
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/system/registration-invitations": {
+      "post": {
+        "tags": [
+          "RegistrationInvitation"
+        ],
+        "summary": "Invites up to 50 addresses to register in Heimdall as `SystemAdmin`s (UC-64, FR-RI-12), as the scope\nroute does. System Admins only; Heimdall's registration mode must be `InviteOnly`.",
+        "description": "**Requires role:** System Admin.",
+        "operationId": "RegistrationInvitation_SendForHeimdall",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendRegistrationInvitationsCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendRegistrationInvitationsCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendRegistrationInvitationsCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. The request could not be bound: its body or a query value is malformed or missing. The handler refused the request with a message the operation's status map answers with this status. Kestrel refused the request body as the action read it: it was cut short of its Content-Length, or badly chunked. The body's `data` is an empty string. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. The token is missing, malformed, expired or revoked, is a 2FA challenge token, or names an identity that no longer exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout. Kestrel refused the request body as the action read it: it arrived slower than the minimum data rate (240 bytes a second by default). The body's `data` is an empty string. Kestrel refused the request before the API saw it: its headers arrived too slowly. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large. Kestrel refused the request body as the action read it: it is larger than the maximum request body size (30,000,000 bytes by default). The body's `data` is an empty string.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "URI Too Long. Kestrel refused the request before the API saw it: its request line is longer than the limit (8 KB by default). No body."
+          },
+          "415": {
+            "description": "Unsupported Media Type. The body's `Content-Type` is missing or is one no input formatter reads: only JSON is (`application/json`, `text/json` and `application/*+json`). MVC answers with no body."
+          },
+          "431": {
+            "description": "Request Header Fields Too Large. Kestrel refused the request before the API saw it: its headers are larger than the limit (32 KB, or 100 headers, by default). No body."
+          },
+          "500": {
+            "description": "Internal Server Error. An unexpected failure: the body's `data` is an empty string. If a failure escapes the exception middleware before an answer has started, in the middleware ahead of it or while it writes its own, Kestrel answers instead, with no body. Traefik, in front of the API in production, failed to relay the request for another reason: the `text/plain` status text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway. Traefik, in front of the API in production, could not reach an instance, or the connection to it broke: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "505": {
+            "description": "HTTP Version Not Supported. Kestrel refused the request before the API saw it: it names an HTTP version Kestrel does not speak. No body."
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/scopes": {
       "post": {
         "tags": [
@@ -17433,6 +17832,44 @@
         },
         "additionalProperties": false
       },
+      "InvitationSendOutcomes": {
+        "enum": [
+          "Sent",
+          "AlreadyRegistered",
+          "CoolingDown",
+          "Invalid"
+        ],
+        "type": "string"
+      },
+      "InvitationSendResult": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/InvitationSendOutcomes"
+          },
+          "invitationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "expiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
       "IssueApplicationCredentialCommand": {
         "type": "object",
         "properties": {
@@ -19784,6 +20221,85 @@
         },
         "additionalProperties": false
       },
+      "SendRegistrationInvitationsCommand": {
+        "type": "object",
+        "properties": {
+          "emails": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "lifetimeInSeconds": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SendRegistrationInvitationsCommandOutput": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/InvitationSendResult"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "SendRegistrationInvitationsCommandOutputDataOutput": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "errors": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "success": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "SetGoogleSignInCommand": {
         "type": "object",
         "properties": {
@@ -21113,6 +21629,9 @@
     },
     {
       "name": "Person"
+    },
+    {
+      "name": "RegistrationInvitation"
     },
     {
       "name": "Scope"

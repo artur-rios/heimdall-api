@@ -704,6 +704,40 @@
       "PasswordHashGate"
     ]
   },
+  "RegistrationInvitation_SendForHeimdall": {
+    "400": [
+      "IValidator",
+      "RegistrationInvitationMessages.EmailsRequired",
+      "RegistrationInvitationMessages.LifetimeOutOfRange",
+      "RegistrationInvitationMessages.TooManyEmails"
+    ],
+    "403": [
+      "ScopeMessages.NotScopeOwner"
+    ],
+    "404": [
+      "ScopeMessages.ScopeNotFound"
+    ],
+    "409": [
+      "RegistrationInvitationMessages.InvitationsNotAccepted"
+    ]
+  },
+  "RegistrationInvitation_SendForScope": {
+    "400": [
+      "IValidator",
+      "RegistrationInvitationMessages.EmailsRequired",
+      "RegistrationInvitationMessages.LifetimeOutOfRange",
+      "RegistrationInvitationMessages.TooManyEmails"
+    ],
+    "403": [
+      "ScopeMessages.NotScopeOwner"
+    ],
+    "404": [
+      "ScopeMessages.ScopeNotFound"
+    ],
+    "409": [
+      "RegistrationInvitationMessages.InvitationsNotAccepted"
+    ]
+  },
   "ScopeInvitation_Accept": {
     "404": [
       "ScopeInvitationMessages.InvitationNotOpen"

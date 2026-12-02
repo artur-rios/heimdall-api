@@ -62,9 +62,9 @@ public class AuditingCommandHandler<TCommand, TOutput>(
         // A side effect only happened if the command did, so a refusal records none.
         if (result.Success && result.Data is IAuditedSideEffects sideEffects)
         {
-            foreach (var sideEffect in sideEffects.AuditedSideEffects())
+            foreach (var sideEffect in sideEffects.AuditedSideEffectEntries(targetId))
             {
-                await TryWriteAsync(sideEffect, targetId, true, null);
+                await TryWriteAsync(sideEffect.Action, sideEffect.TargetId, true, null);
             }
         }
 

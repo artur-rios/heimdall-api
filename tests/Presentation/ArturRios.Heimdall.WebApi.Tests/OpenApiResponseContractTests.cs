@@ -85,6 +85,7 @@ public partial class OpenApiResponseContractTests
     [
         "CreateScopeCommandOutput.registrationMode",
         "HeimdallRegistrationModeOutput.mode",
+        "InvitationSendResult.outcome",
         "ScopeOutput.registrationMode",
         "SetGoogleSignInCommandOutput.registrationMode",
         "SetHeimdallRegistrationModeCommandOutput.mode",

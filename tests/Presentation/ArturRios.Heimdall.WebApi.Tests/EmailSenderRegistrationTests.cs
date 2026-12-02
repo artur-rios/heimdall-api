@@ -59,7 +59,8 @@ public class EmailSenderRegistrationTests
         { typeof(IRegistrationAttemptSender), typeof(MailgunRegistrationAttemptSender), typeof(LoggingRegistrationAttemptSender) },
         { typeof(IRegistrationLinkSender), typeof(MailgunRegistrationLinkSender), typeof(LoggingRegistrationLinkSender) },
         { typeof(IEmailChangeNoticeSender), typeof(MailgunEmailChangeNoticeSender), typeof(LoggingEmailChangeNoticeSender) },
-        { typeof(IScopeInvitationNoticeSender), typeof(MailgunScopeInvitationNoticeSender), typeof(LoggingScopeInvitationNoticeSender) }
+        { typeof(IScopeInvitationNoticeSender), typeof(MailgunScopeInvitationNoticeSender), typeof(LoggingScopeInvitationNoticeSender) },
+        { typeof(IRegistrationInvitationSender), typeof(MailgunRegistrationInvitationSender), typeof(LoggingRegistrationInvitationSender) }
     };
 
     [UnitTheory]
@@ -145,6 +146,63 @@ public class EmailSenderRegistrationTests
         Assert.Equal("http://hermes-api.production:8080", options.HermesBaseUrl);
         Assert.Equal("the-key", options.HermesApiKey);
         Assert.True(options.HermesConfigured);
+    }
+
+    [UnitFact]
+    public void GivenTheInvitationLinkVariables_WhenRead_ThenEachReachesItsOwnSetting()
+    {
+        // Given
+        var variables = new Dictionary<string, string?>
+        {
+            ["HEIMDALL_REGISTRATION_INVITATION_URL"] = "https://app.example/join",
+            ["HEIMDALL_ADMIN_INVITATION_URL"] = "https://admin.example/join"
+        };
+
+        // When
+        var options = EmailDeliveryOptions.From(name => variables.GetValueOrDefault(name));
+
+        // Then
+        Assert.Equal("https://app.example/join", options.RegistrationInvitationUrl);
+        Assert.Equal("https://admin.example/join", options.AdminInvitationUrl);
+    }
+
+    [UnitFact]
+    public void GivenNoInvitationLinkVariables_WhenRead_ThenBothAreEmpty()
+    {
+        // Given / When — both are optional (FR-RI-14)
+        var options = EmailDeliveryOptions.From(_ => null);
+
+        // Then
+        Assert.Equal(string.Empty, options.RegistrationInvitationUrl);
+        Assert.Equal(string.Empty, options.AdminInvitationUrl);
+    }
+
+    [UnitFact]
+    public void GivenNoHermesSettingsOutsideProduction_WhenAnInvitationSenderIsResolved_ThenItLogs()
+    {
+        // Given
+        using var provider = Build(new EmailDeliveryOptions(), "Development");
+        using var scope = provider.CreateScope();
+
+        // When
+        var sender = scope.ServiceProvider.GetRequiredService<IRegistrationInvitationSender>();
+
+        // Then
+        Assert.IsType<LoggingRegistrationInvitationSender>(sender);
+    }
+
+    [UnitFact]
+    public void GivenHermesSettings_WhenAnInvitationSenderIsResolved_ThenItDeliversThroughHermes()
+    {
+        // Given
+        using var provider = Build(s_configured, "Production");
+        using var scope = provider.CreateScope();
+
+        // When
+        var sender = scope.ServiceProvider.GetRequiredService<IRegistrationInvitationSender>();
+
+        // Then
+        Assert.IsType<MailgunRegistrationInvitationSender>(sender);
     }
 
     [UnitTheory]

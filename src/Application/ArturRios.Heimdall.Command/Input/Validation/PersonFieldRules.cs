@@ -10,6 +10,8 @@ namespace ArturRios.Heimdall.Command.Input.Validation;
 /// </summary>
 public static class PersonFieldRules
 {
+    private const int MaxEmailLength = 256;
+
     public static IRuleBuilderOptions<T, string> PersonName<T>(this IRuleBuilder<T, string> rule) =>
         rule.NotEmpty().WithMessage(PersonMessages.NameRequired)
             .MaximumLength(200).WithMessage(PersonMessages.NameTooLong);
@@ -17,7 +19,15 @@ public static class PersonFieldRules
     public static IRuleBuilderOptions<T, string> PersonEmail<T>(this IRuleBuilder<T, string> rule) =>
         rule.NotEmpty().WithMessage(PersonMessages.EmailRequired)
             .DeliverableEmail()
-            .MaximumLength(256).WithMessage(PersonMessages.EmailTooLong);
+            .MaximumLength(MaxEmailLength).WithMessage(PersonMessages.EmailTooLong);
+
+    /// <summary>
+    ///     Whether <paramref name="value" /> passes <see cref="PersonEmail{T}" />'s rules: present, deliverable and at
+    ///     most 256 characters. For an address that is one of many in a request and is answered on its own rather
+    ///     than failing the request, as an invited address is (UC-64, AF-64g).
+    /// </summary>
+    public static bool IsPersonEmail(string? value) =>
+        !string.IsNullOrWhiteSpace(value) && value.Length <= MaxEmailLength && IsDeliverable(value);
 
     /// <summary>
     ///     An address Hermes can deliver to. Every email Heimdall sends goes through Hermes, so an address it refuses

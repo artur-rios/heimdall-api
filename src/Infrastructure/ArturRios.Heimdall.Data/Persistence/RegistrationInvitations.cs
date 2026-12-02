@@ -1,0 +1,183 @@
+using ArturRios.Heimdall.Data.Configuration;
+using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace ArturRios.Heimdall.Data.Persistence;
+
+/// <summary>
+///     <see cref="IRegistrationInvitations" /> on PostgreSQL. Every write that ends or charges an invitation is an
+///     <c>ExecuteUpdate</c> whose condition is <see cref="RegistrationInvitation.OpenAt" />; under READ COMMITTED a
+///     racing write that waits on the row re-reads it and finds the condition false, so it writes nothing.
+/// </summary>
+/// <remarks>
+///     Opening spans two statements — revoke the address's earlier code, insert the new one — so it is a
+///     transaction, as <see cref="ScopeOwnerInvitations" />' acceptance is. Two simultaneous opens of one address
+///     both find nothing to revoke; the partial unique index then refuses the second insert, and that open is
+///     retried once, when it finds the first one committed and revokes it.
+/// </remarks>
+public sealed class RegistrationInvitations(AppDbContext context) : IRegistrationInvitations
+{
+    public async Task<RegistrationInvitation> OpenAsync(
+        long? scopeId, string email, string codeHash, long? invitedByPersonId, DateTime now, DateTime expiresAt)
+    {
+        try
+        {
+            return await OpenOnceAsync(scopeId, email, codeHash, invitedByPersonId, now, expiresAt);
+        }
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception))
+        {
+            return await OpenOnceAsync(scopeId, email, codeHash, invitedByPersonId, now, expiresAt);
+        }
+    }
+
+    public Task<RegistrationInvitation?> FindByHashAsync(string codeHash) =>
+        context.RegistrationInvitations.AsNoTracking().FirstOrDefaultAsync(x => x.CodeHash == codeHash);
+
+    public async Task<bool> TryRevokeAsync(RegistrationInvitation invitation, DateTime now)
+    {
+        var revoked = await context.RegistrationInvitations
+            .Where(x => x.Id == invitation.Id)
+            .Where(RegistrationInvitation.OpenAt(now))
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.RevokedAt, now)) == 1;
+
+        if (revoked)
+        {
+            Record(invitation, x => x.RevokedAt = now, nameof(RegistrationInvitation.RevokedAt));
+        }
+
+        return revoked;
+    }
+
+    public async Task<bool> TryChargeWrongAddressAsync(RegistrationInvitation invitation, DateTime now)
+    {
+        var charged = await context.RegistrationInvitations
+            .Where(x => x.Id == invitation.Id)
+            .Where(RegistrationInvitation.OpenAt(now))
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.FailedAttempts, x => x.FailedAttempts + 1)) == 1;
+
+        if (charged)
+        {
+            // The count this write made is at least one more than the caller read; a racing charge may have
+            // landed first, and the row, not this instance, is the record.
+            Record(invitation, x => x.FailedAttempts++, nameof(RegistrationInvitation.FailedAttempts));
+        }
+
+        return charged;
+    }
+
+    public async Task<bool> TrySpendAsync(
+        RegistrationInvitation invitation, string email, DateTime now, Guid? personPublicId, Guid? googleUserPublicId)
+    {
+        var address = email.ToLowerInvariant();
+
+        var spent = await context.RegistrationInvitations
+            .Where(x => x.Id == invitation.Id && x.Email.ToLower() == address)
+            .Where(RegistrationInvitation.OpenAt(now))
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.UsedAt, now)
+                .SetProperty(x => x.RegisteredPersonPublicId, personPublicId)
+                .SetProperty(x => x.RegisteredGoogleUserPublicId, googleUserPublicId)) == 1;
+
+        if (spent)
+        {
+            Record(invitation, x =>
+                {
+                    x.UsedAt = now;
+                    x.RegisteredPersonPublicId = personPublicId;
+                    x.RegisteredGoogleUserPublicId = googleUserPublicId;
+                },
+                nameof(RegistrationInvitation.UsedAt), nameof(RegistrationInvitation.RegisteredPersonPublicId),
+                nameof(RegistrationInvitation.RegisteredGoogleUserPublicId));
+        }
+
+        return spent;
+    }
+
+    public async Task ForgetPersonsAsync(IReadOnlyCollection<long> personIds)
+    {
+        if (personIds.Count == 0)
+        {
+            return;
+        }
+
+        var ids = personIds.ToArray();
+
+        await context.RegistrationInvitations
+            .Where(x => x.InvitedByPersonId != null && ids.Contains(x.InvitedByPersonId.Value))
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.InvitedByPersonId, (long?)null));
+    }
+
+    private async Task<RegistrationInvitation> OpenOnceAsync(
+        long? scopeId, string email, string codeHash, long? invitedByPersonId, DateTime now, DateTime expiresAt)
+    {
+        var address = email.ToLowerInvariant();
+        var invitation = new RegistrationInvitation
+        {
+            PublicId = Guid.NewGuid(),
+            ScopeId = scopeId,
+            Email = email,
+            CodeHash = codeHash,
+            InvitedByPersonId = invitedByPersonId,
+            CreatedAt = now,
+            ExpiresAt = expiresAt
+        };
+        var strategy = context.Database.CreateExecutionStrategy();
+
+        try
+        {
+            return await strategy.ExecuteAsync(async () =>
+            {
+                await using var transaction = await context.Database.BeginTransactionAsync();
+
+                // FR-RI-08: the earlier code stops working in the write that stores the new one. An expired or
+                // exhausted row still holds the address's slot in the partial unique index, so it is revoked too;
+                // its listed status stays Expired or Exhausted (StatusAt).
+                await context.RegistrationInvitations
+                    .Where(x => x.ScopeId == scopeId && x.Email.ToLower() == address &&
+                                x.UsedAt == null && x.RevokedAt == null)
+                    .ExecuteUpdateAsync(set => set.SetProperty(x => x.RevokedAt, now));
+
+                context.RegistrationInvitations.Add(invitation);
+                await context.SaveChangesAsync();
+                await transaction.CommitAsync();
+
+                return invitation;
+            });
+        }
+        catch (DbUpdateException)
+        {
+            // The rolled-back insert must not stay pending: the audit entry's save, on this unit of work, would
+            // otherwise try it again outside any transaction.
+            context.Entry(invitation).State = EntityState.Detached;
+
+            throw;
+        }
+    }
+
+    private static bool IsUniqueViolation(DbUpdateException exception) =>
+        exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
+
+    /// <summary>
+    ///     Brings the caller's instance in line with a write the change tracker did not see, as
+    ///     <c>ScopeOwnerInvitations</c> does, so a later save does not write the old values back.
+    /// </summary>
+    private void Record(RegistrationInvitation invitation, Action<RegistrationInvitation> apply, params string[] properties)
+    {
+        apply(invitation);
+
+        var entry = context.Entry(invitation);
+
+        if (entry.State is not (EntityState.Unchanged or EntityState.Modified))
+        {
+            return;
+        }
+
+        foreach (var property in properties)
+        {
+            entry.Property(property).OriginalValue = entry.Property(property).CurrentValue;
+            entry.Property(property).IsModified = false;
+        }
+    }
+}

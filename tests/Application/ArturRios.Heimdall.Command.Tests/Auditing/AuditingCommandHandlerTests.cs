@@ -30,6 +30,17 @@ public class StubOutputWithSideEffects : CommandOutput, IAuditedSideEffects
     public IEnumerable<string> AuditedSideEffects() => SideEffects;
 }
 
+/// <summary>An output whose side effects each have a target of their own, as a batch of invitations does.</summary>
+public class StubOutputWithTargetedSideEffects : CommandOutput, IAuditedSideEffects
+{
+    public List<Guid> Targets { get; init; } = [];
+
+    public IEnumerable<string> AuditedSideEffects() => Targets.Select(_ => "SomethingSent");
+
+    public IEnumerable<AuditedSideEffect> AuditedSideEffectEntries(Guid? commandTargetId) =>
+        Targets.Select(target => new AuditedSideEffect("SomethingSent", target));
+}
+
 public class AuditingCommandHandlerTests
 {
     private static ILogger<AuditingCommandHandler<StubCommand, StubOutput>> NullLogger() =>
@@ -188,6 +199,30 @@ public class AuditingCommandHandlerTests
         // Then — the command's own entry, and one for the side effect, both on the same target
         writer.Verify(w => w.WriteAsync(nameof(StubCommand), targetId, true, null), Times.Once);
         writer.Verify(w => w.WriteAsync("LiftSomethingCommand", targetId, true, null), Times.Once);
+        writer.VerifyNoOtherCalls();
+    }
+
+    [UnitFact]
+    public async Task GivenAnOutputReportingSideEffectsWithTheirOwnTargets_WhenHandling_ThenEachIsRecordedOnItsTarget()
+    {
+        // Given a command with no single target of its own whose output names one per side effect
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var writer = new Mock<IAuditLogWriter>();
+        var inner = new Mock<ICommandHandlerAsync<StubCommand, StubOutputWithTargetedSideEffects>>();
+        inner.Setup(h => h.HandleAsync(It.IsAny<StubCommand>()))
+            .ReturnsAsync(DataOutput<StubOutputWithTargetedSideEffects?>.New.WithData(
+                new StubOutputWithTargetedSideEffects { Targets = [first, second] }));
+        var handler = new AuditingCommandHandler<StubCommand, StubOutputWithTargetedSideEffects>(
+            inner.Object, writer.Object, NullLogger<AuditingCommandHandler<StubCommand, StubOutputWithTargetedSideEffects>>.Instance);
+
+        // When
+        await handler.HandleAsync(new StubCommand());
+
+        // Then — the command's own entry without a target, and one entry per side effect on its own target
+        writer.Verify(w => w.WriteAsync(nameof(StubCommand), null, true, null), Times.Once);
+        writer.Verify(w => w.WriteAsync("SomethingSent", first, true, null), Times.Once);
+        writer.Verify(w => w.WriteAsync("SomethingSent", second, true, null), Times.Once);
         writer.VerifyNoOtherCalls();
     }
 
