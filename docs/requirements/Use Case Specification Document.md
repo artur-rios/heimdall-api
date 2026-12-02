@@ -3128,10 +3128,13 @@ sequenceDiagram
 | AF-64h | An address is already held in the target | That address's result is `AlreadyRegistered`; nothing is sent to it. The caller may see the target's identities anyway |
 | AF-64i | The target sent the address an invitation within the cooldown | That address's result is `CoolingDown`; it gets no new email and its earlier code keeps working |
 | AF-64j | The email cannot be delivered | Logged and swallowed, as for every email this API sends; the result is still `Sent`, and the owner can send again once the cooldown passes |
+| AF-64k | More than thirty requests a minute by the actor, or from their address, to the account-creation endpoints, these two routes included (System Admin included) | `429 Too Many Requests` — "Too many requests." with `Retry-After`. Nothing is sent |
 
 > **On the mail an address can be sent.** The 50-address cap bounds one request, and the per-address
 > cooldown bounds how often one target can mail one address, so an owner's session cannot be used to
-> flood an inbox. The cooldown reuses the administrator-mail setting rather than adding a new one.
+> flood an inbox. The cooldown reuses the administrator-mail setting rather than adding a new one. The
+> account-creation rate limit (AF-64k) bounds how many requests one actor sends: it counts requests, not
+> addresses, so its worst case is about 1,500 mails a minute per actor (Threat Model TH-51).
 
 ---
 

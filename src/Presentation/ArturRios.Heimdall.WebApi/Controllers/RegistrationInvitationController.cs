@@ -11,6 +11,7 @@ using ArturRios.Output;
 using ArturRios.Util.WebApi.AspNetCore;
 using ArturRios.Util.WebApi.Security.Attributes;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace ArturRios.Heimdall.WebApi.Controllers;
 
@@ -28,8 +29,14 @@ public class RegistrationInvitationController(CommandMediator commandMediator, Q
     ///     <c>AlreadyRegistered</c>, <c>CoolingDown</c> or <c>Invalid</c>. The code is never in the answer. A
     ///     System Admin or an owner of the scope may call it; the scope's mode must accept invitations.
     /// </summary>
+    /// <remarks>
+    ///     Under the account-creation rate limit (Threat Model TH-51): thirty requests a minute per acting person, and
+    ///     as many per address, shared with the person-creation endpoints. It counts requests, not addresses, so
+    ///     one actor's worst case is about 1,500 emails a minute.
+    /// </remarks>
     [HttpPost("scopes/{id:guid}/registration-invitations")]
     [RoleRequirement((int)Roles.SystemAdmin, (int)Roles.ScopeAdmin)]
+    [EnableRateLimiting(RateLimitingConfiguration.AccountCreationRateLimitPolicy)]
     public async Task<ActionResult<DataOutput<SendRegistrationInvitationsCommandOutput?>>> SendForScope(
         Guid id, [FromBody] SendRegistrationInvitationsCommand command)
     {
@@ -44,10 +51,12 @@ public class RegistrationInvitationController(CommandMediator commandMediator, Q
 
     /// <summary>
     ///     Invites up to 50 addresses to register in Heimdall as <c>SystemAdmin</c>s (UC-64, FR-RI-12), as the scope
-    ///     route does. System Admins only; Heimdall's registration mode must be <c>InviteOnly</c>.
+    ///     route does. System Admins only; Heimdall's registration mode must be <c>InviteOnly</c>. Under the
+    ///     account-creation rate limit, as the scope route is.
     /// </summary>
     [HttpPost("system/registration-invitations")]
     [RoleRequirement((int)Roles.SystemAdmin)]
+    [EnableRateLimiting(RateLimitingConfiguration.AccountCreationRateLimitPolicy)]
     public async Task<ActionResult<DataOutput<SendRegistrationInvitationsCommandOutput?>>> SendForHeimdall(
         [FromBody] SendRegistrationInvitationsCommand command)
     {

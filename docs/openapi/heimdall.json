@@ -10702,7 +10702,7 @@
           "RegistrationInvitation"
         ],
         "summary": "Invites up to 50 addresses to register in the scope as `User`s (UC-64, FR-RI-12): each is emailed a\ncode of its own, valid for `lifetimeInSeconds` (3600 to 2592000; seven days when omitted). Answers\neach address's result in the order given — `Sent` with the invitation's id and expiry,\n`AlreadyRegistered`, `CoolingDown` or `Invalid`. The code is never in the answer. A\nSystem Admin or an owner of the scope may call it; the scope's mode must accept invitations.",
-        "description": "**Requires role:** System Admin or Scope Admin.",
+        "description": "Under the account-creation rate limit (Threat Model TH-51): thirty requests a minute per acting person, and\nas many per address, shared with the person-creation endpoints. It counts requests, not addresses, so\none actor's worst case is about 1,500 emails a minute.\n\n**Requires role:** System Admin or Scope Admin.",
         "operationId": "RegistrationInvitation_SendForScope",
         "parameters": [
           {
@@ -10851,6 +10851,24 @@
           },
           "415": {
             "description": "Unsupported Media Type. The body's `Content-Type` is missing or is one no input formatter reads: only JSON is (`application/json`, `text/json` and `application/*+json`). MVC answers with no body."
+          },
+          "429": {
+            "description": "Too Many Requests. The caller's budget for this operation is spent until the window ends.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              }
+            }
           },
           "431": {
             "description": "Request Header Fields Too Large. Kestrel refused the request before the API saw it: its headers are larger than the limit (32 KB, or 100 headers, by default). No body."
@@ -11077,7 +11095,7 @@
         "tags": [
           "RegistrationInvitation"
         ],
-        "summary": "Invites up to 50 addresses to register in Heimdall as `SystemAdmin`s (UC-64, FR-RI-12), as the scope\nroute does. System Admins only; Heimdall's registration mode must be `InviteOnly`.",
+        "summary": "Invites up to 50 addresses to register in Heimdall as `SystemAdmin`s (UC-64, FR-RI-12), as the scope\nroute does. System Admins only; Heimdall's registration mode must be `InviteOnly`. Under the\naccount-creation rate limit, as the scope route is.",
         "description": "**Requires role:** System Admin.",
         "operationId": "RegistrationInvitation_SendForHeimdall",
         "requestBody": {
@@ -11216,6 +11234,24 @@
           },
           "415": {
             "description": "Unsupported Media Type. The body's `Content-Type` is missing or is one no input formatter reads: only JSON is (`application/json`, `text/json` and `application/*+json`). MVC answers with no body."
+          },
+          "429": {
+            "description": "Too Many Requests. The caller's budget for this operation is spent until the window ends.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              }
+            }
           },
           "431": {
             "description": "Request Header Fields Too Large. Kestrel refused the request before the API saw it: its headers are larger than the limit (32 KB, or 100 headers, by default). No body."

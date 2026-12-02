@@ -102,6 +102,13 @@ registration-mode lookup — is limited to **10 requests per minute per IP**. Th
 more anonymous requests than that, so a run of the whole folder answers 429 towards its end, and two
 runs in quick succession sooner. It is the limiter working, not a broken request.
 
+The administrator endpoints that create a person with a password (`POST /api/persons`,
+`POST /api/scopes/{id}/persons`, `POST /api/scopes/{id}/owners`), invite an existing administrator to own
+a scope (`POST /api/scopes/{id}/owners/{personId}`) or send registration invitations
+(`POST /api/scopes/{id}/registration-invitations`, `POST /api/system/registration-invitations`) share
+another limit: **30 requests per minute per acting person, and 30 per IP**. It counts requests, not the
+addresses an invitation request names.
+
 ## Keeping secrets out of git
 
 `http/http-client.env.json` and `bruno/environments/*.bru` are tracked templates holding placeholders,

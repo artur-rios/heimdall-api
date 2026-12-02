@@ -113,6 +113,23 @@ public class OpenApiContractTests
         Assert.Equal(["code", "scopeId"], RequestBodyPropertyNames(document, codeCheck).Order());
     }
 
+    // Both invitation send routes are under the account-creation limit (Threat Model TH-51); a generated
+    // client must know they can answer 429.
+    [UnitFact]
+    public void GivenTheInvitationSendRoutes_WhenDocumentRead_ThenEachListsTooManyRequests()
+    {
+        // Given
+        using var document = LoadDocument();
+        var paths = document.RootElement.GetProperty("paths");
+
+        // When
+        var responses = new[] { "/api/scopes/{id}/registration-invitations", "/api/system/registration-invitations" }
+            .Select(route => paths.GetProperty(route).GetProperty("post").GetProperty("responses"));
+
+        // Then
+        Assert.All(responses, statuses => Assert.True(statuses.TryGetProperty("429", out _)));
+    }
+
     private static bool IsServerPopulated(string name) =>
         s_serverPopulated.Contains(name, StringComparer.OrdinalIgnoreCase);
 

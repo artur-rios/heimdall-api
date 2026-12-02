@@ -6,8 +6,9 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace ArturRios.Heimdall.WebApi.Tests;
 
 // Unit tests for how the four endpoints that create a person with a password, or invite one and mail
-// them, are wired: each derives an Argon2id hash or mails a third party, so each is under the per-actor
-// account-creation limit (Threat Model TH-03). The limit itself is exercised against the real limiter
+// them, and the two that send registration invitations, are wired: each derives an Argon2id hash or
+// mails a third party, so each is under the per-actor account-creation limit (Threat Model TH-03,
+// TH-51). The limit itself is exercised against the real limiter
 // in AccountCreationRateLimitTests.
 public class AccountCreationRateLimitPolicyTests
 {
@@ -33,6 +34,26 @@ public class AccountCreationRateLimitPolicyTests
 
         // When
         var methods = actions.Select(action => typeof(PersonController).GetMethod(action)!);
+
+        // Then
+        foreach (var method in methods)
+        {
+            AssertUnderTheAccountCreationPolicy(method);
+        }
+    }
+
+    [UnitFact]
+    public void GivenTheRegistrationInvitationSendActions_WhenInspected_ThenEachIsUnderTheAccountCreationPolicy()
+    {
+        // Given — each mails up to fifty addresses (Threat Model TH-51)
+        string[] actions =
+        [
+            nameof(RegistrationInvitationController.SendForScope),
+            nameof(RegistrationInvitationController.SendForHeimdall)
+        ];
+
+        // When
+        var methods = actions.Select(action => typeof(RegistrationInvitationController).GetMethod(action)!);
 
         // Then
         foreach (var method in methods)

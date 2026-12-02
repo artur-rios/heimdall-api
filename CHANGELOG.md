@@ -29,7 +29,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `POST /api/auth/invitations/check`, rate-limited, which answers `valid` and the expiry and never the address. The
   email links to the new optional `HEIMDALL_REGISTRATION_INVITATION_URL` (scopes) and `HEIMDALL_ADMIN_INVITATION_URL`
   (Heimdall), or to a scope's own `registrationInvitationUrl`, set with `PUT /api/scopes/{id}/email-links`; without
-  a link it carries the code alone ([#315]).
+  a link it carries the code alone. Both send routes share the account-creation rate limit, 30 requests a minute
+  per acting person and 30 per address, which counts requests rather than addresses ([#315]).
 - Register by invitation (UC-68): `POST /api/auth/register` takes an optional `invitationCode`. With one, in a scope
   whose mode accepts invitations, the User is created at once with its address verified and the code spent, in one
   transaction, answering `201 Created` with `personId`. Every failure of the code answers the same `400` ([#315]).
