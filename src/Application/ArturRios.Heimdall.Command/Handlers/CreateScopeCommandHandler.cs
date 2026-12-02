@@ -91,9 +91,11 @@ public class CreateScopeCommandHandler(
                 Name = scope.Name,
                 Description = scope.Description,
                 GoogleSignInEnabled = scope.GoogleSignInEnabled,
-                SelfRegistrationEnabled = scope.SelfRegistrationEnabled,
+                SelfRegistrationEnabled = scope.RegistrationMode.OpensSelfRegistration(),
+                RegistrationMode = scope.RegistrationMode,
                 EmailVerificationUrl = scope.EmailVerificationUrl,
                 PasswordResetUrl = scope.PasswordResetUrl,
+                RegistrationInvitationUrl = scope.RegistrationInvitationUrl,
                 OwnerIds = [.. owners.Select(owner => owner.PublicId)],
                 CreatedAt = scope.CreatedAt
             })

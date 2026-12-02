@@ -40,7 +40,7 @@ public class SetScopeEmailLinksCommandHandlerTests
             Description = "Acme tenant",
             IsDeleted = isDeleted,
             GoogleSignInEnabled = true,
-            SelfRegistrationEnabled = true,
+            RegistrationMode = RegistrationModes.OpenWithoutInvites,
             DefaultLegalBasis = 2,
             PrivacyNoticeUri = "https://acme.test/privacy",
             EmailVerificationUrl = verifyUrl,
@@ -196,7 +196,7 @@ public class SetScopeEmailLinksCommandHandlerTests
         Assert.Equal("Acme", stored.Name);
         Assert.Equal("Acme tenant", stored.Description);
         Assert.True(stored.GoogleSignInEnabled);
-        Assert.True(stored.SelfRegistrationEnabled);
+        Assert.True(stored.RegistrationMode.OpensSelfRegistration());
         Assert.Equal(2, stored.DefaultLegalBasis);
         Assert.Equal("https://acme.test/privacy", stored.PrivacyNoticeUri);
         Assert.False(stored.IsDeleted);

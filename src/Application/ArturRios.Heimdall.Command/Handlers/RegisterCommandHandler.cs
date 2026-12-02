@@ -47,10 +47,12 @@ public class RegisterCommandHandler(
             return output.WithErrors(validation.Errors.Select(failure => failure.ErrorMessage));
         }
 
-        // AF-47a: missing, deleted and closed scopes answer alike.
-        var scopeOpen = await scopeReader.Query().AnyAsync(
-            scope => scope.PublicId == command.ScopeId && !scope.IsDeleted && scope.SelfRegistrationEnabled,
-            cancellationToken);
+        // AF-47a: missing, deleted and closed scopes answer alike. A scope is open when its mode is open to
+        // self-registration (FR-RI-02); an invite-only one answers as closed until UC-68 redeems codes here.
+        var scopeOpen = await scopeReader.Query()
+            .Where(scope => scope.PublicId == command.ScopeId && !scope.IsDeleted)
+            .Where(Scope.OpenToSelfRegistration)
+            .AnyAsync(cancellationToken);
 
         if (!scopeOpen)
         {

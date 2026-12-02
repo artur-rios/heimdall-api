@@ -2,6 +2,7 @@ using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Mediator.Command.Interfaces;
@@ -95,9 +96,11 @@ public class UpdateScopeCommandHandler(
                 Name = scope.Name,
                 Description = scope.Description,
                 GoogleSignInEnabled = scope.GoogleSignInEnabled,
-                SelfRegistrationEnabled = scope.SelfRegistrationEnabled,
+                SelfRegistrationEnabled = scope.RegistrationMode.OpensSelfRegistration(),
+                RegistrationMode = scope.RegistrationMode,
                 EmailVerificationUrl = scope.EmailVerificationUrl,
                 PasswordResetUrl = scope.PasswordResetUrl,
+                RegistrationInvitationUrl = scope.RegistrationInvitationUrl,
                 OwnerIds = ownerIds,
                 CreatedAt = scope.CreatedAt,
                 UpdatedAt = scope.UpdatedAt

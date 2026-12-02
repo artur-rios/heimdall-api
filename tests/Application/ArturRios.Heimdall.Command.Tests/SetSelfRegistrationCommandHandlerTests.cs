@@ -34,7 +34,7 @@ public class SetSelfRegistrationCommandHandlerTests
             PublicId = Guid.NewGuid(),
             Name = "Acme",
             IsDeleted = isDeleted,
-            SelfRegistrationEnabled = selfRegistrationEnabled
+            RegistrationMode = selfRegistrationEnabled ? RegistrationModes.OpenWithoutInvites : RegistrationModes.Closed
         };
         await scopes.CreateAsync(scope);
         return (scopes, scope);
@@ -63,7 +63,7 @@ public class SetSelfRegistrationCommandHandlerTests
         Assert.True(output.Success);
         Assert.Contains(ScopeMessages.SelfRegistrationUpdatedSuccessfully, output.Messages);
         Assert.True(output.Data!.SelfRegistrationEnabled);
-        Assert.True(scopes.Query().Single().SelfRegistrationEnabled);
+        Assert.True(scopes.Query().Single().RegistrationMode.OpensSelfRegistration());
     }
 
     [UnitFact]
@@ -76,7 +76,7 @@ public class SetSelfRegistrationCommandHandlerTests
         var output = await Handler(scopes, ownershipAllowed: true).HandleAsync(command);
 
         Assert.True(output.Success);
-        Assert.True(scopes.Query().Single().SelfRegistrationEnabled);
+        Assert.True(scopes.Query().Single().RegistrationMode.OpensSelfRegistration());
     }
 
     [UnitFact]
@@ -87,7 +87,7 @@ public class SetSelfRegistrationCommandHandlerTests
         var output = await Handler(scopes).HandleAsync(Command(scope.PublicId, enabled: false));
 
         Assert.True(output.Success);
-        Assert.False(scopes.Query().Single().SelfRegistrationEnabled);
+        Assert.False(scopes.Query().Single().RegistrationMode.OpensSelfRegistration());
     }
 
     [UnitFact]
@@ -99,7 +99,7 @@ public class SetSelfRegistrationCommandHandlerTests
 
         Assert.False(output.Success);
         Assert.Contains(ScopeMessages.EnabledRequired, output.Errors);
-        Assert.True(scopes.Query().Single().SelfRegistrationEnabled);
+        Assert.True(scopes.Query().Single().RegistrationMode.OpensSelfRegistration());
     }
 
     [UnitFact]
@@ -110,7 +110,7 @@ public class SetSelfRegistrationCommandHandlerTests
         var output = await Handler(scopes).HandleAsync(Command(scope.PublicId, enabled: true));
 
         Assert.Contains(ScopeMessages.ScopeNotFound, output.Errors);
-        Assert.False(scopes.Query().Single().SelfRegistrationEnabled);
+        Assert.False(scopes.Query().Single().RegistrationMode.OpensSelfRegistration());
     }
 
     [UnitFact]
@@ -122,6 +122,6 @@ public class SetSelfRegistrationCommandHandlerTests
             .HandleAsync(Command(scope.PublicId, enabled: true));
 
         Assert.Contains(ScopeMessages.NotScopeOwner, output.Errors);
-        Assert.False(scopes.Query().Single().SelfRegistrationEnabled);
+        Assert.False(scopes.Query().Single().RegistrationMode.OpensSelfRegistration());
     }
 }

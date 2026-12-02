@@ -47,11 +47,15 @@ public class GetScopeByIdQueryHandler(IAsyncReadOnlyRepository<Scope, long> scop
                     Name = x.Name,
                     Description = x.Description,
                     GoogleSignInEnabled = x.GoogleSignInEnabled,
-                    SelfRegistrationEnabled = x.SelfRegistrationEnabled,
+                    // Scope.OpenToSelfRegistration, spelt out: a projection cannot invoke an expression.
+                    SelfRegistrationEnabled = x.RegistrationMode == RegistrationModes.OpenWithInvites ||
+                                              x.RegistrationMode == RegistrationModes.OpenWithoutInvites,
+                    RegistrationMode = x.RegistrationMode,
                     DefaultLegalBasis = x.DefaultLegalBasis,
                     PrivacyNoticeUri = x.PrivacyNoticeUri,
                     EmailVerificationUrl = x.EmailVerificationUrl,
                     PasswordResetUrl = x.PasswordResetUrl,
+                    RegistrationInvitationUrl = x.RegistrationInvitationUrl,
                     IsDeleted = x.IsDeleted,
                     OwnerIds = x.Owners.Select(owner => owner.Person.PublicId).ToList(),
                     CreatedAt = x.CreatedAt,

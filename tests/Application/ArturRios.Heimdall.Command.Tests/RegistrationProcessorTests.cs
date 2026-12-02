@@ -100,7 +100,7 @@ public class RegistrationProcessorTests
             {
                 PublicId = Guid.NewGuid(),
                 Name = $"scope-{Guid.NewGuid():N}",
-                SelfRegistrationEnabled = open,
+                RegistrationMode = open ? RegistrationModes.OpenWithoutInvites : RegistrationModes.Closed,
                 IsDeleted = isDeleted,
                 EmailVerificationUrl = emailVerificationUrl
             };

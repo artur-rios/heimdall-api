@@ -5,6 +5,7 @@ using ArturRios.Heimdall.Command.Input.Validation;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Output;
 using ArturRios.Util.Test.Attributes;
@@ -42,7 +43,7 @@ public class RegisterCommandHandlerTests
         {
             PublicId = Guid.NewGuid(),
             Name = "Acme",
-            SelfRegistrationEnabled = open,
+            RegistrationMode = open ? RegistrationModes.OpenWithoutInvites : RegistrationModes.Closed,
             IsDeleted = isDeleted
         };
         await scopes.CreateAsync(scope);

@@ -43,7 +43,7 @@ public class ScopeControllerSetGoogleSignInTests(PostgresFixture db) : WebApiTes
     public async Task GivenSystemAdmin_WhenPutGoogleSignInEnabled_ThenOkAndFlagIsEnabled()
     {
         // Given a scope with Google Sign-In off (UC-24 main flow)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = false });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly, GoogleSignInEnabled = false });
         Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
 
         // When
@@ -79,7 +79,7 @@ public class ScopeControllerSetGoogleSignInTests(PostgresFixture db) : WebApiTes
     public async Task GivenExistingOwner_WhenPutGoogleSignIn_ThenOkAndFlagIsEnabled()
     {
         // Given a Scope Admin who owns the scope (FR-GO-02: owners may toggle their own scope)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = false });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly, GoogleSignInEnabled = false });
         var actor = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "admin", Owns = [scope] });
         Authorize(TestTokens.For(actor.PublicId, (int)Roles.ScopeAdmin));
 
@@ -97,8 +97,8 @@ public class ScopeControllerSetGoogleSignInTests(PostgresFixture db) : WebApiTes
     public async Task GivenScopeAdminOfAnotherScope_WhenPutGoogleSignIn_ThenForbidden()
     {
         // Given a Scope Admin who owns some other scope (AF-24b)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = false });
-        var otherScope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = false });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly, GoogleSignInEnabled = false });
+        var otherScope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly, GoogleSignInEnabled = false });
         var actor = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "admin", Owns = [otherScope] });
         Authorize(TestTokens.For(actor.PublicId, (int)Roles.ScopeAdmin));
 
@@ -115,7 +115,7 @@ public class ScopeControllerSetGoogleSignInTests(PostgresFixture db) : WebApiTes
     public async Task GivenUserRole_WhenPutGoogleSignIn_ThenForbidden()
     {
         // Given a caller holding the User role — refused by the attribute, before any handler runs
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = false });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly, GoogleSignInEnabled = false });
         var user = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { EmailPrefix = "user", MemberOf = scope });
         Authorize(TestTokens.For(user.PublicId, (int)Roles.User));
 
@@ -144,7 +144,7 @@ public class ScopeControllerSetGoogleSignInTests(PostgresFixture db) : WebApiTes
     {
         // AF-24a treats a logically deleted scope as absent — FR-GO-13 would refuse Google sign-in
         // for it anyway, so the flag could never take effect
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = false, IsDeleted = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly, GoogleSignInEnabled = false, IsDeleted = true });
         Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
 
         var response = await SetAsync(scope.PublicId, enabled: true);
@@ -174,7 +174,7 @@ public class ScopeControllerSetGoogleSignInTests(PostgresFixture db) : WebApiTes
     [FunctionalFact]
     public async Task GivenNoToken_WhenPutGoogleSignIn_ThenUnauthorized()
     {
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = false });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly, GoogleSignInEnabled = false });
 
         var response = await SetAsync(scope.PublicId, enabled: true);
 

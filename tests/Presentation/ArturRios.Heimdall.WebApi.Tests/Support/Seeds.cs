@@ -14,7 +14,25 @@ public sealed record ScopeOptions
 
     public string? Description { get; init; }
     public bool IsDeleted { get; init; }
-    public bool? SelfRegistrationEnabled { get; init; }
+
+    /// <summary>
+    ///     The scope's registration mode; <c>Closed</c> unless set. A scope seeded with Google sign-in on and
+    ///     the mode left <c>Closed</c> is seeded <c>InviteOnly</c> instead, as the migration maps such a scope
+    ///     (FR-RI-07): the database refuses Google on a closed scope (FR-RI-03).
+    /// </summary>
+    public RegistrationModes RegistrationMode { get; init; } = RegistrationModes.Closed;
+
+    /// <summary>
+    ///     The boolean the mode replaced, for the tests written before it: <c>true</c> seeds
+    ///     <c>OpenWithoutInvites</c> and <c>false</c> <c>Closed</c>, as <c>PUT …/self-registration</c> sets
+    ///     them (FR-SR-02). Reads back whether the mode is open to self-registration.
+    /// </summary>
+    public bool SelfRegistrationEnabled
+    {
+        get => RegistrationMode.OpensSelfRegistration();
+        init => RegistrationMode = value ? RegistrationModes.OpenWithoutInvites : RegistrationModes.Closed;
+    }
+
     public bool? GoogleSignInEnabled { get; init; }
 }
 
@@ -110,14 +128,16 @@ public static class Seeds
             IsDeleted = options.IsDeleted
         };
 
-        if (options.SelfRegistrationEnabled is { } open)
-        {
-            scope.SelfRegistrationEnabled = open;
-        }
+        scope.RegistrationMode = options.RegistrationMode;
 
         if (options.GoogleSignInEnabled is { } google)
         {
             scope.GoogleSignInEnabled = google;
+
+            if (google && scope.RegistrationMode == RegistrationModes.Closed)
+            {
+                scope.RegistrationMode = RegistrationModes.InviteOnly;
+            }
         }
 
         context.Scopes.Add(scope);

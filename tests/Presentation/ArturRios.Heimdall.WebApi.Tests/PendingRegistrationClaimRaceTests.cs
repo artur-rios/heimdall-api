@@ -3,6 +3,7 @@ using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Data.Persistence;
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Util.Test.Attributes;
 using Microsoft.EntityFrameworkCore;
@@ -86,7 +87,7 @@ public class PendingRegistrationClaimRaceTests(PostgresFixture db)
         {
             PublicId = Guid.NewGuid(),
             Name = $"scope-{Guid.NewGuid():N}",
-            SelfRegistrationEnabled = true
+            RegistrationMode = RegistrationModes.OpenWithoutInvites
         };
         context.Scopes.Add(scope);
         await context.SaveChangesAsync();

@@ -246,6 +246,26 @@ scope's name (UC-59). Ended invitations are never listed. Under NFR-24 a process
 invitations are withheld from the scope's listing, and the inviter's name is shown in either listing only
 while the inviter is neither logically deleted nor restricted.
 
+### `REGISTRATION_INVITATION`
+
+| Column | Purpose |
+| --- | --- |
+| `PublicId` | The reference a target's owners list and revoke an invitation by (UC-65, UC-66). Random, so it discloses nothing by itself; the invitee never sees it |
+| `ScopeId` | The scope the code registers a `User` into, or none for a Heimdall invitation, which registers a `SystemAdmin` — and so whose owners may see and revoke it |
+| `Email` | The address the code was sent to, and the only one it registers (FR-RI-08). Until the code is used it is the address of someone who is not yet a data subject of the system in any other way |
+| `CodeHash` | Recognising the mailed code without storing it (FR-RI-09). A SHA-256 digest of the code's canonical form; the code itself is only ever in the invitation email |
+| `InvitedByPersonId` | Who sent it, so the target's owners can see who invited whom (FR-RI-16). Cleared when that person is anonymised, and set to null when they are hard-deleted (FR-RI-24) |
+| `CreatedAt`, `ExpiresAt` | When it was sent and when it stops working, the lifetime the sender chose (FR-RI-12); `CreatedAt` also bounds a target to one invitation per address per administrator-mail cooldown (FR-RI-13) |
+| `UsedAt`, `RevokedAt` | Whether and how it ended, so its code is spent at most once (FR-RI-10) and the row is purged 30 days after it ended (Data Retention Schedule) |
+| `FailedAttempts` | Bounding guesses at the invited address through a leaked code to five (FR-RI-11), so the code cannot be used to find out whom it was for |
+| `RegisteredPersonPublicId`, `RegisteredGoogleUserPublicId` | Which identity the code created, so a used invitation can be traced to the account it opened. Held no longer than the row, which is purged 30 days after the code was used |
+
+The target's owners and System Admins can read an invitation's id, address, status, creation and expiry
+times, when it was used or revoked, and the id and name of whoever sent it through the API (UC-65); the
+sender's name is absent once they are removed or anonymised. The code and its digest are never returned,
+logged or audited (FR-RI-09, FR-RI-15). A code check (UC-67) tells the caller only whether the code is
+open for the target and when it expires, never the address.
+
 ### Two decisions this review settled
 
 **`ProfilePictureUrl` stays, and it is the weakest case here.** The issue that prompted this review

@@ -57,6 +57,8 @@ public class SetGoogleSignInCommandHandlerTests
             Name = $"scope-{Guid.NewGuid():N}",
             Description = "A scope",
             GoogleSignInEnabled = googleSignInEnabled,
+            // Google sign-in needs a mode other than Closed (FR-RI-03); the migration gives such scopes this one
+            RegistrationMode = RegistrationModes.InviteOnly,
             IsDeleted = isDeleted,
             CreatedAt = s_seededUpdatedAt,
             UpdatedAt = s_seededUpdatedAt,

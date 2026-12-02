@@ -27,7 +27,7 @@ public class ScopeControllerSetSelfRegistrationTests(PostgresFixture db) : WebAp
     {
         await using var context = db.CreateContext();
         var persisted = await context.Scopes.AsNoTracking().FirstAsync(x => x.PublicId == scope.PublicId);
-        return persisted.SelfRegistrationEnabled;
+        return persisted.RegistrationMode.OpensSelfRegistration();
     }
 
     [FunctionalFact]

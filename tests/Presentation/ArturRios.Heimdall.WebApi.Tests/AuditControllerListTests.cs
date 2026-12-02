@@ -63,9 +63,9 @@ public class AuditControllerListTests(PostgresFixture db) : WebApiTest<Program>(
     [FunctionalFact]
     public async Task GivenAnEarlierWriteInTheSameTest_WhenListingByTarget_ThenTheEntryNamesActorActionAndTarget()
     {
-        // Given a System Admin who has just turned Google Sign-In on for a scope
+        // Given a System Admin who has just turned Google Sign-In on for a scope (one not closed, FR-RI-03)
         var admin = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { EmailPrefix = "audit" });
-        var scope = await Seeds.ScopeAsync(db);
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly });
         Authorize(TestTokens.For(admin.PublicId, (int)Roles.SystemAdmin));
         var write = await Gateway.PutAsync<DataOutput<SetGoogleSignInCommandOutput?>>(
             $"/api/scopes/{scope.PublicId}/google-signin", new { enabled = true });

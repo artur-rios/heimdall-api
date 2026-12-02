@@ -29,11 +29,13 @@ public class PersonalDataPurposeTests
     ///     `AttemptNoticeBudget` is here because its digest of an address is pseudonymous, not
     ///     anonymous: whoever suspects an address can hash it and find its row. `ScopeOwnerInvitation`
     ///     is here because it records who invited whom to co-own which scope (UC-21).
+    ///     `RegistrationInvitation` is here because it holds an invited address, who sent it, and whom its
+    ///     code registered (FR-RI-08 to FR-RI-17).
     /// </summary>
     private static readonly Type[] s_personalDataEntities =
     [
         typeof(Person), typeof(GoogleUser), typeof(AuditLog), typeof(PendingRegistration), typeof(ErasedSubject),
-        typeof(AttemptNoticeBudget), typeof(ScopeOwnerInvitation)
+        typeof(AttemptNoticeBudget), typeof(ScopeOwnerInvitation), typeof(RegistrationInvitation)
     ];
 
     /// <summary>
