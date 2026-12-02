@@ -20,19 +20,38 @@ public class InvitationCodeTests
         Assert.Matches(new Regex("^[0-9a-f]{64}$"), issued.Hash);
     }
 
-    [UnitFact]
-    public void GivenACodeInLowerCaseWithSpacesAndOForZero_WhenDigested_ThenItMatchesTheIssuedDigest()
+    // A fixed code holding both 0 and 1, so the aliases are exercised on every run: a random one has
+    // neither about a third of the time.
+    private const string CanonicalWithZeroAndOne = "0A1B2C3D4E5F6G7H";
+
+    [UnitTheory]
+    [InlineData(" oa lb - 2c3d - 4e5f - 6g7h ")]
+    [InlineData("OAIB-2C3D-4E5F-6G7H")]
+    [InlineData("oaib2c3d4e5f6g7h")]
+    [InlineData("0A1B-2C3D-4E5F-6G7H")]
+    public void GivenAFixedCodeTypedWithAliasesCaseAndSpacing_WhenDigested_ThenItMatchesTheCanonicalDigest(string typed)
     {
-        // Given
-        var issued = InvitationCode.New();
-        var typed = " " + issued.Display.ToLowerInvariant().Replace('0', 'o').Replace('1', 'l').Replace("-", " - ") + " ";
+        // Given — O for 0, L or I for 1, any case, hyphens and spaces
+        var stored = InvitationCode.Sha256Hex(CanonicalWithZeroAndOne);
 
         // When
         var hash = InvitationCode.HashOf(typed);
 
         // Then
+        Assert.Equal(stored, hash);
+    }
+
+    [UnitFact]
+    public void GivenANewCode_WhenDigestedWithoutHyphens_ThenItMatchesTheIssuedDigest()
+    {
+        // Given
+        var issued = InvitationCode.New();
+
+        // When
+        var hash = InvitationCode.HashOf(issued.Display.Replace("-", "").ToLowerInvariant());
+
+        // Then
         Assert.Equal(issued.Hash, hash);
-        Assert.Equal(issued.Hash, InvitationCode.HashOf(issued.Display.Replace("-", "")));
     }
 
     [UnitTheory]
