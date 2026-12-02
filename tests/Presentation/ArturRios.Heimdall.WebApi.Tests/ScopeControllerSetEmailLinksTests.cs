@@ -20,6 +20,7 @@ public class ScopeControllerSetEmailLinksTests(PostgresFixture db) : WebApiTest<
 {
     private const string VerifyUrl = "https://fortuna.test/verify-email";
     private const string ResetUrl = "https://fortuna.test/password-reset";
+    private const string InviteUrl = "https://fortuna.test/join";
 
     private static string Route(Guid scopeId) => $"/api/scopes/{scopeId}/email-links";
 
@@ -102,5 +103,76 @@ public class ScopeControllerSetEmailLinksTests(PostgresFixture db) : WebApiTest<
         var response = await SetAsync(Guid.NewGuid(), VerifyUrl, ResetUrl);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    private Task<HttpOutput<DataOutput<SetScopeEmailLinksCommandOutput?>?>> PutBodyAsync(Guid scopeId, object body) =>
+        Gateway.PutAsync<DataOutput<SetScopeEmailLinksCommandOutput?>>(Route(scopeId), body);
+
+    [FunctionalFact]
+    public async Task GivenNoInvitationUrl_WhenPutWithOne_ThenItIsStoredAndReturned()
+    {
+        // Given
+        var scope = await Seeds.ScopeAsync(db);
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+
+        // When
+        var response = await PutBodyAsync(scope.PublicId, new { registrationInvitationUrl = InviteUrl });
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(InviteUrl, response.Body!.Data!.RegistrationInvitationUrl);
+        Assert.Equal(InviteUrl, (await PersistedAsync(scope)).RegistrationInvitationUrl);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAStoredInvitationUrl_WhenEmailLinksArePutWithoutIt_ThenItIsKept()
+    {
+        // Given a stored invitation link, and a body from a client that predates it (FR-SR-10)
+        var scope = await Seeds.ScopeAsync(db);
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+        await PutBodyAsync(scope.PublicId, new { registrationInvitationUrl = InviteUrl });
+
+        // When
+        var response = await SetAsync(scope.PublicId, VerifyUrl, ResetUrl);
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(InviteUrl, response.Body!.Data!.RegistrationInvitationUrl);
+        var persisted = await PersistedAsync(scope);
+        Assert.Equal(InviteUrl, persisted.RegistrationInvitationUrl);
+        Assert.Equal(VerifyUrl, persisted.EmailVerificationUrl);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAStoredInvitationUrl_WhenPutWithNull_ThenCleared()
+    {
+        // Given
+        var scope = await Seeds.ScopeAsync(db);
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+        await PutBodyAsync(scope.PublicId, new { registrationInvitationUrl = InviteUrl });
+
+        // When the body carries the link as an explicit null
+        var response = await PutBodyAsync(scope.PublicId, new { registrationInvitationUrl = (string?)null });
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Null(response.Body!.Data!.RegistrationInvitationUrl);
+        Assert.Null((await PersistedAsync(scope)).RegistrationInvitationUrl);
+    }
+
+    [FunctionalFact]
+    public async Task GivenANonHttpInvitationUrl_WhenPut_ThenBadRequest()
+    {
+        // Given
+        var scope = await Seeds.ScopeAsync(db);
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+
+        // When
+        var response = await PutBodyAsync(scope.PublicId, new { registrationInvitationUrl = "ftp://fortuna.test/join" });
+
+        // Then
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(ScopeMessages.EmailLinkInvalid, response.Body!.Errors);
+        Assert.Null((await PersistedAsync(scope)).RegistrationInvitationUrl);
     }
 }

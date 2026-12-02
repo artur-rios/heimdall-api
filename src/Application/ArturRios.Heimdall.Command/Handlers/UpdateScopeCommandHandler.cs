@@ -96,7 +96,6 @@ public class UpdateScopeCommandHandler(
                 Name = scope.Name,
                 Description = scope.Description,
                 GoogleSignInEnabled = scope.GoogleSignInEnabled,
-                SelfRegistrationEnabled = scope.RegistrationMode.OpensSelfRegistration(),
                 RegistrationMode = scope.RegistrationMode,
                 EmailVerificationUrl = scope.EmailVerificationUrl,
                 PasswordResetUrl = scope.PasswordResetUrl,

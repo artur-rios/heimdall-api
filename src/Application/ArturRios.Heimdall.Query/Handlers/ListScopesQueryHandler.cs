@@ -73,8 +73,6 @@ public class ListScopesQueryHandler(
             Description = x.Description,
             GoogleSignInEnabled = x.GoogleSignInEnabled,
             // Scope.OpenToSelfRegistration, spelt out: a projection cannot invoke an expression.
-            SelfRegistrationEnabled = x.RegistrationMode == RegistrationModes.OpenWithInvites ||
-                                      x.RegistrationMode == RegistrationModes.OpenWithoutInvites,
             RegistrationMode = x.RegistrationMode,
             DefaultLegalBasis = x.DefaultLegalBasis,
             PrivacyNoticeUri = x.PrivacyNoticeUri,

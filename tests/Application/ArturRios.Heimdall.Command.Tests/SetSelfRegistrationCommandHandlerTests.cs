@@ -26,7 +26,8 @@ public class SetSelfRegistrationCommandHandlerTests
     }
 
     private static async Task<(AsyncFakeRepository<Scope, long> scopes, Scope scope)> ScopeStoreAsync(
-        bool isDeleted = false, bool selfRegistrationEnabled = false)
+        bool isDeleted = false, bool selfRegistrationEnabled = false, RegistrationModes? mode = null,
+        bool googleSignInEnabled = false)
     {
         var scopes = new AsyncFakeRepository<Scope, long>();
         var scope = new Scope
@@ -34,7 +35,9 @@ public class SetSelfRegistrationCommandHandlerTests
             PublicId = Guid.NewGuid(),
             Name = "Acme",
             IsDeleted = isDeleted,
-            RegistrationMode = selfRegistrationEnabled ? RegistrationModes.OpenWithoutInvites : RegistrationModes.Closed
+            RegistrationMode = mode ??
+                               (selfRegistrationEnabled ? RegistrationModes.OpenWithoutInvites : RegistrationModes.Closed),
+            GoogleSignInEnabled = googleSignInEnabled
         };
         await scopes.CreateAsync(scope);
         return (scopes, scope);
@@ -123,5 +126,51 @@ public class SetSelfRegistrationCommandHandlerTests
 
         Assert.Contains(ScopeMessages.NotScopeOwner, output.Errors);
         Assert.False(scopes.Query().Single().RegistrationMode.OpensSelfRegistration());
+    }
+
+    [UnitFact]
+    public async Task GivenSelfRegistrationTrue_WhenPut_ThenModeIsOpenWithoutInvites()
+    {
+        // Given an invite-only scope (FR-SR-02: true stands for OpenWithoutInvites)
+        var (scopes, scope) = await ScopeStoreAsync(mode: RegistrationModes.InviteOnly);
+
+        // When
+        var output = await Handler(scopes).HandleAsync(Command(scope.PublicId, enabled: true));
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Equal(RegistrationModes.OpenWithoutInvites, output.Data!.RegistrationMode);
+        Assert.True(output.Data.SelfRegistrationEnabled);
+        Assert.Equal(RegistrationModes.OpenWithoutInvites, scopes.Query().Single().RegistrationMode);
+    }
+
+    [UnitFact]
+    public async Task GivenSelfRegistrationFalse_WhenPut_ThenModeIsClosed()
+    {
+        // Given an open scope that also accepts invitations
+        var (scopes, scope) = await ScopeStoreAsync(mode: RegistrationModes.OpenWithInvites);
+
+        // When
+        var output = await Handler(scopes).HandleAsync(Command(scope.PublicId, enabled: false));
+
+        // Then false stands for Closed, not for InviteOnly
+        Assert.Equal(RegistrationModes.Closed, output.Data!.RegistrationMode);
+        Assert.Equal(RegistrationModes.Closed, scopes.Query().Single().RegistrationMode);
+    }
+
+    [UnitFact]
+    public async Task GivenGoogleOn_WhenSelfRegistrationFalse_ThenConflictAndModeUnchanged()
+    {
+        // Given an open scope with Google sign-in on (FR-RI-03 under FR-SR-02's mapping)
+        var (scopes, scope) = await ScopeStoreAsync(selfRegistrationEnabled: true, googleSignInEnabled: true);
+
+        // When
+        var output = await Handler(scopes).HandleAsync(Command(scope.PublicId, enabled: false));
+
+        // Then
+        Assert.Equal([ScopeMessages.CloseRequiresGoogleSignInOff], output.Errors);
+        var stored = scopes.Query().Single();
+        Assert.Equal(RegistrationModes.OpenWithoutInvites, stored.RegistrationMode);
+        Assert.True(stored.GoogleSignInEnabled);
     }
 }

@@ -181,4 +181,46 @@ public class ScopeControllerSetGoogleSignInTests(PostgresFixture db) : WebApiTes
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.False(await PersistedFlagAsync(scope));
     }
+
+    [FunctionalFact]
+    public async Task GivenAClosedScope_WhenPutGoogleSignInEnabled_ThenConflictAndTheRowIsUnchanged()
+    {
+        // Given a Closed scope with Google sign-in off (FR-RI-03)
+        var scope = await Seeds.ScopeAsync(db);
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+        DateTime updatedBefore;
+
+        await using (var before = db.CreateContext())
+        {
+            updatedBefore = (await before.Scopes.AsNoTracking().FirstAsync(x => x.PublicId == scope.PublicId)).UpdatedAt;
+        }
+
+        // When
+        var response = await SetAsync(scope.PublicId, enabled: true);
+
+        // Then the scope's registration is not opened to make room for Google sign-in
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains(ScopeMessages.GoogleSignInRequiresOpenRegistration, response.Body!.Errors);
+        await using var context = db.CreateContext();
+        var persisted = await context.Scopes.AsNoTracking().FirstAsync(x => x.PublicId == scope.PublicId);
+        Assert.False(persisted.GoogleSignInEnabled);
+        Assert.Equal(RegistrationModes.Closed, persisted.RegistrationMode);
+        Assert.Equal(updatedBefore, persisted.UpdatedAt);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnOpenScope_WhenPutGoogleSignInEnabled_ThenTheResponseCarriesTheMode()
+    {
+        // Given
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithInvites });
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+
+        // When
+        var response = await SetAsync(scope.PublicId, enabled: true);
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(RegistrationModes.OpenWithInvites, response.Body!.Data!.RegistrationMode);
+        Assert.True(response.Body.Data.SelfRegistrationEnabled);
+    }
 }

@@ -280,4 +280,31 @@ public class GetScopeByIdQueryHandlerTests
         Assert.Equal("https://acme.test/verify-email", output.Data!.EmailVerificationUrl);
         Assert.Equal("https://acme.test/password-reset", output.Data.PasswordResetUrl);
     }
+
+    [UnitTheory]
+    [InlineData(RegistrationModes.Closed, false)]
+    [InlineData(RegistrationModes.InviteOnly, false)]
+    [InlineData(RegistrationModes.OpenWithInvites, true)]
+    [InlineData(RegistrationModes.OpenWithoutInvites, true)]
+    public async Task GivenAScopeInAMode_WhenHandlingGetById_ThenTheModeAndTheComputedFlagAreReturned(
+        RegistrationModes mode, bool opensSelfRegistration)
+    {
+        // Given
+        var id = Guid.NewGuid();
+        var scope = ScopeWithOwner(id, "Acme", Guid.NewGuid());
+        scope.RegistrationMode = mode;
+        var handler = new GetScopeByIdQueryHandler(await RepositoryWith(scope));
+
+        // When
+        var output = await handler.HandleAsync(new GetScopeByIdQuery
+        {
+            Id = id,
+            ActingPersonId = Guid.NewGuid(),
+            ActingRole = (int)Roles.SystemAdmin
+        });
+
+        // Then selfRegistrationEnabled is "open to self-registration" (FR-RI-02)
+        Assert.Equal(mode, output.Data!.RegistrationMode);
+        Assert.Equal(opensSelfRegistration, output.Data.SelfRegistrationEnabled);
+    }
 }

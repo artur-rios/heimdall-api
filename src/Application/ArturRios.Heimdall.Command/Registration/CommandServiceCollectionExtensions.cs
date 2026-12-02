@@ -37,6 +37,11 @@ public static class CommandServiceCollectionExtensions
         services.AddAuditedCommandHandler<SetGoogleSignInCommand, SetGoogleSignInCommandOutput, SetGoogleSignInCommandHandler>();
         services.AddScoped<IValidator<SetSelfRegistrationCommand>, SetSelfRegistrationCommandValidator>();
         services.AddAuditedCommandHandler<SetSelfRegistrationCommand, SetSelfRegistrationCommandOutput, SetSelfRegistrationCommandHandler>();
+        // UC-62 (FR-RI-04) and UC-63 (FR-RI-06): a scope's registration mode, and Heimdall's own.
+        services.AddScoped<IValidator<SetScopeRegistrationModeCommand>, SetScopeRegistrationModeCommandValidator>();
+        services.AddAuditedCommandHandler<SetScopeRegistrationModeCommand, SetScopeRegistrationModeCommandOutput, SetScopeRegistrationModeCommandHandler>();
+        services.AddScoped<IValidator<SetHeimdallRegistrationModeCommand>, SetHeimdallRegistrationModeCommandValidator>();
+        services.AddAuditedCommandHandler<SetHeimdallRegistrationModeCommand, SetHeimdallRegistrationModeCommandOutput, SetHeimdallRegistrationModeCommandHandler>();
         services.AddScoped<IValidator<SetScopeEmailLinksCommand>, SetScopeEmailLinksCommandValidator>();
         services.AddAuditedCommandHandler<SetScopeEmailLinksCommand, SetScopeEmailLinksCommandOutput, SetScopeEmailLinksCommandHandler>();
         // UC-50 (FR-SR-12): no validator — both identifiers are route values already constrained to

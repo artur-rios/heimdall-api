@@ -932,6 +932,24 @@
     ],
     "404": [
       "ScopeMessages.ScopeNotFound"
+    ],
+    "409": [
+      "ScopeMessages.GoogleSignInRequiresOpenRegistration"
+    ]
+  },
+  "Scope_SetRegistrationMode": {
+    "400": [
+      "IValidator",
+      "ScopeMessages.RegistrationModeRequired"
+    ],
+    "403": [
+      "ScopeMessages.NotScopeOwner"
+    ],
+    "404": [
+      "ScopeMessages.ScopeNotFound"
+    ],
+    "409": [
+      "ScopeMessages.CloseRequiresGoogleSignInOff"
     ]
   },
   "Scope_SetSelfRegistration": {
@@ -944,6 +962,9 @@
     ],
     "404": [
       "ScopeMessages.ScopeNotFound"
+    ],
+    "409": [
+      "ScopeMessages.CloseRequiresGoogleSignInOff"
     ]
   },
   "Scope_Update": {
@@ -959,6 +980,21 @@
     ],
     "409": [
       "ScopeMessages.NameAlreadyExists"
+    ]
+  },
+  "System_SetRegistrationMode": {
+    "400": [
+      "IValidator",
+      "RegistrationInvitationMessages.HeimdallModeNotAllowed",
+      "ScopeMessages.RegistrationModeRequired"
+    ],
+    "409": [
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage"
+    ],
+    "503": [
+      "RelationalErrors.TransientMessage"
     ]
   }
 }

@@ -63,4 +63,45 @@ public class ScopeControllerSetSelfRegistrationTests(PostgresFixture db) : WebAp
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.False(await PersistedFlagAsync(scope));
     }
+
+    [FunctionalFact]
+    public async Task GivenGoogleOn_WhenPutSelfRegistrationDisabled_ThenConflictAndNeitherSettingMoves()
+    {
+        // Given an open scope with Google sign-in on (FR-RI-03 under FR-SR-02's mapping)
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions
+        {
+            RegistrationMode = RegistrationModes.OpenWithoutInvites,
+            GoogleSignInEnabled = true
+        });
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+
+        // When
+        var response = await SetAsync(scope.PublicId, enabled: false);
+
+        // Then
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains(ScopeMessages.CloseRequiresGoogleSignInOff, response.Body!.Errors);
+        await using var context = db.CreateContext();
+        var persisted = await context.Scopes.AsNoTracking().FirstAsync(x => x.PublicId == scope.PublicId);
+        Assert.Equal(RegistrationModes.OpenWithoutInvites, persisted.RegistrationMode);
+        Assert.True(persisted.GoogleSignInEnabled);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnInviteOnlyScope_WhenPutSelfRegistrationEnabled_ThenOpenWithoutInvites()
+    {
+        // Given
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly });
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+
+        // When
+        var response = await SetAsync(scope.PublicId, enabled: true);
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(RegistrationModes.OpenWithoutInvites, response.Body!.Data!.RegistrationMode);
+        await using var context = db.CreateContext();
+        var persisted = await context.Scopes.AsNoTracking().FirstAsync(x => x.PublicId == scope.PublicId);
+        Assert.Equal(RegistrationModes.OpenWithoutInvites, persisted.RegistrationMode);
+    }
 }

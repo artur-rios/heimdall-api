@@ -26,7 +26,7 @@ public class ScopeOutput : QueryOutput
     ///     when <see cref="RegistrationMode" /> is <c>OpenWithInvites</c> or <c>OpenWithoutInvites</c>
     ///     (FR-SR-01, FR-RI-02). Kept for clients that predate the mode.
     /// </summary>
-    public bool SelfRegistrationEnabled { get; set; }
+    public bool SelfRegistrationEnabled => RegistrationMode.OpensSelfRegistration();
 
     /// <summary>How the scope admits registrations (FR-RI-01), written as its name.</summary>
     public RegistrationModes RegistrationMode { get; set; }
