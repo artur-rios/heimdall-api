@@ -38,8 +38,11 @@ public class PurgeExpiredTokensCommandOutput : CommandOutput
     /// <summary>Scope owner invitations that ended or expired more than 90 days ago, removed (FR-SC-18).</summary>
     public int ScopeOwnerInvitationsPurged { get; init; }
 
+    /// <summary>Registration invitations that ended or expired more than 30 days ago, removed (FR-RI-24).</summary>
+    public int RegistrationInvitationsPurged { get; init; }
+
     /// <summary>
-    ///     Rows across all eight tables still due once the run ended (#206): left because a table reached
+    ///     Rows across all nine tables still due once the run ended (#206): left because a table reached
     ///     <c>MaxBatchesPerTick</c> full batches. Zero when every table drained.
     /// </summary>
     /// <remarks>
@@ -49,9 +52,9 @@ public class PurgeExpiredTokensCommandOutput : CommandOutput
     /// </remarks>
     public int Backlog { get; init; }
 
-    /// <summary>Rows removed across all eight tables.</summary>
+    /// <summary>Rows removed across all nine tables.</summary>
     public int TotalPurged =>
         PasswordResetTokensPurged + EmailVerificationTokensPurged + TwoFactorEmailCodesPurged +
         PendingRegistrationsPurged + ApplicationCredentialsPurged + AttemptNoticeBudgetsPurged +
-        GoogleIdTokenUsesPurged + ScopeOwnerInvitationsPurged;
+        GoogleIdTokenUsesPurged + ScopeOwnerInvitationsPurged + RegistrationInvitationsPurged;
 }

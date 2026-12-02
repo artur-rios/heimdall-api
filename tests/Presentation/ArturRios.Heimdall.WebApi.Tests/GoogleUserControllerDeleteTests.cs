@@ -64,7 +64,7 @@ public class GoogleUserControllerDeleteTests(PostgresFixture db) : WebApiTest<Pr
     public async Task GivenSystemAdminAndActiveGoogleUser_WhenDelete_ThenFlagIsSet()
     {
         // Given a System Admin, who may delete any Google User (UC-28 main flow)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var googleUser = await SeedGoogleUserAsync(scope);
         Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
 
@@ -87,7 +87,7 @@ public class GoogleUserControllerDeleteTests(PostgresFixture db) : WebApiTest<Pr
     public async Task GivenOwningScopeAdmin_WhenDelete_ThenFlagIsSet()
     {
         // Given the owner of the Google User's scope (UC-28 step 2)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var googleUser = await SeedGoogleUserAsync(scope);
         var admin = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "admin", Owns = [scope] });
         Authorize(TestTokens.For(admin.PublicId, (int)Roles.ScopeAdmin, null, scope.PublicId));
@@ -105,7 +105,7 @@ public class GoogleUserControllerDeleteTests(PostgresFixture db) : WebApiTest<Pr
     {
         // Given a Google User this endpoint just deleted — the flag is only a deletion if the reads
         // honour it (FR-GO-17)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var googleUser = await SeedGoogleUserAsync(scope);
         Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
         await DeleteAsync(scope.PublicId, googleUser.PublicId);
@@ -125,7 +125,7 @@ public class GoogleUserControllerDeleteTests(PostgresFixture db) : WebApiTest<Pr
         // Given an account signed up through UC-25 and then deleted here. UC-25 AF-25d refuses a
         // logically deleted Google User, so the deletion has to actually end the account's access —
         // the same GoogleId must not be able to sign back in.
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var subject = $"google-sub-{Guid.NewGuid():N}";
         var idToken = TestGoogleTokens.For(subject);
 
@@ -157,7 +157,7 @@ public class GoogleUserControllerDeleteTests(PostgresFixture db) : WebApiTest<Pr
     public async Task GivenAlreadyDeletedGoogleUser_WhenDelete_ThenSucceedsIdempotentlyWithoutWriting()
     {
         // Given a record already logically deleted (AF-28b)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var googleUser = await SeedGoogleUserAsync(scope, isDeleted: true);
         Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
 
@@ -177,7 +177,7 @@ public class GoogleUserControllerDeleteTests(PostgresFixture db) : WebApiTest<Pr
     public async Task GivenUnknownId_WhenDelete_ThenNotFound()
     {
         // Given an identifier nobody holds (AF-28a)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
 
         // When
@@ -192,8 +192,8 @@ public class GoogleUserControllerDeleteTests(PostgresFixture db) : WebApiTest<Pr
     public async Task GivenGoogleUserOfAnotherScope_WhenDelete_ThenNotFoundAndNotDeleted()
     {
         // Given a Google User addressed through the wrong scope (AF-28a)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
-        var otherScope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
+        var otherScope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var googleUser = await SeedGoogleUserAsync(otherScope);
         Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
 
@@ -209,9 +209,9 @@ public class GoogleUserControllerDeleteTests(PostgresFixture db) : WebApiTest<Pr
     public async Task GivenNonOwningScopeAdmin_WhenDelete_ThenForbiddenAndNotDeleted()
     {
         // Given a Scope Admin who owns some other scope (AF-28c)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var googleUser = await SeedGoogleUserAsync(scope);
-        var otherScope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var otherScope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var admin = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "admin", Owns = [otherScope] });
         Authorize(TestTokens.For(admin.PublicId, (int)Roles.ScopeAdmin, null, otherScope.PublicId));
 
@@ -229,7 +229,7 @@ public class GoogleUserControllerDeleteTests(PostgresFixture db) : WebApiTest<Pr
     {
         // Given the Google User themselves. UC-27 lets them read their own record; the matrix grants
         // them no deletion of it, and the RoleRequirement refuses them before the handler runs.
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var googleUser = await SeedGoogleUserAsync(scope);
         Authorize(TestTokens.For(googleUser.PublicId, (int)Roles.User, scope.PublicId));
 
@@ -245,7 +245,7 @@ public class GoogleUserControllerDeleteTests(PostgresFixture db) : WebApiTest<Pr
     public async Task GivenAnonymousCaller_WhenDelete_ThenUnauthorized()
     {
         // Given no bearer token
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var googleUser = await SeedGoogleUserAsync(scope);
 
         // When

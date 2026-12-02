@@ -725,7 +725,7 @@ public sealed class AtomicWrites(AppDbContext context) : IAtomicWrites
     public async Task<bool> TrySetGoogleSignInAsync(Scope scope, bool enabled, DateTime now)
     {
         var written = await context.Scopes
-            .Where(x => x.Id == scope.Id && !x.IsDeleted)
+            .Where(x => x.Id == scope.Id && !x.IsDeleted && (!enabled || x.RegistrationMode != RegistrationModes.Closed))
             .ExecuteUpdateAsync(set => set
                 .SetProperty(x => x.GoogleSignInEnabled, enabled)
                 .SetProperty(x => x.UpdatedAt, now)) == 1;
@@ -739,37 +739,53 @@ public sealed class AtomicWrites(AppDbContext context) : IAtomicWrites
         return written;
     }
 
-    public async Task<bool> TrySetSelfRegistrationAsync(Scope scope, bool enabled, DateTime now)
+    public async Task<bool> TrySetRegistrationModeAsync(Scope scope, RegistrationModes mode, DateTime now)
     {
+        var closing = mode == RegistrationModes.Closed;
+
         var written = await context.Scopes
-            .Where(x => x.Id == scope.Id && !x.IsDeleted)
+            .Where(x => x.Id == scope.Id && !x.IsDeleted && (!closing || !x.GoogleSignInEnabled))
             .ExecuteUpdateAsync(set => set
-                .SetProperty(x => x.SelfRegistrationEnabled, enabled)
+                .SetProperty(x => x.RegistrationMode, mode)
                 .SetProperty(x => x.UpdatedAt, now)) == 1;
 
         if (written)
         {
-            Accept(scope, x => x.SelfRegistrationEnabled, enabled);
+            Accept(scope, x => x.RegistrationMode, mode);
             Accept(scope, x => x.UpdatedAt, now);
         }
 
         return written;
     }
 
-    public async Task<bool> TrySetEmailLinksAsync(
-        Scope scope, string? emailVerificationUrl, string? passwordResetUrl, DateTime now)
+    public async Task<bool> TrySetEmailLinksAsync(Scope scope, string? emailVerificationUrl,
+        string? passwordResetUrl, string? registrationInvitationUrl, bool writeRegistrationInvitationUrl,
+        DateTime now)
     {
         var written = await context.Scopes
             .Where(x => x.Id == scope.Id && !x.IsDeleted)
-            .ExecuteUpdateAsync(set => set
-                .SetProperty(x => x.EmailVerificationUrl, emailVerificationUrl)
-                .SetProperty(x => x.PasswordResetUrl, passwordResetUrl)
-                .SetProperty(x => x.UpdatedAt, now)) == 1;
+            .ExecuteUpdateAsync(set =>
+            {
+                set.SetProperty(x => x.EmailVerificationUrl, emailVerificationUrl)
+                    .SetProperty(x => x.PasswordResetUrl, passwordResetUrl)
+                    .SetProperty(x => x.UpdatedAt, now);
+
+                if (writeRegistrationInvitationUrl)
+                {
+                    set.SetProperty(x => x.RegistrationInvitationUrl, registrationInvitationUrl);
+                }
+            }) == 1;
 
         if (written)
         {
             Accept(scope, x => x.EmailVerificationUrl, emailVerificationUrl);
             Accept(scope, x => x.PasswordResetUrl, passwordResetUrl);
+
+            if (writeRegistrationInvitationUrl)
+            {
+                Accept(scope, x => x.RegistrationInvitationUrl, registrationInvitationUrl);
+            }
+
             Accept(scope, x => x.UpdatedAt, now);
         }
 

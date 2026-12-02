@@ -27,7 +27,7 @@ public class ListPendingRegistrationsQueryHandlerTests
         PublicId = Guid.NewGuid(),
         Name = $"scope-{id}",
         IsDeleted = isDeleted,
-        SelfRegistrationEnabled = open
+        RegistrationMode = open ? RegistrationModes.OpenWithoutInvites : RegistrationModes.Closed
     };
 
     private static PendingRegistration Pending(

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using ArturRios.Heimdall.Shared.Security;
 
 namespace ArturRios.Heimdall.Command.Services;
 
@@ -53,7 +54,7 @@ public static class RecoveryCodes
     public const int Count = 10;
 
     /// <summary>Crockford's base32 alphabet: each character carries five bits.</summary>
-    public const string Alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    public const string Alphabet = CrockfordBase32.Alphabet;
 
     /// <summary>The characters in a code, hyphens aside.</summary>
     public const int Length = 16;
@@ -63,7 +64,6 @@ public static class RecoveryCodes
 
     private const int RandomBytes = 10;
     private const int GroupLength = 4;
-    private const int BitsPerCharacter = 5;
 
     /// <summary>A fresh set of <see cref="Count" /> codes, each with the digest to store for it.</summary>
     public static List<IssuedRecoveryCode> Issue()
@@ -87,28 +87,11 @@ public static class RecoveryCodes
     /// </summary>
     public static byte[]? DigestOf(string? presented)
     {
-        if (presented is null)
+        var stripped = CrockfordBase32.Strip(presented);
+
+        if (stripped is null)
         {
             return null;
-        }
-
-        var stripped = new StringBuilder(presented.Length);
-
-        foreach (var character in presented)
-        {
-            if (character == '-' || char.IsWhiteSpace(character))
-            {
-                continue;
-            }
-
-            // Neither alphabet has anything outside ASCII, and upper-casing one could turn it into
-            // a letter that is in them (a dotless i into I, say).
-            if (!char.IsAscii(character))
-            {
-                return null;
-            }
-
-            stripped.Append(char.ToUpperInvariant(character));
         }
 
         return stripped.Length switch
@@ -128,28 +111,7 @@ public static class RecoveryCodes
     /// <exception cref="ArgumentException">The length is not a multiple of five bytes.</exception>
     public static string Encode(ReadOnlySpan<byte> bytes)
     {
-        if (bytes.Length % 5 != 0)
-        {
-            throw new ArgumentException("Base32 without padding needs a multiple of five bytes.", nameof(bytes));
-        }
-
-        var code = new StringBuilder(bytes.Length * 8 / BitsPerCharacter);
-        var buffer = 0;
-        var bits = 0;
-
-        foreach (var value in bytes)
-        {
-            buffer = (buffer << 8) | value;
-            bits += 8;
-
-            while (bits >= BitsPerCharacter)
-            {
-                bits -= BitsPerCharacter;
-                code.Append(Alphabet[(buffer >> bits) & 0b11111]);
-            }
-        }
-
-        return code.ToString();
+        return CrockfordBase32.Encode(bytes);
     }
 
     /// <summary>Sixteen characters for <see cref="RandomBytes" /> random bytes.</summary>
@@ -173,26 +135,9 @@ public static class RecoveryCodes
     /// </summary>
     private static byte[]? CurrentDigest(string stripped)
     {
-        var canonical = new StringBuilder(Length);
+        var canonical = CrockfordBase32.CanonicaliseStripped(stripped);
 
-        foreach (var character in stripped)
-        {
-            var decoded = character switch
-            {
-                'O' => '0',
-                'I' or 'L' => '1',
-                _ => character
-            };
-
-            if (!Alphabet.Contains(decoded))
-            {
-                return null;
-            }
-
-            canonical.Append(decoded);
-        }
-
-        return Digest(canonical.ToString());
+        return canonical is null ? null : Digest(canonical);
     }
 
     /// <summary>

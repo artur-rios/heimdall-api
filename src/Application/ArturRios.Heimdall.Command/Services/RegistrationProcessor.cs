@@ -72,8 +72,10 @@ public class RegistrationProcessor(
 
     public async Task ProcessAsync(RegistrationRequest request)
     {
-        var scope = await scopeReader.Query().FirstOrDefaultAsync(x =>
-            x.PublicId == request.ScopeId && !x.IsDeleted && x.SelfRegistrationEnabled);
+        var scope = await scopeReader.Query()
+            .Where(x => x.PublicId == request.ScopeId && !x.IsDeleted)
+            .Where(Scope.OpenToSelfRegistration)
+            .FirstOrDefaultAsync();
 
         if (scope is null)
         {

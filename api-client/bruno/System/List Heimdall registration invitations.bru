@@ -1,0 +1,17 @@
+meta {
+  name: List Heimdall registration invitations
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{host}}/api/system/registration-invitations?pageNumber=1&pageSize=20
+  body: none
+  auth: inherit
+}
+
+docs {
+  UC-65. System Admin.
+
+  Newest first, optionally of one status (&status=Pending, Used, Exhausted, Expired or Revoked). Never the code or its digest.
+}

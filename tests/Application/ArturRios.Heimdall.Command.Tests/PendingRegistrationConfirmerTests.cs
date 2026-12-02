@@ -105,7 +105,7 @@ public class PendingRegistrationConfirmerTests
             {
                 PublicId = Guid.NewGuid(),
                 Name = $"scope-{Guid.NewGuid():N}",
-                SelfRegistrationEnabled = open,
+                RegistrationMode = open ? RegistrationModes.OpenWithoutInvites : RegistrationModes.Closed,
                 IsDeleted = isDeleted
             };
             await Scopes.CreateAsync(scope);
@@ -266,7 +266,7 @@ public class PendingRegistrationConfirmerTests
         var fixture = new Fixture();
         var scope = await fixture.ScopeAsync();
         var token = await fixture.PendingAsync(scope);
-        scope.SelfRegistrationEnabled = false;
+        scope.RegistrationMode = RegistrationModes.Closed;
 
         var result = await ConfirmAsync(fixture.Confirmer(), token);
 

@@ -1,0 +1,17 @@
+meta {
+  name: Read Heimdall's registration mode
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{host}}/api/system/registration-mode
+  body: none
+  auth: inherit
+}
+
+docs {
+  UC-63. System Admin.
+
+  Closed or InviteOnly, and when it was set. A new installation answers InviteOnly.
+}

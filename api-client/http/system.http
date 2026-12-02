@@ -1,0 +1,56 @@
+### System — /api/system and /api/about
+#
+# Heimdall's own settings, which no scope holds. Run auth.http's "Login" first, as a SystemAdmin:
+# every request here but the last requires that role.
+
+### Read Heimdall's registration mode (UC-63) — System Admin.
+# Closed or InviteOnly, and when it was set. A new installation answers InviteOnly.
+GET {{host}}/api/system/registration-mode
+Authorization: Bearer {{token}}
+
+### Set Heimdall's registration mode (UC-63) — System Admin.
+# Closed or InviteOnly, by name. An open mode would let anyone become a System Admin, so it is
+# refused with 400.
+PUT {{host}}/api/system/registration-mode
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "mode": "InviteOnly"
+}
+
+### Invite addresses to register as System Admins (UC-64) — System Admin.
+# As the scope route in scopes.http: a result per address, a code per Sent one, by email only.
+# Heimdall's mode must be InviteOnly. Stores the first sent invitation's id as heimdallInvitationId.
+POST {{host}}/api/system/registration-invitations
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "emails": ["new-admin@example.com"]
+}
+
+> {%
+    if (response.body.data && response.body.data.results) {
+        const sent = response.body.data.results.find(r => r.outcome === "Sent");
+        if (sent) {
+            client.global.set("heimdallInvitationId", sent.invitationId);
+            client.log("Stored heimdallInvitationId " + sent.invitationId);
+        }
+    }
+%}
+
+### List Heimdall's registration invitations (UC-65) — System Admin.
+# Newest first; status, optional, is Pending, Used, Exhausted, Expired or Revoked. Never the code.
+GET {{host}}/api/system/registration-invitations?pageNumber=1&pageSize=20
+Authorization: Bearer {{token}}
+
+### Revoke a Heimdall registration invitation (UC-66) — System Admin.
+# A scope's invitation answers 404 here, as an unknown one does.
+DELETE {{host}}/api/system/registration-invitations/{{heimdallInvitationId}}
+Authorization: Bearer {{token}}
+
+### The API's version — anonymous.
+# The release the instance runs, as in the CHANGELOG: a "version" such as "6.0.0". The body is the
+# object itself, not the DataOutput envelope.
+GET {{host}}/api/about

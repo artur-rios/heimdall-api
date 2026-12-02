@@ -44,6 +44,7 @@ public class ReapplyErasuresCommandHandler(
     IAsyncRepository<TwoFactorAuth, long> twoFactorAuthWriter,
     IAtomicWrites atomicWrites,
     IScopeOwnerInvitations invitations,
+    IRegistrationInvitations registrationInvitations,
     IAuditLogWriter auditLog,
     ILogger<ReapplyErasuresCommandHandler> logger)
     : ICommandHandlerAsync<ReapplyErasuresCommand, ReapplyErasuresCommandOutput>
@@ -105,7 +106,13 @@ public class ReapplyErasuresCommandHandler(
         // person here ends anonymised, by this run or by one that got there first. Each void is audited
         // as it is made, so a later failure cannot lose its entry.
         var voided = await ErasedPersonInvitations.ForgetAsync(
-            invitations, auditLog, logger, [.. toWrite.Select(person => person.Id)], now);
+            invitations, registrationInvitations, auditLog, logger, [.. toWrite.Select(person => person.Id)], now);
+
+        // Likewise the registration invitations a restored Google User registered with, which hold their address
+        // beside their id (FR-RI-24); one already anonymised is left to the scheduled pass's catch-up, as a person is.
+        await ErasedPersonInvitations.ForgetGoogleUsersAsync(
+            registrationInvitations,
+            [.. googleUsers.Where(googleUser => googleUser.AnonymisedAt is null).Select(googleUser => googleUser.Id)]);
 
         // Then each person, by one targeted write (#237): marked as a subject-requested deletion, so
         // the record's own state says why it is gone and the audit trail reads correctly afterwards,

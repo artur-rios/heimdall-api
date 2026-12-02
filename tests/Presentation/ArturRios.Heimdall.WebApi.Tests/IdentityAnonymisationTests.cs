@@ -61,7 +61,9 @@ public class IdentityAnonymisationTests(PostgresFixture fixture)
             retention ?? s_retention,
             new AtomicWrites(context),
             new ScopeOwnerInvitations(context),
+            new RegistrationInvitations(context),
             new EfRepository<ScopeOwnerInvitation, long>(context),
+            new EfRepository<RegistrationInvitation, long>(context),
             AuditLog(context),
             NullLogger<AnonymiseExpiredDeletionsCommandHandler>.Instance,
             new WriteTransactions(context),
@@ -84,6 +86,7 @@ public class IdentityAnonymisationTests(PostgresFixture fixture)
             new EfRepository<TwoFactorAuth, long>(context),
             new AtomicWrites(context),
             new ScopeOwnerInvitations(context),
+            new RegistrationInvitations(context),
             AuditLog(context),
             NullLogger<ReapplyErasuresCommandHandler>.Instance);
     }
@@ -528,5 +531,100 @@ public class IdentityAnonymisationTests(PostgresFixture fixture)
         var storedSent = await check.ScopeOwnerInvitations.AsNoTracking().SingleAsync(x => x.Id == sent.Id);
         Assert.Null(storedSent.InvitedByPersonId);
         Assert.Null(storedSent.EndedAt);
+    }
+
+    private static RegistrationInvitation UsedInvitation(Guid? personPublicId, Guid? googleUserPublicId) => new()
+    {
+        PublicId = Guid.NewGuid(),
+        Email = $"registrant-{Guid.NewGuid():N}@functional.test",
+        CodeHash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
+        CreatedAt = DateTime.UtcNow.AddDays(-3),
+        ExpiresAt = DateTime.UtcNow.AddDays(4),
+        UsedAt = DateTime.UtcNow.AddDays(-2),
+        RegisteredPersonPublicId = personPublicId,
+        RegisteredGoogleUserPublicId = googleUserPublicId
+    };
+
+    private static GoogleUser DeletedGoogleUser(long scopeId) => new()
+    {
+        PublicId = Guid.NewGuid(),
+        GoogleId = Guid.NewGuid().ToString("N"),
+        Name = "Grace",
+        Email = $"g-{Guid.NewGuid():N}@functional.test",
+        ScopeId = scopeId,
+        IsDeleted = true,
+        DeletedAt = DateTime.UtcNow.AddDays(-120),
+        DeletionKind = (int)DeletionKinds.Administrative
+    };
+
+    [FunctionalFact]
+    public async Task GivenRegistrantsErasedNowOrByAFailedRun_WhenAnonymising_ThenTheInvitationsNamingThemAreDeleted()
+    {
+        // Given — a used registration invitation holds the registrant's address beside their public id. Two
+        // registrants are due now; two were anonymised by an earlier run that failed before forgetting them
+        await using var context = fixture.CreateContext();
+        var scope = new Scope { PublicId = Guid.NewGuid(), Name = $"scope-{Guid.NewGuid():N}" };
+        context.Scopes.Add(scope);
+        await context.SaveChangesAsync();
+        var duePerson = DeletedPerson(DateTime.UtcNow.AddDays(-45), DeletionKinds.SubjectRequested);
+        var caughtUpPerson = DeletedPerson(DateTime.UtcNow.AddDays(-45), DeletionKinds.SubjectRequested);
+        var dueGoogleUser = DeletedGoogleUser(scope.Id);
+        var caughtUpGoogleUser = DeletedGoogleUser(scope.Id);
+        context.Persons.AddRange(duePerson, caughtUpPerson);
+        context.GoogleUsers.AddRange(dueGoogleUser, caughtUpGoogleUser);
+        await context.SaveChangesAsync();
+        Assert.True(await IdentityAnonymiser.AnonymiseAsync(new AtomicWrites(context), caughtUpPerson, DateTime.UtcNow));
+        Assert.True(await IdentityAnonymiser.AnonymiseAsync(new AtomicWrites(context), caughtUpGoogleUser, DateTime.UtcNow));
+        var erased = new[]
+        {
+            UsedInvitation(duePerson.PublicId, null), UsedInvitation(caughtUpPerson.PublicId, null),
+            UsedInvitation(null, dueGoogleUser.PublicId), UsedInvitation(null, caughtUpGoogleUser.PublicId)
+        };
+        var unrelated = UsedInvitation(Guid.NewGuid(), null);
+        context.RegistrationInvitations.AddRange([.. erased, unrelated]);
+        await context.SaveChangesAsync();
+
+        // When
+        var output = await Handler(context).HandleAsync(new AnonymiseExpiredDeletionsCommand());
+
+        // Then
+        Assert.True(output.Success);
+        await using var check = fixture.CreateContext();
+        var ids = erased.Append(unrelated).Select(x => x.PublicId).ToList();
+        var left = await check.RegistrationInvitations.AsNoTracking()
+            .Where(x => ids.Contains(x.PublicId)).Select(x => x.PublicId).ToListAsync();
+        Assert.Equal([unrelated.PublicId], left);
+    }
+
+    [FunctionalFact]
+    public async Task GivenARestoredGoogleUserRegisteredByInvitation_WhenErasureIsReapplied_ThenTheInvitationIsDeleted()
+    {
+        // Given — a restore brought back a Google User and the used invitation naming them
+        await using var context = fixture.CreateContext();
+        var scope = new Scope { PublicId = Guid.NewGuid(), Name = $"scope-{Guid.NewGuid():N}" };
+        context.Scopes.Add(scope);
+        await context.SaveChangesAsync();
+        var restored = DeletedGoogleUser(scope.Id);
+        restored.IsDeleted = false;
+        restored.DeletedAt = null;
+        restored.DeletionKind = null;
+        context.GoogleUsers.Add(restored);
+        await context.SaveChangesAsync();
+        var invitation = UsedInvitation(null, restored.PublicId);
+        context.RegistrationInvitations.Add(invitation);
+        await context.SaveChangesAsync();
+
+        // When
+        var output = await ReapplyHandler(context).HandleAsync(new ReapplyErasuresCommand
+        {
+            SubjectIds = [restored.PublicId],
+            ActingRole = (int)Roles.SystemAdmin,
+            ActingPersonId = Guid.NewGuid()
+        });
+
+        // Then
+        Assert.True(output.Success);
+        await using var check = fixture.CreateContext();
+        Assert.False(await check.RegistrationInvitations.AnyAsync(x => x.Id == invitation.Id));
     }
 }

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using ArturRios.Configuration.Enums;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Query.Output;
@@ -234,5 +235,33 @@ public class ScopeControllerViewTests(PostgresFixture db) : WebApiTest<Program>(
 
         // Then
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnInviteOnlyScope_WhenViewedAndListed_ThenTheModeIsByNameAndSelfRegistrationIsClosed()
+    {
+        // Given an invite-only scope: closed to UC-47, so an older client must not offer codeless sign-up
+        // (FR-RI-02)
+        var name = UniqueName();
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions
+        {
+            Name = name,
+            RegistrationMode = RegistrationModes.InviteOnly
+        });
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+
+        // When
+        var view = await Gateway.Client.GetAsync($"/api/scopes/{scope.PublicId}");
+        var list = await Gateway.Client.GetAsync($"/api/scopes?name={name}&pageNumber=1&pageSize=10");
+
+        // Then
+        using var viewed = JsonDocument.Parse(await view.Content.ReadAsStringAsync());
+        using var listed = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
+
+        foreach (var data in new[] { viewed.RootElement.GetProperty("data"), listed.RootElement.GetProperty("data")[0] })
+        {
+            Assert.Equal("InviteOnly", data.GetProperty("registrationMode").GetString());
+            Assert.False(data.GetProperty("selfRegistrationEnabled").GetBoolean());
+        }
     }
 }

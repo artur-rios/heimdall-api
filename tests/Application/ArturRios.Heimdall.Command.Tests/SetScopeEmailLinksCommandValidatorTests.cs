@@ -11,11 +11,14 @@ namespace ArturRios.Heimdall.Command.Tests;
 // checked and not only the absoluteness.
 public class SetScopeEmailLinksCommandValidatorTests
 {
-    private static readonly string[] s_linkFields = ["verification", "reset"];
+    private static readonly string[] s_linkFields = ["verification", "reset", "invitation"];
 
-    private static SetScopeEmailLinksCommand Command(string field, string? url) => field == "verification"
-        ? new SetScopeEmailLinksCommand { EmailVerificationUrl = url }
-        : new SetScopeEmailLinksCommand { PasswordResetUrl = url };
+    private static SetScopeEmailLinksCommand Command(string field, string? url) => field switch
+    {
+        "verification" => new SetScopeEmailLinksCommand { EmailVerificationUrl = url },
+        "reset" => new SetScopeEmailLinksCommand { PasswordResetUrl = url },
+        _ => new SetScopeEmailLinksCommand { RegistrationInvitationUrl = url }
+    };
 
     public static TheoryData<string, string> Accepted()
     {
@@ -69,6 +72,7 @@ public class SetScopeEmailLinksCommandValidatorTests
     [UnitTheory]
     [InlineData("verification")]
     [InlineData("reset")]
+    [InlineData("invitation")]
     public void GivenAUrlOfExactlyTheColumnLength_WhenValidated_ThenItIsAccepted(string field)
     {
         var url = "https://app.test/" + new string('a', 2048 - "https://app.test/".Length);
@@ -82,6 +86,7 @@ public class SetScopeEmailLinksCommandValidatorTests
     [UnitTheory]
     [InlineData("verification")]
     [InlineData("reset")]
+    [InlineData("invitation")]
     public void GivenAUrlOneCharacterOverTheColumn_WhenValidated_ThenEmailLinkInvalid(string field)
     {
         var url = "https://app.test/" + new string('a', 2049 - "https://app.test/".Length);
@@ -100,7 +105,12 @@ public class SetScopeEmailLinksCommandValidatorTests
     public void GivenNoUrl_WhenValidated_ThenItIsAcceptedAsAClear(string? url)
     {
         var result = new SetScopeEmailLinksCommandValidator().Validate(
-            new SetScopeEmailLinksCommand { EmailVerificationUrl = url, PasswordResetUrl = url });
+            new SetScopeEmailLinksCommand
+            {
+                EmailVerificationUrl = url,
+                PasswordResetUrl = url,
+                RegistrationInvitationUrl = url
+            });
 
         Assert.True(result.IsValid);
     }

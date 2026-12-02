@@ -227,11 +227,10 @@ public class GoogleUserInterleavedWriteTests(PostgresFixture db)
     private async Task<(Scope Scope, GoogleUser GoogleUser)> SeedGoogleUserAsync(
         bool emailVerified = true, bool restricted = false, int? deletedDaysAgo = null)
     {
-        var scope = await Seeds.ScopeAsync(db);
+        var scope = await Seeds.ScopeAsync(
+            db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
 
         await using var context = db.CreateContext();
-        await context.Scopes.Where(x => x.Id == scope.Id)
-            .ExecuteUpdateAsync(set => set.SetProperty(x => x.GoogleSignInEnabled, true));
 
         var googleUser = new GoogleUser
         {
@@ -305,7 +304,8 @@ public class GoogleUserInterleavedWriteTests(PostgresFixture db)
 
         return new GoogleSignInCommandHandler(new FixedVerifier(payload), new EfRepository<Scope, long>(context),
             new EfRepository<Person, long>(context), googleUsers, googleUsers, new StandInTokens(),
-            new AtomicWrites(context));
+            new AtomicWrites(context),
+            new InvitationRedemption(new RegistrationInvitations(context), new WriteTransactions(context)));
     }
 
     /// <summary>A verifier that vouches for one payload, whatever token it is shown.</summary>

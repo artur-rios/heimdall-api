@@ -224,12 +224,16 @@
     ]
   },
   "Auth_GoogleSignIn": {
+    "400": [
+      "AuthMessages.InvitationCodeInvalid"
+    ],
     "401": [
       "AuthMessages.GoogleAuthenticationFailed"
     ],
     "403": [
       "AuthMessages.GoogleEmailNotVerified",
-      "AuthMessages.GoogleSignInUnavailable"
+      "AuthMessages.GoogleSignInUnavailable",
+      "AuthMessages.RegistrationByInvitationOnly"
     ],
     "409": [
       "AuthMessages.EmailAlreadyExists",
@@ -307,14 +311,42 @@
   },
   "Auth_Register": {
     "400": [
+      "AuthMessages.InvitationCodeInvalid",
       "AuthMessages.ScopeRequired",
       "IValidator"
     ],
     "403": [
+      "AuthMessages.RegistrationByInvitationOnly",
       "AuthMessages.RegistrationUnavailable"
     ],
+    "409": [
+      "AuthMessages.AddressAlreadyRegistered",
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage"
+    ],
     "503": [
-      "PasswordHashGate"
+      "PasswordHashGate",
+      "RelationalErrors.TransientMessage"
+    ]
+  },
+  "Auth_RegisterAdmin": {
+    "400": [
+      "AuthMessages.InvitationCodeInvalid",
+      "IValidator"
+    ],
+    "403": [
+      "AuthMessages.AdminRegistrationClosed"
+    ],
+    "409": [
+      "AuthMessages.AddressAlreadyRegistered",
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage"
+    ],
+    "503": [
+      "PasswordHashGate",
+      "RelationalErrors.TransientMessage"
     ]
   },
   "Auth_RequestErasure": {
@@ -466,12 +498,7 @@
   "Person_CreateAdmin": {
     "400": [
       "IValidator",
-      "PersonMessages.EmailRequired",
-      "PersonMessages.InvalidRole",
-      "PersonMessages.NameRequired",
-      "PersonMessages.NameTooLong",
-      "PersonMessages.PasswordRequired",
-      "PersonMessages.PasswordTooShort"
+      "PersonMessages.InvalidRole"
     ],
     "409": [
       "PersonMessages.EmailAlreadyExists",
@@ -704,6 +731,90 @@
       "PasswordHashGate"
     ]
   },
+  "RegistrationInvitation_ListForHeimdall": {
+    "400": [
+      "IValidator"
+    ],
+    "403": [
+      "ScopeMessages.NotScopeOwner"
+    ],
+    "404": [
+      "ScopeMessages.ScopeNotFound"
+    ]
+  },
+  "RegistrationInvitation_ListForScope": {
+    "400": [
+      "IValidator"
+    ],
+    "403": [
+      "ScopeMessages.NotScopeOwner"
+    ],
+    "404": [
+      "ScopeMessages.ScopeNotFound"
+    ]
+  },
+  "RegistrationInvitation_RevokeForHeimdall": {
+    "403": [
+      "ScopeMessages.NotScopeOwner"
+    ],
+    "404": [
+      "RegistrationInvitationMessages.InvitationNotFound",
+      "ScopeMessages.ScopeNotFound"
+    ],
+    "409": [
+      "RegistrationInvitationMessages.InvitationAlreadyExpired",
+      "RegistrationInvitationMessages.InvitationAlreadyRevoked",
+      "RegistrationInvitationMessages.InvitationAlreadyUsed"
+    ]
+  },
+  "RegistrationInvitation_RevokeForScope": {
+    "403": [
+      "ScopeMessages.NotScopeOwner"
+    ],
+    "404": [
+      "RegistrationInvitationMessages.InvitationNotFound",
+      "ScopeMessages.ScopeNotFound"
+    ],
+    "409": [
+      "RegistrationInvitationMessages.InvitationAlreadyExpired",
+      "RegistrationInvitationMessages.InvitationAlreadyRevoked",
+      "RegistrationInvitationMessages.InvitationAlreadyUsed"
+    ]
+  },
+  "RegistrationInvitation_SendForHeimdall": {
+    "400": [
+      "IValidator",
+      "RegistrationInvitationMessages.EmailsRequired",
+      "RegistrationInvitationMessages.LifetimeOutOfRange",
+      "RegistrationInvitationMessages.TooManyEmails"
+    ],
+    "403": [
+      "ScopeMessages.NotScopeOwner"
+    ],
+    "404": [
+      "ScopeMessages.ScopeNotFound"
+    ],
+    "409": [
+      "RegistrationInvitationMessages.InvitationsNotAccepted"
+    ]
+  },
+  "RegistrationInvitation_SendForScope": {
+    "400": [
+      "IValidator",
+      "RegistrationInvitationMessages.EmailsRequired",
+      "RegistrationInvitationMessages.LifetimeOutOfRange",
+      "RegistrationInvitationMessages.TooManyEmails"
+    ],
+    "403": [
+      "ScopeMessages.NotScopeOwner"
+    ],
+    "404": [
+      "ScopeMessages.ScopeNotFound"
+    ],
+    "409": [
+      "RegistrationInvitationMessages.InvitationsNotAccepted"
+    ]
+  },
   "ScopeInvitation_Accept": {
     "404": [
       "ScopeInvitationMessages.InvitationNotOpen"
@@ -932,6 +1043,24 @@
     ],
     "404": [
       "ScopeMessages.ScopeNotFound"
+    ],
+    "409": [
+      "ScopeMessages.GoogleSignInRequiresOpenRegistration"
+    ]
+  },
+  "Scope_SetRegistrationMode": {
+    "400": [
+      "IValidator",
+      "ScopeMessages.RegistrationModeRequired"
+    ],
+    "403": [
+      "ScopeMessages.NotScopeOwner"
+    ],
+    "404": [
+      "ScopeMessages.ScopeNotFound"
+    ],
+    "409": [
+      "ScopeMessages.CloseRequiresGoogleSignInOff"
     ]
   },
   "Scope_SetSelfRegistration": {
@@ -944,6 +1073,9 @@
     ],
     "404": [
       "ScopeMessages.ScopeNotFound"
+    ],
+    "409": [
+      "ScopeMessages.CloseRequiresGoogleSignInOff"
     ]
   },
   "Scope_Update": {
@@ -959,6 +1091,21 @@
     ],
     "409": [
       "ScopeMessages.NameAlreadyExists"
+    ]
+  },
+  "System_SetRegistrationMode": {
+    "400": [
+      "IValidator",
+      "RegistrationInvitationMessages.HeimdallModeNotAllowed",
+      "ScopeMessages.RegistrationModeRequired"
+    ],
+    "409": [
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage"
+    ],
+    "503": [
+      "RelationalErrors.TransientMessage"
     ]
   }
 }

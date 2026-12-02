@@ -232,7 +232,7 @@ graph LR
 | FR-GO-06 | A Google User must be associated with exactly **one** scope, matching the scope in which the sign-up/sign-in was initiated | High |
 | FR-GO-07 | A Google User's `Email` must be unique within its scope, considered jointly with the emails of `User` persons in that same scope (see FR-PE-09). `User` persons is meant literally: an admin holds no scope membership, so an admin's address does not make one taken in any scope, and the same address can exist as both. Accepted and tested — see Threat Model TH-21. Only an address Google vouches for may take a place in a scope: a sign-up (FR-GO-09) whose verified token does not carry `email_verified` equal to `true` — false, or absent — shall create nothing and be refused with `403 Forbidden` and "Google sign-up requires a verified email address.", before the address is compared with the scope's, so such a token learns nothing about which addresses a scope holds. Sign-in of an existing Google User (FR-GO-10) is not gated on the claim (see TH-40) | High |
 | FR-GO-08 | A Google User's `GoogleId` (Google's `sub` claim) must be unique within its scope | High |
-| FR-GO-09 | On first sign-in with a given Google account for a scope with Google sign-in enabled, the system shall create (sign up) a new Google User record populated from the verified Google ID token claims | High |
+| FR-GO-09 | On first sign-in with a given Google account for a scope with Google sign-in enabled, the system shall create (sign up) a new Google User record populated from the verified Google ID token claims, as the scope's registration mode allows (FR-RI-23) | High |
 | FR-GO-10 | On subsequent sign-ins with the same Google account and scope, the system shall authenticate the existing Google User by `GoogleId`, without creating a duplicate record | High |
 | FR-GO-11 | The system shall verify the Google ID token's signature, issuer, audience, and expiration before trusting its claims | High |
 | FR-GO-12 | The system shall reject Google sign-in attempts for logically deleted Google Users | High |
@@ -244,14 +244,14 @@ graph LR
 | FR-GO-18 | The system shall allow a signed-in Google User to sign out. Heimdall keeps no Google session and no record of issued tokens, so signing out ends the client's session: the client discards its token, which otherwise stays valid until it expires (UC-26) | High |
 | FR-GO-19 | On each sign-in with an existing Google User, the system shall refresh the stored `EmailVerified` from the verified Google ID token claims; when the token carries no `email_verified` claim, the stored value shall be left unchanged | Medium |
 | FR-GO-20 | A Google sign-in request may carry an optional `nonce`, the value the client sent Google when it asked for the ID token. When it is present and not empty, the verified token's `nonce` claim shall equal it exactly (ordinal comparison), and a token with another nonce or none shall be refused as AF-25a: `401 Unauthorized`, "Google authentication failed.". When it is absent or empty, nothing is compared. The nonce binds the token to the client's own sign-in attempt, so a client can refuse a token that was not issued for its request; whether a token is accepted rests on its signature, issuer, audience and expiry (NFR-13, Threat Model TH-19) and on its not having been used before (FR-GO-21) | Medium |
-| FR-GO-21 | A Google ID token shall be accepted once. Once a token has been verified (NFR-13, FR-GO-20), and before anything is created, written or issued on its strength — at sign-in, before any scope or account is read; for an erasure request, once the Google User it must name has been read and its subject compared (AF-42a, AF-42c) — its use shall be recorded under the SHA-256 digest of its `jti` claim, or, when it carries none, of its signed part (the `header.payload` its signature covers, so that a respelling of the signature segment is the same token), by one write that also finds an earlier use; a token already recorded shall be refused exactly as an invalid one — `401 Unauthorized`, "Google authentication failed." at sign-in (AF-25a), "The credential presented was not accepted." as an erasure request's proof of presence (AF-42a) — and nothing shall be written. Of simultaneous presentations of one token exactly one is accepted. A token is spent once its use is recorded, even when the request then fails for another reason (AF-25b, AF-25c, AF-25d, AF-25f, or an error), so a client shall obtain a new one for every attempt, a retry included. The record is kept until the token's own expiry plus the single-use grace period, then purged (NFR-19) | High |
+| FR-GO-21 | A Google ID token shall be accepted once. Once a token has been verified (NFR-13, FR-GO-20), and before anything is created, written or issued on its strength — at sign-in, before any scope or account is read; for an erasure request, once the Google User it must name has been read and its subject compared (AF-42a, AF-42c) — its use shall be recorded under the SHA-256 digest of its `jti` claim, or, when it carries none, of its signed part (the `header.payload` its signature covers, so that a respelling of the signature segment is the same token), by one write that also finds an earlier use; a token already recorded shall be refused exactly as an invalid one — `401 Unauthorized`, "Google authentication failed." at sign-in (AF-25a), "The credential presented was not accepted." as an erasure request's proof of presence (AF-42a) — and nothing shall be written. Of simultaneous presentations of one token exactly one is accepted. A token is spent once its use is recorded, even when the request then fails for another reason (AF-25b, AF-25c, AF-25d, AF-25f, AF-25h, AF-25i, or an error), so a client shall obtain a new one for every attempt, a retry included. The record is kept until the token's own expiry plus the single-use grace period, then purged (NFR-19) | High |
 
 ### 3.8a Self-Registration
 
 | ID | Requirement | Priority |
 | ---- | ------------- | ---------- |
-| FR-SR-01 | A scope shall have a boolean `SelfRegistrationEnabled` flag, default `false`, controlling whether anonymous callers may register password `User`s in it | High |
-| FR-SR-02 | Only System Admins and existing owners of a scope shall be able to enable or disable `SelfRegistrationEnabled` for that scope | High |
+| FR-SR-01 | A scope shall have a `RegistrationMode` (FR-RI-01), default `Closed`, controlling whether anonymous callers may register `User`s in it. The scope is *open to self-registration* — this section's flow, UC-47 — when its mode is `OpenWithInvites` or `OpenWithoutInvites`, and every scope response keeps reporting that as the computed boolean `selfRegistrationEnabled` | High |
+| FR-SR-02 | Only System Admins and existing owners of a scope shall be able to set its `RegistrationMode` (UC-62, FR-RI-04). The earlier boolean endpoint, `PUT /api/scopes/{id}/self-registration`, stays for older clients: `true` sets `OpenWithoutInvites` and `false` sets `Closed`, under the same rules as UC-62, the refusal of FR-RI-03 included | High |
 | FR-SR-03 | The system shall let an anonymous caller register a password `User` in an open scope, applying the same name, email and password rules as administrator-created Users | High |
 | FR-SR-04 | A self-registered address shall be unique in the scope among live persons and Google Users, compared case-insensitively | High |
 | FR-SR-05 | When the address is already held, the system shall create nothing and shall email the holder that a registration was attempted, unless their processing is restricted or, for a Google User, the holder is logically deleted | High |
@@ -259,12 +259,57 @@ graph LR
 | FR-SR-07 | No account shall exist for a self-registered address until the link mailed to it is followed; the account is then created with its address verified | High |
 | FR-SR-08 | Pending registrations shall expire with the email-verification token lifetime and be purged with the other single-use tokens | High |
 | FR-SR-09 | Confirming a self-registration shall require the password chosen at sign-up; a missing or wrong password shall not consume the pending registration, and after 10 wrong passwords the pending registration is discarded; each guess is charged before it is compared (NFR-27), so parallel guesses cannot exceed the 10 | High |
-| FR-SR-10 | A scope may override the verification and password-reset link bases for its Users: when `EmailVerificationUrl` or `PasswordResetUrl` is set, the sign-up confirmation, verification and password-reset emails sent to that scope's Users link there instead of to `HEIMDALL_EMAIL_VERIFICATION_URL` / `HEIMDALL_PASSWORD_RESET_URL`; an unset one, and every email to an administrator (who has no scope), uses the global setting. Only System Admins and existing owners of the scope may set them, through their own endpoint rather than the scope update, which would otherwise erase them; each must be an absolute `http` or `https` URL of at most 2048 characters | Medium |
+| FR-SR-10 | A scope may override the verification, password-reset and registration-invitation link bases for its Users: when `EmailVerificationUrl` or `PasswordResetUrl` is set, the sign-up confirmation, verification and password-reset emails sent to that scope's Users link there instead of to `HEIMDALL_EMAIL_VERIFICATION_URL` / `HEIMDALL_PASSWORD_RESET_URL`, and when `RegistrationInvitationUrl` is set, the scope's invitation emails (FR-RI-14) link there instead of to `HEIMDALL_REGISTRATION_INVITATION_URL`; an unset one, and every email to an administrator (who has no scope), uses the global setting. Only System Admins and existing owners of the scope may set them, through their own endpoint rather than the scope update, which would otherwise erase them; each must be an absolute `http` or `https` URL of at most 2048 characters. The endpoint replaces the verification and password-reset links with what the body carries, but a body that omits `registrationInvitationUrl` — an older client's — keeps the stored invitation link; only an explicit `null` or empty string clears it | Medium |
 | FR-SR-11 | The system shall allow System Admins and the scope's owners to list a scope's pending self-registrations, paginated and newest first, each with its identifier, name, address, creation and expiry times, the wrong confirmation passwords it may still take (never below zero), and whether it has expired — whether or not the scope is still open to self-registration. The password hash, salt and token hash shall never be returned | Medium |
 | FR-SR-12 | The system shall allow System Admins and the scope's owners to discard one of a scope's pending self-registrations, removing it so that its link stops working. A registration of another scope shall be answered exactly as a missing one. The discard shall be audited with the registration as target | Medium |
 | FR-SR-13 | An address shall have at most three live (unexpired) pending registrations in one scope at a time, compared case-insensitively. A registration beyond that shall store nothing and mail nothing, and shall be answered exactly as any other (FR-SR-06) | Medium |
 | FR-SR-14 | An address shall be sent at most three registration-attempt notices (FR-SR-05) in a day, whichever scopes the attempts named: the first notice opens a one-day window, and the next notice after it ends opens another. A notice beyond that shall not be sent, and the registration shall be answered exactly as any other (FR-SR-06). The count shall be kept under a SHA-256 digest of the address, never the address itself, charged before the notice is sent so that simultaneous attempts cannot exceed it (NFR-27), and purged with the single-use tokens once its window has ended (NFR-19) | Medium |
 | FR-SR-15 | A scope shall have at most `HEIMDALL_REGISTRATION_MAX_PENDING_PER_SCOPE` (1000 by default) live (unexpired) pending registrations at a time, whatever their addresses. A registration beyond that shall store nothing and mail nothing, shall be answered exactly as any other (FR-SR-06), and shall be logged at Warning with the marker `REGISTRATION_CAP_REACHED` and the scope's public identifier, never the address (NFR-22). The count is read before the registration is written, so instances processing registrations for one scope at the same moment may each exceed it by one | Medium |
+
+### 3.8b Registration Invitations
+
+Registration by invitation gives each scope, and Heimdall itself, a state between open and closed:
+registration is possible, but only with a code an owner or a System Admin emailed to one address. A
+scope invitation creates a `User` of that scope; a Heimdall invitation creates a `SystemAdmin`. Scope
+ownership keeps its own invitations (FR-SC-14 to FR-SC-18), which are unrelated to these.
+
+| ID | Requirement | Priority |
+| ---- | ------------- | ---------- |
+| FR-RI-01 | A scope shall have a `RegistrationMode`, one of `Closed` (0), `OpenWithoutInvites` (1), `InviteOnly` (2) and `OpenWithInvites` (3), default `Closed`, which governs password sign-up and Google sign-up alike, as the table below this one sets out. The API shall write the mode as its name (`"InviteOnly"`) and read it by name; a number that names a mode (`2`) is also accepted, a number that names none is refused as a missing mode, and a name that is none of the four is malformed (`400 Bad Request`, AF-62a, AF-63a) | High |
+| FR-RI-02 | A mode *accepts invitations* when it is `InviteOnly` or `OpenWithInvites`, and is *open to self-registration* (UC-47) when it is `OpenWithInvites` or `OpenWithoutInvites`. Invitations shall be sent to, and redeemed in, a target whose mode accepts them, and to no other. A scope's `selfRegistrationEnabled`, which every scope response keeps, shall be `true` exactly when its mode is open to self-registration, so an older client never sends a codeless registration to an invite-only scope | High |
+| FR-RI-03 | Google sign-in shall require a scope that is not `Closed`: `GoogleSignInEnabled` implies `RegistrationMode` ≠ `Closed`, held by a check constraint in the database. Enabling Google sign-in on a `Closed` scope shall be refused with `409 Conflict` and "Open the scope's registration before enabling Google sign-in.", and setting a scope to `Closed` while Google sign-in is on shall be refused with `409 Conflict` and "Turn off Google sign-in before closing registration."; neither shall switch the other setting silently. Because the one switch also governs signing in, a `Closed` scope has no Google sign-in for its existing Google Users either | High |
+| FR-RI-04 | Only System Admins and existing owners of a scope shall set its `RegistrationMode` (UC-62), checked in this order: a missing mode `400 Bad Request` — "Registration mode is required." (a value that cannot be read as a mode, "The request is malformed."); a missing or logically deleted scope `404 Not Found`; an actor who is neither `403 Forbidden`. The mode and `UpdatedAt` alone shall be written, by one conditional write that requires the scope not to be logically deleted and, for `Closed`, Google sign-in to be off. A success answers `200 OK` — "Registration mode updated successfully." with the scope, and is audited as the other setting toggles are, by its action with the scope as target (NFR-09) | High |
+| FR-RI-05 | Changing a target's mode to one that does not accept invitations shall not revoke its open invitations: they are refused while the mode does not accept them (a check answers `valid: false`, FR-RI-18, and a registration is refused as FR-RI-20 says), and work again if a mode that accepts them returns before they expire | Medium |
+| FR-RI-06 | Heimdall shall have its own registration mode, held in a single `SYSTEM_SETTINGS` row (`Id = 1`, enforced by a check constraint), which is `Closed` or `InviteOnly` and never an open mode: a check constraint holds it in the database, and a request for any other mode is refused with `400 Bad Request` and "Heimdall's registration can only be Closed or InviteOnly." Only a System Admin shall read or set it (UC-63); a change answers `200 OK` — "Heimdall's registration mode updated successfully." with the mode and `UpdatedAt`, and is audited by its action, as the other setting toggles are (NFR-09). The migration that creates the row sets it to `InviteOnly` | High |
+| FR-RI-07 | The migration that introduces `RegistrationMode` shall map each scope's former `SelfRegistrationEnabled`: `true` to `OpenWithoutInvites`; `false` to `Closed`, except `false` with Google sign-in on, which becomes `InviteOnly` so that FR-RI-03 holds without turning Google off. The former column is then dropped | High |
+| FR-RI-08 | An invitation shall be bound to one address and one target — a scope, or Heimdall — and work for no other. A target shall hold at most one open invitation per address, compared case-insensitively (a partial unique index); sending to an address that already has an unused, unrevoked invitation for the target shall revoke it in the same write that stores the new one, so an address never holds two working codes. One that had already expired or been exhausted keeps listing as such (FR-RI-16) | High |
+| FR-RI-09 | An invitation code shall carry 80 bits from a cryptographically secure generator: ten random bytes written as sixteen characters of Crockford's base32 (FR-2F-20's alphabet), shown and mailed as `XXXX-XXXX-XXXX-XXXX`. A presented code shall be matched ignoring case, hyphens and whitespace, with Crockford's aliases applied (O read as 0, I and L as 1); any other length or character matches nothing. Only the SHA-256 digest of the canonical form shall be stored, unique across invitations. The code shall appear only in the invitation email: never in a response, a log line or the audit trail, and never retrievable afterwards, so a lost code means sending a new invitation | High |
+| FR-RI-10 | An invitation is *open* while it is neither used nor revoked, its `ExpiresAt` is in the future and fewer than 5 wrong-address attempts have been charged to it. Its code shall be spent at most once: by one conditional write that marks it used only while it is open and names the address it was sent to, in the same transaction that creates the identity, which is rolled back when the write touches no row (NFR-27). Of simultaneous registrations with one code, exactly one creates an identity | High |
+| FR-RI-11 | Presenting an open code with an address other than the one it was sent to (compared case-insensitively) shall charge the invitation one wrong-address attempt **before** the comparison is answered, by one conditional write that increments the count only while the invitation is open (NFR-27). The fifth charge exhausts the invitation, which then answers as invalid everywhere. A wrong address shall be answered exactly as any other invalid code (FR-RI-20), so a caller holding a leaked code cannot learn whom it was for, nor guess the address in more than five attempts | High |
+| FR-RI-12 | System Admins and the owners of a scope shall be able to send invitations to that scope, and System Admins to Heimdall (UC-64): from 1 to 50 addresses per request, after trimming and collapsing case-insensitive duplicates, with a lifetime chosen per request in seconds, from 3600 (1 hour) to 2592000 (30 days), 604800 (7 days) when omitted. No address, or more than 50, shall be refused with `400 Bad Request` and "At least one email address is required." or "At most 50 email addresses can be invited at once."; a lifetime outside the bounds with "An invitation must be valid for between 1 hour and 30 days.", not clamped. The scope shall be live and the actor entitled to it, as FR-RI-04 checks them, and the target's mode shall accept invitations; otherwise the request is refused with `409 Conflict` and "Registration here doesn't accept invitations." and nothing is sent. Both send routes are under the account-creation rate limit, which counts requests, not addresses: thirty a minute per acting person and thirty per address, shared with the person-creation endpoints; over it the request is refused with `429 Too Many Requests` — "Too many requests." with `Retry-After`, and nothing is sent (Threat Model TH-51) | High |
+| FR-RI-13 | A send shall answer `200 OK` — "Invitations processed." with one result per address, in the order given: `Sent`, with the new invitation's identifier and expiry; `AlreadyRegistered`, when the address is already held — in a scope by a live person or a Google User of the scope (as FR-SR-04), for Heimdall by any `ScopeAdmin` or `SystemAdmin` that is not logically deleted (as FR-PE-09); `CoolingDown`, when the target already sent the address an invitation within `HEIMDALL_ADMIN_EMAIL_COOLDOWN_IN_SECONDS` (5 minutes by default); or `Invalid`, when the address fails the person-email rules (§4.2). Only a `Sent` address gets an email and a new code; the others change nothing | High |
+| FR-RI-14 | An invitation email shall carry the code and, when a link base is configured, a link with the code in it: the base followed by `?code=<code>`, plus `&scope=<scopeId>` for a scope invitation. A scope invitation's base is the scope's `RegistrationInvitationUrl` (FR-SR-10), else `HEIMDALL_REGISTRATION_INVITATION_URL`; a Heimdall invitation's is `HEIMDALL_ADMIN_INVITATION_URL`. With no base the email carries the code alone. Mail goes through the email service, falling back to logging when none is configured, and a failed delivery is logged and does not fail the send | Medium |
+| FR-RI-15 | Each `Sent` invitation shall be audited as its own entry, with the invitation as target (NFR-09); neither the address nor the code shall be written to the audit trail or a log line (NFR-22) | High |
+| FR-RI-16 | System Admins and the owners of a scope shall be able to list its invitations, and System Admins Heimdall's (UC-65), paginated and newest first, optionally filtered by one status. Each shall show its identifier, address, status, when it was created and expires, when it was used or revoked, and the identifier and name of whoever sent it (withheld while that person's processing is restricted, NFR-24, and absent once they are removed or anonymised). The status is the first that applies of `Used`, `Exhausted` (5 wrong-address attempts), `Expired` (`ExpiresAt` no later than its revocation, or than now when it is not revoked), `Revoked` and `Pending`. Neither the code nor its digest shall ever be returned | High |
+| FR-RI-17 | The same actors shall be able to revoke an invitation of the target (UC-66), by one conditional write that sets `RevokedAt` only while the invitation is open, answering `200 OK` — "Invitation revoked." and auditing it with the invitation as target. An unknown invitation, or one of another target, shall be answered `404 Not Found` — "Invitation not found."; one no longer open, `409 Conflict` saying why, by the first status of FR-RI-16's order that applies: `Used` "This invitation was already used.", `Exhausted` or `Expired` "This invitation has already expired.", `Revoked` "This invitation was already revoked." — so one revoked after it had expired answers that it expired | High |
+| FR-RI-18 | Anyone shall be able to check a code against a target (UC-67), by `POST` so the code stays out of access logs, under the anonymous authentication endpoints' rate limit. The answer shall be `200 OK` with `valid: true` and the invitation's `expiresAt` only when the code is open, is for the named target (no `scopeId` naming Heimdall), and that target is live and its mode accepts invitations; in every other case — unknown, used, revoked, expired, exhausted, another target's, or a target that does not accept invitations now — `200 OK` with `valid: false` and nothing else. The answer shall never contain the address or anything else about the invitation, and a check shall charge no attempt | High |
+| FR-RI-19 | Anyone shall be able to look up a target's registration mode, `GET /api/auth/registration-mode?scopeId=`, under the anonymous authentication endpoints' rate limit, so a client knows whether to ask for a code. It answers `200 OK` with `{ mode }`: a scope's mode, `Closed` for a scope that is missing or logically deleted, alike, and Heimdall's mode when no `scopeId` is given. It reveals nothing about any person | Medium |
+| FR-RI-20 | A password registration to a scope (`POST /api/auth/register`, with an optional `invitationCode`) shall be governed by the scope's mode (UC-68): a missing or logically deleted scope, or a `Closed` one, is refused as AF-47a whether or not a code is given; `OpenWithoutInvites` and `OpenWithInvites` without a code follow UC-47 unchanged; `OpenWithoutInvites` with a code is refused with `400 Bad Request` — "This invitation code is not valid."; `InviteOnly` without a code is refused with `403 Forbidden` — "This scope accepts registrations by invitation only."; `InviteOnly` and `OpenWithInvites` with a code redeem it as FR-RI-21 says. Every failure of the code — malformed, unknown, not open, for another target, or for another address (charged, FR-RI-11) — shall answer the same `400 Bad Request` — "This invitation code is not valid." | High |
+| FR-RI-21 | A registration with a code shall be decided before it is answered, never through UC-47's queue, pending registration or confirmation link. The name, address and password follow UC-06 path a's rules (path b's for Heimdall). If the address is already held in the target (as FR-RI-13's `AlreadyRegistered`), the answer is `409 Conflict` — "This address already has an account. Sign in instead." and the code is not spent: the caller has shown they hold the code mailed to that address, so this tells a stranger nothing. Otherwise the identity is created with its address already verified (the invitation email proved it), its legal basis recorded (NFR-23), and the code spent (FR-RI-10), all in one transaction, answering `201 Created` — "Your account is ready. You can sign in now." with the new identity's public identifier, which the invitation also records. The request is anonymous, so its audit entry has no actor; its target is the identity created (NFR-09) | High |
+| FR-RI-22 | Anyone shall be able to register as a `SystemAdmin` with a Heimdall invitation (UC-69, `POST /api/auth/admin-registration`), under the anonymous authentication endpoints' rate limit. While Heimdall is `Closed` the request is refused with `403 Forbidden` — "Sign-up is closed."; while it is `InviteOnly`, the code is required — a missing one answers as an invalid one, `400 Bad Request` — "This invitation code is not valid." — and is redeemed as FR-RI-20 and FR-RI-21 say, where the target is Heimdall and an address is held when any administrator holds it (FR-PE-09). The identity created is a `SystemAdmin`, verified, with no scope | High |
+| FR-RI-23 | A Google sign-in that would create a Google User (UC-25, with an optional `invitationCode`) shall be governed by the scope's mode: `InviteOnly` requires a code, refusing its absence with `403 Forbidden` — "This scope accepts registrations by invitation only."; `OpenWithInvites` takes one optionally; `OpenWithoutInvites` takes none, refusing one with `400 Bad Request` — "This invitation code is not valid.". A code given is checked against the Google account's verified address as FR-RI-20 says (charged as FR-RI-11, the same `400` for every failure), and is spent in the transaction that creates the Google User, so the owner's list shows it used. A sign-up is audited with the created Google User as target (NFR-09). An existing Google User signs in as before, with or without a code, which is then neither checked nor spent | High |
+| FR-RI-24 | An invitation shall be deleted with its scope (`ON DELETE CASCADE`). Its sender reference shall be set to null when the sender is hard-deleted and cleared when they are anonymised. An invitation that registered a person or a Google User shall be deleted when that identity is anonymised (NFR-20), or anonymised again after a restore (NFR-25), since it holds their address beside their id. An invitation that has ended — used, revoked, or past its expiry — shall be purged 30 days after it ended — its `UsedAt`; for an unused invitation, the earlier of its `RevokedAt` and its `ExpiresAt`, so one that expired and was revoked later (a new send revokes the address's unused invitation, expired or not) counts from its expiry; an exhausted invitation counts from its expiry, since exhaustion is not stamped — by the scheduled single-use-token purge (NFR-19) | Medium |
+
+| Mode | Password sign-up | Google sign-up (Google sign-in on) | Invitations |
+| --- | --- | --- | --- |
+| `Closed` | None; only owners and System Admins create Users (UC-06) | Google sign-in cannot be on (FR-RI-03) | Not accepted; cannot be sent |
+| `InviteOnly` | With a code only (UC-68) | With a code only | Accepted |
+| `OpenWithInvites` | Anyone, through UC-47; or with a code, created at once (UC-68) | Anyone, no code needed; a code given is spent | Accepted |
+| `OpenWithoutInvites` | Anyone, through UC-47; a code is refused | Anyone; a code is refused | Not accepted; cannot be sent |
+
+Heimdall's own mode (FR-RI-06) is `Closed` or `InviteOnly`, with the meanings of the first two rows for
+`SystemAdmin` sign-up (UC-69). It has no open mode, since that would let anyone become a System Admin,
+and no Google sign-up, since a Google identity is always a `User` (FR-GO-04).
 
 ### 3.9 Scope Permission Management
 
@@ -318,12 +363,12 @@ graph LR
 
 ### 4.0 Identifier Strategy
 
-Every top-level entity (`Scope`, `Role`, `Person`, `Application`, `Google User`, `Scope Permission`, `Scope Owner Invitation`) has two identifiers:
+Every top-level entity (`Scope`, `Role`, `Person`, `Application`, `Google User`, `Scope Permission`, `Scope Owner Invitation`, `Registration Invitation`) has two identifiers:
 
 - **`Id`** — an auto-incrementing `bigint`, the physical primary key used for storage and all foreign keys (`ScopeId`, `RoleId`, `OwnerId`, `PersonId`, and the columns of `SCOPE_OWNER`/`SCOPE_USER`). Never exposed outside the database.
-- **`PublicId`** — a GUID generated at creation time, used as the entity's identifier everywhere it is addressed from outside the database: API path segments (e.g. `/api/scopes/{id}`), response bodies, and authentication token claims (e.g. the `personId`/`scopeId` claims in FR-AU-04). It is immutable, enforced by trigger, on every table listed above and on `APPLICATION_CREDENTIAL`, `PENDING_REGISTRATION` and `SCOPE_OWNER_INVITATION`, no new row of those tables may take a `PublicId` that another of them holds, and a new `PERSON` or `GOOGLE_USER` row may not take one that an audit entry names (#199): the audit trail's retention rules read it as proof that an id names a person (NFR-21).
+- **`PublicId`** — a GUID generated at creation time, used as the entity's identifier everywhere it is addressed from outside the database: API path segments (e.g. `/api/scopes/{id}`), response bodies, and authentication token claims (e.g. the `personId`/`scopeId` claims in FR-AU-04). It is immutable, enforced by trigger, on every table listed above and on `APPLICATION_CREDENTIAL`, `PENDING_REGISTRATION`, `SCOPE_OWNER_INVITATION` and `REGISTRATION_INVITATION`, no new row of those tables may take a `PublicId` that another of them holds, and a new `PERSON` or `GOOGLE_USER` row may not take one that an audit entry names (#199): the audit trail's retention rules read it as proof that an id names a person (NFR-21).
 
-`PASSWORD_RESET_TOKEN` and `EMAIL_VERIFICATION_TOKEN` use only an internal `bigint Id` — they are never addressed by ID at all; the caller-facing reference is the random `Token` string already required by FR-PR-02/FR-EV-02. `PENDING_REGISTRATION` is reached the same way by the registrant — through the mailed token, of which only the hash is stored — and also carries a `PublicId`, the administrative reference by which a scope's owners list and discard it (FR-SR-11, FR-SR-12). `SCOPE_OWNER` and `SCOPE_USER` are join rows, not independently addressable resources, so they carry no `PublicId` either — their `ScopeId`/`PersonId` columns are internal `bigint` foreign keys. `SCOPE_OWNER_INVITATION` is the exception among the ownership tables: it carries a `PublicId`, the reference by which a scope's owners withdraw an invitation and the invitee accepts or declines it (UC-58, UC-60, UC-61). `TWO_FACTOR_AUTH` and `TWO_FACTOR_RECOVERY_CODE` follow the same no-`PublicId` pattern as the token tables: a person's two-factor configuration is reached implicitly through their own authenticated identity, never by ID in a path.
+`PASSWORD_RESET_TOKEN` and `EMAIL_VERIFICATION_TOKEN` use only an internal `bigint Id` — they are never addressed by ID at all; the caller-facing reference is the random `Token` string already required by FR-PR-02/FR-EV-02. `PENDING_REGISTRATION` is reached the same way by the registrant — through the mailed token, of which only the hash is stored — and also carries a `PublicId`, the administrative reference by which a scope's owners list and discard it (FR-SR-11, FR-SR-12). `SCOPE_OWNER` and `SCOPE_USER` are join rows, not independently addressable resources, so they carry no `PublicId` either — their `ScopeId`/`PersonId` columns are internal `bigint` foreign keys. `SCOPE_OWNER_INVITATION` is the exception among the ownership tables: it carries a `PublicId`, the reference by which a scope's owners withdraw an invitation and the invitee accepts or declines it (UC-58, UC-60, UC-61). `TWO_FACTOR_AUTH` and `TWO_FACTOR_RECOVERY_CODE` follow the same no-`PublicId` pattern as the token tables: a person's two-factor configuration is reached implicitly through their own authenticated identity, never by ID in a path. `REGISTRATION_INVITATION` is reached both ways, like `PENDING_REGISTRATION`: the registrant presents the mailed code, of which only the digest is stored, and the target's owners list and revoke it by its `PublicId` (FR-RI-16, FR-RI-17). `SYSTEM_SETTINGS` is a single row (`Id = 1`) reached by its path alone, so it carries no `PublicId`.
 
 This split keeps sequential record counts and creation order — which a raw auto-increment `Id` would reveal — out of anything a caller can see, while still giving the database compact integer keys for joins and indexes.
 
@@ -343,6 +388,8 @@ erDiagram
     SCOPE ||--o{ PENDING_REGISTRATION : "awaits confirmation of"
     SCOPE ||--o{ SCOPE_OWNER_INVITATION : "is offered through"
     PERSON ||--o{ SCOPE_OWNER_INVITATION : "is invited by or invites"
+    SCOPE |o--o{ REGISTRATION_INVITATION : "admits registrations through"
+    PERSON |o--o{ REGISTRATION_INVITATION : "sends"
     PERSON ||--o| TWO_FACTOR_AUTH : "configures"
     TWO_FACTOR_AUTH ||--o{ TWO_FACTOR_RECOVERY_CODE : "issues"
 
@@ -353,9 +400,10 @@ erDiagram
         string Description "Optional description"
         bool IsDeleted "Logical deletion flag"
         bool GoogleSignInEnabled "Whether Google sign-up/sign-in is enabled for this scope"
-        bool SelfRegistrationEnabled "Whether anonymous callers may register password Users in this scope"
+        int RegistrationMode "Closed 0, OpenWithoutInvites 1, InviteOnly 2, OpenWithInvites 3; not Closed while GoogleSignInEnabled (FR-RI-01, FR-RI-03)"
         string EmailVerificationUrl "Optional base link of this scope's verification emails, max 2048 characters; null uses the global one (FR-SR-10)"
         string PasswordResetUrl "Optional base link of this scope's password-reset emails, max 2048 characters; null uses the global one (FR-SR-10)"
+        string RegistrationInvitationUrl "Optional base link of this scope's invitation emails, max 2048 characters; null uses the global one (FR-SR-10, FR-RI-14)"
         datetime CreatedAt "Creation timestamp"
         datetime UpdatedAt "Last update timestamp"
     }
@@ -446,6 +494,28 @@ erDiagram
         datetime ExpiresAt "When it stops being acceptable (FR-SC-18)"
         datetime EndedAt "Null while open"
         smallint Outcome "1 accepted, 2 declined, 3 withdrawn, 4 voided; null while open or when unanswered"
+    }
+
+    REGISTRATION_INVITATION {
+        bigint Id PK "Internal auto-increment identifier, never exposed"
+        guid PublicId "External identifier; the reference listed and revoked by (FR-RI-16, FR-RI-17)"
+        bigint ScopeId FK "Target scope (internal Id); null for a Heimdall (SystemAdmin) invitation"
+        string Email "Invited address, trimmed"
+        string CodeHash "SHA-256 of the code's canonical form, unique; the code is never stored (FR-RI-09)"
+        bigint InvitedByPersonId FK "Person who sent it; optional, cleared on anonymisation"
+        datetime CreatedAt "When it was sent"
+        datetime ExpiresAt "CreatedAt plus the lifetime chosen at send (FR-RI-12)"
+        datetime UsedAt "Null until the code is spent"
+        datetime RevokedAt "Null unless revoked; at most one of UsedAt and RevokedAt is set"
+        int FailedAttempts "Wrong-address attempts charged, 0 to 5 (FR-RI-11)"
+        guid RegisteredPersonPublicId "Person the code created; null otherwise"
+        guid RegisteredGoogleUserPublicId "Google User the code created; null otherwise"
+    }
+
+    SYSTEM_SETTINGS {
+        bigint Id PK "Always 1: a single row"
+        int RegistrationMode "Heimdall's mode: Closed 0 or InviteOnly 2 only (FR-RI-06)"
+        datetime UpdatedAt "When the mode was last set"
     }
 
     ATTEMPT_NOTICE_BUDGET {
@@ -543,7 +613,7 @@ UC-08 and UC-23, the last writers that saved a person row whole, no longer do: U
 `UpdatedAt` by a targeted write that requires the person not to be logically deleted, and a role change
 (UC-08, UC-23) removes the `SCOPE_USER` row beside the role rather than through a save of the person
 (#205). A scope's details (UC-03), its deletion flag (UC-04) and each of its settings with an endpoint
-of its own — Google sign-in (UC-24), self-registration (FR-SR-02), the email links — are written the same
+of its own — Google sign-in (UC-24), the registration mode (UC-62, FR-SR-02), the email links — are written the same
 way, each by a targeted write of its own columns and `UpdatedAt` that requires the scope not to be
 logically deleted, so none of them writes back another's, and none can revive a scope deleted meanwhile.
 
@@ -700,6 +770,39 @@ A person has at most one `TWO_FACTOR_AUTH` row. Its absence means the person has
 
 Exactly ten rows are created together at confirmation (FR-2F-05) or regeneration (FR-2F-12); regeneration deletes the previous ten and inserts ten new ones in the same operation.
 
+### 4.11 Registration Invitation Fields
+
+| Field | Type | Constraints |
+| ------- | ------ | ------------- |
+| Id | BigInt | Primary key, auto-increment, internal only |
+| PublicId | GUID | Required, unique, auto-generated on creation; external identifier; immutable, enforced by trigger, and never the `PublicId` of another entity's row when inserted (#199) |
+| ScopeId | BigInt | Foreign key to Scope.Id (internal), optional: null for a Heimdall invitation, which registers a `SystemAdmin`; deleted with the scope |
+| Email | String | Required, the invited address, trimmed; the person-email rules and length (§4.2) |
+| CodeHash | String | Required, unique, 64 lowercase hexadecimal characters: the SHA-256 digest of the code's canonical form (FR-RI-09). The code itself exists only in the invitation email |
+| InvitedByPersonId | BigInt | Foreign key to Person.Id (internal), optional; set to null when that person is hard-deleted, cleared when they are anonymised |
+| CreatedAt | DateTime | Auto-set on creation |
+| ExpiresAt | DateTime | Required; `CreatedAt` + the lifetime chosen at send, 3600 to 2592000 seconds (FR-RI-12) |
+| UsedAt | DateTime | Null until the code is spent (FR-RI-10) |
+| RevokedAt | DateTime | Null unless revoked (FR-RI-17), or closed by a new invitation to the same address (FR-RI-08); never set together with `UsedAt` (a check constraint) |
+| FailedAttempts | Integer | Default: `0`; wrong-address attempts charged (FR-RI-11), 0 to 5 (a check constraint); written only by its conditional write |
+| RegisteredPersonPublicId | GUID | Null unless the code created a person: that person's `PublicId` |
+| RegisteredGoogleUserPublicId | GUID | Null unless the code created a Google User: that Google User's `PublicId` |
+
+At most one row per target and lower-cased address is neither used nor revoked (a partial unique index
+over the scope, Heimdall counting as one target, and `lower(Email)`). An expired or exhausted row that
+nothing has closed is still unused and unrevoked, so a new invitation to the address revokes it in the
+same write that inserts the new one (FR-RI-08); its listed status stays `Expired` or `Exhausted`
+(FR-RI-16). The row's lifecycle columns — `UsedAt`, `RevokedAt` and `FailedAttempts` — are written only
+by conditional writes that require it to be open, never by a whole-row save (NFR-27).
+
+### 4.12 System Settings Fields
+
+| Field | Type | Constraints |
+| ------- | ------ | ------------- |
+| Id | BigInt | Primary key; always `1` (a check constraint), so the table holds one row |
+| RegistrationMode | Integer | Required; Heimdall's registration mode, `Closed` (0) or `InviteOnly` (2) only (a check constraint, FR-RI-06); `InviteOnly` when the migration creates the row |
+| UpdatedAt | DateTime | Set whenever the mode is set (UC-63) |
+
 ---
 
 ## 5. API Endpoints Overview
@@ -724,10 +827,14 @@ Every `{id}`, `{scopeId}`, `{personId}` (etc.) path segment below refers to the 
 | GET | `/api/scopes/{id}/owner-invitations` | List the scope's open owner invitations (FR-SC-15) | SystemAdmin, existing Owner |
 | DELETE | `/api/scopes/{id}/owner-invitations/{invitationId}` | Withdraw an open owner invitation; `204` (FR-SC-15) | SystemAdmin, existing Owner |
 | PUT | `/api/scopes/{id}/google-signin` | Enable or disable Google Sign-In for the scope (`{ enabled: bool }`) | SystemAdmin, existing Owner |
-| PUT | `/api/scopes/{id}/self-registration` | Open or close self-registration for a scope (FR-SR-01, FR-SR-02) | SystemAdmin, existing Owner |
-| PUT | `/api/scopes/{id}/email-links` | Set, or with null or empty clear, the scope's verification and password-reset link bases (FR-SR-10) | SystemAdmin, existing Owner |
+| PUT | `/api/scopes/{id}/registration-mode` | Set the scope's registration mode (`{ mode }`: `Closed`, `InviteOnly`, `OpenWithInvites` or `OpenWithoutInvites`) (FR-RI-04, UC-62) | SystemAdmin, existing Owner |
+| PUT | `/api/scopes/{id}/self-registration` | Kept for older clients; use `registration-mode`. `{ enabled: true }` sets `OpenWithoutInvites`, `false` sets `Closed` (FR-SR-02) | SystemAdmin, existing Owner |
+| PUT | `/api/scopes/{id}/email-links` | Set, or with null or empty clear, the scope's verification, password-reset and registration-invitation link bases; an omitted `registrationInvitationUrl` keeps the stored one (FR-SR-10) | SystemAdmin, existing Owner |
 | GET | `/api/scopes/{id}/pending-registrations` | List the scope's self-registrations awaiting confirmation (FR-SR-11) | SystemAdmin, existing Owner |
 | DELETE | `/api/scopes/{id}/pending-registrations/{registrationId}` | Discard a pending self-registration; its link stops working (FR-SR-12) | SystemAdmin, existing Owner |
+| POST | `/api/scopes/{id}/registration-invitations` | Invite addresses to register in the scope (`{ emails, lifetimeInSeconds? }`); a result per address (FR-RI-12, FR-RI-13, UC-64); rate-limited per actor and per address | SystemAdmin, existing Owner |
+| GET | `/api/scopes/{id}/registration-invitations` | List the scope's registration invitations, newest first, optionally by `status` (FR-RI-16, UC-65) | SystemAdmin, existing Owner |
+| DELETE | `/api/scopes/{id}/registration-invitations/{invitationId}` | Revoke an open registration invitation (FR-RI-17, UC-66) | SystemAdmin, existing Owner |
 
 ### 5.2 Person Endpoints
 
@@ -772,7 +879,10 @@ Every `{id}`, `{scopeId}`, `{personId}` (etc.) path segment below refers to the 
 | POST | `/api/auth/password-recovery` | Request password reset email | No |
 | POST | `/api/auth/password-reset` | Reset password with token | No |
 | POST | `/api/auth/verify-email` | Verify email with token; a token that names a pending self-registration confirms it and also takes the optional `password` chosen at sign-up (FR-SR-09) | No |
-| POST | `/api/auth/register` | Register a password User in an open scope (FR-SR-03 … FR-SR-09) | No (anonymous) |
+| POST | `/api/auth/register` | Register a password User: in a scope open to self-registration without a code (FR-SR-03 … FR-SR-09), or at once with an optional `invitationCode` (FR-RI-20, FR-RI-21, UC-68) | No (anonymous, rate-limited) |
+| POST | `/api/auth/admin-registration` | Register a `SystemAdmin` with a Heimdall invitation (`{ name, email, password, invitationCode }`) (FR-RI-22, UC-69) | No (anonymous, rate-limited) |
+| POST | `/api/auth/invitations/check` | Say whether an invitation code is valid for a target (`{ code, scopeId? }`) (FR-RI-18, UC-67) | No (anonymous, rate-limited) |
+| GET | `/api/auth/registration-mode` | A scope's registration mode, or Heimdall's without `scopeId` (FR-RI-19) | No (anonymous, rate-limited) |
 | POST | `/api/auth/resend-verification` | Resend verification email | Authenticated |
 | POST | `/api/auth/2fa/enable` | Initiate two-factor setup, selecting App, Email, or both; needs the current password (FR-2F-18) | Authenticated |
 | POST | `/api/auth/2fa/confirm` | Confirm setup with a code per selected method; activates 2FA and returns the ten recovery codes | Authenticated |
@@ -785,7 +895,7 @@ Every `{id}`, `{scopeId}`, `{personId}` (etc.) path segment below refers to the 
 
 | Method | Endpoint | Description | Auth Required |
 | -------- | ---------- | ------------- | --------------- |
-| POST | `/api/auth/google` | Sign up or sign in with Google (`{ scopeId, idToken }`); creates a Google User on first use, authenticates on subsequent uses | No |
+| POST | `/api/auth/google` | Sign up or sign in with Google (`{ scopeId, idToken, nonce?, invitationCode? }`); creates a Google User on first use, as the scope's registration mode allows (FR-RI-23), authenticates on subsequent uses | No |
 | POST | `/api/auth/google/sign-out` | Sign out a Google User, invalidating/discarding their token | Authenticated (Google User) |
 | GET | `/api/scopes/{scopeId}/google-users` | List Google Users within a scope | ScopeAdmin (owner)+ |
 | GET | `/api/scopes/{scopeId}/google-users/{id}` | Get a Google User by ID | Authenticated |
@@ -809,6 +919,17 @@ Every `{id}`, `{scopeId}`, `{personId}` (etc.) path segment below refers to the 
 | -------- | ---------- | ------------- | --------------- |
 | GET | `/api/audit-log` | List the audit trail, newest first, filtered by `from`/`to`, `actorId`, `action`, `targetId`, `succeeded` (FR-AT-01, FR-AT-02) | SystemAdmin |
 
+### 5.8 System Endpoints
+
+| Method | Endpoint | Description | Auth Required |
+| -------- | ---------- | ------------- | --------------- |
+| GET | `/api/system/registration-mode` | Heimdall's registration mode and when it was set, `{ mode, updatedAt }` (FR-RI-06, UC-63) | SystemAdmin |
+| PUT | `/api/system/registration-mode` | Set Heimdall's registration mode (`{ mode }`: `Closed` or `InviteOnly`) (FR-RI-06, UC-63) | SystemAdmin |
+| POST | `/api/system/registration-invitations` | Invite addresses to register as System Admins (`{ emails, lifetimeInSeconds? }`); a result per address (FR-RI-12, FR-RI-13, UC-64); rate-limited per actor and per address | SystemAdmin |
+| GET | `/api/system/registration-invitations` | List Heimdall's registration invitations, newest first, optionally by `status` (FR-RI-16, UC-65) | SystemAdmin |
+| DELETE | `/api/system/registration-invitations/{invitationId}` | Revoke an open Heimdall registration invitation (FR-RI-17, UC-66) | SystemAdmin |
+| GET | `/api/about` | The API's version, `{ version }`: the assembly's informational version without its commit hash, kept equal to the newest release in the CHANGELOG | No |
+
 ---
 
 ## 6. Non-Functional Requirements
@@ -822,7 +943,7 @@ where a control is narrower than the threat it appears to cover.
 | NFR-01 | Technology | The API shall be built using ASP.NET Core on the .NET platform (specific framework/language versions and libraries: see the [Technology Stack Document](Technology%20Stack%20Document.md)) |
 | NFR-02 | Security | Passwords shall be hashed using a strong algorithm (e.g., bcrypt, Argon2) combined with a per-person random `Salt`, both stored as byte arrays |
 | NFR-03 | Security | Authentication tokens shall be signed and have configurable expiration |
-| NFR-04 | Security | Every endpoint shall require a valid authentication token, except those a caller cannot yet hold one for or is not expected to: the authentication endpoints themselves (UC-11 login, UC-12/UC-13 password recovery and reset, UC-14 email verification, UC-25 Google sign-in, UC-38 second-factor verification, UC-47 self-registration), the public liveness check (FR-HC-01) and the public readiness check (FR-HC-08). Each is marked `AllowAnonymous`; no other endpoint may be |
+| NFR-04 | Security | Every endpoint shall require a valid authentication token, except those a caller cannot yet hold one for or is not expected to: the authentication endpoints themselves (UC-11 login, UC-12/UC-13 password recovery and reset, UC-14 email verification, UC-25 Google sign-in, UC-38 second-factor verification, UC-47 self-registration, UC-67 invitation code check, UC-68 registration by invitation, UC-69 System Admin registration by invitation, and the registration-mode lookup of FR-RI-19), the API version (`GET /api/about`), the public liveness check (FR-HC-01) and the public readiness check (FR-HC-08). Each is marked `AllowAnonymous`; no other endpoint may be |
 | NFR-05 | Performance | Every endpoint except those that verify a password shall complete within **100 ms at the median and 250 ms at the tail** — the slowest of a single caller's samples (§6.1), the 99th percentile under load (§6.3) — and shall hold that while **128 callers are in flight at once**, answering all of them without a failed or 5xx response. Both conditions are measured on the reference configuration. The write path meets the load condition with the least margin and is sensitive to how many rows the table already holds (§6.3.2). Password-verifying endpoints are governed by NFR-18 |
 | NFR-06 | Availability | The API shall hold no state in a process or on a local filesystem that a second instance would need: authentication is validated from token claims with no server-side session, and the Data Protection key ring that TOTP secrets are encrypted with (NFR-16) is kept in the database. The per-IP rate limiter's window is the one deliberate exception, and is per instance by design (§6.2) |
 | NFR-07 | Data Integrity | After any logical deletion, including UC-04's cascade across a scope's Users, Google Users and applications, every foreign key in the schema shall still resolve to an existing row. Logical deletion removes no rows, so the rows it leaves behind must remain reachable |
@@ -845,8 +966,8 @@ where a control is narrower than the threat it appears to cover.
 | NFR-24 | Data Protection | A data subject may have processing of their identity restricted (GDPR Art. 18, LGPD Art. 18 III–IV) — suspended without anything being deleted — on one of Art. 18(1)'s four grounds. Restriction and logical deletion shall be independent states: neither implies the other, and a restricted record shall be preserved exactly as it stands rather than entering NFR-20's anonymisation window. While restricted, the identity shall not authenticate for anything but its subject's own rights, shall receive no email but a second-factor code its subject asks for when signing in, and shall be withheld from tenant-facing listings, while remaining reachable by its own subject's export and by a System Admin. Signing in (UC-11, UC-25, UC-38) shall issue it a subject-rights-only token instead of a full one, so the subject can always reach their rights, however long ago their last token expired. That token, and any token the identity already holds, shall be refused everywhere except where the subject exercises their own rights — export (UC-41), erasure (UC-42), restriction (UC-44) and lifting their own restriction (UC-45); a subject-rights-only token shall stay so confined after the restriction is lifted, and a restricted System Admin, or one holding such a token, shall not lift anybody else's. A restriction imposed at the subject's request shall not be lifted by anyone else until the subject has been informed (Art. 18(3)). The subject's own erasure request (UC-42) shall lift their restriction as their own lift would; a restriction imposed after the request shall hold it |
 | NFR-25 | Security | The database and its backups shall be encrypted at rest, and the API's connection to the database shall require TLS (GDPR Art. 32, LGPD Art. 46). Backups shall have a stated schedule, retention period, location and restore-testing cadence, published in the [Operations & Infrastructure Document](Operations%20%26%20Infrastructure%20Document.md). Because a backup is a full copy that is never edited, a restore shall be followed by re-applying every erasure completed since it was taken, from a ledger kept outside the database |
 | NFR-26 | Security | The signals the system already records — refused writes, account lockouts, credential-verification shedding — shall be read on a schedule and the ones exceeding their thresholds written to the log at warning level, with a stable marker and kind an alerting rule can match. Each threshold shall be measured over a window rather than as a total, because the same count means different things at different rates. Detection shall not declare a breach: a signal is a reason to look, and the [Incident Response Document](Incident%20Response%20Document.md) is what turns looking into a declaration. The signals shall additionally be **collected and delivered to a person on a schedule**, reporting each signal once and failing loudly when delivery does not succeed — writing a signal nobody receives satisfies the letter of detection and none of its purpose, since both notification clocks run from awareness rather than from recording |
-| NFR-27 | Security | Single-use credentials — recovery codes, email codes, password reset and email verification tokens, the two-factor challenge, and an authenticator-app time step — shall be spent at most once, and the bounded budgets of FR-AU-09, FR-AU-12, FR-AU-13, FR-PE-16, FR-SR-09, FR-SR-14, FR-2F-13, FR-2F-16 and FR-2F-17 shall never admit more attempts than they state, **including when requests arrive concurrently**. Each check shall be made by the same database write that spends or charges, and every budget shall be charged before the comparison it guards rather than after it fails |
-| NFR-28 | Security | An instance that serves a public host — `PUBLIC_HOST`, `UI_HOST`, the host of the verification or password-reset URL, or a CORS origin naming anything but a loopback name or address — shall run with every diagnostic that exposes data off: EF Core's sensitive data logging and detailed errors, and the developer exception page, decided once at start-up for all three. It shall still start, and log one warning naming the hosts and the way to keep them on. They shall stay on only with `HEIMDALL_ALLOW_SENSITIVE_DIAGNOSTICS=true`, the operator's statement that the instance holds made-up people only ([Operations & Infrastructure Document](Operations%20%26%20Infrastructure%20Document.md) §0.2), and such a start shall log a warning too |
+| NFR-27 | Security | Single-use credentials — recovery codes, email codes, password reset and email verification tokens, registration invitation codes (FR-RI-10), the two-factor challenge, and an authenticator-app time step — shall be spent at most once, and the bounded budgets of FR-AU-09, FR-AU-12, FR-AU-13, FR-PE-16, FR-SR-09, FR-SR-14, FR-RI-11, FR-2F-13, FR-2F-16 and FR-2F-17 shall never admit more attempts than they state, **including when requests arrive concurrently**. Each check shall be made by the same database write that spends or charges, and every budget shall be charged before the comparison it guards rather than after it fails |
+| NFR-28 | Security | An instance that serves a public host — `PUBLIC_HOST`, `UI_HOST`, the host of the verification, password-reset or invitation URL (`HEIMDALL_REGISTRATION_INVITATION_URL`, `HEIMDALL_ADMIN_INVITATION_URL`), or a CORS origin naming anything but a loopback name or address — shall run with every diagnostic that exposes data off: EF Core's sensitive data logging and detailed errors, and the developer exception page, decided once at start-up for all three. It shall still start, and log one warning naming the hosts and the way to keep them on. They shall stay on only with `HEIMDALL_ALLOW_SENSITIVE_DIAGNOSTICS=true`, the operator's statement that the instance holds made-up people only ([Operations & Infrastructure Document](Operations%20%26%20Infrastructure%20Document.md) §0.2), and such a start shall log a warning too |
 | NFR-29 | Security | The API shall run as a database role that owns no schema object. Migrations shall be applicable with a different connection — the container entrypoint uses `HEIMDALL_MIGRATIONS_CONNECTIONSTRING` for its migration bundle when it is set, and the API's own connection string otherwise — and the repository shall carry the scripts (`scripts/sql`) that create the two roles for a new database, move a database the API's login owns to a separate owner, and give the API's role the grants that let it do everything it does at runtime and nothing else: no `DELETE` on the audit trail, no `TRUNCATE`, no `CREATE`, and no ownership of a table, a trigger or a trigger function (Threat Model TH-18), with default privileges so that tables later migrations add are granted too. The roles are created and the scripts run by the operator; without the migrations connection the API migrates and runs as one login, as before |
 | NFR-30 | Security | Every token the API reads — a bearer token, a two-factor challenge token, an application token at UC-57 — shall be accepted only when, besides its signature and lifetime, it names the configured `HEIMDALL_AUTH_TOKEN_ISSUER` as its issuer (no issuer when none is configured) and exactly one audience, one the reader accepts: the person, challenge and subject-rights-only audiences on a bearer token, the challenge audience on a challenge token, the application audience on an application token. Any other token shall be refused as an invalid token, `401 Unauthorized`, however correct its signature (Threat Model TH-43) |
 | NFR-31 | Security | The token signing key `HEIMDALL_AUTH_SIGNING_KEY`, and `HEIMDALL_AUTH_SIGNING_KEY_PREVIOUS` when it is set, shall each be the base64 of a P-256 PKCS#8 PEM, or start-up shall fail with a message that names the variable and never its value. A previous key that is unset, blank or two double quotes (`""`) shall mean no previous key. Tokens shall be signed ES256 with the current key and carry its `kid`; each key shall verify its own algorithm only, and no HS256 token shall be accepted. The retired HS256 secret `HEIMDALL_AUTH_TOKEN_SECRET` and its `_PREVIOUS` shall not be read; while either is set, start-up shall log a warning that names the variable and never its value (Threat Model TH-22, TH-43) |
@@ -1108,6 +1229,24 @@ block-beta
     block:row22:5
         V1["Set Scope Email Links"] V2["✅"] V3["✅ (owned scope)"] V4["❌"] V5["❌"]
     end
+    block:row23:5
+        W1["Set Scope Registration Mode"] W2["✅"] W3["✅ (owned scope)"] W4["❌"] W5["❌"]
+    end
+    block:row24:5
+        X1["Send/List/Revoke Scope Registration Invitations"] X2["✅"] X3["✅ (owned scope)"] X4["❌"] X5["❌"]
+    end
+    block:row25:5
+        Y1["Heimdall Registration Mode and Invitations"] Y2["✅"] Y3["❌"] Y4["❌"] Y5["❌"]
+    end
+    block:row26:5
+        Z1["Check a Code / Register by Invitation"] Z2["✅"] Z3["✅"] Z4["✅"] Z5["✅"]
+    end
+    block:row27:5
+        AA1["Look Up a Registration Mode"] AA2["✅"] AA3["✅"] AA4["✅"] AA5["✅"]
+    end
+    block:row28:5
+        AB1["Read the API Version"] AB2["✅"] AB3["✅"] AB4["✅"] AB5["✅"]
+    end
 ```
 
 | Action | SystemAdmin | ScopeAdmin | User | Anonymous |
@@ -1141,9 +1280,18 @@ block-beta
 | Obtain an Application Token | — | — | — | ✅ (with a live secret) |
 | Check an Application Token | — | — | — | ✅ (with an application token) |
 | Enable/Disable Google Sign-In | ✅ | ✅ (owned scope) | ❌ | ❌ |
-| Enable/Disable Self-Registration | ✅ | ✅ (owned scope) | ❌ | ❌ |
+| Enable/Disable Self-Registration (kept for older clients) | ✅ | ✅ (owned scope) | ❌ | ❌ |
+| Set a Scope's Registration Mode | ✅ | ✅ (owned scope) | ❌ | ❌ |
 | Set Scope Email Links | ✅ | ✅ (owned scope) | ❌ | ❌ |
 | Register a Password User | ✅ | ✅ | ✅ | ✅ |
+| Read/Set Heimdall's Registration Mode | ✅ | ❌ | ❌ | ❌ |
+| Send/List/Revoke a Scope's Registration Invitations | ✅ | ✅ (owned scope) | ❌ | ❌ |
+| Send/List/Revoke Heimdall Registration Invitations | ✅ | ❌ | ❌ | ❌ |
+| Check an Invitation Code | ✅ | ✅ | ✅ | ✅ |
+| Look Up a Registration Mode | ✅ | ✅ | ✅ | ✅ |
+| Register by Invitation (scope `User`) | ✅ | ✅ | ✅ | ✅ (with the scope's code) |
+| Register as a System Admin by Invitation | ✅ | ✅ | ✅ | ✅ (with a Heimdall code) |
+| Read the API Version | ✅ | ✅ | ✅ | ✅ |
 | List Pending Registrations | ✅ | ✅ (owned scope) | ❌ | ❌ |
 | Discard a Pending Registration | ✅ | ✅ (owned scope) | ❌ | ❌ |
 | Google Sign-Up / Sign-In | N/A | N/A | N/A | ✅ (unauthenticated call) |
@@ -1252,7 +1400,8 @@ Notes on cascading behavior:
 | Password Recovery | FR-PR-01 through FR-PR-08 |
 | Email Verification | FR-EV-01 through FR-EV-08 |
 | Google Sign-In | FR-GO-01 through FR-GO-21 |
-| Self-Registration | FR-SR-01 through FR-SR-14 |
+| Self-Registration | FR-SR-01 through FR-SR-15 |
+| Registration Invitations | FR-RI-01 through FR-RI-24 |
 | Scope Permission CRUD | FR-SP-01 through FR-SP-09 |
 | Two-Factor Authentication | FR-2F-01 through FR-2F-20 |
 | Audit Trail | FR-AT-01 through FR-AT-02 |

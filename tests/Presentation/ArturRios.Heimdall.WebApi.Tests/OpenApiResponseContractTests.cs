@@ -59,6 +59,8 @@ public partial class OpenApiResponseContractTests
     // go stale.
     private static readonly Dictionary<string, int[]> s_outsideStatusMaps = new()
     {
+        // Ok(...) with the release version: a fixed status, no handler and no envelope.
+        ["About_About"] = [200],
         // ToActionResult(HttpStatusCodes.Ok): a fixed status and no handler.
         ["HealthCheck_HelloWorld"] = [200],
         // 200 when every dependency is ready; the 503 otherwise is not a success.
@@ -77,6 +79,24 @@ public partial class OpenApiResponseContractTests
         "DataExportCommandOutput.processing",
         "DataExportCommandOutput.security",
         "DataExportCommandOutput.subject"
+    ];
+
+    // A non-nullable enum property is a plain reference to its enum's schema: an enum value is never null.
+    // RegistrationModes is written by name (FR-RI-01), so its schema is a string enum.
+    private static readonly string[] s_enumReferences =
+    [
+        "CreateScopeCommandOutput.registrationMode",
+        "HeimdallRegistrationModeOutput.mode",
+        "InvitationSendResult.outcome",
+        "RegistrationInvitationOutput.status",
+        "RegistrationModeOutput.mode",
+        "ScopeOutput.registrationMode",
+        "SetGoogleSignInCommandOutput.registrationMode",
+        "SetHeimdallRegistrationModeCommandOutput.mode",
+        "SetScopeEmailLinksCommandOutput.registrationMode",
+        "SetScopeRegistrationModeCommandOutput.registrationMode",
+        "SetSelfRegistrationCommandOutput.registrationMode",
+        "UpdateScopeCommandOutput.registrationMode"
     ];
 
     // Response properties known to be null at run time, beyond the envelopes' `data`.
@@ -231,7 +251,23 @@ public partial class OpenApiResponseContractTests
             .Order(StringComparer.Ordinal)
             .ToList();
 
-        Assert.Equal(s_neverNullReferences, plainReferences);
+        Assert.Equal(s_neverNullReferences.Concat(s_enumReferences).Order(StringComparer.Ordinal), plainReferences);
+    }
+
+    [UnitFact]
+    public void GivenPublishedDocument_WhenEnumReferencesRead_ThenEachNamesAStringEnum()
+    {
+        using var document = LoadDocument();
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+
+        foreach (var name in s_enumReferences)
+        {
+            var reference = Property(document, name).GetProperty("$ref").GetString()!;
+            var target = schemas.GetProperty(reference[(reference.LastIndexOf('/') + 1)..]);
+
+            Assert.Equal("string", target.GetProperty("type").GetString());
+            Assert.NotEqual(0, target.GetProperty("enum").GetArrayLength());
+        }
     }
 
     [UnitFact]

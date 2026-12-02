@@ -51,15 +51,17 @@ public sealed record SensitiveDiagnostics(
 
 /// <summary>
 ///     The configuration that says where an instance is reached from: the host names Traefik routes
-///     to it, and the public addresses the API already writes into mail and accepts browser calls
-///     from.
+///     to it, and the public addresses the API already writes into mail — verification, password-reset
+///     and invitation links — and accepts browser calls from.
 /// </summary>
 public sealed record PublicHostSettings(
     string? PublicHost,
     string? UiHost,
     string? VerificationUrl,
     string? PasswordResetUrl,
-    string? CorsAllowedOrigins)
+    string? CorsAllowedOrigins,
+    string? RegistrationInvitationUrl = null,
+    string? AdminInvitationUrl = null)
 {
     /// <summary>The host name the mobile and desktop clients reach the API under.</summary>
     public const string PublicHostVariable = "PUBLIC_HOST";
@@ -73,6 +75,12 @@ public sealed record PublicHostSettings(
     /// <summary>Where a password-reset link points (the web UI).</summary>
     public const string PasswordResetUrlVariable = "HEIMDALL_PASSWORD_RESET_URL";
 
+    /// <summary>Where a scope invitation's link points (a sign-up page), when the scope sets none of its own.</summary>
+    public const string RegistrationInvitationUrlVariable = "HEIMDALL_REGISTRATION_INVITATION_URL";
+
+    /// <summary>Where a Heimdall invitation's link points (the web UI's System Admin sign-up page).</summary>
+    public const string AdminInvitationUrlVariable = "HEIMDALL_ADMIN_INVITATION_URL";
+
     /// <summary>The browser origins allowed to call the API, comma-separated.</summary>
     public const string CorsAllowedOriginsVariable = "HEIMDALL_CORS_ALLOWED_ORIGINS";
 
@@ -81,7 +89,9 @@ public sealed record PublicHostSettings(
         Environment.GetEnvironmentVariable(UiHostVariable),
         Environment.GetEnvironmentVariable(VerificationUrlVariable),
         Environment.GetEnvironmentVariable(PasswordResetUrlVariable),
-        Environment.GetEnvironmentVariable(CorsAllowedOriginsVariable));
+        Environment.GetEnvironmentVariable(CorsAllowedOriginsVariable),
+        Environment.GetEnvironmentVariable(RegistrationInvitationUrlVariable),
+        Environment.GetEnvironmentVariable(AdminInvitationUrlVariable));
 
     /// <summary>
     ///     Every setting that names a public host, as <c>VARIABLE=host</c>. The two host variables are
@@ -102,7 +112,12 @@ public sealed record PublicHostSettings(
             }
         }
 
-        var urls = new[] { (VerificationUrlVariable, VerificationUrl), (PasswordResetUrlVariable, PasswordResetUrl) }
+        var urls = new[]
+            {
+                (VerificationUrlVariable, VerificationUrl), (PasswordResetUrlVariable, PasswordResetUrl),
+                (RegistrationInvitationUrlVariable, RegistrationInvitationUrl),
+                (AdminInvitationUrlVariable, AdminInvitationUrl)
+            }
             .Concat((CorsAllowedOrigins ?? string.Empty)
                 .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Select(origin => (CorsAllowedOriginsVariable, (string?)origin)));

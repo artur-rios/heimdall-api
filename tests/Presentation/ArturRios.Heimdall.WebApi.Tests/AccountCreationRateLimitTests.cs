@@ -39,9 +39,12 @@ public class AccountCreationRateLimitTests(PostgresFixture db) : WebApiTest<Prog
     private Task<HttpResponseMessage> CreateAsync(Guid? actor, string clientAddress) =>
         CreateWithTokenAsync(actor is { } id ? TestTokens.For(id, (int)Roles.SystemAdmin) : null, clientAddress);
 
-    private async Task<HttpResponseMessage> CreateWithTokenAsync(string? token, string clientAddress)
+    private Task<HttpResponseMessage> CreateWithTokenAsync(string? token, string clientAddress) =>
+        PostWithTokenAsync("/api/persons", token, clientAddress);
+
+    private async Task<HttpResponseMessage> PostWithTokenAsync(string route, string? token, string clientAddress)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/persons")
+        using var request = new HttpRequestMessage(HttpMethod.Post, route)
         {
             Content = JsonContent.Create(new { })
         };
@@ -153,5 +156,56 @@ public class AccountCreationRateLimitTests(PostgresFixture db) : WebApiTest<Prog
 
         // Then — only administrators' access tokens spend the address bound they share
         Assert.NotEqual(HttpStatusCode.TooManyRequests, response.StatusCode);
+    }
+
+    // The two routes that send registration invitations (UC-64) mail up to fifty addresses a request, so they
+    // share the account-creation bound (Threat Model TH-51): it counts requests, not addresses.
+    // The limiter counts a request before the handler looks the scope up, so any scope id serves.
+    [FunctionalTheory]
+    [InlineData("/api/scopes/7d1f4c52-3c55-4f0e-9a7e-2b6f1d9e0c11/registration-invitations")]
+    [InlineData("/api/system/registration-invitations")]
+    public async Task GivenOneActorSpentTheMinutesBudgetSendingInvitations_WhenTheySendAgainFromAnotherAddress_ThenTooManyRequests(
+        string route)
+    {
+        // Given a System Admin who sent thirty invitation requests from one address
+        var actor = (await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { EmailPrefix = "inviter" })).PublicId;
+        var token = TestTokens.For(actor, (int)Roles.SystemAdmin);
+        var address = route.StartsWith("/api/system", StringComparison.Ordinal) ? "203.0.113.78" : "203.0.113.80";
+
+        for (var attempt = 1; attempt <= RateLimitingConfiguration.AccountCreationPermitLimit; attempt++)
+        {
+            using var allowed = await PostWithTokenAsync(route, token, address);
+            Assert.NotEqual(HttpStatusCode.TooManyRequests, allowed.StatusCode);
+        }
+
+        // When they send again from an address of their own
+        using var limited = await PostWithTokenAsync(route, token, address == "203.0.113.78" ? "203.0.113.79" : "203.0.113.81");
+
+        // Then — the actor's own bound holds
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        Assert.NotNull(limited.Headers.RetryAfter);
+        Assert.Equal(RateLimitMessages.TooManyRequests, await FirstErrorAsync(limited));
+    }
+
+    [FunctionalFact]
+    public async Task GivenOneAddressSpentTheMinutesBudgetSendingScopeInvitations_WhenAnotherOwnerSendsFromIt_ThenTooManyRequests()
+    {
+        // Given — the address is bounded too: one Scope Admin sends thirty from an address
+        var route = $"/api/scopes/{Guid.NewGuid()}/registration-invitations";
+        var first = (await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "owner" })).PublicId;
+        var second = (await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "owner" })).PublicId;
+
+        for (var attempt = 1; attempt <= RateLimitingConfiguration.AccountCreationPermitLimit; attempt++)
+        {
+            using var allowed = await PostWithTokenAsync(route, TestTokens.For(first, (int)Roles.ScopeAdmin), "203.0.113.82");
+            Assert.NotEqual(HttpStatusCode.TooManyRequests, allowed.StatusCode);
+        }
+
+        // When another Scope Admin sends from the same address
+        using var sameAddress = await PostWithTokenAsync(route, TestTokens.For(second, (int)Roles.ScopeAdmin), "203.0.113.82");
+
+        // Then
+        Assert.Equal(HttpStatusCode.TooManyRequests, sameAddress.StatusCode);
+        Assert.Equal(RateLimitMessages.TooManyRequests, await FirstErrorAsync(sameAddress));
     }
 }

@@ -4,6 +4,7 @@ using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Data.Persistence;
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Output;
@@ -37,7 +38,7 @@ public class GoogleIdTokenReuseTests(PostgresFixture db) : WebApiTest<Program>(E
     public async Task GivenATokenThatSignedSomebodyUp_WhenPresentedAgain_ThenUnauthorizedAndNothingMoreIsCreated()
     {
         // Given
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var token = TestGoogleTokens.For();
         var first = await SignInAsync(scope.PublicId, token);
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
@@ -56,8 +57,8 @@ public class GoogleIdTokenReuseTests(PostgresFixture db) : WebApiTest<Program>(E
     public async Task GivenAUsedToken_WhenPresentedToAnotherScope_ThenNoAccountIsCreatedThere()
     {
         // Given a token already used to sign up in one scope
-        var used = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
-        var other = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var used = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
+        var other = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var token = TestGoogleTokens.For();
         Assert.Equal(HttpStatusCode.OK, (await SignInAsync(used.PublicId, token)).StatusCode);
 
@@ -73,7 +74,7 @@ public class GoogleIdTokenReuseTests(PostgresFixture db) : WebApiTest<Program>(E
     public async Task GivenTokensWithoutAnId_WhenEachIsPresented_ThenEachIsAcceptedOnceByItsSignedPart()
     {
         // Given two tokens for one Google account that carry no jti, differing only in their expiry
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var subject = $"google-sub-{Guid.NewGuid():N}";
         var email = $"no-jti-{Guid.NewGuid():N}@gmail.test";
         var first = TestGoogleTokens.For(subject, email, expiresIn: TimeSpan.FromMinutes(10), withTokenId: false);
@@ -98,7 +99,7 @@ public class GoogleIdTokenReuseTests(PostgresFixture db) : WebApiTest<Program>(E
     public async Task GivenTheSameTokenPresentedTwiceAtOnce_WhenBothArrive_ThenExactlyOneSucceeds()
     {
         // Given
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var token = TestGoogleTokens.For();
 
         // When
@@ -138,7 +139,7 @@ public class GoogleIdTokenReuseTests(PostgresFixture db) : WebApiTest<Program>(E
     public async Task GivenTheTokenThatSignedAGoogleUserIn_WhenPresentedForTheirErasureRequest_ThenNotAccepted()
     {
         // Given a Google User signed in with a token, and holding the bearer token it bought
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var token = TestGoogleTokens.For();
         var signIn = await SignInAsync(scope.PublicId, token);
         Assert.Equal(HttpStatusCode.OK, signIn.StatusCode);
@@ -160,7 +161,7 @@ public class GoogleIdTokenReuseTests(PostgresFixture db) : WebApiTest<Program>(E
     public async Task GivenAFreshTokenForTheSameAccount_WhenPresentedForTheirErasureRequest_ThenItIsRecorded()
     {
         // Given
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var subject = $"google-sub-{Guid.NewGuid():N}";
         var email = $"erase-{Guid.NewGuid():N}@gmail.test";
         var signIn = await SignInAsync(scope.PublicId, TestGoogleTokens.For(subject, email));

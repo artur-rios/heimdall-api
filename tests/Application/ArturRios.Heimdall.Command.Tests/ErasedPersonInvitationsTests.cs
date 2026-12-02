@@ -55,7 +55,7 @@ public class ErasedPersonInvitationsTests
 
         // When
         var voided = await ErasedPersonInvitations.ForgetAsync(
-            invitations.Object, audit, new RecordingLogger<ErasedPersonInvitationsTests>(), [], s_now);
+            invitations.Object, new Mock<IRegistrationInvitations>().Object, audit, new RecordingLogger<ErasedPersonInvitationsTests>(), [], s_now);
 
         // Then the store is not even asked
         Assert.Empty(voided);
@@ -75,7 +75,7 @@ public class ErasedPersonInvitationsTests
 
         // When
         var voided = await ErasedPersonInvitations.ForgetAsync(
-            invitations.Object, audit, new RecordingLogger<ErasedPersonInvitationsTests>(), s_erased, s_now);
+            invitations.Object, new Mock<IRegistrationInvitations>().Object, audit, new RecordingLogger<ErasedPersonInvitationsTests>(), s_erased, s_now);
 
         // Then
         Assert.Equal(ids, voided);
@@ -92,6 +92,24 @@ public class ErasedPersonInvitationsTests
     }
 
     [UnitFact]
+    public async Task GivenErasedPersons_WhenForgetting_ThenTheyAreClearedAsInviterOfRegistrationInvitations()
+    {
+        // Given
+        var registrations = new Mock<IRegistrationInvitations>();
+
+        // When
+        await ErasedPersonInvitations.ForgetAsync(
+            Voiding().Object, registrations.Object, new RecordingAuditLogWriter(),
+            new RecordingLogger<ErasedPersonInvitationsTests>(), s_erased, s_now);
+
+        // Then
+        registrations.Verify(
+            store => store.ForgetPersonsAsync(
+                It.Is<IReadOnlyCollection<long>>(persons => persons.SequenceEqual(s_erased))),
+            Times.Once);
+    }
+
+    [UnitFact]
     public async Task GivenAnAuditWriteFails_WhenForgetting_ThenItIsLoggedAndTheOtherVoidsAreStillAudited()
     {
         // Given the audit store refusing the first entry
@@ -100,7 +118,7 @@ public class ErasedPersonInvitationsTests
         var logger = new RecordingLogger<ErasedPersonInvitationsTests>();
 
         // When
-        var voided = await ErasedPersonInvitations.ForgetAsync(Voiding(ids).Object, audit, logger, [10], s_now);
+        var voided = await ErasedPersonInvitations.ForgetAsync(Voiding(ids).Object, new Mock<IRegistrationInvitations>().Object, audit, logger, [10], s_now);
 
         // Then the erasure's result stands, the failure names the invitation, and the second void is audited
         Assert.Equal(ids, voided);
@@ -109,5 +127,34 @@ public class ErasedPersonInvitationsTests
         Assert.Contains($"Failed to audit the void of invitation {ids[0]}", text);
         Guid?[] audited = [ids[1]];
         Assert.Equal(audited, audit.Written);
+    }
+
+    [UnitFact]
+    public async Task GivenErasedGoogleUsers_WhenForgetting_ThenTheInvitationsThatRegisteredThemAreForgotten()
+    {
+        // Given
+        var registrations = new Mock<IRegistrationInvitations>();
+
+        // When
+        await ErasedPersonInvitations.ForgetGoogleUsersAsync(registrations.Object, s_erased);
+
+        // Then
+        registrations.Verify(
+            store => store.ForgetGoogleUsersAsync(
+                It.Is<IReadOnlyCollection<long>>(googleUsers => googleUsers.SequenceEqual(s_erased))),
+            Times.Once);
+    }
+
+    [UnitFact]
+    public async Task GivenNoGoogleUsers_WhenForgetting_ThenNothingIsAsked()
+    {
+        // Given
+        var registrations = new Mock<IRegistrationInvitations>(MockBehavior.Strict);
+
+        // When
+        await ErasedPersonInvitations.ForgetGoogleUsersAsync(registrations.Object, []);
+
+        // Then
+        registrations.VerifyNoOtherCalls();
     }
 }

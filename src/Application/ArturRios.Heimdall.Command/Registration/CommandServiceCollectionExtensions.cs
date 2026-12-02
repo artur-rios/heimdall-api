@@ -37,6 +37,16 @@ public static class CommandServiceCollectionExtensions
         services.AddAuditedCommandHandler<SetGoogleSignInCommand, SetGoogleSignInCommandOutput, SetGoogleSignInCommandHandler>();
         services.AddScoped<IValidator<SetSelfRegistrationCommand>, SetSelfRegistrationCommandValidator>();
         services.AddAuditedCommandHandler<SetSelfRegistrationCommand, SetSelfRegistrationCommandOutput, SetSelfRegistrationCommandHandler>();
+        // UC-62 (FR-RI-04) and UC-63 (FR-RI-06): a scope's registration mode, and Heimdall's own.
+        services.AddScoped<IValidator<SetScopeRegistrationModeCommand>, SetScopeRegistrationModeCommandValidator>();
+        services.AddAuditedCommandHandler<SetScopeRegistrationModeCommand, SetScopeRegistrationModeCommandOutput, SetScopeRegistrationModeCommandHandler>();
+        services.AddScoped<IValidator<SetHeimdallRegistrationModeCommand>, SetHeimdallRegistrationModeCommandValidator>();
+        services.AddAuditedCommandHandler<SetHeimdallRegistrationModeCommand, SetHeimdallRegistrationModeCommandOutput, SetHeimdallRegistrationModeCommandHandler>();
+        // UC-64 (FR-RI-12 to FR-RI-15): a scope's or Heimdall's registration invitations. Each invitation sent is
+        // audited as its own entry, through the output's IAuditedSideEffects.
+        services.AddScoped<IValidator<SendRegistrationInvitationsCommand>, SendRegistrationInvitationsCommandValidator>();
+        services.AddAuditedCommandHandler<SendRegistrationInvitationsCommand, SendRegistrationInvitationsCommandOutput, SendRegistrationInvitationsCommandHandler>();
+        services.AddAuditedCommandHandler<RevokeRegistrationInvitationCommand, RevokeRegistrationInvitationCommandOutput, RevokeRegistrationInvitationCommandHandler>();
         services.AddScoped<IValidator<SetScopeEmailLinksCommand>, SetScopeEmailLinksCommandValidator>();
         services.AddAuditedCommandHandler<SetScopeEmailLinksCommand, SetScopeEmailLinksCommandOutput, SetScopeEmailLinksCommandHandler>();
         // UC-50 (FR-SR-12): no validator — both identifiers are route values already constrained to
@@ -68,8 +78,13 @@ public static class CommandServiceCollectionExtensions
         services.AddAuditedCommandHandler<LoginCommand, LoginCommandOutput, LoginCommandHandler>();
         services.AddScoped<IValidator<PasswordRecoveryCommand>, PasswordRecoveryCommandValidator>();
         services.AddAuditedCommandHandler<PasswordRecoveryCommand, PasswordRecoveryCommandOutput, PasswordRecoveryCommandHandler>();
+        // UC-68, UC-69 and UC-25's Google sign-up: a registration invitation code claimed, then spent with
+        // the identity it creates, in one transaction (FR-RI-10, FR-RI-11, FR-RI-21).
+        services.AddScoped<IInvitationRedemption, InvitationRedemption>();
         services.AddScoped<IValidator<RegisterCommand>, RegisterCommandValidator>();
         services.AddAuditedCommandHandler<RegisterCommand, RegisterCommandOutput, RegisterCommandHandler>();
+        services.AddScoped<IValidator<RegisterAdminCommand>, RegisterAdminCommandValidator>();
+        services.AddAuditedCommandHandler<RegisterAdminCommand, RegisterAdminCommandOutput, RegisterAdminCommandHandler>();
         services.AddScoped<IValidator<ResetPasswordCommand>, ResetPasswordCommandValidator>();
         services.AddAuditedCommandHandler<ResetPasswordCommand, ResetPasswordCommandOutput, ResetPasswordCommandHandler>();
         services.AddScoped<IValidator<VerifyEmailCommand>, VerifyEmailCommandValidator>();

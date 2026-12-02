@@ -43,6 +43,7 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
         var attemptNoticeBudgets = new EfRepository<AttemptNoticeBudget, long>(context);
         var googleIdTokenUses = new EfRepository<GoogleIdTokenUse, string>(context);
         var scopeOwnerInvitations = new EfRepository<ScopeOwnerInvitation, long>(context);
+        var registrationInvitations = new EfRepository<RegistrationInvitation, long>(context);
 
         return new PurgeExpiredTokensCommandHandler(
             passwordResetTokens, passwordResetTokens,
@@ -53,6 +54,7 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
             attemptNoticeBudgets, attemptNoticeBudgets,
             googleIdTokenUses, googleIdTokenUses,
             scopeOwnerInvitations, scopeOwnerInvitations,
+            registrationInvitations, registrationInvitations,
             retention ?? s_retention);
     }
 
@@ -403,5 +405,58 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
         var left = await check.ScopeOwnerInvitations.AsNoTracking()
             .Where(x => x.ScopeId == scope.Id).Select(x => x.PublicId).ToListAsync();
         Assert.Equal([recent.PublicId], left);
+    }
+
+    [FunctionalFact]
+    public async Task GivenInvitationsEndedThirtyOneAndTwentyNineDaysAgo_WhenPurged_ThenOnlyTheOlderIsRemoved()
+    {
+        // Given — used, revoked, expired and still-pending invitations of this test's own
+        await using var context = fixture.CreateContext();
+        var now = DateTime.UtcNow;
+
+        RegistrationInvitation Invitation(DateTime expiresAt, DateTime? usedAt = null, DateTime? revokedAt = null) => new()
+        {
+            PublicId = Guid.NewGuid(),
+            Email = $"purge-{Guid.NewGuid():N}@functional.test",
+            CodeHash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
+            CreatedAt = now.AddDays(-60),
+            ExpiresAt = expiresAt,
+            UsedAt = usedAt,
+            RevokedAt = revokedAt
+        };
+
+        var usedOld = Invitation(now.AddDays(-20), usedAt: now.AddDays(-31));
+        var revokedOld = Invitation(now.AddDays(-20), revokedAt: now.AddDays(-31));
+        var expiredOld = Invitation(now.AddDays(-31));
+        var usedNew = Invitation(now.AddDays(-20), usedAt: now.AddDays(-29));
+        var revokedNew = Invitation(now.AddDays(-20), revokedAt: now.AddDays(-29));
+        var expiredNew = Invitation(now.AddDays(-29));
+        // Expired, then revoked later by a new send to the address: it ended at its expiry, the earlier of the two
+        var expiredThenRevokedOld = Invitation(now.AddDays(-31), revokedAt: now.AddDays(-1));
+        var expiredThenRevokedNew = Invitation(now.AddDays(-29), revokedAt: now.AddDays(-1));
+        var pending = Invitation(now.AddDays(5));
+        context.RegistrationInvitations.AddRange(
+            usedOld, revokedOld, expiredOld, expiredThenRevokedOld,
+            usedNew, revokedNew, expiredNew, expiredThenRevokedNew, pending);
+        await context.SaveChangesAsync();
+
+        // When
+        var output = await Handler(context).HandleAsync(new PurgeExpiredTokensCommand());
+
+        // Then
+        Assert.True(output.Success);
+        Assert.True(output.Data!.RegistrationInvitationsPurged >= 4);
+        await using var check = fixture.CreateContext();
+        var ids = new[]
+            {
+                usedOld, revokedOld, expiredOld, expiredThenRevokedOld,
+                usedNew, revokedNew, expiredNew, expiredThenRevokedNew, pending
+            }
+            .Select(x => x.PublicId).ToList();
+        var left = await check.RegistrationInvitations.AsNoTracking()
+            .Where(x => ids.Contains(x.PublicId)).Select(x => x.PublicId).ToListAsync();
+        Assert.Equal(
+            new[] { usedNew, revokedNew, expiredNew, expiredThenRevokedNew, pending }.Select(x => x.PublicId).Order(),
+            left.Order());
     }
 }

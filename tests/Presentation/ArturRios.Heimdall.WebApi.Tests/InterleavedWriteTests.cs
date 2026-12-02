@@ -406,8 +406,8 @@ public class InterleavedWriteTests(PostgresFixture db)
     public async Task GivenADeletionAfterTheRead_WhenSettingAScopeSetting_ThenItIsRefusedAndTheScopeStaysDeleted(
         string setting)
     {
-        // Given
-        var scope = await Seeds.ScopeAsync(db);
+        // Given — invite-only, so neither Google sign-in nor opening self-registration is refused for a mode
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly });
         await using var writer = Writer(ScopeWrite, ScopeDeletion(scope.Id));
 
         // When
@@ -418,7 +418,7 @@ public class InterleavedWriteTests(PostgresFixture db)
         var stored = await StoredScopeAsync(scope.Id);
         Assert.True(stored.IsDeleted);
         Assert.False(stored.GoogleSignInEnabled);
-        Assert.False(stored.SelfRegistrationEnabled);
+        Assert.Equal(RegistrationModes.InviteOnly, stored.RegistrationMode);
         Assert.Null(stored.EmailVerificationUrl);
     }
 
@@ -428,8 +428,9 @@ public class InterleavedWriteTests(PostgresFixture db)
     [InlineData(EmailLinks)]
     public async Task GivenAnUpdateAfterTheRead_WhenSettingAScopeSetting_ThenTheUpdateSurvives(string setting)
     {
-        // Given UC-03 renaming the scope between the setting's read and its write
-        var scope = await Seeds.ScopeAsync(db);
+        // Given UC-03 renaming the scope between the setting's read and its write, on a scope whose mode lets
+        // Google sign-in on (FR-RI-03)
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly });
         var renamed = $"{scope.Name}-renamed";
         await using var writer = Writer(ScopeWrite, ScopeRename(scope.Id, renamed));
 
@@ -444,7 +445,7 @@ public class InterleavedWriteTests(PostgresFixture db)
         Assert.True(setting switch
         {
             GoogleSignIn => stored.GoogleSignInEnabled,
-            SelfRegistration => stored.SelfRegistrationEnabled,
+            SelfRegistration => stored.RegistrationMode == RegistrationModes.OpenWithoutInvites,
             _ => stored.EmailVerificationUrl == VerificationUrl && stored.PasswordResetUrl == ResetUrl
         });
     }
@@ -511,7 +512,7 @@ public class InterleavedWriteTests(PostgresFixture db)
         await using var context = db.CreateContext();
         await context.Scopes.Where(x => x.Id == scopeId).ExecuteUpdateAsync(set => set
             .SetProperty(x => x.GoogleSignInEnabled, true)
-            .SetProperty(x => x.SelfRegistrationEnabled, true)
+            .SetProperty(x => x.RegistrationMode, RegistrationModes.OpenWithoutInvites)
             .SetProperty(x => x.EmailVerificationUrl, VerificationUrl)
             .SetProperty(x => x.PasswordResetUrl, ResetUrl));
     };
@@ -556,7 +557,7 @@ public class InterleavedWriteTests(PostgresFixture db)
     private static void AssertSettingsSet(Scope stored)
     {
         Assert.True(stored.GoogleSignInEnabled);
-        Assert.True(stored.SelfRegistrationEnabled);
+        Assert.Equal(RegistrationModes.OpenWithoutInvites, stored.RegistrationMode);
         Assert.Equal(VerificationUrl, stored.EmailVerificationUrl);
         Assert.Equal(ResetUrl, stored.PasswordResetUrl);
     }

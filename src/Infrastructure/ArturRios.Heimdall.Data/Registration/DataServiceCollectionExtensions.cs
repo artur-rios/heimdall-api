@@ -27,6 +27,9 @@ public static class DataServiceCollectionExtensions
         // FR-SC-17: opening, answering, withdrawing and voiding scope owner invitations, each one
         // conditional write, and acceptance one transaction with the ownership it grants.
         services.AddScoped<IScopeOwnerInvitations, ScopeOwnerInvitations>();
+        // FR-RI-08, FR-RI-10, FR-RI-11: opening a registration invitation with its address's earlier code
+        // revoked in one transaction, and spending, charging and revoking it, each one conditional write.
+        services.AddScoped<IRegistrationInvitations, RegistrationInvitations>();
         // #209, #212, #204: the transaction a command opens around the writes that must land together.
         services.AddScoped<IWriteTransactions, WriteTransactions>();
         // #204: a scope's delete cascaded to its members as set-based statements, never member by member.

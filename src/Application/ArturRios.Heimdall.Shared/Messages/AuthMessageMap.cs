@@ -4,7 +4,7 @@ namespace ArturRios.Heimdall.Shared.Messages;
 
 /// <summary>
 ///     Maps each <see cref="AuthMessages" /> value to its HTTP status code, following the UC-11,
-///     UC-12, UC-13, UC-14, UC-15, UC-25, and UC-26 flows. Passed to the response resolver.
+///     UC-12, UC-13, UC-14, UC-15, UC-25, UC-26, UC-47, UC-68 and UC-69 flows. Passed to the response resolver.
 /// </summary>
 public static class AuthMessageMap
 {
@@ -68,6 +68,16 @@ public static class AuthMessageMap
             [AuthMessages.RegistrationRequested] = HttpStatusCodes.Accepted,
             // AF-47a — closed, missing and deleted scopes alike; says nothing about any address.
             [AuthMessages.RegistrationUnavailable] = HttpStatusCodes.Forbidden,
+            // AF-47n / AF-68e — an invite-only scope and no code; says nothing about any address.
+            [AuthMessages.RegistrationByInvitationOnly] = HttpStatusCodes.Forbidden,
+            // AF-68b / AF-69b — every failure of an invitation code answers alike (FR-RI-20).
+            [AuthMessages.InvitationCodeInvalid] = HttpStatusCodes.BadRequest,
+            // AF-68c / AF-69c — the invited address is already held in the target; the code is not spent.
+            [AuthMessages.AddressAlreadyRegistered] = HttpStatusCodes.Conflict,
+            // UC-68 / UC-69 main flow — the identity exists, verified, and the code is spent.
+            [AuthMessages.AccountCreated] = HttpStatusCodes.Created,
+            // AF-69a — Heimdall is Closed.
+            [AuthMessages.AdminRegistrationClosed] = HttpStatusCodes.Forbidden,
             // UC-47 confirmation — the link is followed without the sign-up password; nothing was consumed.
             [AuthMessages.ConfirmationPasswordRequired] = HttpStatusCodes.UnprocessableEntity,
             // UC-47 confirmation — the password is not the one chosen at sign-up; nothing was consumed.

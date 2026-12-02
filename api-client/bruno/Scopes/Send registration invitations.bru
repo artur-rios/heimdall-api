@@ -1,0 +1,37 @@
+meta {
+  name: Send registration invitations
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{host}}/api/scopes/{{scopeId}}/registration-invitations
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "emails": ["invitee@example.com"],
+    "lifetimeInSeconds": 604800
+  }
+}
+
+script:post-response {
+  if (res.body.data && res.body.data.results) {
+    const sent = res.body.data.results.find(r => r.outcome === "Sent");
+    if (sent) {
+      bru.setEnvVar("invitationId", sent.invitationId);
+    }
+  }
+}
+
+docs {
+  UC-64. System Admin, or the Scope Admin who owns the scope.
+
+  The scope's mode must accept invitations (InviteOnly or OpenWithInvites), or this answers 409. One result per address, in the order given: Sent, AlreadyRegistered, CoolingDown or Invalid. Each Sent address is emailed a code of its own, which is never in the response; with the logging sender configured it is written to the API's log instead. lifetimeInSeconds is 3600 to 2592000, seven days when left out. Stores the first sent invitation's id as invitationId.
+}

@@ -60,6 +60,7 @@ public static class EmailRegistrationExtensions
             services.AddScoped<IRegistrationLinkSender, LoggingRegistrationLinkSender>();
             services.AddScoped<IEmailChangeNoticeSender, LoggingEmailChangeNoticeSender>();
             services.AddScoped<IScopeInvitationNoticeSender, LoggingScopeInvitationNoticeSender>();
+            services.AddScoped<IRegistrationInvitationSender, LoggingRegistrationInvitationSender>();
 
             return services;
         }
@@ -75,6 +76,7 @@ public static class EmailRegistrationExtensions
         services.AddScoped<IRegistrationLinkSender, MailgunRegistrationLinkSender>();
         services.AddScoped<IEmailChangeNoticeSender, MailgunEmailChangeNoticeSender>();
         services.AddScoped<IScopeInvitationNoticeSender, MailgunScopeInvitationNoticeSender>();
+        services.AddScoped<IRegistrationInvitationSender, MailgunRegistrationInvitationSender>();
 
         return services;
     }

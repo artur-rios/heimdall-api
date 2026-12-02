@@ -78,6 +78,33 @@ public static class AuthMessages
     /// <summary>UC-47 AF-47a — the scope is missing, deleted, or closed to self-registration.</summary>
     public const string RegistrationUnavailable = "This instance is not accepting new accounts.";
 
+    /// <summary>
+    ///     UC-47 AF-47n and UC-68 AF-68e (FR-RI-20): the scope is <c>InviteOnly</c> and no code was given, so a
+    ///     client knows to ask for one. The scope is addressed by an unguessable identifier, so naming its mode
+    ///     discloses nothing about any person.
+    /// </summary>
+    public const string RegistrationByInvitationOnly = "This scope accepts registrations by invitation only.";
+
+    /// <summary>
+    ///     UC-68 AF-68b and UC-69 AF-69b (FR-RI-20): one answer for every cause — missing, malformed, unknown,
+    ///     used, revoked, expired, exhausted, another target's, another address's (charged first, FR-RI-11), spent
+    ///     by a concurrent registration, or given to a target that takes no invitations — so a caller holding a
+    ///     leaked code learns nothing about whom it was for.
+    /// </summary>
+    public const string InvitationCodeInvalid = "This invitation code is not valid.";
+
+    /// <summary>
+    ///     UC-68 AF-68c and UC-69 AF-69c (FR-RI-21): the invited address is already held in the target, and the
+    ///     code is not spent. Named, because the caller has shown they hold the code mailed to that address.
+    /// </summary>
+    public const string AddressAlreadyRegistered = "This address already has an account. Sign in instead.";
+
+    /// <summary>UC-68 and UC-69 main flow (FR-RI-21): the identity was created verified, and can sign in at once.</summary>
+    public const string AccountCreated = "Your account is ready. You can sign in now.";
+
+    /// <summary>UC-69 AF-69a (FR-RI-22): Heimdall's registration mode is <c>Closed</c>; the code is not looked at.</summary>
+    public const string AdminRegistrationClosed = "Sign-up is closed.";
+
     /// <summary>UC-47 confirmation — a pending registration's link needs the password chosen at sign-up.</summary>
     public const string ConfirmationPasswordRequired =
         "Enter the password you chose when you signed up to finish creating your account.";

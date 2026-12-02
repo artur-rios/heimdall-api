@@ -180,7 +180,7 @@ public class PendingRegistrationConfirmer(
 
         var scope = pending.Scope;
 
-        if (scope.IsDeleted || !scope.SelfRegistrationEnabled || await AddressTakenAsync(pending))
+        if (scope.IsDeleted || !scope.RegistrationMode.OpensSelfRegistration() || await AddressTakenAsync(pending))
         {
             return PendingRegistrationConfirmation.Of(PendingRegistrationOutcome.Refused);
         }

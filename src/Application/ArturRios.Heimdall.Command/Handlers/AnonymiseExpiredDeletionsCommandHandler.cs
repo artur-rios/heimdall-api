@@ -72,7 +72,9 @@ public class AnonymiseExpiredDeletionsCommandHandler(
     DataRetentionOptions retention,
     IAtomicWrites atomicWrites,
     IScopeOwnerInvitations invitations,
+    IRegistrationInvitations registrationInvitations,
     IAsyncReadOnlyRepository<ScopeOwnerInvitation, long> invitationReader,
+    IAsyncReadOnlyRepository<RegistrationInvitation, long> registrationInvitationReader,
     IAuditLogWriter auditLog,
     ILogger<AnonymiseExpiredDeletionsCommandHandler> logger,
     IWriteTransactions transactions,
@@ -181,7 +183,7 @@ public class AnonymiseExpiredDeletionsCommandHandler(
                 // other. Only for the persons actually anonymised — one restricted since the selection is not
                 // erased (NFR-24), so what names them stays as it stands.
                 var voided = await ErasedPersonInvitations.ForgetAsync(
-                    invitations, auditLog, logger, [.. anonymisedPersons.Select(person => person.Id)], now);
+                    invitations, registrationInvitations, auditLog, logger, [.. anonymisedPersons.Select(person => person.Id)], now);
 
                 result.ScopeOwnerInvitationsVoided += voided.Count;
 
@@ -212,7 +214,7 @@ public class AnonymiseExpiredDeletionsCommandHandler(
                 // One targeted write per Google User (#205), as for a person: only while the record is still
                 // deleted, unanonymised and unrestricted. One restricted since it was selected is preserved
                 // as it stands (NFR-24), and is not counted.
-                var anonymisedGoogleUsers = 0;
+                var anonymisedGoogleUsers = new List<GoogleUser>();
 
                 foreach (var googleUser in googleUsers)
                 {
@@ -220,16 +222,21 @@ public class AnonymiseExpiredDeletionsCommandHandler(
                     {
                         // Counted and named as soon as it is written, so a failure on the next one cannot
                         // drop it from the ledger.
-                        anonymisedGoogleUsers++;
+                        anonymisedGoogleUsers.Add(googleUser);
                         result.GoogleUsersAnonymised++;
                         anonymisedIds.Add(googleUser.PublicId);
                     }
                 }
 
+                // A used registration invitation holds the Google User's address beside their id (FR-RI-24), so
+                // it goes with them, as a person's does. Only for those actually anonymised.
+                await ErasedPersonInvitations.ForgetGoogleUsersAsync(
+                    registrationInvitations, [.. anonymisedGoogleUsers.Select(googleUser => googleUser.Id)]);
+
                 googleUsersFull = googleUsers.Count == retention.PurgeBatchSize;
 
                 // As for persons: a full batch in which nobody could be anonymised made no progress.
-                if (!googleUsersFull || anonymisedGoogleUsers == 0)
+                if (!googleUsersFull || anonymisedGoogleUsers.Count == 0)
                 {
                     break;
                 }
@@ -456,12 +463,16 @@ public class AnonymiseExpiredDeletionsCommandHandler(
 
     /// <summary>
     ///     Forgets, as <see cref="ErasedPersonInvitations" /> does, the persons already anonymised whom an
-    ///     unended invitation still names as invitee, or any invitation as inviter — at most a batch per run.
+    ///     unended invitation still names as invitee, any scope owner or registration invitation as inviter, or a
+    ///     registration invitation as the identity it registered — at most a batch per run — and the Google Users
+    ///     already anonymised whom a registration invitation still names as registered.
     /// </summary>
     /// <remarks>
     ///     Normally none: the run that anonymised a person forgot them too. One that failed in between
     ///     leaves them anonymised, and the selection takes only persons not yet anonymised, so nothing else
-    ///     would come back for them. Both invitation columns are indexed.
+    ///     would come back for them. The invitation columns naming a person by internal id are indexed; the
+    ///     registered public ids are not, but registration invitations are purged 30 days after they end, so the
+    ///     table stays small.
     /// </remarks>
     private async Task<IReadOnlyList<Guid>> ForgetAnonymisedStillNamedAsync(DateTime now)
     {
@@ -476,10 +487,29 @@ public class AnonymiseExpiredDeletionsCommandHandler(
                 .Where(invitation => invitation.InvitedByPersonId != null &&
                                      anonymised.Contains(invitation.InvitedByPersonId.Value))
                 .Select(invitation => invitation.InvitedByPersonId!.Value))
+            .Union(registrationInvitationReader.Query()
+                .Where(invitation => invitation.InvitedByPersonId != null &&
+                                     anonymised.Contains(invitation.InvitedByPersonId.Value))
+                .Select(invitation => invitation.InvitedByPersonId!.Value))
+            .Union(personReader.Query()
+                .Where(person => person.AnonymisedAt != null &&
+                                 registrationInvitationReader.Query()
+                                     .Any(invitation => invitation.RegisteredPersonPublicId == person.PublicId))
+                .Select(person => person.Id))
             .Take(retention.PurgeBatchSize)
             .ToListAsync();
 
-        return await ErasedPersonInvitations.ForgetAsync(invitations, auditLog, logger, stillNamed, now);
+        var stillNamedGoogleUsers = await googleUserReader.Query()
+            .Where(googleUser => googleUser.AnonymisedAt != null &&
+                                 registrationInvitationReader.Query()
+                                     .Any(invitation => invitation.RegisteredGoogleUserPublicId == googleUser.PublicId))
+            .Select(googleUser => googleUser.Id)
+            .Take(retention.PurgeBatchSize)
+            .ToListAsync();
+
+        await ErasedPersonInvitations.ForgetGoogleUsersAsync(registrationInvitations, stillNamedGoogleUsers);
+
+        return await ErasedPersonInvitations.ForgetAsync(invitations, registrationInvitations, auditLog, logger, stillNamed, now);
     }
 
     /// <summary>

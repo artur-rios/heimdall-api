@@ -19,6 +19,7 @@ public class SetScopeEmailLinksCommandHandlerTests
 {
     private const string VerifyUrl = "https://fortuna.test/verify-email";
     private const string ResetUrl = "https://fortuna.test/password-reset";
+    private const string InviteUrl = "https://fortuna.test/join";
 
     private static IScopeOwnershipChecker OwnershipChecker(bool allowed = true)
     {
@@ -30,7 +31,7 @@ public class SetScopeEmailLinksCommandHandlerTests
     }
 
     private static async Task<(AsyncFakeRepository<Scope, long> scopes, Scope scope)> ScopeStoreAsync(
-        bool isDeleted = false, string? verifyUrl = null, string? resetUrl = null)
+        bool isDeleted = false, string? verifyUrl = null, string? resetUrl = null, string? invitationUrl = null)
     {
         var scopes = new AsyncFakeRepository<Scope, long>();
         var scope = new Scope
@@ -40,11 +41,12 @@ public class SetScopeEmailLinksCommandHandlerTests
             Description = "Acme tenant",
             IsDeleted = isDeleted,
             GoogleSignInEnabled = true,
-            SelfRegistrationEnabled = true,
+            RegistrationMode = RegistrationModes.OpenWithoutInvites,
             DefaultLegalBasis = 2,
             PrivacyNoticeUri = "https://acme.test/privacy",
             EmailVerificationUrl = verifyUrl,
-            PasswordResetUrl = resetUrl
+            PasswordResetUrl = resetUrl,
+            RegistrationInvitationUrl = invitationUrl
         };
         await scopes.CreateAsync(scope);
         return (scopes, scope);
@@ -196,9 +198,70 @@ public class SetScopeEmailLinksCommandHandlerTests
         Assert.Equal("Acme", stored.Name);
         Assert.Equal("Acme tenant", stored.Description);
         Assert.True(stored.GoogleSignInEnabled);
-        Assert.True(stored.SelfRegistrationEnabled);
+        Assert.True(stored.RegistrationMode.OpensSelfRegistration());
         Assert.Equal(2, stored.DefaultLegalBasis);
         Assert.Equal("https://acme.test/privacy", stored.PrivacyNoticeUri);
         Assert.False(stored.IsDeleted);
+    }
+
+    [UnitFact]
+    public async Task GivenAStoredInvitationUrl_WhenTheCommandOmitsIt_ThenItIsKept()
+    {
+        // Given a scope with an invitation link, and a body from a client that predates it (FR-SR-10)
+        var (scopes, scope) = await ScopeStoreAsync(invitationUrl: InviteUrl);
+
+        // When
+        var output = await Handler(scopes).HandleAsync(Command(scope.PublicId, VerifyUrl, ResetUrl));
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Equal(InviteUrl, output.Data!.RegistrationInvitationUrl);
+        Assert.Equal(InviteUrl, scopes.Query().Single().RegistrationInvitationUrl);
+    }
+
+    [UnitTheory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task GivenAStoredInvitationUrl_WhenSentAsNullOrEmpty_ThenItIsCleared(string? sent)
+    {
+        // Given
+        var (scopes, scope) = await ScopeStoreAsync(invitationUrl: InviteUrl);
+        var command = new SetScopeEmailLinksCommand
+        {
+            Id = scope.PublicId,
+            RegistrationInvitationUrl = sent,
+            ActingRole = (int)Roles.SystemAdmin,
+            ActingPersonId = Guid.NewGuid()
+        };
+
+        // When
+        var output = await Handler(scopes).HandleAsync(command);
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Null(output.Data!.RegistrationInvitationUrl);
+        Assert.Null(scopes.Query().Single().RegistrationInvitationUrl);
+    }
+
+    [UnitFact]
+    public async Task GivenNoInvitationUrl_WhenOneIsSent_ThenItIsStoredTrimmed()
+    {
+        // Given
+        var (scopes, scope) = await ScopeStoreAsync();
+        var command = new SetScopeEmailLinksCommand
+        {
+            Id = scope.PublicId,
+            RegistrationInvitationUrl = $"  {InviteUrl} ",
+            ActingRole = (int)Roles.SystemAdmin,
+            ActingPersonId = Guid.NewGuid()
+        };
+
+        // When
+        var output = await Handler(scopes).HandleAsync(command);
+
+        // Then
+        Assert.Equal(InviteUrl, output.Data!.RegistrationInvitationUrl);
+        Assert.Equal(InviteUrl, scopes.Query().Single().RegistrationInvitationUrl);
     }
 }

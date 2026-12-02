@@ -40,6 +40,13 @@ public static class ScopeMessageMap
             // UC-47 toggle main flow — self-registration opened or closed. Shares ScopeNotFound (404),
             // NotScopeOwner and EnabledRequired (400) with UC-24.
             [ScopeMessages.SelfRegistrationUpdatedSuccessfully] = HttpStatusCodes.Ok,
+            // UC-62 main flow and AF-62a. AF-62b reuses ScopeNotFound (404) and AF-62c NotScopeOwner (403).
+            [ScopeMessages.RegistrationModeUpdatedSuccessfully] = HttpStatusCodes.Ok,
+            [ScopeMessages.RegistrationModeRequired] = HttpStatusCodes.BadRequest,
+            // AF-62d, and the self-registration toggle's false on the same scope (FR-RI-03).
+            [ScopeMessages.CloseRequiresGoogleSignInOff] = HttpStatusCodes.Conflict,
+            // UC-24: Google sign-in enabled on a Closed scope (FR-RI-03).
+            [ScopeMessages.GoogleSignInRequiresOpenRegistration] = HttpStatusCodes.Conflict,
             // Per-scope email links set. Shares ScopeNotFound (404) and NotScopeOwner (403) with UC-24.
             [ScopeMessages.EmailLinksUpdatedSuccessfully] = HttpStatusCodes.Ok,
             // A scope email link is not an absolute http(s) URL within the column length.
