@@ -4,6 +4,7 @@ using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Query.Input;
 using ArturRios.Heimdall.Query.Output;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.WebApi.Controllers.Requests;
 using ArturRios.Heimdall.WebApi.Security;
 using ArturRios.Mediator.Command;
 using ArturRios.Mediator.Query;
@@ -726,8 +727,11 @@ public class AuthController(CommandMediator commandMediator, QueryMediator query
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitingConfiguration.AuthEndpointRateLimitPolicy)]
     public async Task<ActionResult<DataOutput<InvitationCodeCheckOutput?>>> CheckInvitationCode(
-        [FromBody] CheckInvitationCodeQuery query)
+        [FromBody] CheckInvitationCodeRequest request)
     {
+        // Mapped rather than bound as the query, so BaseQuery's paging fields stay out of the contract.
+        var query = new CheckInvitationCodeQuery { Code = request.Code, ScopeId = request.ScopeId };
+
         var result = await queryMediator
             .ExecuteQueryAsync<CheckInvitationCodeQuery, InvitationCodeCheckOutput>(query, HttpContext.RequestAborted);
 
@@ -739,12 +743,16 @@ public class AuthController(CommandMediator commandMediator, QueryMediator query
     ///     scope's, <c>Closed</c> for a scope that is missing or logically deleted alike, or Heimdall's when no
     ///     <c>scopeId</c> is given. Open to anonymous callers; it reveals nothing about any person.
     /// </summary>
+    /// <param name="scopeId">The scope's public id; none looks up Heimdall's mode.</param>
     [HttpGet("registration-mode")]
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitingConfiguration.AuthEndpointRateLimitPolicy)]
     public async Task<ActionResult<DataOutput<RegistrationModeOutput?>>> GetRegistrationMode(
-        [FromQuery] GetRegistrationModeQuery query)
+        [FromQuery(Name = "scopeId")] Guid? scopeId)
     {
+        // Mapped rather than bound as the query, so BaseQuery's paging fields stay out of the contract.
+        var query = new GetRegistrationModeQuery { ScopeId = scopeId };
+
         var result = await queryMediator
             .ExecuteQueryAsync<GetRegistrationModeQuery, RegistrationModeOutput>(query, HttpContext.RequestAborted);
 

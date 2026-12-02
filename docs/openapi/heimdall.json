@@ -6551,17 +6551,17 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CheckInvitationCodeQuery"
+                "$ref": "#/components/schemas/CheckInvitationCodeRequest"
               }
             },
             "text/json": {
               "schema": {
-                "$ref": "#/components/schemas/CheckInvitationCodeQuery"
+                "$ref": "#/components/schemas/CheckInvitationCodeRequest"
               }
             },
             "application/*+json": {
               "schema": {
-                "$ref": "#/components/schemas/CheckInvitationCodeQuery"
+                "$ref": "#/components/schemas/CheckInvitationCodeRequest"
               }
             }
           },
@@ -6708,27 +6708,12 @@
         "operationId": "Auth_GetRegistrationMode",
         "parameters": [
           {
-            "name": "ScopeId",
+            "name": "scopeId",
             "in": "query",
+            "description": "The scope's public id; none looks up Heimdall's mode.",
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
-          },
-          {
-            "name": "PageNumber",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int32"
-            }
-          },
-          {
-            "name": "PageSize",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int32"
             }
           }
         ],
@@ -16754,28 +16739,22 @@
         },
         "additionalProperties": false
       },
-      "CheckInvitationCodeQuery": {
+      "CheckInvitationCodeRequest": {
         "type": "object",
         "properties": {
-          "pageNumber": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "pageSize": {
-            "type": "integer",
-            "format": "int32"
-          },
           "code": {
             "type": [
               "null",
               "string"
-            ]
+            ],
+            "description": "The invitation code, in any case, with or without hyphens."
           },
           "scopeId": {
             "type": [
               "null",
               "string"
             ],
+            "description": "The scope's public id; none checks a Heimdall invitation.",
             "format": "uuid"
           }
         },

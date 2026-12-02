@@ -91,6 +91,28 @@ public class OpenApiContractTests
             + string.Join(Environment.NewLine, outside));
     }
 
+    // The mediator's queries inherit BaseQuery's PageNumber and PageSize, so a query bound straight from
+    // the wire publishes them even where nothing is paged. The two anonymous registration lookups are
+    // read by heimdall-ui and fortuna's generated clients, so their inputs are pinned to exactly the
+    // names SRD §5 documents.
+    [UnitFact]
+    public void GivenTheAnonymousRegistrationLookups_WhenDocumentRead_ThenTheyTakeOnlyTheirDocumentedInputs()
+    {
+        // Given
+        using var document = LoadDocument();
+        var paths = document.RootElement.GetProperty("paths");
+
+        // When
+        var modeLookup = paths.GetProperty("/api/auth/registration-mode").GetProperty("get");
+        var codeCheck = paths.GetProperty("/api/auth/invitations/check").GetProperty("post");
+
+        // Then
+        Assert.Equal(["scopeId"], ParameterNames(modeLookup, "query"));
+        Assert.Empty(RequestBodyPropertyNames(document, modeLookup));
+        Assert.Empty(ParameterNames(codeCheck, "query"));
+        Assert.Equal(["code", "scopeId"], RequestBodyPropertyNames(document, codeCheck).Order());
+    }
+
     private static bool IsServerPopulated(string name) =>
         s_serverPopulated.Contains(name, StringComparer.OrdinalIgnoreCase);
 
