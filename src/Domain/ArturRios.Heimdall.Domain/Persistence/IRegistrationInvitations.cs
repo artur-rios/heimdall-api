@@ -52,8 +52,16 @@ public interface IRegistrationInvitations
         RegistrationInvitation invitation, string email, DateTime now, Guid? personPublicId, Guid? googleUserPublicId);
 
     /// <summary>
-    ///     Anonymisation (NFR-20): clears <paramref name="personIds" /> as the sender of every invitation. The
-    ///     invitations stand: they are the target's, not the sender's.
+    ///     Anonymisation (NFR-20): clears <paramref name="personIds" /> as the sender of every invitation, and deletes
+    ///     the invitations that registered any of them. A sent invitation stands: it is the target's, not the
+    ///     sender's. A used one holds the registrant's address beside their public id, so keeping it would name
+    ///     the erased person again until the purge.
     /// </summary>
     Task ForgetPersonsAsync(IReadOnlyCollection<long> personIds);
+
+    /// <summary>
+    ///     Anonymisation (NFR-20): deletes the invitations that registered any of <paramref name="googleUserIds" />,
+    ///     for the reason <see cref="ForgetPersonsAsync" /> deletes a person's.
+    /// </summary>
+    Task ForgetGoogleUsersAsync(IReadOnlyCollection<long> googleUserIds);
 }

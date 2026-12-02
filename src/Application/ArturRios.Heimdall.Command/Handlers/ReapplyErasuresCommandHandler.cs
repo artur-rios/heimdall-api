@@ -108,6 +108,12 @@ public class ReapplyErasuresCommandHandler(
         var voided = await ErasedPersonInvitations.ForgetAsync(
             invitations, registrationInvitations, auditLog, logger, [.. toWrite.Select(person => person.Id)], now);
 
+        // Likewise the registration invitations a restored Google User registered with, which hold their address
+        // beside their id (FR-RI-24); one already anonymised is left to the scheduled pass's catch-up, as a person is.
+        await ErasedPersonInvitations.ForgetGoogleUsersAsync(
+            registrationInvitations,
+            [.. googleUsers.Where(googleUser => googleUser.AnonymisedAt is null).Select(googleUser => googleUser.Id)]);
+
         // Then each person, by one targeted write (#237): marked as a subject-requested deletion, so
         // the record's own state says why it is gone and the audit trail reads correctly afterwards,
         // and anonymised with its password and budgets in the same statement. One anonymised since it

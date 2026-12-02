@@ -339,4 +339,80 @@ public class RegistrationInvitationsPersistenceTests(PostgresFixture db)
         Assert.Null(stored.InvitedByPersonId);
         Assert.Null(stored.RevokedAt);
     }
+
+    private async Task<RegistrationInvitation> InsertUsedAsync(Guid? personPublicId, Guid? googleUserPublicId)
+    {
+        await using var context = db.CreateContext();
+        var invitation = new RegistrationInvitation
+        {
+            PublicId = Guid.NewGuid(),
+            Email = NewAddress(),
+            CodeHash = InvitationCode.New().Hash,
+            CreatedAt = DateTime.UtcNow.AddDays(-3),
+            ExpiresAt = DateTime.UtcNow.AddDays(4),
+            UsedAt = DateTime.UtcNow.AddDays(-2),
+            RegisteredPersonPublicId = personPublicId,
+            RegisteredGoogleUserPublicId = googleUserPublicId
+        };
+        context.RegistrationInvitations.Add(invitation);
+        await context.SaveChangesAsync();
+        return invitation;
+    }
+
+    private async Task<bool> ExistsAsync(RegistrationInvitation invitation)
+    {
+        await using var context = db.CreateContext();
+        return await context.RegistrationInvitations.AnyAsync(x => x.Id == invitation.Id);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnInvitationThatRegisteredAPerson_WhenThatPersonIsForgotten_ThenItIsDeletedAndOthersStand()
+    {
+        // Given — a used invitation holds the registrant's address beside their public id
+        var registrant = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { EmailPrefix = "registrant" });
+        var other = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { EmailPrefix = "registrant" });
+        var theirs = await InsertUsedAsync(registrant.PublicId, null);
+        var others = await InsertUsedAsync(other.PublicId, null);
+        await using var context = db.CreateContext();
+
+        // When
+        await new RegistrationInvitations(context).ForgetPersonsAsync([registrant.Id]);
+
+        // Then
+        Assert.False(await ExistsAsync(theirs));
+        Assert.True(await ExistsAsync(others));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnInvitationThatRegisteredAGoogleUser_WhenThatGoogleUserIsForgotten_ThenItIsDeletedAndOthersStand()
+    {
+        // Given
+        var scope = await Seeds.ScopeAsync(db);
+        GoogleUser registrant;
+
+        await using (var setup = db.CreateContext())
+        {
+            registrant = new GoogleUser
+            {
+                PublicId = Guid.NewGuid(),
+                GoogleId = Guid.NewGuid().ToString("N"),
+                Name = "Registrant",
+                Email = NewAddress(),
+                ScopeId = scope.Id
+            };
+            setup.GoogleUsers.Add(registrant);
+            await setup.SaveChangesAsync();
+        }
+
+        var theirs = await InsertUsedAsync(null, registrant.PublicId);
+        var others = await InsertUsedAsync(null, Guid.NewGuid());
+        await using var context = db.CreateContext();
+
+        // When
+        await new RegistrationInvitations(context).ForgetGoogleUsersAsync([registrant.Id]);
+
+        // Then
+        Assert.False(await ExistsAsync(theirs));
+        Assert.True(await ExistsAsync(others));
+    }
 }

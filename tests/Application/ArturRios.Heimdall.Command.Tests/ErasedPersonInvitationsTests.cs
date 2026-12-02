@@ -128,4 +128,33 @@ public class ErasedPersonInvitationsTests
         Guid?[] audited = [ids[1]];
         Assert.Equal(audited, audit.Written);
     }
+
+    [UnitFact]
+    public async Task GivenErasedGoogleUsers_WhenForgetting_ThenTheInvitationsThatRegisteredThemAreForgotten()
+    {
+        // Given
+        var registrations = new Mock<IRegistrationInvitations>();
+
+        // When
+        await ErasedPersonInvitations.ForgetGoogleUsersAsync(registrations.Object, s_erased);
+
+        // Then
+        registrations.Verify(
+            store => store.ForgetGoogleUsersAsync(
+                It.Is<IReadOnlyCollection<long>>(googleUsers => googleUsers.SequenceEqual(s_erased))),
+            Times.Once);
+    }
+
+    [UnitFact]
+    public async Task GivenNoGoogleUsers_WhenForgetting_ThenNothingIsAsked()
+    {
+        // Given
+        var registrations = new Mock<IRegistrationInvitations>(MockBehavior.Strict);
+
+        // When
+        await ErasedPersonInvitations.ForgetGoogleUsersAsync(registrations.Object, []);
+
+        // Then
+        registrations.VerifyNoOtherCalls();
+    }
 }

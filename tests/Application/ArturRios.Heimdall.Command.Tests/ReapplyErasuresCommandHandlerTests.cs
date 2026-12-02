@@ -30,7 +30,8 @@ public class ReapplyErasuresCommandHandlerTests
         AsyncFakeRepository<TwoFactorAuth, long>? twoFactorAuths = null,
         AsyncFakeRepository<ScopeOwnerInvitation, long>? invitations = null,
         IAtomicWrites? atomicWrites = null,
-        IAuditLogWriter? auditLog = null) =>
+        IAuditLogWriter? auditLog = null,
+        AsyncFakeRepository<RegistrationInvitation, long>? registrationInvitations = null) =>
         new(persons, googleUsers,
             passwordResetTokens ?? new AsyncFakeRepository<PasswordResetToken, long>(),
             emailVerificationTokens ?? new AsyncFakeRepository<EmailVerificationToken, long>(),
@@ -39,7 +40,8 @@ public class ReapplyErasuresCommandHandlerTests
             new InMemoryScopeOwnerInvitations(
                 invitations ?? new AsyncFakeRepository<ScopeOwnerInvitation, long>(), persons,
                 new AsyncFakeRepository<Scope, long>()),
-            new InMemoryRegistrationInvitations(new AsyncFakeRepository<RegistrationInvitation, long>()),
+            new InMemoryRegistrationInvitations(
+                registrationInvitations ?? new AsyncFakeRepository<RegistrationInvitation, long>(), persons, googleUsers),
             auditLog ?? new RecordingAuditLogWriter(),
             NullLogger<ReapplyErasuresCommandHandler>.Instance);
 
@@ -345,5 +347,50 @@ public class ReapplyErasuresCommandHandlerTests
                 (nameof(ReapplyErasuresCommand), null, false)
             ],
             auditLog.Entries);
+    }
+
+    [UnitFact]
+    public async Task GivenRestoredInvitationsThatRegisteredErasedIdentities_WhenReapplying_ThenTheyAreDeleted()
+    {
+        // Given — the restored copy brought back used invitations holding the registrants' addresses
+        var (persons, googleUsers) = Fakes();
+        var person = await SeedPersonAsync(persons);
+        var googleUser = new GoogleUser
+        {
+            PublicId = Guid.NewGuid(),
+            GoogleId = "1",
+            Name = "Ada",
+            Email = "ada@test.local"
+        };
+        await googleUsers.CreateAsync(googleUser);
+        var registrationInvitations = new AsyncFakeRepository<RegistrationInvitation, long>();
+
+        RegistrationInvitation Used(Guid? personPublicId, Guid? googleUserPublicId) => new()
+        {
+            PublicId = Guid.NewGuid(),
+            Email = $"registrant-{Guid.NewGuid():N}@test.local",
+            CodeHash = Guid.NewGuid().ToString("N"),
+            CreatedAt = DateTime.UtcNow.AddDays(-3),
+            ExpiresAt = DateTime.UtcNow.AddDays(4),
+            UsedAt = DateTime.UtcNow.AddDays(-2),
+            RegisteredPersonPublicId = personPublicId,
+            RegisteredGoogleUserPublicId = googleUserPublicId
+        };
+
+        var unrelated = Used(Guid.NewGuid(), null);
+        await registrationInvitations.CreateAsync(Used(person.PublicId, null));
+        await registrationInvitations.CreateAsync(Used(null, googleUser.PublicId));
+        await registrationInvitations.CreateAsync(unrelated);
+
+        // When
+        var output = await Handler(persons, googleUsers, registrationInvitations: registrationInvitations)
+            .HandleAsync(Command(person.PublicId, googleUser.PublicId));
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Equal(2, output.Data!.Anonymised);
+        Assert.Equal(
+            [unrelated.PublicId],
+            (await registrationInvitations.GetAllAsync()).Data!.Select(invitation => invitation.PublicId));
     }
 }

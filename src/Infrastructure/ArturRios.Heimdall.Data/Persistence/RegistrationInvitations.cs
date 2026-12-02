@@ -107,6 +107,32 @@ public sealed class RegistrationInvitations(AppDbContext context) : IRegistratio
         await context.RegistrationInvitations
             .Where(x => x.InvitedByPersonId != null && ids.Contains(x.InvitedByPersonId.Value))
             .ExecuteUpdateAsync(set => set.SetProperty(x => x.InvitedByPersonId, (long?)null));
+
+        // The invitation names its registrant by public id, which anonymisation keeps; one statement, with the
+        // persons' public ids as a subquery.
+        var registrants = context.Persons.Where(person => ids.Contains(person.Id)).Select(person => person.PublicId);
+
+        await context.RegistrationInvitations
+            .Where(x => x.RegisteredPersonPublicId != null && registrants.Contains(x.RegisteredPersonPublicId.Value))
+            .ExecuteDeleteAsync();
+    }
+
+    public async Task ForgetGoogleUsersAsync(IReadOnlyCollection<long> googleUserIds)
+    {
+        if (googleUserIds.Count == 0)
+        {
+            return;
+        }
+
+        var ids = googleUserIds.ToArray();
+        var registrants = context.GoogleUsers
+            .Where(googleUser => ids.Contains(googleUser.Id))
+            .Select(googleUser => googleUser.PublicId);
+
+        await context.RegistrationInvitations
+            .Where(x => x.RegisteredGoogleUserPublicId != null &&
+                        registrants.Contains(x.RegisteredGoogleUserPublicId.Value))
+            .ExecuteDeleteAsync();
     }
 
     private async Task<RegistrationInvitation> OpenOnceAsync(

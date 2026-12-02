@@ -11,9 +11,13 @@ namespace ArturRios.Heimdall.Command.Tests.Support;
 /// </summary>
 /// <remarks>
 ///     Openness is the entity's own expression, <see cref="RegistrationInvitation.OpenAt" />, compiled, so this
-///     double and the PostgreSQL writes cannot drift apart on it.
+///     double and the PostgreSQL writes cannot drift apart on it. The persons and Google Users, when given, are
+///     how forgetting an identity finds the public id an invitation names it by, as the PostgreSQL join does.
 /// </remarks>
-public sealed class InMemoryRegistrationInvitations(AsyncFakeRepository<RegistrationInvitation, long> invitations)
+public sealed class InMemoryRegistrationInvitations(
+    AsyncFakeRepository<RegistrationInvitation, long> invitations,
+    AsyncFakeRepository<Person, long>? persons = null,
+    AsyncFakeRepository<GoogleUser, long>? googleUsers = null)
     : IRegistrationInvitations
 {
     public async Task<RegistrationInvitation> OpenAsync(
@@ -98,7 +102,30 @@ public sealed class InMemoryRegistrationInvitations(AsyncFakeRepository<Registra
             }
         }
 
-        return Task.CompletedTask;
+        var registrants = persons?.Query().Where(person => personIds.Contains(person.Id))
+            .Select(person => person.PublicId).ToHashSet() ?? [];
+
+        return DeleteAsync(invitation =>
+            invitation.RegisteredPersonPublicId is { } registered && registrants.Contains(registered));
+    }
+
+    public Task ForgetGoogleUsersAsync(IReadOnlyCollection<long> googleUserIds)
+    {
+        var registrants = googleUsers?.Query().Where(googleUser => googleUserIds.Contains(googleUser.Id))
+            .Select(googleUser => googleUser.PublicId).ToHashSet() ?? [];
+
+        return DeleteAsync(invitation =>
+            invitation.RegisteredGoogleUserPublicId is { } registered && registrants.Contains(registered));
+    }
+
+    private async Task DeleteAsync(Func<RegistrationInvitation, bool> registered)
+    {
+        var doomed = invitations.Query().Where(registered).Select(invitation => invitation.Id).ToList();
+
+        if (doomed.Count > 0)
+        {
+            await invitations.DeleteRangeAsync(doomed);
+        }
     }
 
     private static Func<RegistrationInvitation, bool> OpenAt(DateTime now) =>

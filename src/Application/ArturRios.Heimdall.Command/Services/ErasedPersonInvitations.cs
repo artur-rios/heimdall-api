@@ -6,8 +6,10 @@ namespace ArturRios.Heimdall.Command.Services;
 
 /// <summary>
 ///     Forgets erased persons in the scope owner invitations (FR-SC-17): voids their unended invitations,
-///     clears them as the inviter of every other (and of every registration invitation), and records each void in the audit trail
-///     (<c>ScopeOwnerInvitationVoided</c>, NFR-09) on the invitation it ended.
+///     clears them as the inviter of every other (and of every registration invitation), deletes the registration
+///     invitations they registered with (FR-RI-24), and records each void in the audit trail
+///     (<c>ScopeOwnerInvitationVoided</c>, NFR-09) on the invitation it ended. Erased Google Users are forgotten by
+///     <see cref="ForgetGoogleUsersAsync" />.
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -41,7 +43,8 @@ public static class ErasedPersonInvitations
         var voided = await invitations.ForgetPersonsAsync(personIds, now);
 
         // A registration invitation is the target's, not the sender's: it stands, and stops naming them
-        // (FR-RI-24). Nothing to void or audit.
+        // (FR-RI-24). One they registered with holds their address beside their id, and is deleted. Nothing to
+        // void or audit.
         await registrationInvitations.ForgetPersonsAsync(personIds);
 
         foreach (var invitationId in voided)
@@ -57,5 +60,21 @@ public static class ErasedPersonInvitations
         }
 
         return voided;
+    }
+
+    /// <summary>
+    ///     Forgets erased Google Users in the registration invitations (FR-RI-24): deletes the ones they registered
+    ///     with, which hold their address beside their id. A Google User sends no invitation and is invited to no
+    ///     scope ownership, so there is nothing else to clear or void.
+    /// </summary>
+    public static async Task ForgetGoogleUsersAsync(
+        IRegistrationInvitations registrationInvitations, IReadOnlyCollection<long> googleUserIds)
+    {
+        if (googleUserIds.Count == 0)
+        {
+            return;
+        }
+
+        await registrationInvitations.ForgetGoogleUsersAsync(googleUserIds);
     }
 }
