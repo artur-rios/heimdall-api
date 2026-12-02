@@ -72,6 +72,7 @@ public class AnonymiseExpiredDeletionsCommandHandler(
     DataRetentionOptions retention,
     IAtomicWrites atomicWrites,
     IScopeOwnerInvitations invitations,
+    IRegistrationInvitations registrationInvitations,
     IAsyncReadOnlyRepository<ScopeOwnerInvitation, long> invitationReader,
     IAuditLogWriter auditLog,
     ILogger<AnonymiseExpiredDeletionsCommandHandler> logger,
@@ -181,7 +182,7 @@ public class AnonymiseExpiredDeletionsCommandHandler(
                 // other. Only for the persons actually anonymised — one restricted since the selection is not
                 // erased (NFR-24), so what names them stays as it stands.
                 var voided = await ErasedPersonInvitations.ForgetAsync(
-                    invitations, auditLog, logger, [.. anonymisedPersons.Select(person => person.Id)], now);
+                    invitations, registrationInvitations, auditLog, logger, [.. anonymisedPersons.Select(person => person.Id)], now);
 
                 result.ScopeOwnerInvitationsVoided += voided.Count;
 
@@ -479,7 +480,7 @@ public class AnonymiseExpiredDeletionsCommandHandler(
             .Take(retention.PurgeBatchSize)
             .ToListAsync();
 
-        return await ErasedPersonInvitations.ForgetAsync(invitations, auditLog, logger, stillNamed, now);
+        return await ErasedPersonInvitations.ForgetAsync(invitations, registrationInvitations, auditLog, logger, stillNamed, now);
     }
 
     /// <summary>

@@ -14,8 +14,13 @@
     EnforceCodeStyleInBuild is what makes the build run the IDE rules at all. Everything else stays a
     warning.
   -->
+  <!--
+    Version is the API's release version, the one GET /api/about reports. It is bumped with the CHANGELOG
+    heading of each release (see CONTRIBUTING.md), and ApiVersionTests fails when the two differ.
+  -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <Version>6.0.0</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>

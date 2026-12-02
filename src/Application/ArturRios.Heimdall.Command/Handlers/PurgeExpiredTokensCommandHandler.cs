@@ -93,6 +93,8 @@ public class PurgeExpiredTokensCommandHandler(
     IAsyncRepository<GoogleIdTokenUse, string> googleIdTokenUseWriter,
     IAsyncReadOnlyRepository<ScopeOwnerInvitation, long> scopeOwnerInvitationReader,
     IAsyncRepository<ScopeOwnerInvitation, long> scopeOwnerInvitationWriter,
+    IAsyncReadOnlyRepository<RegistrationInvitation, long> registrationInvitationReader,
+    IAsyncRepository<RegistrationInvitation, long> registrationInvitationWriter,
     DataRetentionOptions retention)
     : ICommandHandlerAsync<PurgeExpiredTokensCommand, PurgeExpiredTokensCommandOutput>
 {
@@ -160,6 +162,17 @@ public class PurgeExpiredTokensCommandHandler(
                 .OrderBy(invitation => invitation.EndedAt ?? invitation.ExpiresAt),
             scopeOwnerInvitationWriter);
 
+        // FR-RI-24: an invitation ended when it was used, else revoked, else (expired or exhausted) at its
+        // expiry, and is kept 30 days from then. One still pending and unexpired has not ended: its
+        // expiry is in the future, so no cutoff reaches it.
+        var registrationCutoff = DateTime.UtcNow - retention.RegistrationInvitationRetention;
+
+        var registrationInvitations = await PurgeAsync(
+            registrationInvitationReader.Query()
+                .Where(invitation => (invitation.UsedAt ?? invitation.RevokedAt ?? invitation.ExpiresAt) <= registrationCutoff)
+                .OrderBy(invitation => invitation.UsedAt ?? invitation.RevokedAt ?? invitation.ExpiresAt),
+            registrationInvitationWriter);
+
         // Every table is attempted before the run reports, so one failing table does not hide
         // whether the others were cleared — and the next run retries whatever was missed.
         var errors = passwordResetTokens.Errors
@@ -170,6 +183,7 @@ public class PurgeExpiredTokensCommandHandler(
             .Concat(attemptNoticeBudgets.Errors)
             .Concat(googleIdTokenUses.Errors)
             .Concat(scopeOwnerInvitations.Errors)
+            .Concat(registrationInvitations.Errors)
             .ToList();
 
         var purged = new PurgeExpiredTokensCommandOutput
@@ -182,10 +196,11 @@ public class PurgeExpiredTokensCommandHandler(
             AttemptNoticeBudgetsPurged = attemptNoticeBudgets.Count,
             GoogleIdTokenUsesPurged = googleIdTokenUses.Count,
             ScopeOwnerInvitationsPurged = scopeOwnerInvitations.Count,
+            RegistrationInvitationsPurged = registrationInvitations.Count,
             Backlog = passwordResetTokens.Backlog + emailVerificationTokens.Backlog +
                       twoFactorEmailCodes.Backlog + pendingRegistrations.Backlog +
                       applicationCredentials.Backlog + attemptNoticeBudgets.Backlog +
-                      googleIdTokenUses.Backlog + scopeOwnerInvitations.Backlog
+                      googleIdTokenUses.Backlog + scopeOwnerInvitations.Backlog + registrationInvitations.Backlog
         };
 
         // The counts ride along with the errors: batches removed before a failure are gone, and the run's

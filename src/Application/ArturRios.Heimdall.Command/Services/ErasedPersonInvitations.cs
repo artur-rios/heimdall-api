@@ -6,7 +6,7 @@ namespace ArturRios.Heimdall.Command.Services;
 
 /// <summary>
 ///     Forgets erased persons in the scope owner invitations (FR-SC-17): voids their unended invitations,
-///     clears them as the inviter of every other, and records each void in the audit trail
+///     clears them as the inviter of every other (and of every registration invitation), and records each void in the audit trail
 ///     (<c>ScopeOwnerInvitationVoided</c>, NFR-09) on the invitation it ended.
 /// </summary>
 /// <remarks>
@@ -27,6 +27,7 @@ public static class ErasedPersonInvitations
     /// <returns>The public ids of the invitations voided, in no particular order.</returns>
     public static async Task<IReadOnlyList<Guid>> ForgetAsync(
         IScopeOwnerInvitations invitations,
+        IRegistrationInvitations registrationInvitations,
         IAuditLogWriter auditLog,
         ILogger logger,
         IReadOnlyCollection<long> personIds,
@@ -38,6 +39,10 @@ public static class ErasedPersonInvitations
         }
 
         var voided = await invitations.ForgetPersonsAsync(personIds, now);
+
+        // A registration invitation is the target's, not the sender's: it stands, and stops naming them
+        // (FR-RI-24). Nothing to void or audit.
+        await registrationInvitations.ForgetPersonsAsync(personIds);
 
         foreach (var invitationId in voided)
         {

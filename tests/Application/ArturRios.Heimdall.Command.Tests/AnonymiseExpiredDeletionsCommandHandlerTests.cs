@@ -49,6 +49,8 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
     {
         public static Fakes New() => new(new(), new(), new(), new(), new(), new(), new());
 
+        public AsyncFakeRepository<RegistrationInvitation, long> RegistrationInvitations { get; } = new();
+
         public InMemoryWriteTransactions Transactions { get; } = new();
         public InMemoryInvariantLocks Locks { get; } = new();
 
@@ -62,6 +64,7 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
                 retention ?? Retention(),
                 atomicWrites ?? InMemoryAtomicWrites.Instance,
                 new InMemoryScopeOwnerInvitations(Invitations, Persons, new AsyncFakeRepository<Scope, long>()),
+                new InMemoryRegistrationInvitations(RegistrationInvitations),
                 Invitations,
                 auditLog ?? AuditLog,
                 NullLogger<AnonymiseExpiredDeletionsCommandHandler>.Instance,
@@ -147,6 +150,45 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
         await fakes.GoogleUsers.CreateAsync(googleUser);
 
         return googleUser;
+    }
+
+    [UnitFact]
+    public async Task GivenAnInviterErased_WhenAnonymised_ThenTheirInvitationsLoseInvitedBy()
+    {
+        // Given — FR-RI-24: the invitations the erased person sent stand, but no longer name them
+        var fakes = Fakes.New();
+        var inviter = await SeedPersonAsync(
+            fakes, DateTime.UtcNow - s_erasureDeadline - TimeSpan.FromDays(1), (int)DeletionKinds.SubjectRequested);
+        var other = await SeedPersonAsync(fakes, null, null, isDeleted: false);
+        var sent = new RegistrationInvitation
+        {
+            PublicId = Guid.NewGuid(),
+            Email = "target@test.local",
+            CodeHash = Guid.NewGuid().ToString("N"),
+            InvitedByPersonId = inviter.Id,
+            CreatedAt = DateTime.UtcNow.AddDays(-1),
+            ExpiresAt = DateTime.UtcNow.AddDays(6)
+        };
+        var unrelated = new RegistrationInvitation
+        {
+            PublicId = Guid.NewGuid(),
+            Email = "another@test.local",
+            CodeHash = Guid.NewGuid().ToString("N"),
+            InvitedByPersonId = other.Id,
+            CreatedAt = DateTime.UtcNow.AddDays(-1),
+            ExpiresAt = DateTime.UtcNow.AddDays(6)
+        };
+        await fakes.RegistrationInvitations.CreateAsync(sent);
+        await fakes.RegistrationInvitations.CreateAsync(unrelated);
+
+        // When
+        var output = await fakes.Handler().HandleAsync(new AnonymiseExpiredDeletionsCommand());
+
+        // Then
+        Assert.True(output.Success);
+        Assert.NotNull(inviter.AnonymisedAt);
+        Assert.Null(sent.InvitedByPersonId);
+        Assert.Equal(other.Id, unrelated.InvitedByPersonId);
     }
 
     [UnitFact]

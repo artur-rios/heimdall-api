@@ -39,6 +39,7 @@ public class ReapplyErasuresCommandHandlerTests
             new InMemoryScopeOwnerInvitations(
                 invitations ?? new AsyncFakeRepository<ScopeOwnerInvitation, long>(), persons,
                 new AsyncFakeRepository<Scope, long>()),
+            new InMemoryRegistrationInvitations(new AsyncFakeRepository<RegistrationInvitation, long>()),
             auditLog ?? new RecordingAuditLogWriter(),
             NullLogger<ReapplyErasuresCommandHandler>.Instance);
 

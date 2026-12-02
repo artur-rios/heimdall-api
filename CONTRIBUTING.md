@@ -251,8 +251,9 @@ deployment supplies, and the database the deployment keeps between releases.
 - **Patch** — fixes that change no contract: a defect, a performance or security fix, a dependency update,
   documentation.
 
-The version is not stored in the source. It is the name of the release branch: `release/1.4.0` is deployed as the
-image tag `1.4.0-<short commit>`, which is what the yggdrasil console shows, and when it reaches production Jenkins
+The version is stored in the source as `<Version>` in `Directory.Build.shared.props`, which is what
+`GET /api/about` reports, and it is bumped with the CHANGELOG release heading (see Releasing). It is also the name
+of the release branch: `release/1.4.0` is deployed as the image tag `1.4.0-<short commit>`, which is what the yggdrasil console shows, and when it reaches production Jenkins
 tags the merge `v1.4.0` and creates the GitHub release of that name. The `branch-policy` check refuses a release
 branch whose version already has a tag. The `v1` in the OpenAPI document and its URL (`/swagger/v1/swagger.json`)
 is the document's name, not the release version, and does not change with it.
@@ -279,6 +280,8 @@ the VPS — `scripts/ygg.sh env start development` (or `homologation`) — and o
 Before cutting the release, finalize [CHANGELOG.md](./CHANGELOG.md) on `develop` through a normal `feature/` or
 `fix/` pull request, since the release branch can carry no commits of its own: rename `## [Unreleased]` to
 `## [1.4.0] - <yyyy-mm-dd>` above a fresh, empty `## [Unreleased]`, and update the compare links at the bottom.
+In the same pull request set `<Version>1.4.0</Version>` in `Directory.Build.shared.props`: `ApiVersionTests` fails
+when the assembly version and the newest CHANGELOG release differ.
 
 1. `git switch develop && git pull && git switch -c release/1.4.0 && git push -u origin release/1.4.0`
    — Jenkins deploys the branch to **homologation**. Start homologation to check the release there

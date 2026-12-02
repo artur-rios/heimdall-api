@@ -61,6 +61,7 @@ public class IdentityAnonymisationTests(PostgresFixture fixture)
             retention ?? s_retention,
             new AtomicWrites(context),
             new ScopeOwnerInvitations(context),
+            new RegistrationInvitations(context),
             new EfRepository<ScopeOwnerInvitation, long>(context),
             AuditLog(context),
             NullLogger<AnonymiseExpiredDeletionsCommandHandler>.Instance,
@@ -84,6 +85,7 @@ public class IdentityAnonymisationTests(PostgresFixture fixture)
             new EfRepository<TwoFactorAuth, long>(context),
             new AtomicWrites(context),
             new ScopeOwnerInvitations(context),
+            new RegistrationInvitations(context),
             AuditLog(context),
             NullLogger<ReapplyErasuresCommandHandler>.Instance);
     }

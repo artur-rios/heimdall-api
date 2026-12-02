@@ -59,6 +59,8 @@ public partial class OpenApiResponseContractTests
     // go stale.
     private static readonly Dictionary<string, int[]> s_outsideStatusMaps = new()
     {
+        // Ok(...) with the release version: a fixed status, no handler and no envelope.
+        ["About_About"] = [200],
         // ToActionResult(HttpStatusCodes.Ok): a fixed status and no handler.
         ["HealthCheck_HelloWorld"] = [200],
         // 200 when every dependency is ready; the 503 otherwise is not a success.

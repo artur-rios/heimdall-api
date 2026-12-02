@@ -120,8 +120,10 @@ public class PurgeExpiredTokensCommandHandlerTests
         AsyncFakeRepository<ApplicationCredential, long>? credentials = null,
         AsyncFakeRepository<AttemptNoticeBudget, long>? noticeBudgets = null,
         AsyncFakeRepository<GoogleIdTokenUse, string>? googleIdTokenUses = null,
-        AsyncFakeRepository<ScopeOwnerInvitation, long>? invitations = null)
+        AsyncFakeRepository<ScopeOwnerInvitation, long>? invitations = null,
+        AsyncFakeRepository<RegistrationInvitation, long>? registrationInvitations = null)
     {
+        registrationInvitations ??= new AsyncFakeRepository<RegistrationInvitation, long>();
         pendingRegistrations ??= new AsyncFakeRepository<PendingRegistration, long>();
         credentials ??= new AsyncFakeRepository<ApplicationCredential, long>();
         noticeBudgets ??= new AsyncFakeRepository<AttemptNoticeBudget, long>();
@@ -136,6 +138,7 @@ public class PurgeExpiredTokensCommandHandlerTests
             noticeBudgets, noticeBudgets,
             googleIdTokenUses, googleIdTokenUses,
             invitations, invitations,
+            registrationInvitations, registrationInvitations,
             retention ?? Retention());
     }
 
@@ -615,5 +618,70 @@ public class PurgeExpiredTokensCommandHandlerTests
         Assert.True(output.Success);
         Assert.Equal(0, output.Data!.ScopeOwnerInvitationsPurged);
         Assert.Single((await invitations.GetAllAsync()).Data!);
+    }
+
+    private static RegistrationInvitation EndedInvitation(string kind, DateTime end)
+    {
+        // A used or revoked invitation ends at that moment; an expired or exhausted one, at its expiry.
+        var invitation = new RegistrationInvitation
+        {
+            PublicId = Guid.NewGuid(),
+            Email = $"{Guid.NewGuid():N}@test.local",
+            CodeHash = Guid.NewGuid().ToString("N"),
+            CreatedAt = end.AddDays(-7),
+            ExpiresAt = kind is "used" or "revoked" ? end.AddDays(3) : end
+        };
+
+        switch (kind)
+        {
+            case "used":
+                invitation.UsedAt = end;
+                break;
+            case "revoked":
+                invitation.RevokedAt = end;
+                break;
+            case "exhausted":
+                invitation.FailedAttempts = RegistrationInvitation.MaxFailedAttempts;
+                break;
+        }
+
+        return invitation;
+    }
+
+    [UnitTheory]
+    [InlineData("used")]
+    [InlineData("revoked")]
+    [InlineData("expired")]
+    [InlineData("exhausted")]
+    public async Task GivenInvitationsEndedThirtyOneAndTwentyNineDaysAgo_WhenPurged_ThenOnlyTheOlderIsRemoved(string kind)
+    {
+        // Given
+        var now = DateTime.UtcNow;
+        var registrationInvitations = new AsyncFakeRepository<RegistrationInvitation, long>();
+        var older = EndedInvitation(kind, now.AddDays(-31));
+        var newer = EndedInvitation(kind, now.AddDays(-29));
+        var pending = new RegistrationInvitation
+        {
+            PublicId = Guid.NewGuid(),
+            Email = "pending@test.local",
+            CodeHash = Guid.NewGuid().ToString("N"),
+            CreatedAt = now.AddDays(-40),
+            ExpiresAt = now.AddDays(5)
+        };
+        await registrationInvitations.CreateAsync(older);
+        await registrationInvitations.CreateAsync(newer);
+        await registrationInvitations.CreateAsync(pending);
+        var handler = Handler(new(), new(), new(), registrationInvitations: registrationInvitations);
+
+        // When
+        var output = await handler.HandleAsync(new PurgeExpiredTokensCommand());
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Equal(1, output.Data!.RegistrationInvitationsPurged);
+        var left = (await registrationInvitations.GetAllAsync()).Data!.Select(x => x.PublicId).ToList();
+        Assert.DoesNotContain(older.PublicId, left);
+        Assert.Contains(newer.PublicId, left);
+        Assert.Contains(pending.PublicId, left);
     }
 }
