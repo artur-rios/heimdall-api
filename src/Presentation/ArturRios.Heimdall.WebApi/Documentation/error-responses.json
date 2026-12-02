@@ -704,6 +704,56 @@
       "PasswordHashGate"
     ]
   },
+  "RegistrationInvitation_ListForHeimdall": {
+    "400": [
+      "IValidator"
+    ],
+    "403": [
+      "ScopeMessages.NotScopeOwner"
+    ],
+    "404": [
+      "ScopeMessages.ScopeNotFound"
+    ]
+  },
+  "RegistrationInvitation_ListForScope": {
+    "400": [
+      "IValidator"
+    ],
+    "403": [
+      "ScopeMessages.NotScopeOwner"
+    ],
+    "404": [
+      "ScopeMessages.ScopeNotFound"
+    ]
+  },
+  "RegistrationInvitation_RevokeForHeimdall": {
+    "403": [
+      "ScopeMessages.NotScopeOwner"
+    ],
+    "404": [
+      "RegistrationInvitationMessages.InvitationNotFound",
+      "ScopeMessages.ScopeNotFound"
+    ],
+    "409": [
+      "RegistrationInvitationMessages.InvitationAlreadyExpired",
+      "RegistrationInvitationMessages.InvitationAlreadyRevoked",
+      "RegistrationInvitationMessages.InvitationAlreadyUsed"
+    ]
+  },
+  "RegistrationInvitation_RevokeForScope": {
+    "403": [
+      "ScopeMessages.NotScopeOwner"
+    ],
+    "404": [
+      "RegistrationInvitationMessages.InvitationNotFound",
+      "ScopeMessages.ScopeNotFound"
+    ],
+    "409": [
+      "RegistrationInvitationMessages.InvitationAlreadyExpired",
+      "RegistrationInvitationMessages.InvitationAlreadyRevoked",
+      "RegistrationInvitationMessages.InvitationAlreadyUsed"
+    ]
+  },
   "RegistrationInvitation_SendForHeimdall": {
     "400": [
       "IValidator",

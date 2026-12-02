@@ -46,6 +46,7 @@ public static class CommandServiceCollectionExtensions
         // audited as its own entry, through the output's IAuditedSideEffects.
         services.AddScoped<IValidator<SendRegistrationInvitationsCommand>, SendRegistrationInvitationsCommandValidator>();
         services.AddAuditedCommandHandler<SendRegistrationInvitationsCommand, SendRegistrationInvitationsCommandOutput, SendRegistrationInvitationsCommandHandler>();
+        services.AddAuditedCommandHandler<RevokeRegistrationInvitationCommand, RevokeRegistrationInvitationCommandOutput, RevokeRegistrationInvitationCommandHandler>();
         services.AddScoped<IValidator<SetScopeEmailLinksCommand>, SetScopeEmailLinksCommandValidator>();
         services.AddAuditedCommandHandler<SetScopeEmailLinksCommand, SetScopeEmailLinksCommandOutput, SetScopeEmailLinksCommandHandler>();
         // UC-50 (FR-SR-12): no validator — both identifiers are route values already constrained to

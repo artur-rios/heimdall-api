@@ -658,4 +658,40 @@ public class AuthController(CommandMediator commandMediator, QueryMediator query
 
         return result.ToActionResult(statusMap: TwoFactorMessageMap.StatusCodes);
     }
+
+    /// <summary>
+    ///     Says whether an invitation code would be accepted for a target now (UC-67, FR-RI-18): <c>valid</c> with
+    ///     the invitation's <c>expiresAt</c>, or <c>valid: false</c> and nothing else, alike for every cause —
+    ///     unknown, used, revoked, expired, exhausted, another target's, or a target that does not accept
+    ///     invitations. No <c>scopeId</c> names Heimdall. Open to anonymous callers, by <c>POST</c> so the code
+    ///     stays out of access logs; it charges no wrong-address attempt and never returns the address.
+    /// </summary>
+    [HttpPost("invitations/check")]
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitingConfiguration.AuthEndpointRateLimitPolicy)]
+    public async Task<ActionResult<DataOutput<InvitationCodeCheckOutput?>>> CheckInvitationCode(
+        [FromBody] CheckInvitationCodeQuery query)
+    {
+        var result = await queryMediator
+            .ExecuteQueryAsync<CheckInvitationCodeQuery, InvitationCodeCheckOutput>(query, HttpContext.RequestAborted);
+
+        return result.ToActionResult(statusMap: RegistrationInvitationMessageMap.StatusCodes);
+    }
+
+    /// <summary>
+    ///     Looks up a target's registration mode (FR-RI-19) so a sign-up page knows whether to ask for a code: a
+    ///     scope's, <c>Closed</c> for a scope that is missing or logically deleted alike, or Heimdall's when no
+    ///     <c>scopeId</c> is given. Open to anonymous callers; it reveals nothing about any person.
+    /// </summary>
+    [HttpGet("registration-mode")]
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitingConfiguration.AuthEndpointRateLimitPolicy)]
+    public async Task<ActionResult<DataOutput<RegistrationModeOutput?>>> GetRegistrationMode(
+        [FromQuery] GetRegistrationModeQuery query)
+    {
+        var result = await queryMediator
+            .ExecuteQueryAsync<GetRegistrationModeQuery, RegistrationModeOutput>(query, HttpContext.RequestAborted);
+
+        return result.ToActionResult(statusMap: RegistrationInvitationMessageMap.StatusCodes);
+    }
 }

@@ -83,6 +83,26 @@ public class RegistrationInvitation : Entity<long>
                       invitation.FailedAttempts < MaxFailedAttempts;
 
     /// <summary>
+    ///     The invitations whose <see cref="StatusAt" /> is <paramref name="status" /> at <paramref name="now" />,
+    ///     as one expression a query can translate to SQL, so a filtered page is cut after the filter rather than
+    ///     before it. It follows <see cref="StatusAt" />'s precedence exactly.
+    /// </summary>
+    public static Expression<Func<RegistrationInvitation, bool>> WithStatusAt(
+        RegistrationInvitationStatuses status, DateTime now) =>
+        status switch
+        {
+            RegistrationInvitationStatuses.Used => x => x.UsedAt != null,
+            RegistrationInvitationStatuses.Exhausted => x => x.UsedAt == null && x.FailedAttempts >= MaxFailedAttempts,
+            RegistrationInvitationStatuses.Expired => x =>
+                x.UsedAt == null && x.FailedAttempts < MaxFailedAttempts && x.ExpiresAt <= (x.RevokedAt ?? now),
+            RegistrationInvitationStatuses.Revoked => x =>
+                x.UsedAt == null && x.FailedAttempts < MaxFailedAttempts && x.RevokedAt != null &&
+                x.ExpiresAt > x.RevokedAt,
+            _ => x => x.UsedAt == null && x.FailedAttempts < MaxFailedAttempts && x.RevokedAt == null &&
+                      x.ExpiresAt > now
+        };
+
+    /// <summary>
     ///     The status it is listed with at <paramref name="now" /> (FR-RI-16): the first that applies of
     ///     <c>Used</c>, <c>Exhausted</c>, <c>Expired</c> (its expiry no later than its revocation, or than
     ///     <paramref name="now" /> when it is not revoked), <c>Revoked</c> and <c>Pending</c>.
