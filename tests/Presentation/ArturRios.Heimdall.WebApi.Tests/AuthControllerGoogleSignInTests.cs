@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 using ArturRios.Configuration.Enums;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
@@ -6,6 +8,7 @@ using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Query.Output;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Security;
 using ArturRios.Heimdall.WebApi.Security;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Output;
@@ -21,7 +24,9 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 // flow with assertions on the persisted Google User and the issued token's claims, a round trip
 // proving the token the endpoint issues is one the API accepts, AF-25a, AF-25d and AF-25g (401),
 // AF-25b and AF-25f (403), and AF-25c (409). The host under test verifies ID tokens with LocalGoogleIdTokenVerifier —
-// see PostgresFixture — so the tokens are locally signed but still genuinely verified.
+// see PostgresFixture — so the tokens are locally signed but still genuinely verified. The last region is the scope's
+// registration mode (FR-RI-23): a code required (AF-25h, 403), checked and charged (AF-25i, 400), spent with the
+// Google User it creates, ignored for one that exists, and of two sign-ups racing one code exactly one account.
 [Collection(nameof(FunctionalCollection))]
 public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Program>(EnvironmentType.Local)
 {
@@ -71,7 +76,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
     {
         // Given a scope with Google sign-in on and a Google account that has never signed in
         // (UC-25 main flow, FR-GO-09)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var subject = $"google-sub-{Guid.NewGuid():N}";
         var email = UniqueEmail("newcomer");
 
@@ -108,7 +113,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
     public async Task GivenExistingGoogleUser_WhenPostAuthGoogle_ThenTokenIsReturnedAndNoDuplicateIsCreated()
     {
         // Given the Google account already signed up in this scope (FR-GO-10)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var subject = $"google-sub-{Guid.NewGuid():N}";
         var email = UniqueEmail("returning");
         var existing = await SeedGoogleUserAsync(scope, subject, email);
@@ -131,7 +136,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
     {
         // Given a token whose issuer withheld the profile claims — the optional fields stay empty
         // and the account is still created (FR-GO-05)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
 
         // When
         var response = await SignInAsync(
@@ -151,7 +156,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
     {
         // Given a Google User who has just signed in — the token the endpoint issues must be one the
         // API reads back, as UC-11's suite proves for a password login
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var signIn = await SignInAsync(scope.PublicId, TestGoogleTokens.For());
         Assert.Equal(HttpStatusCode.OK, signIn.StatusCode);
 
@@ -167,7 +172,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
     public async Task GivenForgedIdToken_WhenPostAuthGoogle_ThenReturnsUnauthorized()
     {
         // Given a token signed with someone else's key (AF-25a, FR-GO-11)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
 
         // When
         var response = await SignInAsync(scope.PublicId, TestGoogleTokens.SignedWithWrongSecret());
@@ -182,7 +187,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
     public async Task GivenExpiredIdToken_WhenPostAuthGoogle_ThenReturnsUnauthorized()
     {
         // Given a correctly signed token whose lifetime has run out (AF-25a)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
 
         // When
         var response = await SignInAsync(
@@ -199,7 +204,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
     {
         // Given no token at all — UC-25 defines no 400 flow, and needs none: an absent token simply
         // fails verification (AF-25a)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
 
         // When
         var response = await SignInAsync(scope.PublicId, string.Empty);
@@ -226,7 +231,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
     public async Task GivenLogicallyDeletedScope_WhenPostAuthGoogle_ThenReturnsForbidden()
     {
         // Given the scope is logically deleted (AF-25b, FR-GO-13)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true, IsDeleted = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true, IsDeleted = true });
 
         // When
         var response = await SignInAsync(scope.PublicId, TestGoogleTokens.For());
@@ -262,7 +267,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
         // (scope_id, lower(email)) does not, so this answered "address is free" and then failed on
         // the insert — a persistence error in place of the 409, for a caller who could never get
         // past it. The check now matches the index.
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var email = UniqueEmail("deleted-holder");
         await SeedGoogleUserAsync(scope, $"google-sub-{Guid.NewGuid():N}", email, isDeleted: true);
 
@@ -281,7 +286,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
         // Given the same address in different casing. The application compares with LOWER(), so the
         // index has to as well — over the raw column, "Taken@x" and "taken@x" were two free
         // addresses to the database and one taken address to the handler.
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var email = UniqueEmail("cased");
         await SeedGoogleUserAsync(scope, $"google-sub-{Guid.NewGuid():N}", email.ToUpperInvariant());
 
@@ -299,7 +304,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
     {
         // Given the address is held in this scope by a Google User with a different 'sub'
         // (AF-25c, FR-GO-07)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var email = UniqueEmail("taken");
         await SeedGoogleUserAsync(scope, $"google-sub-{Guid.NewGuid():N}", email);
 
@@ -317,7 +322,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
     {
         // Given the address belongs to a password-authenticated User of the same scope — the half of
         // FR-GO-07 that spans two tables, so no unique index can enforce it (AF-25c)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var email = UniqueEmail("person");
         await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = scope });
 
@@ -349,7 +354,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
         // unconditionally. The admin's person row is untouched and the caller receives none of its
         // authority. What is real is that the address now exists twice across the two tables, which
         // is narrower than FR-GO-07 reads.
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var email = UniqueEmail("sysadmin");
         var admin = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email });
 
@@ -379,7 +384,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
         // address must name the Google User and the User role, never the admin it shares an address
         // with. UC-25 hard-codes Roles.User, and ActorLivenessFilter refuses a Google identity
         // claiming anything else — this pins the outcome from the caller's side.
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var email = UniqueEmail("scopeadmin");
         var admin = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email });
 
@@ -407,8 +412,8 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
     {
         // Given the address is held in a different scope — FR-GO-07 is per-scope, so it does not
         // collide here
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
-        var otherScope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
+        var otherScope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var email = UniqueEmail("shared");
         await SeedGoogleUserAsync(otherScope, $"google-sub-{Guid.NewGuid():N}", email);
 
@@ -424,7 +429,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
     public async Task GivenLogicallyDeletedGoogleUser_WhenPostAuthGoogle_ThenReturnsUnauthorized()
     {
         // Given the account signed up before and was logically deleted since (AF-25d, FR-GO-12)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var subject = $"google-sub-{Guid.NewGuid():N}";
         var email = UniqueEmail("deleted");
         await SeedGoogleUserAsync(scope, subject, email, isDeleted: true);
@@ -446,7 +451,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
         // Given an account under a restriction of processing (UC-44): from that moment the identity
         // authenticates for its own rights only (NFR-24, AF-25e), and its record is preserved exactly
         // as it stands
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var subject = $"google-sub-{Guid.NewGuid():N}";
         var email = UniqueEmail("restricted");
         var googleUser = await SeedGoogleUserAsync(scope, subject, email, emailVerified: false);
@@ -484,7 +489,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
         bool? emailVerified)
     {
         // Given a first sign-in with email_verified false or absent (AF-25f, FR-GO-07)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
 
         // When
         var response = await SignInAsync(
@@ -500,7 +505,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
     public async Task GivenAnUnverifiedSignUpTokenForAnAddressTakenInTheScope_WhenPostAuthGoogle_ThenForbiddenNotConflict()
     {
         // Given the address held by a User person, and a token Google does not vouch for
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var email = UniqueEmail("held");
         await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = scope });
 
@@ -519,7 +524,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
     public async Task GivenANonceTheTokenCarries_WhenPostAuthGoogle_ThenSignedIn()
     {
         // Given
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var nonce = $"nonce-{Guid.NewGuid():N}";
 
         // When
@@ -537,7 +542,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
         string? tokenNonce)
     {
         // Given a token minted for another nonce, or with none
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
 
         // When
         var response = await SignInAsync(
@@ -553,7 +558,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
     public async Task GivenNoNonceInTheRequest_WhenTheTokenCarriesOne_ThenSignedInAsBefore()
     {
         // Given
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
 
         // When
         var response = await SignInAsync(scope.PublicId, TestGoogleTokens.For(nonce: "unasked"));
@@ -569,7 +574,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
         // a stored true, and a token that actively asserts the address is not verified. FR-GO-19 is
         // "match the token", so this must reach the database — unlike an absent claim, which asserts
         // nothing and leaves the row alone.
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var subject = $"google-sub-{Guid.NewGuid():N}";
         var email = UniqueEmail("downgrade");
         await SeedGoogleUserAsync(scope, subject, email, emailVerified: true);
@@ -590,7 +595,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
     {
         // Given a Google User registered while their address was unverified, signing in again with
         // a token that now says verified (FR-GO-19)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var subject = $"google-sub-{Guid.NewGuid():N}";
         var email = UniqueEmail("stale");
         await SeedGoogleUserAsync(scope, subject, email, emailVerified: false);
@@ -612,7 +617,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
         // Given a verified Google User signing in again with a token that carries no email_verified
         // claim at all — what a client that asked for a token without the email scope presents. An
         // absent claim asserts nothing, so FR-GO-19's refresh must not downgrade the stored value
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var subject = $"google-sub-{Guid.NewGuid():N}";
         var email = UniqueEmail("silent-claim");
         await SeedGoogleUserAsync(scope, subject, email, emailVerified: true);
@@ -634,7 +639,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
         // Given a verified Google User signing in again with a token whose email_verified claim is
         // present but JSON null. It asserts no more than an omitted claim does, so FR-GO-19's
         // refresh must leave the stored value alone here too rather than read the null as "false"
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var subject = $"google-sub-{Guid.NewGuid():N}";
         var email = UniqueEmail("null-claim");
         await SeedGoogleUserAsync(scope, subject, email, emailVerified: true);
@@ -648,5 +653,254 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
         Assert.True(response.Body!.Data!.EmailVerified);
         var stored = Assert.Single(await StoredAsync(scope));
         Assert.True(stored.EmailVerified);
+    }
+
+    // Registration mode (FR-RI-23, AF-25h, AF-25i)
+
+    private async Task<(RegistrationInvitation Invitation, IssuedInvitationCode Code)> InviteAsync(
+        Scope scope, string email)
+    {
+        var code = InvitationCode.New();
+        await using var context = db.CreateContext();
+        var invitation = new RegistrationInvitation
+        {
+            ScopeId = scope.Id,
+            Email = email,
+            CodeHash = code.Hash,
+            CreatedAt = DateTime.UtcNow.AddMinutes(-1),
+            ExpiresAt = DateTime.UtcNow.AddDays(1)
+        };
+        context.RegistrationInvitations.Add(invitation);
+        await context.SaveChangesAsync();
+        return (invitation, code);
+    }
+
+    private async Task<RegistrationInvitation> InvitationAsync(RegistrationInvitation invitation)
+    {
+        await using var context = db.CreateContext();
+        return await context.RegistrationInvitations.AsNoTracking().SingleAsync(x => x.Id == invitation.Id);
+    }
+
+    private static void AssertNeitherSpentNorCharged(RegistrationInvitation invitation)
+    {
+        Assert.Null(invitation.UsedAt);
+        Assert.Null(invitation.RegisteredGoogleUserPublicId);
+        Assert.Equal(0, invitation.FailedAttempts);
+    }
+
+    // The anonymous endpoints allow ten requests a minute per caller, and a test host has one. A request names
+    // an end user's address under the suite's trusted caller key, so each is counted in a bucket of its own.
+    private static void AsEndUser(HttpRequestMessage request)
+    {
+        request.Headers.Add(AuthRateLimitPartition.CallerKeyHeader, PostgresFixture.TrustedCallerKey);
+        request.Headers.Add(
+            AuthRateLimitPartition.ClientAddressHeader,
+            $"10.{Random.Shared.Next(256)}.{Random.Shared.Next(256)}.{Random.Shared.Next(1, 255)}");
+    }
+
+    private async Task<(HttpStatusCode Status, JsonElement Body)> SignInWithCodeAsync(
+        Scope scope, string idToken, string? invitationCode)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/google")
+        {
+            Content = JsonContent.Create(new { scopeId = scope.PublicId, idToken, invitationCode })
+        };
+        AsEndUser(request);
+        var response = await Gateway.Client.SendAsync(request);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return (response.StatusCode, document.RootElement.Clone());
+    }
+
+    private static List<string> Strings(JsonElement body, string property) =>
+        [.. body.GetProperty(property).EnumerateArray().Select(x => x.GetString()!)];
+
+    [FunctionalFact]
+    public async Task GivenInviteOnlyAndNoCode_WhenPostAuthGoogle_ThenForbiddenAndTheIdTokenStaysSpent()
+    {
+        // Given (AF-25h) an invite-only scope, a Google account it has never seen, and an invitation for it
+        var scope = await Seeds.ScopeAsync(
+            db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly, GoogleSignInEnabled = true });
+        var email = UniqueEmail("uninvited");
+        var idToken = TestGoogleTokens.For(email: email);
+        var (invitation, code) = await InviteAsync(scope, email);
+
+        // When the sign-up forgets the code
+        var refused = await SignInWithCodeAsync(scope, idToken, null);
+
+        // Then
+        Assert.Equal(HttpStatusCode.Forbidden, refused.Status);
+        Assert.Equal([AuthMessages.RegistrationByInvitationOnly], Strings(refused.Body, "errors"));
+        Assert.Empty(await StoredAsync(scope));
+
+        // And the ID token is spent all the same (FR-GO-21): retrying it with the code is refused as an
+        // invalid token, and leaves the invitation for a fresh token
+        var retry = await SignInWithCodeAsync(scope, idToken, code.Display);
+        Assert.Equal(HttpStatusCode.Unauthorized, retry.Status);
+        Assert.Equal([AuthMessages.GoogleAuthenticationFailed], Strings(retry.Body, "errors"));
+        Assert.Empty(await StoredAsync(scope));
+        AssertNeitherSpentNorCharged(await InvitationAsync(invitation));
+    }
+
+    [FunctionalTheory]
+    [InlineData(RegistrationModes.InviteOnly)]
+    [InlineData(RegistrationModes.OpenWithInvites)]
+    public async Task GivenAValidCode_WhenPostAuthGoogle_ThenGoogleUserCreatedCodeSpentAndAudited(RegistrationModes mode)
+    {
+        // Given (FR-RI-23) an invitation to the Google account's address, in another case
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = mode, GoogleSignInEnabled = true });
+        var email = UniqueEmail("invited");
+        var (seeded, code) = await InviteAsync(scope, email.ToUpperInvariant());
+
+        // When the code is typed in lower case
+        var response = await SignInWithCodeAsync(
+            scope, TestGoogleTokens.For(email: email), code.Display.ToLowerInvariant());
+
+        // Then — signed up and in, the response no different from any other sign-in's
+        Assert.Equal(HttpStatusCode.OK, response.Status);
+        var data = response.Body.GetProperty("data");
+        Assert.Equal(
+            ["emailVerified", "expiresAt", "processingRestricted", "token"],
+            data.EnumerateObject().Select(x => x.Name).Order().ToList());
+        var stored = Assert.Single(await StoredAsync(scope));
+        Assert.Equal(email, stored.Email);
+        Assert.Equal(stored.PublicId, ClaimsOf(data.GetProperty("token").GetString()!).Id);
+
+        // Then — the code is spent for that Google User (FR-RI-10)
+        var invitation = await InvitationAsync(seeded);
+        Assert.NotNull(invitation.UsedAt);
+        Assert.Equal(stored.PublicId, invitation.RegisteredGoogleUserPublicId);
+        Assert.Null(invitation.RegisteredPersonPublicId);
+        Assert.Equal(0, invitation.FailedAttempts);
+
+        // Then — the anonymous request's audit entry names the Google User it created (NFR-09)
+        await using var context = db.CreateContext();
+        var entry = await context.AuditLogs.AsNoTracking()
+            .SingleAsync(x => x.Action == nameof(GoogleSignInCommand) && x.TargetId == stored.PublicId);
+        Assert.True(entry.Succeeded);
+        Assert.Null(entry.ActorPersonId);
+    }
+
+    [FunctionalFact]
+    public async Task GivenACodeForAnotherAddress_WhenPostAuthGoogle_ThenBadRequestAndOneAttemptCharged()
+    {
+        // Given (FR-RI-11) a code mailed to somebody else
+        var scope = await Seeds.ScopeAsync(
+            db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly, GoogleSignInEnabled = true });
+        var (seeded, code) = await InviteAsync(scope, UniqueEmail("somebody-else"));
+
+        // When
+        var response = await SignInWithCodeAsync(
+            scope, TestGoogleTokens.For(email: UniqueEmail("holder")), code.Display);
+
+        // Then
+        Assert.Equal(HttpStatusCode.BadRequest, response.Status);
+        Assert.Equal([AuthMessages.InvitationCodeInvalid], Strings(response.Body, "errors"));
+        Assert.Empty(await StoredAsync(scope));
+        var invitation = await InvitationAsync(seeded);
+        Assert.Equal(1, invitation.FailedAttempts);
+        Assert.Null(invitation.UsedAt);
+    }
+
+    [FunctionalFact]
+    public async Task GivenOpenWithoutInvitesAndACode_WhenPostAuthGoogle_ThenBadRequestAndTheCodeIsUntouched()
+    {
+        // Given (AF-25i) a scope that takes no invitations, and an invitation left over from when it did
+        var scope = await Seeds.ScopeAsync(
+            db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
+        var email = UniqueEmail("leftover");
+        var (seeded, code) = await InviteAsync(scope, email);
+
+        // When
+        var response = await SignInWithCodeAsync(scope, TestGoogleTokens.For(email: email), code.Display);
+
+        // Then
+        Assert.Equal(HttpStatusCode.BadRequest, response.Status);
+        Assert.Equal([AuthMessages.InvitationCodeInvalid], Strings(response.Body, "errors"));
+        Assert.Empty(await StoredAsync(scope));
+        AssertNeitherSpentNorCharged(await InvitationAsync(seeded));
+    }
+
+    [FunctionalFact]
+    public async Task GivenOpenWithInvitesAndNoCode_WhenPostAuthGoogle_ThenCreatedAndAudited()
+    {
+        // Given a scope open to anyone that also takes invitations
+        var scope = await Seeds.ScopeAsync(
+            db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithInvites, GoogleSignInEnabled = true });
+
+        // When
+        var response = await SignInWithCodeAsync(scope, TestGoogleTokens.For(email: UniqueEmail("open")), null);
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.Status);
+        var stored = Assert.Single(await StoredAsync(scope));
+        await using var context = db.CreateContext();
+        Assert.True(await context.AuditLogs.AnyAsync(
+            x => x.Action == nameof(GoogleSignInCommand) && x.TargetId == stored.PublicId && x.Succeeded));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnExistingGoogleUserInAnInviteOnlyScope_WhenPostAuthGoogle_ThenSignedInAndAnyCodeIgnored()
+    {
+        // Given (UC-25 step 7) a Google User who signed up before the scope went invite-only
+        var scope = await Seeds.ScopeAsync(
+            db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly, GoogleSignInEnabled = true });
+        var subject = $"google-sub-{Guid.NewGuid():N}";
+        var email = UniqueEmail("existing");
+        var existing = await SeedGoogleUserAsync(scope, subject, email);
+        var (seeded, code) = await InviteAsync(scope, UniqueEmail("somebody-else"));
+
+        // When — once without a code, once with somebody else's
+        var withoutCode = await SignInWithCodeAsync(scope, TestGoogleTokens.For(subject, email), null);
+        var withCode = await SignInWithCodeAsync(scope, TestGoogleTokens.For(subject, email), code.Display);
+
+        // Then — both sign the account in; the code is neither checked nor charged, nor spent
+        Assert.Equal(HttpStatusCode.OK, withoutCode.Status);
+        Assert.Equal(HttpStatusCode.OK, withCode.Status);
+        Assert.Equal(existing.PublicId, Assert.Single(await StoredAsync(scope)).PublicId);
+        AssertNeitherSpentNorCharged(await InvitationAsync(seeded));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAValidCodeForAnAddressAUserHolds_WhenPostAuthGoogle_ThenConflictAndTheCodeIsNotSpent()
+    {
+        // Given (AF-25c) an invitation to an address a User person of the scope already holds
+        var scope = await Seeds.ScopeAsync(
+            db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly, GoogleSignInEnabled = true });
+        var email = UniqueEmail("held");
+        await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = scope });
+        var (seeded, code) = await InviteAsync(scope, email);
+
+        // When
+        var response = await SignInWithCodeAsync(scope, TestGoogleTokens.For(email: email), code.Display);
+
+        // Then
+        Assert.Equal(HttpStatusCode.Conflict, response.Status);
+        Assert.Equal([AuthMessages.EmailAlreadyExists], Strings(response.Body, "errors"));
+        Assert.Empty(await StoredAsync(scope));
+        AssertNeitherSpentNorCharged(await InvitationAsync(seeded));
+    }
+
+    [FunctionalFact]
+    public async Task GivenTwoGoogleAccountsRacingOneCode_WhenBothSignUp_ThenExactlyOneGoogleUserIsCreated()
+    {
+        // Given (NFR-27, FR-RI-10) one code, and two Google accounts claiming the address it was mailed to
+        var scope = await Seeds.ScopeAsync(
+            db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly, GoogleSignInEnabled = true });
+        var email = UniqueEmail("raced");
+        var (seeded, code) = await InviteAsync(scope, email);
+
+        // When
+        var results = await Task.WhenAll(
+            SignInWithCodeAsync(scope, TestGoogleTokens.For($"google-sub-{Guid.NewGuid():N}", email), code.Display),
+            SignInWithCodeAsync(scope, TestGoogleTokens.For($"google-sub-{Guid.NewGuid():N}", email), code.Display));
+
+        // Then — one 200, and the other told its code is spent rather than that the address is taken
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.BadRequest], results.Select(x => x.Status).Order().ToList());
+        var loser = results.Single(x => x.Status == HttpStatusCode.BadRequest);
+        Assert.Equal([AuthMessages.InvitationCodeInvalid], Strings(loser.Body, "errors"));
+        var stored = Assert.Single(await StoredAsync(scope));
+        var invitation = await InvitationAsync(seeded);
+        Assert.Equal(stored.PublicId, invitation.RegisteredGoogleUserPublicId);
+        Assert.Equal(0, invitation.FailedAttempts);
     }
 }

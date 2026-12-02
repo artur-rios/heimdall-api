@@ -10,9 +10,10 @@ namespace ArturRios.Heimdall.Command.Input;
 /// </summary>
 /// <remarks>
 ///     Carries no acting person: the endpoint is anonymous, and the only identity involved is the one
-///     the Google ID token asserts. No validator either — UC-25 defines no <c>400</c> flow and needs
-///     none, since an absent token fails verification (AF-25a, 401) and an empty scope identifier
-///     matches no scope (AF-25b, 403). Both are outcomes the use case already names.
+///     the Google ID token asserts. No validator either: an absent token fails verification (AF-25a,
+///     401) and an empty scope identifier matches no scope (AF-25b, 403), outcomes the use case already
+///     names. Its one <c>400</c> (AF-25i) is a code that is not valid, which only the handler can tell,
+///     and a malformed code is answered exactly as an unknown one (FR-RI-20).
 /// </remarks>
 public class GoogleSignInCommand : BaseCommand
 {
@@ -30,4 +31,13 @@ public class GoogleSignInCommand : BaseCommand
     ///     its signature, issuer, audience and expiry.
     /// </summary>
     public string? Nonce { get; init; }
+
+    /// <summary>
+    ///     Optional: the registration invitation code mailed to the Google account's address (FR-RI-23). Asked
+    ///     of a sign-up alone, by the scope's registration mode: an <c>InviteOnly</c> scope requires one, an
+    ///     <c>OpenWithInvites</c> scope takes one, an <c>OpenWithoutInvites</c> scope refuses one. A Google User
+    ///     that already exists signs in without it, and one given then is neither checked nor spent. A blank
+    ///     code is no code.
+    /// </summary>
+    public string? InvitationCode { get; init; }
 }

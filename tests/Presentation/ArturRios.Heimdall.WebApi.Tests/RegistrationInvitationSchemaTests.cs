@@ -99,7 +99,7 @@ public class RegistrationInvitationSchemaTests(PostgresFixture db)
     public async Task GivenAScopeWithGoogleOn_WhenItIsClosedInSql_ThenCheckViolation()
     {
         // Given
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly, GoogleSignInEnabled = true });
 
         // When
         var failure = await RunAsync($"UPDATE heimdall.scope SET registration_mode = 0 WHERE id = {scope.Id}");

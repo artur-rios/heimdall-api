@@ -66,7 +66,7 @@ public class AuthControllerGoogleSignOutTests(PostgresFixture db) : WebApiTest<P
     public async Task GivenLiveGoogleUser_WhenPostGoogleSignOut_ThenSucceeds()
     {
         // Given a Google User holding a token UC-25 issued them (UC-26 main flow)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var googleUser = await SeedGoogleUserAsync(scope);
         Authorize(TestTokens.For(googleUser.PublicId, (int)Roles.User, scope.PublicId));
 
@@ -84,7 +84,7 @@ public class AuthControllerGoogleSignOutTests(PostgresFixture db) : WebApiTest<P
     {
         // Given a caller who signed in through UC-25 and holds exactly what that call returned —
         // UC-26's precondition, proved end to end rather than assumed
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var signIn = await Gateway.PostAsync<DataOutput<GoogleSignInCommandOutput?>>(
             "/api/auth/google",
             new { ScopeId = scope.PublicId, IdToken = TestGoogleTokens.For() });
@@ -105,7 +105,7 @@ public class AuthControllerGoogleSignOutTests(PostgresFixture db) : WebApiTest<P
     {
         // Given a Google User who signs out (UC-26 step 2: nothing is revoked and nothing is
         // written — signing out is not a deletion)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var googleUser = await SeedGoogleUserAsync(scope);
         Authorize(TestTokens.For(googleUser.PublicId, (int)Roles.User, scope.PublicId));
 
@@ -135,7 +135,7 @@ public class AuthControllerGoogleSignOutTests(PostgresFixture db) : WebApiTest<P
     {
         // Given a token that outlived UC-28's logical deletion — reachable because authentication
         // runs in ClaimsOnly mode (AF-26a)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         var googleUser = await SeedGoogleUserAsync(scope, isDeleted: true);
         Authorize(TestTokens.For(googleUser.PublicId, (int)Roles.User, scope.PublicId));
 
@@ -154,7 +154,7 @@ public class AuthControllerGoogleSignOutTests(PostgresFixture db) : WebApiTest<P
     {
         // Given a User-role token whose id belongs to no Google User — a password User signed in
         // through UC-11, or a Google User UC-29 hard deleted (AF-26a)
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
         Authorize(TestTokens.For(Guid.NewGuid(), (int)Roles.User, scope.PublicId));
 
         // When

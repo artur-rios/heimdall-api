@@ -3521,8 +3521,8 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Signs a Google account up or in against a scope and returns a token (UC-25,\nFR-GO-03…FR-GO-13). The caller sends the ID token they obtained from Google and the\n`PublicId` of the scope they are entering; the first call for a given Google account\nin a given scope creates the Google User, every later one authenticates it. Open to\nanonymous callers for the same reason `login` is — this is where a Google User gets\nthe token every other endpoint requires. `nonce` is optional: the value the client\nsent Google when it asked for the ID token. When it is present, the token's `nonce`\nclaim must equal it exactly (AF-25g, FR-GO-20), a client-side check that the token it\npresents was issued for its own sign-in request; when it is absent or empty, nothing is\ncompared. Whether a token is accepted rests on its signature, issuer, audience and expiry.",
-        "description": "The 401 flows answer alike (AF-25a, AF-25d, AF-25g) with \"Google authentication failed.\",\nas UC-11's do, so an anonymous caller cannot use the endpoint to learn which Google accounts\na scope has registered or which were deleted. AF-25b answers 403 for a missing, deleted, and\ndisabled scope alike — a scope is not enumerable through here either. A first sign-in whose\ntoken does not carry `email_verified: true` creates nothing and answers 403 \"Google\nsign-up requires a verified email address.\" (AF-25f, FR-GO-07), before the address is\ncompared with the scope's; a Google User that already exists signs in whatever the claim\nsays. AF-25c (409) is named, and it discloses nothing: the caller has proved the address is\ntheirs, and Google vouches for it.\n\n**Anonymous** — no bearer token required.",
+        "summary": "Signs a Google account up or in against a scope and returns a token (UC-25,\nFR-GO-03…FR-GO-13). The caller sends the ID token they obtained from Google and the\n`PublicId` of the scope they are entering; the first call for a given Google account\nin a given scope creates the Google User, every later one authenticates it. Open to\nanonymous callers for the same reason `login` is — this is where a Google User gets\nthe token every other endpoint requires. `nonce` is optional: the value the client\nsent Google when it asked for the ID token. When it is present, the token's `nonce`\nclaim must equal it exactly (AF-25g, FR-GO-20), a client-side check that the token it\npresents was issued for its own sign-in request; when it is absent or empty, nothing is\ncompared. Whether a token is accepted rests on its signature, issuer, audience and expiry.\n`invitationCode` is optional too, and asked of a sign-up alone, by the scope's\nregistration mode (FR-RI-23): an `InviteOnly` scope requires the code mailed to the\nGoogle account's address, an `OpenWithInvites` scope takes one, an\n`OpenWithoutInvites` scope refuses one. A code that creates a Google User is spent.",
+        "description": "The 401 flows answer alike (AF-25a, AF-25d, AF-25g) with \"Google authentication failed.\",\nas UC-11's do, so an anonymous caller cannot use the endpoint to learn which Google accounts\na scope has registered or which were deleted. AF-25b answers 403 for a missing, deleted, and\ndisabled scope alike — a scope is not enumerable through here either. A first sign-in whose\ntoken does not carry `email_verified: true` creates nothing and answers 403 \"Google\nsign-up requires a verified email address.\" (AF-25f, FR-GO-07), before the address is\ncompared with the scope's; a Google User that already exists signs in whatever the claim\nsays. A sign-up to an `InviteOnly` scope without a code answers 403 \"This scope accepts\nregistrations by invitation only.\" (AF-25h); a code that is not valid — for whatever cause,\na wrong address charged first (FR-RI-11) — or any code given to an `OpenWithoutInvites`\nscope answers 400 \"This invitation code is not valid.\" (AF-25i). Both come before AF-25c (409),\nwhich is named, and discloses nothing: the caller has proved the address is theirs, and\nGoogle vouches for it. A code given with it is not spent. A Google User that already exists\nsigns in with or without a code, which is then neither checked nor spent.\n\n**Anonymous** — no bearer token required.",
         "operationId": "Auth_GoogleSignIn",
         "requestBody": {
           "content": {
@@ -3561,7 +3561,7 @@
             }
           },
           "400": {
-            "description": "Bad Request. The request could not be bound: its body or a query value is malformed or missing. Kestrel refused the request body as the action read it: it was cut short of its Content-Length, or badly chunked. The body's `data` is an empty string. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body.",
+            "description": "Bad Request. The request could not be bound: its body or a query value is malformed or missing. The handler refused the request with a message the operation's status map answers with this status. Kestrel refused the request body as the action read it: it was cut short of its Content-Length, or badly chunked. The body's `data` is an empty string. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18423,6 +18423,12 @@
             ]
           },
           "nonce": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "invitationCode": {
             "type": [
               "null",
               "string"

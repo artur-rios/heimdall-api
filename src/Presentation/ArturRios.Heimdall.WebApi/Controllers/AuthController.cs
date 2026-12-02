@@ -244,6 +244,10 @@ public class AuthController(CommandMediator commandMediator, QueryMediator query
     ///     claim must equal it exactly (AF-25g, FR-GO-20), a client-side check that the token it
     ///     presents was issued for its own sign-in request; when it is absent or empty, nothing is
     ///     compared. Whether a token is accepted rests on its signature, issuer, audience and expiry.
+    ///     <c>invitationCode</c> is optional too, and asked of a sign-up alone, by the scope's
+    ///     registration mode (FR-RI-23): an <c>InviteOnly</c> scope requires the code mailed to the
+    ///     Google account's address, an <c>OpenWithInvites</c> scope takes one, an
+    ///     <c>OpenWithoutInvites</c> scope refuses one. A code that creates a Google User is spent.
     /// </summary>
     /// <remarks>
     ///     The 401 flows answer alike (AF-25a, AF-25d, AF-25g) with "Google authentication failed.",
@@ -253,8 +257,13 @@ public class AuthController(CommandMediator commandMediator, QueryMediator query
     ///     token does not carry <c>email_verified: true</c> creates nothing and answers 403 "Google
     ///     sign-up requires a verified email address." (AF-25f, FR-GO-07), before the address is
     ///     compared with the scope's; a Google User that already exists signs in whatever the claim
-    ///     says. AF-25c (409) is named, and it discloses nothing: the caller has proved the address is
-    ///     theirs, and Google vouches for it.
+    ///     says. A sign-up to an <c>InviteOnly</c> scope without a code answers 403 "This scope accepts
+    ///     registrations by invitation only." (AF-25h); a code that is not valid — for whatever cause,
+    ///     a wrong address charged first (FR-RI-11) — or any code given to an <c>OpenWithoutInvites</c>
+    ///     scope answers 400 "This invitation code is not valid." (AF-25i). Both come before AF-25c (409),
+    ///     which is named, and discloses nothing: the caller has proved the address is theirs, and
+    ///     Google vouches for it. A code given with it is not spent. A Google User that already exists
+    ///     signs in with or without a code, which is then neither checked nor spent.
     /// </remarks>
     [HttpPost("google")]
     [AllowAnonymous]

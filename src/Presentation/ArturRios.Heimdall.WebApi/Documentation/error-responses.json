@@ -224,12 +224,16 @@
     ]
   },
   "Auth_GoogleSignIn": {
+    "400": [
+      "AuthMessages.InvitationCodeInvalid"
+    ],
     "401": [
       "AuthMessages.GoogleAuthenticationFailed"
     ],
     "403": [
       "AuthMessages.GoogleEmailNotVerified",
-      "AuthMessages.GoogleSignInUnavailable"
+      "AuthMessages.GoogleSignInUnavailable",
+      "AuthMessages.RegistrationByInvitationOnly"
     ],
     "409": [
       "AuthMessages.EmailAlreadyExists",

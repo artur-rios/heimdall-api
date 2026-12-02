@@ -16,22 +16,21 @@ public sealed record ScopeOptions
     public bool IsDeleted { get; init; }
 
     /// <summary>
-    ///     The scope's registration mode; <c>Closed</c> unless set. A scope seeded with Google sign-in on and
-    ///     the mode left <c>Closed</c> is seeded <c>InviteOnly</c> instead, as the migration maps such a scope
-    ///     (FR-RI-07): the database refuses Google on a closed scope (FR-RI-03).
+    ///     The scope's registration mode. Unset, it follows <see cref="SelfRegistrationEnabled" />, and is
+    ///     <c>Closed</c> when that is unset too. The seed never picks one for a test: a scope with Google
+    ///     sign-in on can't be <c>Closed</c> (FR-RI-03), and the seed refuses one left so rather than choose a
+    ///     mode for it, since the mode decides whether a Google sign-up needs a code (FR-RI-23).
     /// </summary>
-    public RegistrationModes RegistrationMode { get; init; } = RegistrationModes.Closed;
+    public RegistrationModes? RegistrationMode { get; init; }
 
     /// <summary>
     ///     The boolean the mode replaced, for the tests written before it: <c>true</c> seeds
     ///     <c>OpenWithoutInvites</c> and <c>false</c> <c>Closed</c>, as <c>PUT …/self-registration</c> sets
-    ///     them (FR-SR-02). Reads back whether the mode is open to self-registration.
+    ///     them (FR-SR-02). Set with <see cref="RegistrationMode" />, it must agree with it — the mode is open
+    ///     to self-registration exactly when this is <c>true</c> — and the mode is seeded; the seed refuses
+    ///     the two disagreeing rather than letting the order they are written in pick one.
     /// </summary>
-    public bool SelfRegistrationEnabled
-    {
-        get => RegistrationMode.OpensSelfRegistration();
-        init => RegistrationMode = value ? RegistrationModes.OpenWithoutInvites : RegistrationModes.Closed;
-    }
+    public bool? SelfRegistrationEnabled { get; init; }
 
     public bool? GoogleSignInEnabled { get; init; }
 }
@@ -128,21 +127,41 @@ public static class Seeds
             IsDeleted = options.IsDeleted
         };
 
-        scope.RegistrationMode = options.RegistrationMode;
+        scope.RegistrationMode = RegistrationModeOf(options);
 
         if (options.GoogleSignInEnabled is { } google)
         {
-            scope.GoogleSignInEnabled = google;
-
             if (google && scope.RegistrationMode == RegistrationModes.Closed)
             {
-                scope.RegistrationMode = RegistrationModes.InviteOnly;
+                throw new InvalidOperationException(
+                    "A scope seeded with Google sign-in on needs a RegistrationMode other than Closed (FR-RI-03): " +
+                    "name the one the test means, since it decides whether a Google sign-up needs a code.");
             }
+
+            scope.GoogleSignInEnabled = google;
         }
 
         context.Scopes.Add(scope);
         await context.SaveChangesAsync();
         return scope;
+    }
+
+    private static RegistrationModes RegistrationModeOf(ScopeOptions options)
+    {
+        if (options.RegistrationMode is not { } mode)
+        {
+            return options.SelfRegistrationEnabled is true
+                ? RegistrationModes.OpenWithoutInvites
+                : RegistrationModes.Closed;
+        }
+
+        if (options.SelfRegistrationEnabled is { } open && open != mode.OpensSelfRegistration())
+        {
+            throw new InvalidOperationException(
+                $"SelfRegistrationEnabled = {open} contradicts RegistrationMode = {mode}: set one of them.");
+        }
+
+        return mode;
     }
 
     private static async Task<Person> PersonAsync(

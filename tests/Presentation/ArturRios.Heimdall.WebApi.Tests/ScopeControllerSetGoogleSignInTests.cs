@@ -63,7 +63,7 @@ public class ScopeControllerSetGoogleSignInTests(PostgresFixture db) : WebApiTes
     public async Task GivenSystemAdminAndEnabledScope_WhenPutGoogleSignInDisabled_ThenOkAndFlagIsDisabled()
     {
         // Given a scope already enabled — the "Disable" half of UC-24
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly, GoogleSignInEnabled = true });
         Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
 
         // When
@@ -158,7 +158,7 @@ public class ScopeControllerSetGoogleSignInTests(PostgresFixture db) : WebApiTes
     {
         // Given an enabled scope and a request that never said which value to set (AF-24c). Without
         // the nullable Enabled and its validator this would bind to false and disable the scope.
-        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { GoogleSignInEnabled = true });
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly, GoogleSignInEnabled = true });
         Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
 
         // When
