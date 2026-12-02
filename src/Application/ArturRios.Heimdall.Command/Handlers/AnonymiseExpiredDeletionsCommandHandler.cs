@@ -74,6 +74,7 @@ public class AnonymiseExpiredDeletionsCommandHandler(
     IScopeOwnerInvitations invitations,
     IRegistrationInvitations registrationInvitations,
     IAsyncReadOnlyRepository<ScopeOwnerInvitation, long> invitationReader,
+    IAsyncReadOnlyRepository<RegistrationInvitation, long> registrationInvitationReader,
     IAuditLogWriter auditLog,
     ILogger<AnonymiseExpiredDeletionsCommandHandler> logger,
     IWriteTransactions transactions,
@@ -457,7 +458,7 @@ public class AnonymiseExpiredDeletionsCommandHandler(
 
     /// <summary>
     ///     Forgets, as <see cref="ErasedPersonInvitations" /> does, the persons already anonymised whom an
-    ///     unended invitation still names as invitee, or any invitation as inviter — at most a batch per run.
+    ///     unended invitation still names as invitee, or any scope owner or registration invitation as inviter — at most a batch per run.
     /// </summary>
     /// <remarks>
     ///     Normally none: the run that anonymised a person forgot them too. One that failed in between
@@ -474,6 +475,10 @@ public class AnonymiseExpiredDeletionsCommandHandler(
             .Where(invitation => invitation.EndedAt == null && anonymised.Contains(invitation.InviteePersonId))
             .Select(invitation => invitation.InviteePersonId)
             .Union(invitationReader.Query()
+                .Where(invitation => invitation.InvitedByPersonId != null &&
+                                     anonymised.Contains(invitation.InvitedByPersonId.Value))
+                .Select(invitation => invitation.InvitedByPersonId!.Value))
+            .Union(registrationInvitationReader.Query()
                 .Where(invitation => invitation.InvitedByPersonId != null &&
                                      anonymised.Contains(invitation.InvitedByPersonId.Value))
                 .Select(invitation => invitation.InvitedByPersonId!.Value))

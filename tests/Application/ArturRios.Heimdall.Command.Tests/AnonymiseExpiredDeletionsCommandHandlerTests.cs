@@ -66,6 +66,7 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
                 new InMemoryScopeOwnerInvitations(Invitations, Persons, new AsyncFakeRepository<Scope, long>()),
                 new InMemoryRegistrationInvitations(RegistrationInvitations),
                 Invitations,
+                RegistrationInvitations,
                 auditLog ?? AuditLog,
                 NullLogger<AnonymiseExpiredDeletionsCommandHandler>.Instance,
                 Transactions, Locks);
@@ -1165,6 +1166,34 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
         Assert.Equal(
             [(ScopeOwnerInvitationAuditActions.Voided, (Guid?)received.PublicId, true)],
             auditLog.Entries.Where(entry => entry.Action == ScopeOwnerInvitationAuditActions.Voided));
+    }
+
+    [UnitFact]
+    public async Task GivenAnAnonymisedPersonNamedOnlyAsRegistrationInviter_WhenAnonymising_ThenTheyAreForgotten()
+    {
+        // Given — an earlier run anonymised the person and failed before forgetting them; only a
+        // registration invitation still names them as its inviter
+        var fakes = Fakes.New();
+        var person = await SeedPersonAsync(
+            fakes, DateTime.UtcNow.AddDays(-60), (int)DeletionKinds.SubjectRequested,
+            anonymisedAt: DateTime.UtcNow.AddDays(-1));
+        var sent = new RegistrationInvitation
+        {
+            PublicId = Guid.NewGuid(),
+            Email = "target@test.local",
+            CodeHash = Guid.NewGuid().ToString("N"),
+            InvitedByPersonId = person.Id,
+            CreatedAt = DateTime.UtcNow.AddDays(-1),
+            ExpiresAt = DateTime.UtcNow.AddDays(6)
+        };
+        await fakes.RegistrationInvitations.CreateAsync(sent);
+
+        // When
+        var output = await fakes.Handler().HandleAsync(new AnonymiseExpiredDeletionsCommand());
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Null(sent.InvitedByPersonId);
     }
 
     // #202: each blocked request is retried in a transaction of its own, under the locks of its scopes.

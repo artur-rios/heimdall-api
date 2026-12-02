@@ -63,6 +63,7 @@ public class IdentityAnonymisationTests(PostgresFixture fixture)
             new ScopeOwnerInvitations(context),
             new RegistrationInvitations(context),
             new EfRepository<ScopeOwnerInvitation, long>(context),
+            new EfRepository<RegistrationInvitation, long>(context),
             AuditLog(context),
             NullLogger<AnonymiseExpiredDeletionsCommandHandler>.Instance,
             new WriteTransactions(context),
