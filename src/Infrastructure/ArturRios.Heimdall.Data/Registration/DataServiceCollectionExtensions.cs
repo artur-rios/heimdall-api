@@ -30,6 +30,7 @@ public static class DataServiceCollectionExtensions
         // FR-RI-08, FR-RI-10, FR-RI-11: opening a registration invitation with its address's earlier code
         // revoked in one transaction, and spending, charging and revoking it, each one conditional write.
         services.AddScoped<IRegistrationInvitations, RegistrationInvitations>();
+        services.AddScoped<IWaitingList, WaitingList>();
         // #209, #212, #204: the transaction a command opens around the writes that must land together.
         services.AddScoped<IWriteTransactions, WriteTransactions>();
         // #204: a scope's delete cascaded to its members as set-based statements, never member by member.
