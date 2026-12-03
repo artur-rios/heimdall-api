@@ -7,7 +7,7 @@ description: "What Heimdall does with personal data, told to the people it belon
 
 # Privacy Notice — Heimdall API
 
-**Version 1.3 — 2 December 2026**
+**Version 1.4 — 3 December 2026**
 
 ## 1. What this is
 
@@ -151,6 +151,7 @@ recorded against your account.
 
 | Version | Date | Change |
 | --- | --- | --- |
+| 1.4 | 3 December 2026 | The waiting list: the address, when it joined and whether it was confirmed, kept 7 days unconfirmed or 12 months confirmed |
 | 1.3 | 2 December 2026 | Invitations to register: the invited address, who sent it and when, kept until 30 days after the invitation ends |
 | 1.2 | 5 October 2026 | Your IP address is now recorded in the request logs, kept for 12 months |
 | 1.1 | 10 September 2026 | Confirmed the GDPR applies; corrected Google's role from recipient to source |
