@@ -38,7 +38,8 @@ public class SchemaTests(PostgresFixture fixture)
             "system_settings",
             "two_factor_auth",
             "two_factor_email_code",
-            "two_factor_recovery_code"
+            "two_factor_recovery_code",
+            "waiting_list_entry"
         ];
 
         var actual = await ReadTableNamesAsync();

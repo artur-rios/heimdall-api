@@ -36,7 +36,10 @@ public class ListWaitingListQueryHandler(
             .ThenBy(x => x.Id)
             .Select(x => new WaitingListEntryOutput
             {
-                Id = x.PublicId, Email = x.Email, JoinedAt = x.CreatedAt, ConfirmedAt = x.ConfirmedAt
+                Id = x.PublicId,
+                Email = x.Email,
+                JoinedAt = x.CreatedAt,
+                ConfirmedAt = x.ConfirmedAt
             });
 
         return await projected.PaginateAsync(
