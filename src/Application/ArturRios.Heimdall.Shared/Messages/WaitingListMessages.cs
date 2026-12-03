@@ -9,4 +9,6 @@ public static class WaitingListMessages
     public const string Confirmed = "Your place on the waiting list is confirmed.";
     public const string Left = "You've left the waiting list.";
     public const string InvalidLink = "This link isn't valid.";
+    public const string EntryRemoved = "The entry was removed.";
+    public const string EntryNotFound = "Waiting-list entry not found.";
 }

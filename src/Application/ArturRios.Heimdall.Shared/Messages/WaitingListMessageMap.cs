@@ -14,6 +14,9 @@ public static class WaitingListMessageMap
             // UC-71 and AF-71a.
             [WaitingListMessages.Confirmed] = HttpStatusCodes.Ok,
             [WaitingListMessages.Left] = HttpStatusCodes.Ok,
-            [WaitingListMessages.InvalidLink] = HttpStatusCodes.BadRequest
+            [WaitingListMessages.InvalidLink] = HttpStatusCodes.BadRequest,
+            // UC-73 and AF-73a.
+            [WaitingListMessages.EntryRemoved] = HttpStatusCodes.Ok,
+            [WaitingListMessages.EntryNotFound] = HttpStatusCodes.NotFound
         });
 }

@@ -1,7 +1,7 @@
 using System.Reflection;
 using ArturRios.Heimdall.WebApi.Controllers;
 using ArturRios.Util.Test.Attributes;
-using Microsoft.AspNetCore.Authorization;
+using ArturRios.Util.WebApi.Security.Attributes;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 
