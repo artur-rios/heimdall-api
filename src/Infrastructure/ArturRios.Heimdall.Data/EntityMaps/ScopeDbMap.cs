@@ -1,4 +1,5 @@
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -8,7 +9,14 @@ internal static class ScopeDbMap
 {
     public static void Configure(this EntityTypeBuilder<Scope> scope)
     {
-        scope.ToTable("scope");
+        // A mode is one of the four (FR-RI-01), and Google sign-in needs registration open in some way
+        // (FR-RI-03): a Closed scope with Google on would let Google sign-up past the closed door.
+        scope.ToTable("scope", table =>
+        {
+            table.HasCheckConstraint("ck_scope_registration_mode_known", "registration_mode BETWEEN 0 AND 3");
+            table.HasCheckConstraint(
+                "ck_scope_google_requires_open_registration", "NOT google_sign_in_enabled OR registration_mode <> 0");
+        });
 
         scope.HasKey(x => x.Id);
 
@@ -22,13 +30,14 @@ internal static class ScopeDbMap
 
         scope.Property(x => x.IsDeleted).HasDefaultValue(false);
         scope.Property(x => x.GoogleSignInEnabled).HasDefaultValue(false);
-        scope.Property(x => x.SelfRegistrationEnabled).HasDefaultValue(false);
+        scope.Property(x => x.RegistrationMode).HasDefaultValue(RegistrationModes.Closed);
 
         scope.Property(x => x.DefaultLegalBasis);
         scope.Property(x => x.PrivacyNoticeUri);
 
         scope.Property(x => x.EmailVerificationUrl);
         scope.Property(x => x.PasswordResetUrl);
+        scope.Property(x => x.RegistrationInvitationUrl);
 
         scope.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
         scope.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");

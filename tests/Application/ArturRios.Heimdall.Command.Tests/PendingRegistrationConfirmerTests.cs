@@ -56,6 +56,27 @@ public class PendingRegistrationConfirmerTests
             Task.FromResult(DataOutput<IEnumerable<long>>.New.WithError("The delete was refused."));
     }
 
+    // A pending-registration store whose first delete -- the claim -- succeeds and whose later ones fail, as the
+    // database does when it goes away between the confirmation and the clean-up; or throw, when told to.
+    private sealed class FailingCleanUpPendingRepository(bool throws = false)
+        : AsyncFakeRepository<PendingRegistration, long>, IAsyncRepository<PendingRegistration, long>
+    {
+        private int _deletes;
+
+        Task<DataOutput<IEnumerable<long>>> IAsyncRepository<PendingRegistration, long>.DeleteRangeAsync(
+            IEnumerable<long> ids, CancellationToken cancellationToken)
+        {
+            if (_deletes++ == 0)
+            {
+                return DeleteRangeAsync(ids, cancellationToken);
+            }
+
+            return throws
+                ? throw new InvalidOperationException("The connection was lost.")
+                : Task.FromResult(DataOutput<IEnumerable<long>>.New.WithError("The delete was refused."));
+        }
+    }
+
     private sealed class Fixture
     {
         public AsyncFakeRepository<Scope, long> Scopes { get; } = new();
@@ -82,8 +103,10 @@ public class PendingRegistrationConfirmerTests
         {
             var scope = new Scope
             {
-                PublicId = Guid.NewGuid(), Name = $"scope-{Guid.NewGuid():N}",
-                SelfRegistrationEnabled = open, IsDeleted = isDeleted
+                PublicId = Guid.NewGuid(),
+                Name = $"scope-{Guid.NewGuid():N}",
+                RegistrationMode = open ? RegistrationModes.OpenWithoutInvites : RegistrationModes.Closed,
+                IsDeleted = isDeleted
             };
             await Scopes.CreateAsync(scope);
             return scope;
@@ -98,16 +121,22 @@ public class PendingRegistrationConfirmerTests
             var (hash, salt) = await PasswordHashGate.Shared.EncodeWithRandomSaltAsync(Password);
             await (into ?? Pending).CreateAsync(new PendingRegistration
             {
-                ScopeId = scope.Id, Scope = scope, Name = "New Person", Email = email,
-                PasswordHash = hash, Salt = salt, TokenHash = SingleUseTokenHash.Of(token),
+                ScopeId = scope.Id,
+                Scope = scope,
+                Name = "New Person",
+                Email = email,
+                PasswordHash = hash,
+                Salt = salt,
+                TokenHash = SingleUseTokenHash.Of(token),
                 ExpiresAt = DateTime.UtcNow.Add(lifetime ?? TimeSpan.FromHours(1)),
-                CreatedAt = DateTime.UtcNow, FailedAttempts = failedAttempts
+                CreatedAt = DateTime.UtcNow,
+                FailedAttempts = failedAttempts
             });
             return token;
         }
 
-        public List<Person> People() => Persons.Query().ToList();
-        public List<PendingRegistration> Waiting() => Pending.Query().ToList();
+        public List<Person> People() => [.. Persons.Query()];
+        public List<PendingRegistration> Waiting() => [.. Pending.Query()];
     }
 
     private static Task<PendingRegistrationConfirmation> ConfirmAsync(
@@ -143,7 +172,7 @@ public class PendingRegistrationConfirmerTests
         var fixture = new Fixture();
         var scope = await fixture.ScopeAsync();
         var first = await fixture.PendingAsync(scope);
-        await fixture.PendingAsync(scope, email: Email.ToUpper());
+        await fixture.PendingAsync(scope, email: Email.ToUpperInvariant());
         var unrelated = await fixture.PendingAsync(scope, email: "someone@test.local");
 
         var result = await ConfirmAsync(fixture.Confirmer(), first);
@@ -237,7 +266,7 @@ public class PendingRegistrationConfirmerTests
         var fixture = new Fixture();
         var scope = await fixture.ScopeAsync();
         var token = await fixture.PendingAsync(scope);
-        scope.SelfRegistrationEnabled = false;
+        scope.RegistrationMode = RegistrationModes.Closed;
 
         var result = await ConfirmAsync(fixture.Confirmer(), token);
 
@@ -273,8 +302,12 @@ public class PendingRegistrationConfirmerTests
         var token = await fixture.PendingAsync(scope);
         await fixture.Persons.CreateAsync(new Person
         {
-            PublicId = Guid.NewGuid(), Name = "Holder", Email = Email.ToUpper(), RoleId = (long)Roles.User,
-            ScopeId = scope.Id, ScopeMembership = new ScopeUser { ScopeId = scope.Id, Scope = scope }
+            PublicId = Guid.NewGuid(),
+            Name = "Holder",
+            Email = Email.ToUpperInvariant(),
+            RoleId = (long)Roles.User,
+            ScopeId = scope.Id,
+            ScopeMembership = new ScopeUser { ScopeId = scope.Id, Scope = scope }
         });
 
         var result = await ConfirmAsync(fixture.Confirmer(), token);
@@ -294,7 +327,11 @@ public class PendingRegistrationConfirmerTests
         var token = await fixture.PendingAsync(scope);
         await fixture.GoogleUsers.CreateAsync(new GoogleUser
         {
-            PublicId = Guid.NewGuid(), Name = "Google", Email = Email, GoogleId = "sub", ScopeId = scope.Id
+            PublicId = Guid.NewGuid(),
+            Name = "Google",
+            Email = Email,
+            GoogleId = "sub",
+            ScopeId = scope.Id
         });
 
         var result = await ConfirmAsync(fixture.Confirmer(), token);
@@ -338,7 +375,7 @@ public class PendingRegistrationConfirmerTests
         var token = await fixture.PendingAsync(scope);
         await fixture.PendingAsync(scope, into: stale, token: token);
         var original = Assert.Single(fixture.Waiting());
-        var copy = Assert.Single(stale.Query().ToList());
+        var copy = Assert.Single([.. stale.Query()]);
         Assert.Equal(original.Id, copy.Id);
         Assert.Equal(original.TokenHash, copy.TokenHash);
 
@@ -535,6 +572,60 @@ public class PendingRegistrationConfirmerTests
         Assert.Equal(PendingRegistrationOutcome.PasswordIncorrect, result.Outcome);
         var entry = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.DoesNotContain(Email, entry.Text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [UnitFact]
+    public async Task GivenTheClaimFailsForAnotherReason_WhenConfirming_ThenFailedWithItsErrorsAndNobodyCreated()
+    {
+        // Given a store refusing the claim outright, not because a concurrent request won it
+        var fixture = new Fixture();
+        var scope = await fixture.ScopeAsync();
+        var pending = new FailingDeletePendingRepository();
+        var token = await fixture.PendingAsync(scope, into: pending);
+        var logger = new RecordingLogger<PendingRegistrationConfirmer>();
+
+        // When
+        var result = await ConfirmAsync(
+            fixture.Confirmer(pendingReader: pending, pendingWriter: pending, logger: logger), token);
+
+        // Then the caller is told it failed, with why, and the transaction is left to roll back
+        Assert.Equal(PendingRegistrationOutcome.Failed, result.Outcome);
+        Assert.Equal(["The delete was refused."], result.Errors);
+        Assert.Empty(fixture.People());
+        Assert.Equal(0, fixture.Transactions.Committed);
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.DoesNotContain(Email, entry.Text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [UnitTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GivenTheSupersededRowsCannotBeRemoved_WhenConfirming_ThenStillConfirmedAndOneWarningLogged(
+        bool throws)
+    {
+        // Given two pending rows for the address, and a store that fails the clean-up after the claim: the rows
+        // expire and are purged anyway, and confirming one later is refused because the address is taken
+        var fixture = new Fixture();
+        var scope = await fixture.ScopeAsync();
+        var pending = new FailingCleanUpPendingRepository(throws);
+        var token = await fixture.PendingAsync(scope, into: pending);
+        await fixture.PendingAsync(scope, into: pending);
+        var logger = new RecordingLogger<PendingRegistrationConfirmer>();
+
+        // When
+        var result = await ConfirmAsync(
+            fixture.Confirmer(pendingReader: pending, pendingWriter: pending, logger: logger), token);
+
+        // Then the person exists, the clean-up's own transaction is not committed, and the failure is a warning
+        Assert.Equal(PendingRegistrationOutcome.Confirmed, result.Outcome);
+        Assert.Single(fixture.People());
+        Assert.Single(pending.Query());
+        Assert.Equal(1, fixture.Transactions.Committed);
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains("Superseded pending registrations could not be removed", entry.Text);
         Assert.DoesNotContain(Email, entry.Text, StringComparison.OrdinalIgnoreCase);
     }
 }

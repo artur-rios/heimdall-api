@@ -1,5 +1,4 @@
-using System.Security.Cryptography;
-using System.Text;
+using ArturRios.Heimdall.Shared.Security;
 
 namespace ArturRios.Heimdall.Command.Services;
 
@@ -48,5 +47,5 @@ public static class SingleUseTokenHash
 
     /// <summary>The stored form of <paramref name="token" />.</summary>
     public static string Of(string token) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
+        InvitationCode.Sha256Hex(token);
 }

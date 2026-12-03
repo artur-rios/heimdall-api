@@ -1,0 +1,27 @@
+meta {
+  name: Set registration mode
+  type: http
+  seq: 10
+}
+
+put {
+  url: {{host}}/api/scopes/{{scopeId}}/registration-mode
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "mode": "InviteOnly"
+  }
+}
+
+docs {
+  UC-62. System Admin, or the Scope Admin who owns the scope.
+
+  The mode is sent by name: Closed, InviteOnly, OpenWithInvites or OpenWithoutInvites. InviteOnly asks every new User for an invitation code; the two open modes keep self-registration (UC-47). Closed is refused with 409 while Google Sign-In is on, and turning Google Sign-In on in a Closed scope is refused the same way.
+}

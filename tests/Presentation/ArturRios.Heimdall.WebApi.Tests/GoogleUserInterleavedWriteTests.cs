@@ -11,8 +11,6 @@ using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Util.Test.Attributes;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
-using static ArturRios.Heimdall.WebApi.Tests.Support.ApplicationSeeds;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
@@ -119,7 +117,8 @@ public class GoogleUserInterleavedWriteTests(PostgresFixture db)
         // When the subject lifts their own
         var output = await Lift(writer).HandleAsync(new LiftProcessingRestrictionCommand
         {
-            ActingPersonId = googleUser.PublicId, ActingRole = (int)Roles.User
+            ActingPersonId = googleUser.PublicId,
+            ActingRole = (int)Roles.User
         });
 
         // Then there is no restriction left to lift (AF-45a), and the request stands
@@ -143,7 +142,8 @@ public class GoogleUserInterleavedWriteTests(PostgresFixture db)
         // When
         var output = await SignIn(writer, payload).HandleAsync(new GoogleSignInCommand
         {
-            ScopeId = scope.PublicId, IdToken = "stand-in"
+            ScopeId = scope.PublicId,
+            IdToken = "stand-in"
         });
 
         // Then the deleted account is refused as AF-25d refuses it, and stays deleted
@@ -178,7 +178,7 @@ public class GoogleUserInterleavedWriteTests(PostgresFixture db)
     // The writer, and the writes that land under it
 
     private AppDbContext Writer(Func<Task> competitor) =>
-        PostgresFixture.CreateContext(db.RuntimeConnectionString, (IInterceptor)new BeforeFirstCommand(GoogleUserWrite, competitor));
+        PostgresFixture.CreateContext(db.RuntimeConnectionString, new BeforeFirstCommand(GoogleUserWrite, competitor));
 
     /// <summary>UC-44's columns, on a connection of their own.</summary>
     private Func<Task> Restriction(long googleUserId, int ground) => () => OnGoogleUserAsync(googleUserId, rows =>
@@ -227,16 +227,19 @@ public class GoogleUserInterleavedWriteTests(PostgresFixture db)
     private async Task<(Scope Scope, GoogleUser GoogleUser)> SeedGoogleUserAsync(
         bool emailVerified = true, bool restricted = false, int? deletedDaysAgo = null)
     {
-        var scope = await Seeds.ScopeAsync(db);
+        var scope = await Seeds.ScopeAsync(
+            db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites, GoogleSignInEnabled = true });
 
         await using var context = db.CreateContext();
-        await context.Scopes.Where(x => x.Id == scope.Id)
-            .ExecuteUpdateAsync(set => set.SetProperty(x => x.GoogleSignInEnabled, true));
 
         var googleUser = new GoogleUser
         {
-            PublicId = Guid.NewGuid(), GoogleId = $"google-{Guid.NewGuid():N}", Name = "Interleaved Google User",
-            Email = $"interleaved-{Guid.NewGuid():N}@gmail.test", ScopeId = scope.Id, EmailVerified = emailVerified,
+            PublicId = Guid.NewGuid(),
+            GoogleId = $"google-{Guid.NewGuid():N}",
+            Name = "Interleaved Google User",
+            Email = $"interleaved-{Guid.NewGuid():N}@gmail.test",
+            ScopeId = scope.Id,
+            EmailVerified = emailVerified,
             ProcessingRestrictedAt = restricted ? DateTime.UtcNow.AddDays(-1) : null,
             RestrictionGround = restricted ? FirstGround : null,
             IsDeleted = deletedDaysAgo is not null,
@@ -260,13 +263,17 @@ public class GoogleUserInterleavedWriteTests(PostgresFixture db)
 
     private static DeleteGoogleUserCommand Deletion(Scope scope, GoogleUser googleUser) => new()
     {
-        ScopeId = scope.PublicId, Id = googleUser.PublicId,
-        ActingRole = (int)Roles.SystemAdmin, ActingPersonId = Guid.NewGuid()
+        ScopeId = scope.PublicId,
+        Id = googleUser.PublicId,
+        ActingRole = (int)Roles.SystemAdmin,
+        ActingPersonId = Guid.NewGuid()
     };
 
     private static RestrictProcessingCommand Restriction(GoogleUser googleUser, int ground) => new()
     {
-        Ground = ground, ActingPersonId = googleUser.PublicId, ActingRole = (int)Roles.User
+        Ground = ground,
+        ActingPersonId = googleUser.PublicId,
+        ActingRole = (int)Roles.User
     };
 
     // Handlers, over EF repositories on the writer's context
@@ -297,7 +304,8 @@ public class GoogleUserInterleavedWriteTests(PostgresFixture db)
 
         return new GoogleSignInCommandHandler(new FixedVerifier(payload), new EfRepository<Scope, long>(context),
             new EfRepository<Person, long>(context), googleUsers, googleUsers, new StandInTokens(),
-            new AtomicWrites(context));
+            new AtomicWrites(context),
+            new InvitationRedemption(new RegistrationInvitations(context), new WriteTransactions(context)));
     }
 
     /// <summary>A verifier that vouches for one payload, whatever token it is shown.</summary>

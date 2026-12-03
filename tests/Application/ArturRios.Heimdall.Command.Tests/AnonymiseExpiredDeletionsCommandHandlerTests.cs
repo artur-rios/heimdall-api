@@ -10,7 +10,6 @@ using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.Shared.Retention;
-using ArturRios.Output;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -27,17 +26,17 @@ namespace ArturRios.Heimdall.Command.Tests;
 // longer one — guessing that somebody had requested erasure would invent a request never made.
 public class AnonymiseExpiredDeletionsCommandHandlerTests
 {
-    private static readonly TimeSpan ErasureDeadline = TimeSpan.FromDays(30);
-    private static readonly TimeSpan AdministrativeWindow = TimeSpan.FromDays(90);
+    private static readonly TimeSpan s_erasureDeadline = TimeSpan.FromDays(30);
+    private static readonly TimeSpan s_administrativeWindow = TimeSpan.FromDays(90);
 
     private static DataRetentionOptions Retention(
         int batchSize = 500, int maxBatches = DataRetentionOptions.DefaultMaxBatchesPerTick) => new()
-    {
-        SubjectErasureDeadline = ErasureDeadline,
-        AdministrativeDeletionWindow = AdministrativeWindow,
-        PurgeBatchSize = batchSize,
-        MaxBatchesPerTick = maxBatches
-    };
+        {
+            SubjectErasureDeadline = s_erasureDeadline,
+            AdministrativeDeletionWindow = s_administrativeWindow,
+            PurgeBatchSize = batchSize,
+            MaxBatchesPerTick = maxBatches
+        };
 
     private sealed record Fakes(
         AsyncFakeRepository<Person, long> Persons,
@@ -49,6 +48,8 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
         RecordingAuditLogWriter AuditLog)
     {
         public static Fakes New() => new(new(), new(), new(), new(), new(), new(), new());
+
+        public AsyncFakeRepository<RegistrationInvitation, long> RegistrationInvitations { get; } = new();
 
         public InMemoryWriteTransactions Transactions { get; } = new();
         public InMemoryInvariantLocks Locks { get; } = new();
@@ -63,14 +64,16 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
                 retention ?? Retention(),
                 atomicWrites ?? InMemoryAtomicWrites.Instance,
                 new InMemoryScopeOwnerInvitations(Invitations, Persons, new AsyncFakeRepository<Scope, long>()),
+                new InMemoryRegistrationInvitations(RegistrationInvitations, Persons, GoogleUsers),
                 Invitations,
+                RegistrationInvitations,
                 auditLog ?? AuditLog,
                 NullLogger<AnonymiseExpiredDeletionsCommandHandler>.Instance,
                 Transactions, Locks);
 
         /// <summary>The handler's own <c>ScopeOwnerInvitationVoided</c> entries.</summary>
         public List<(string Action, Guid? TargetId, bool Succeeded)> Voids() =>
-            AuditLog.Entries.Where(entry => entry.Action == ScopeOwnerInvitationAuditActions.Voided).ToList();
+            [.. AuditLog.Entries.Where(entry => entry.Action == ScopeOwnerInvitationAuditActions.Voided)];
     }
 
     private static async Task<ScopeOwnerInvitation> SeedInvitationAsync(
@@ -78,8 +81,13 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
     {
         var invitation = new ScopeOwnerInvitation
         {
-            PublicId = Guid.NewGuid(), ScopeId = 1, InviteePersonId = inviteeId, InvitedByPersonId = inviterId,
-            CreatedAt = DateTime.UtcNow.AddDays(-1), ExpiresAt = DateTime.UtcNow.AddDays(6), EndedAt = endedAt,
+            PublicId = Guid.NewGuid(),
+            ScopeId = 1,
+            InviteePersonId = inviteeId,
+            InvitedByPersonId = inviterId,
+            CreatedAt = DateTime.UtcNow.AddDays(-1),
+            ExpiresAt = DateTime.UtcNow.AddDays(6),
+            EndedAt = endedAt,
             Outcome = endedAt is null ? null : ScopeOwnerInvitationOutcomes.Declined
         };
         await fakes.Invitations.CreateAsync(invitation);
@@ -88,7 +96,7 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
 
     private static Task<Person> SeedDueScopeAdminAsync(Fakes fakes) =>
         SeedPersonAsync(
-            fakes, DateTime.UtcNow - ErasureDeadline - TimeSpan.FromDays(1), (int)DeletionKinds.SubjectRequested,
+            fakes, DateTime.UtcNow - s_erasureDeadline - TimeSpan.FromDays(1), (int)DeletionKinds.SubjectRequested,
             role: Roles.ScopeAdmin);
 
     private static async Task<Person> SeedPersonAsync(
@@ -118,7 +126,7 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
             ErasureDueAt = erasureDueAt,
             ErasureBlockedReason = erasureBlockedReason,
             RoleId = (long)role,
-            ScopeOwnerships = ownedScopeIds.Select(scopeId => new ScopeOwner { ScopeId = scopeId }).ToList()
+            ScopeOwnerships = [.. ownedScopeIds.Select(scopeId => new ScopeOwner { ScopeId = scopeId })]
         };
 
         await fakes.Persons.CreateAsync(person);
@@ -146,11 +154,50 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
     }
 
     [UnitFact]
+    public async Task GivenAnInviterErased_WhenAnonymised_ThenTheirInvitationsLoseInvitedBy()
+    {
+        // Given — FR-RI-24: the invitations the erased person sent stand, but no longer name them
+        var fakes = Fakes.New();
+        var inviter = await SeedPersonAsync(
+            fakes, DateTime.UtcNow - s_erasureDeadline - TimeSpan.FromDays(1), (int)DeletionKinds.SubjectRequested);
+        var other = await SeedPersonAsync(fakes, null, null, isDeleted: false);
+        var sent = new RegistrationInvitation
+        {
+            PublicId = Guid.NewGuid(),
+            Email = "target@test.local",
+            CodeHash = Guid.NewGuid().ToString("N"),
+            InvitedByPersonId = inviter.Id,
+            CreatedAt = DateTime.UtcNow.AddDays(-1),
+            ExpiresAt = DateTime.UtcNow.AddDays(6)
+        };
+        var unrelated = new RegistrationInvitation
+        {
+            PublicId = Guid.NewGuid(),
+            Email = "another@test.local",
+            CodeHash = Guid.NewGuid().ToString("N"),
+            InvitedByPersonId = other.Id,
+            CreatedAt = DateTime.UtcNow.AddDays(-1),
+            ExpiresAt = DateTime.UtcNow.AddDays(6)
+        };
+        await fakes.RegistrationInvitations.CreateAsync(sent);
+        await fakes.RegistrationInvitations.CreateAsync(unrelated);
+
+        // When
+        var output = await fakes.Handler().HandleAsync(new AnonymiseExpiredDeletionsCommand());
+
+        // Then
+        Assert.True(output.Success);
+        Assert.NotNull(inviter.AnonymisedAt);
+        Assert.Null(sent.InvitedByPersonId);
+        Assert.Equal(other.Id, unrelated.InvitedByPersonId);
+    }
+
+    [UnitFact]
     public async Task GivenAnAdministrativeDeletionPastItsWindow_WhenAnonymising_ThenItIsAnonymised()
     {
         var fakes = Fakes.New();
         var person = await SeedPersonAsync(
-            fakes, DateTime.UtcNow - AdministrativeWindow - TimeSpan.FromDays(1),
+            fakes, DateTime.UtcNow - s_administrativeWindow - TimeSpan.FromDays(1),
             (int)DeletionKinds.Administrative);
 
         var output = await fakes.Handler().HandleAsync(new AnonymiseExpiredDeletionsCommand());
@@ -170,11 +217,11 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
         // administrative deletion of a person and of a Google User, each under a restriction.
         var fakes = Fakes.New();
         var person = await SeedPersonAsync(
-            fakes, DateTime.UtcNow - AdministrativeWindow - TimeSpan.FromDays(1),
+            fakes, DateTime.UtcNow - s_administrativeWindow - TimeSpan.FromDays(1),
             (int)DeletionKinds.Administrative);
         person.ProcessingRestrictedAt = DateTime.UtcNow.AddDays(-5);
         var googleUser = await SeedGoogleUserAsync(
-            fakes, DateTime.UtcNow - AdministrativeWindow - TimeSpan.FromDays(1),
+            fakes, DateTime.UtcNow - s_administrativeWindow - TimeSpan.FromDays(1),
             (int)DeletionKinds.Administrative);
         googleUser.ProcessingRestrictedAt = DateTime.UtcNow.AddDays(-5);
 
@@ -322,15 +369,22 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
 
         await fakes.PasswordResetTokens.CreateAsync(new PasswordResetToken
         {
-            PersonId = person.Id, TokenHash = "a", ExpiresAt = DateTime.UtcNow.AddDays(1)
+            PersonId = person.Id,
+            TokenHash = "a",
+            ExpiresAt = DateTime.UtcNow.AddDays(1)
         });
         await fakes.EmailVerificationTokens.CreateAsync(new EmailVerificationToken
         {
-            PersonId = person.Id, TokenHash = "b", ExpiresAt = DateTime.UtcNow.AddDays(1)
+            PersonId = person.Id,
+            TokenHash = "b",
+            ExpiresAt = DateTime.UtcNow.AddDays(1)
         });
         await fakes.TwoFactorAuths.CreateAsync(new TwoFactorAuth
         {
-            PersonId = person.Id, AppEnabled = true, IsActive = true, TotpSecretEncrypted = [9, 9, 9]
+            PersonId = person.Id,
+            AppEnabled = true,
+            IsActive = true,
+            TotpSecretEncrypted = [9, 9, 9]
         });
 
         var output = await fakes.Handler().HandleAsync(new AnonymiseExpiredDeletionsCommand());
@@ -351,11 +405,15 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
 
         await fakes.PasswordResetTokens.CreateAsync(new PasswordResetToken
         {
-            PersonId = due.Id, TokenHash = "a", ExpiresAt = DateTime.UtcNow.AddDays(1)
+            PersonId = due.Id,
+            TokenHash = "a",
+            ExpiresAt = DateTime.UtcNow.AddDays(1)
         });
         await fakes.PasswordResetTokens.CreateAsync(new PasswordResetToken
         {
-            PersonId = live.Id, TokenHash = "b", ExpiresAt = DateTime.UtcNow.AddDays(1)
+            PersonId = live.Id,
+            TokenHash = "b",
+            ExpiresAt = DateTime.UtcNow.AddDays(1)
         });
 
         await fakes.Handler().HandleAsync(new AnonymiseExpiredDeletionsCommand());
@@ -416,7 +474,7 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
     {
         // Given six overdue persons and six overdue Google Users, and a batch of two
         var fakes = Fakes.New();
-        var due = DateTime.UtcNow - AdministrativeWindow - TimeSpan.FromDays(1);
+        var due = DateTime.UtcNow - s_administrativeWindow - TimeSpan.FromDays(1);
         var ids = new List<Guid>();
 
         for (var i = 0; i < 6; i++)
@@ -584,7 +642,7 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
         }
 
         var googleUser = await SeedGoogleUserAsync(
-            fakes, DateTime.UtcNow - AdministrativeWindow - TimeSpan.FromDays(1), (int)DeletionKinds.Administrative);
+            fakes, DateTime.UtcNow - s_administrativeWindow - TimeSpan.FromDays(1), (int)DeletionKinds.Administrative);
         // When
         var output = await fakes.Handler(Retention(batchSize: 2), atomicWrites: FailingGoogleUserWrites())
             .HandleAsync(new AnonymiseExpiredDeletionsCommand());
@@ -835,7 +893,7 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
         var fakes = Fakes.New();
         var person = await SeedDueScopeAdminAsync(fakes);
         var googleUser = await SeedGoogleUserAsync(
-            fakes, DateTime.UtcNow - AdministrativeWindow - TimeSpan.FromDays(1), (int)DeletionKinds.Administrative);
+            fakes, DateTime.UtcNow - s_administrativeWindow - TimeSpan.FromDays(1), (int)DeletionKinds.Administrative);
 
         var output = await fakes.Handler(atomicWrites: FailingGoogleUserWrites())
             .HandleAsync(new AnonymiseExpiredDeletionsCommand());
@@ -914,7 +972,7 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
         // NFR-20: behavioural counters describe the person as surely as their name does
         var fakes = Fakes.New();
         var person = await SeedPersonAsync(
-            fakes, DateTime.UtcNow - AdministrativeWindow - TimeSpan.FromDays(1),
+            fakes, DateTime.UtcNow - s_administrativeWindow - TimeSpan.FromDays(1),
             (int)DeletionKinds.Administrative);
         person.FailedSecondFactorAttempts = 4;
         person.SecondFactorLockedOutUntil = DateTime.UtcNow.AddHours(1);
@@ -956,7 +1014,7 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
         Assert.Equal(ScopeOwnerInvitationOutcomes.Voided, invitation.Outcome);
         Assert.NotNull(invitation.EndedAt);
         Assert.Equal(1, output.Data!.ScopeOwnerInvitationsVoided);
-        Assert.Equal([(ScopeOwnerInvitationAuditActions.Voided, (Guid?)invitation.PublicId, true)], fakes.AuditLog.Entries);
+        Assert.Equal([(ScopeOwnerInvitationAuditActions.Voided, invitation.PublicId, true)], fakes.AuditLog.Entries);
     }
 
     [UnitFact]
@@ -1070,7 +1128,7 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
         var person = await SeedDueScopeAdminAsync(fakes);
         var invitation = await SeedInvitationAsync(fakes, person.Id, null);
         await SeedGoogleUserAsync(
-            fakes, DateTime.UtcNow - AdministrativeWindow - TimeSpan.FromDays(1), (int)DeletionKinds.Administrative);
+            fakes, DateTime.UtcNow - s_administrativeWindow - TimeSpan.FromDays(1), (int)DeletionKinds.Administrative);
         var auditLog = fakes.AuditLog;
         var handler = Audited(fakes.Handler(atomicWrites: FailingGoogleUserWrites()), auditLog);
 
@@ -1108,6 +1166,34 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
         Assert.Equal(
             [(ScopeOwnerInvitationAuditActions.Voided, (Guid?)received.PublicId, true)],
             auditLog.Entries.Where(entry => entry.Action == ScopeOwnerInvitationAuditActions.Voided));
+    }
+
+    [UnitFact]
+    public async Task GivenAnAnonymisedPersonNamedOnlyAsRegistrationInviter_WhenAnonymising_ThenTheyAreForgotten()
+    {
+        // Given — an earlier run anonymised the person and failed before forgetting them; only a
+        // registration invitation still names them as its inviter
+        var fakes = Fakes.New();
+        var person = await SeedPersonAsync(
+            fakes, DateTime.UtcNow.AddDays(-60), (int)DeletionKinds.SubjectRequested,
+            anonymisedAt: DateTime.UtcNow.AddDays(-1));
+        var sent = new RegistrationInvitation
+        {
+            PublicId = Guid.NewGuid(),
+            Email = "target@test.local",
+            CodeHash = Guid.NewGuid().ToString("N"),
+            InvitedByPersonId = person.Id,
+            CreatedAt = DateTime.UtcNow.AddDays(-1),
+            ExpiresAt = DateTime.UtcNow.AddDays(6)
+        };
+        await fakes.RegistrationInvitations.CreateAsync(sent);
+
+        // When
+        var output = await fakes.Handler().HandleAsync(new AnonymiseExpiredDeletionsCommand());
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Null(sent.InvitedByPersonId);
     }
 
     // #202: each blocked request is retried in a transaction of its own, under the locks of its scopes.
@@ -1171,5 +1257,103 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
         Assert.True(blocked.IsDeleted);
         Assert.Equal(requestedAt, blocked.DeletedAt);
         Assert.Null(blocked.ErasureBlockedReason);
+    }
+
+    private static async Task<RegistrationInvitation> SeedUsedInvitationAsync(
+        Fakes fakes, Guid? personPublicId = null, Guid? googleUserPublicId = null)
+    {
+        var invitation = new RegistrationInvitation
+        {
+            PublicId = Guid.NewGuid(),
+            Email = $"registrant-{Guid.NewGuid():N}@test.local",
+            CodeHash = Guid.NewGuid().ToString("N"),
+            CreatedAt = DateTime.UtcNow.AddDays(-3),
+            ExpiresAt = DateTime.UtcNow.AddDays(4),
+            UsedAt = DateTime.UtcNow.AddDays(-2),
+            RegisteredPersonPublicId = personPublicId,
+            RegisteredGoogleUserPublicId = googleUserPublicId
+        };
+        await fakes.RegistrationInvitations.CreateAsync(invitation);
+
+        return invitation;
+    }
+
+    private static async Task<List<Guid>> RegistrationInvitationIdsAsync(Fakes fakes) =>
+        [.. (await fakes.RegistrationInvitations.GetAllAsync()).Data!.Select(invitation => invitation.PublicId)];
+
+    [UnitFact]
+    public async Task GivenAnErasedPersonRegisteredByInvitation_WhenAnonymised_ThenTheInvitationNamingThemIsDeleted()
+    {
+        // Given — a used invitation holds the registrant's address beside their id, so it would name them again
+        var fakes = Fakes.New();
+        var registrant = await SeedPersonAsync(
+            fakes, DateTime.UtcNow - s_erasureDeadline - TimeSpan.FromDays(1), (int)DeletionKinds.SubjectRequested);
+        var live = await SeedPersonAsync(fakes, null, null, isDeleted: false);
+        var theirs = await SeedUsedInvitationAsync(fakes, personPublicId: registrant.PublicId);
+        var others = await SeedUsedInvitationAsync(fakes, personPublicId: live.PublicId);
+
+        // When
+        var output = await fakes.Handler().HandleAsync(new AnonymiseExpiredDeletionsCommand());
+
+        // Then
+        Assert.True(output.Success);
+        Assert.NotNull(registrant.AnonymisedAt);
+        Assert.Equal([others.PublicId], await RegistrationInvitationIdsAsync(fakes));
+        Assert.DoesNotContain(theirs.PublicId, await RegistrationInvitationIdsAsync(fakes));
+    }
+
+    [UnitFact]
+    public async Task GivenAnErasedGoogleUserRegisteredByInvitation_WhenAnonymised_ThenTheInvitationNamingThemIsDeleted()
+    {
+        // Given
+        var fakes = Fakes.New();
+        var registrant = await SeedGoogleUserAsync(fakes, DateTime.UtcNow.AddDays(-200), (int)DeletionKinds.Administrative);
+        var theirs = await SeedUsedInvitationAsync(fakes, googleUserPublicId: registrant.PublicId);
+        var others = await SeedUsedInvitationAsync(fakes, googleUserPublicId: Guid.NewGuid());
+
+        // When
+        var output = await fakes.Handler().HandleAsync(new AnonymiseExpiredDeletionsCommand());
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Equal(1, output.Data!.GoogleUsersAnonymised);
+        Assert.Equal([others.PublicId], await RegistrationInvitationIdsAsync(fakes));
+        Assert.DoesNotContain(theirs.PublicId, await RegistrationInvitationIdsAsync(fakes));
+    }
+
+    [UnitFact]
+    public async Task GivenAnAnonymisedPersonStillNamedAsARegistrant_WhenAnonymising_ThenTheInvitationIsDeleted()
+    {
+        // Given — an earlier run anonymised the person and failed before forgetting them
+        var fakes = Fakes.New();
+        var person = await SeedPersonAsync(
+            fakes, DateTime.UtcNow.AddDays(-60), (int)DeletionKinds.SubjectRequested,
+            anonymisedAt: DateTime.UtcNow.AddDays(-1));
+        await SeedUsedInvitationAsync(fakes, personPublicId: person.PublicId);
+
+        // When
+        var output = await fakes.Handler().HandleAsync(new AnonymiseExpiredDeletionsCommand());
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Empty(await RegistrationInvitationIdsAsync(fakes));
+    }
+
+    [UnitFact]
+    public async Task GivenAnAnonymisedGoogleUserStillNamedAsARegistrant_WhenAnonymising_ThenTheInvitationIsDeleted()
+    {
+        // Given — an earlier run anonymised the Google User and failed before forgetting them
+        var fakes = Fakes.New();
+        var googleUser = await SeedGoogleUserAsync(fakes, DateTime.UtcNow.AddDays(-200), (int)DeletionKinds.Administrative);
+        googleUser.AnonymisedAt = DateTime.UtcNow.AddDays(-1);
+        await SeedUsedInvitationAsync(fakes, googleUserPublicId: googleUser.PublicId);
+
+        // When
+        var output = await fakes.Handler().HandleAsync(new AnonymiseExpiredDeletionsCommand());
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Equal(0, output.Data!.GoogleUsersAnonymised);
+        Assert.Empty(await RegistrationInvitationIdsAsync(fakes));
     }
 }

@@ -13,9 +13,7 @@ using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Util.Test.Attributes;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
-using static ArturRios.Heimdall.WebApi.Tests.Support.ApplicationSeeds;
 using Application = ArturRios.Heimdall.Domain.Entities.Application;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
@@ -36,8 +34,8 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 ///     </para>
 ///     <para>
 ///         The competing restriction and erasure request are the targeted writes UC-44 and UC-42 make
-///         (<see cref="AtomicWrites.TryRestrictProcessingAsync" />,
-///         <see cref="AtomicWrites.TryRecordErasureRequestAsync" />); the competing scope settings are written
+///         (<see cref="AtomicWrites.TryRestrictProcessingAsync(Person, int, DateTime)" />,
+///         <see cref="AtomicWrites.TryRecordErasureRequestAsync(Person, DateTime, DateTime, string?)" />); the competing scope settings are written
 ///         the way their own endpoints change them — Google sign-in (UC-24), self-registration (FR-SR-02)
 ///         and the email links — one column set at a time.
 ///     </para>
@@ -408,8 +406,8 @@ public class InterleavedWriteTests(PostgresFixture db)
     public async Task GivenADeletionAfterTheRead_WhenSettingAScopeSetting_ThenItIsRefusedAndTheScopeStaysDeleted(
         string setting)
     {
-        // Given
-        var scope = await Seeds.ScopeAsync(db);
+        // Given — invite-only, so neither Google sign-in nor opening self-registration is refused for a mode
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly });
         await using var writer = Writer(ScopeWrite, ScopeDeletion(scope.Id));
 
         // When
@@ -420,7 +418,7 @@ public class InterleavedWriteTests(PostgresFixture db)
         var stored = await StoredScopeAsync(scope.Id);
         Assert.True(stored.IsDeleted);
         Assert.False(stored.GoogleSignInEnabled);
-        Assert.False(stored.SelfRegistrationEnabled);
+        Assert.Equal(RegistrationModes.InviteOnly, stored.RegistrationMode);
         Assert.Null(stored.EmailVerificationUrl);
     }
 
@@ -430,8 +428,9 @@ public class InterleavedWriteTests(PostgresFixture db)
     [InlineData(EmailLinks)]
     public async Task GivenAnUpdateAfterTheRead_WhenSettingAScopeSetting_ThenTheUpdateSurvives(string setting)
     {
-        // Given UC-03 renaming the scope between the setting's read and its write
-        var scope = await Seeds.ScopeAsync(db);
+        // Given UC-03 renaming the scope between the setting's read and its write, on a scope whose mode lets
+        // Google sign-in on (FR-RI-03)
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly });
         var renamed = $"{scope.Name}-renamed";
         await using var writer = Writer(ScopeWrite, ScopeRename(scope.Id, renamed));
 
@@ -446,7 +445,7 @@ public class InterleavedWriteTests(PostgresFixture db)
         Assert.True(setting switch
         {
             GoogleSignIn => stored.GoogleSignInEnabled,
-            SelfRegistration => stored.SelfRegistrationEnabled,
+            SelfRegistration => stored.RegistrationMode == RegistrationModes.OpenWithoutInvites,
             _ => stored.EmailVerificationUrl == VerificationUrl && stored.PasswordResetUrl == ResetUrl
         });
     }
@@ -477,7 +476,7 @@ public class InterleavedWriteTests(PostgresFixture db)
     ///     before the first command starting with <paramref name="prefix" /> is sent.
     /// </summary>
     private AppDbContext Writer(string prefix, Func<Task> competitor) =>
-        PostgresFixture.CreateContext(db.RuntimeConnectionString, (IInterceptor)new BeforeFirstCommand(prefix, competitor));
+        PostgresFixture.CreateContext(db.RuntimeConnectionString, new BeforeFirstCommand(prefix, competitor));
 
     /// <summary>UC-44's write, on a connection of its own.</summary>
     private Func<Task> Restriction(long personId) => () => OnPersonAsync(personId, async (writes, person) =>
@@ -513,7 +512,7 @@ public class InterleavedWriteTests(PostgresFixture db)
         await using var context = db.CreateContext();
         await context.Scopes.Where(x => x.Id == scopeId).ExecuteUpdateAsync(set => set
             .SetProperty(x => x.GoogleSignInEnabled, true)
-            .SetProperty(x => x.SelfRegistrationEnabled, true)
+            .SetProperty(x => x.RegistrationMode, RegistrationModes.OpenWithoutInvites)
             .SetProperty(x => x.EmailVerificationUrl, VerificationUrl)
             .SetProperty(x => x.PasswordResetUrl, ResetUrl));
     };
@@ -558,7 +557,7 @@ public class InterleavedWriteTests(PostgresFixture db)
     private static void AssertSettingsSet(Scope stored)
     {
         Assert.True(stored.GoogleSignInEnabled);
-        Assert.True(stored.SelfRegistrationEnabled);
+        Assert.Equal(RegistrationModes.OpenWithoutInvites, stored.RegistrationMode);
         Assert.Equal(VerificationUrl, stored.EmailVerificationUrl);
         Assert.Equal(ResetUrl, stored.PasswordResetUrl);
     }
@@ -573,9 +572,14 @@ public class InterleavedWriteTests(PostgresFixture db)
         await using var context = db.CreateContext();
         var person = new Person
         {
-            PublicId = Guid.NewGuid(), Name = "Interleaved User", Email = $"interleaved-{Guid.NewGuid():N}@test.local",
-            PasswordHash = [1, 2, 3], Salt = [4, 5, 6], RoleId = (long)Roles.User,
-            EmailVerified = emailVerified, ScopeId = scope.Id
+            PublicId = Guid.NewGuid(),
+            Name = "Interleaved User",
+            Email = $"interleaved-{Guid.NewGuid():N}@test.local",
+            PasswordHash = [1, 2, 3],
+            Salt = [4, 5, 6],
+            RoleId = (long)Roles.User,
+            EmailVerified = emailVerified,
+            ScopeId = scope.Id
         };
         context.Persons.Add(person);
         await context.SaveChangesAsync();
@@ -593,7 +597,9 @@ public class InterleavedWriteTests(PostgresFixture db)
         await using var context = db.CreateContext();
         context.PasswordResetTokens.Add(new PasswordResetToken
         {
-            PersonId = person.Id, TokenHash = SingleUseTokenHash.Of(token), ExpiresAt = DateTime.UtcNow.AddHours(1)
+            PersonId = person.Id,
+            TokenHash = SingleUseTokenHash.Of(token),
+            ExpiresAt = DateTime.UtcNow.AddHours(1)
         });
         await context.SaveChangesAsync();
 
@@ -607,7 +613,9 @@ public class InterleavedWriteTests(PostgresFixture db)
         await using var context = db.CreateContext();
         context.EmailVerificationTokens.Add(new EmailVerificationToken
         {
-            PersonId = person.Id, TokenHash = SingleUseTokenHash.Of(token), ExpiresAt = DateTime.UtcNow.AddHours(1)
+            PersonId = person.Id,
+            TokenHash = SingleUseTokenHash.Of(token),
+            ExpiresAt = DateTime.UtcNow.AddHours(1)
         });
         await context.SaveChangesAsync();
 
@@ -635,30 +643,41 @@ public class InterleavedWriteTests(PostgresFixture db)
 
     private static UpdatePersonCommand Rename(Person person) => new()
     {
-        Id = person.PublicId, Name = Renamed, Email = person.Email,
-        ActingRole = (int)Roles.SystemAdmin, ActingPersonId = Guid.NewGuid()
+        Id = person.PublicId,
+        Name = Renamed,
+        Email = person.Email,
+        ActingRole = (int)Roles.SystemAdmin,
+        ActingPersonId = Guid.NewGuid()
     };
 
     private static DeletePersonCommand Deletion(Person person) => new()
     {
-        Id = person.PublicId, ActingRole = (int)Roles.SystemAdmin, ActingPersonId = Guid.NewGuid()
+        Id = person.PublicId,
+        ActingRole = (int)Roles.SystemAdmin,
+        ActingPersonId = Guid.NewGuid()
     };
 
     private static AddScopeOwnerCommand Ownership(Scope scope, Person person) => new()
     {
-        ScopeId = scope.PublicId, PersonId = person.PublicId,
-        ActingRole = (int)Roles.SystemAdmin, ActingPersonId = Guid.NewGuid()
+        ScopeId = scope.PublicId,
+        PersonId = person.PublicId,
+        ActingRole = (int)Roles.SystemAdmin,
+        ActingPersonId = Guid.NewGuid()
     };
 
     private static PromoteScopeUserCommand Promotion(Scope scope, Person person) => new()
     {
-        ScopeId = scope.PublicId, PersonId = person.PublicId,
-        ActingRole = (int)Roles.SystemAdmin, ActingPersonId = Guid.NewGuid()
+        ScopeId = scope.PublicId,
+        PersonId = person.PublicId,
+        ActingRole = (int)Roles.SystemAdmin,
+        ActingPersonId = Guid.NewGuid()
     };
 
     private static UpdateScopeCommand ScopeUpdate(Scope scope) => new()
     {
-        Id = scope.PublicId, Name = $"{scope.Name}-renamed", Description = "Described"
+        Id = scope.PublicId,
+        Name = $"{scope.Name}-renamed",
+        Description = "Described"
     };
 
     /// <summary>Sets one scope setting through its own handler, as a System Admin; returns the errors.</summary>
@@ -670,28 +689,39 @@ public class InterleavedWriteTests(PostgresFixture db)
         var actor = Guid.NewGuid();
         const int systemAdmin = (int)Roles.SystemAdmin;
 
-        return setting switch
+        var errors = setting switch
         {
             GoogleSignIn => (await new SetGoogleSignInCommandHandler(
                     new SetGoogleSignInCommandValidator(), scopes, writes, owners)
                 .HandleAsync(new SetGoogleSignInCommand
                 {
-                    Id = scope.PublicId, Enabled = true, ActingRole = systemAdmin, ActingPersonId = actor
-                })).Errors.ToList(),
+                    Id = scope.PublicId,
+                    Enabled = true,
+                    ActingRole = systemAdmin,
+                    ActingPersonId = actor
+                })).Errors,
             SelfRegistration => (await new SetSelfRegistrationCommandHandler(
                     new SetSelfRegistrationCommandValidator(), scopes, writes, owners)
                 .HandleAsync(new SetSelfRegistrationCommand
                 {
-                    Id = scope.PublicId, Enabled = true, ActingRole = systemAdmin, ActingPersonId = actor
-                })).Errors.ToList(),
+                    Id = scope.PublicId,
+                    Enabled = true,
+                    ActingRole = systemAdmin,
+                    ActingPersonId = actor
+                })).Errors,
             _ => (await new SetScopeEmailLinksCommandHandler(
                     new SetScopeEmailLinksCommandValidator(), scopes, writes, owners)
                 .HandleAsync(new SetScopeEmailLinksCommand
                 {
-                    Id = scope.PublicId, EmailVerificationUrl = VerificationUrl, PasswordResetUrl = ResetUrl,
-                    ActingRole = systemAdmin, ActingPersonId = actor
-                })).Errors.ToList()
+                    Id = scope.PublicId,
+                    EmailVerificationUrl = VerificationUrl,
+                    PasswordResetUrl = ResetUrl,
+                    ActingRole = systemAdmin,
+                    ActingPersonId = actor
+                })).Errors
         };
+
+        return [.. errors];
     }
 
     // Handlers, over EF repositories on the writer's context

@@ -19,7 +19,6 @@ using ArturRios.Util.Test.Functional;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
-using static ArturRios.Heimdall.WebApi.Tests.Support.ApplicationSeeds;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
@@ -42,8 +41,12 @@ public class ScopeInvitationControllerInviteeTests(PostgresFixture db) : WebApiT
         await using var context = db.CreateContext();
         var invitation = new ScopeOwnerInvitation
         {
-            PublicId = Guid.NewGuid(), ScopeId = scope.Id, InviteePersonId = invitee.Id,
-            InvitedByPersonId = inviter?.Id, CreatedAt = DateTime.UtcNow, ExpiresAt = DateTime.UtcNow.AddDays(7)
+            PublicId = Guid.NewGuid(),
+            ScopeId = scope.Id,
+            InviteePersonId = invitee.Id,
+            InvitedByPersonId = inviter?.Id,
+            CreatedAt = DateTime.UtcNow,
+            ExpiresAt = DateTime.UtcNow.AddDays(7)
         };
         context.ScopeOwnerInvitations.Add(invitation);
         await context.SaveChangesAsync();
@@ -203,7 +206,9 @@ public class ScopeInvitationControllerInviteeTests(PostgresFixture db) : WebApiT
         // When
         var output = await handler.HandleAsync(new AcceptScopeOwnerInvitationCommand
         {
-            InvitationId = invitation.PublicId, ActingPersonId = invitee.PublicId, ActingRole = (int)Roles.ScopeAdmin
+            InvitationId = invitation.PublicId,
+            ActingPersonId = invitee.PublicId,
+            ActingRole = (int)Roles.ScopeAdmin
         });
 
         // Then
@@ -233,14 +238,16 @@ public class ScopeInvitationControllerInviteeTests(PostgresFixture db) : WebApiT
         // When
         var output = await handler.HandleAsync(new AcceptScopeOwnerInvitationCommand
         {
-            InvitationId = invitation.PublicId, ActingPersonId = invitee.PublicId, ActingRole = (int)Roles.ScopeAdmin
+            InvitationId = invitation.PublicId,
+            ActingPersonId = invitee.PublicId,
+            ActingRole = (int)Roles.ScopeAdmin
         });
 
         // Then
         Assert.Equal([ScopeInvitationMessages.InvitationNotOpen], output.Errors);
         Assert.Equal(ScopeOwnerInvitationOutcomes.Voided, (await StoredAsync(invitation)).Outcome);
         Assert.Equal(0, await OwnershipCountAsync(scope, invitee));
-        Assert.Equal([(ScopeOwnerInvitationAuditActions.Voided, (Guid?)invitation.PublicId)], audit.Entries);
+        Assert.Equal([(ScopeOwnerInvitationAuditActions.Voided, invitation.PublicId)], audit.Entries);
     }
 
     [FunctionalFact]

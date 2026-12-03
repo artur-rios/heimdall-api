@@ -7,6 +7,213 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [7.0.0] - 2026-12-02
+
+### Upgrading from 6.x to 7.0
+
+- **Scopes:** the migration turns a scope whose self-registration was off while Google sign-in was on into
+  `InviteOnly`, so a new Google sign-up to it needs an invitation code from this deploy on; its existing Google Users
+  sign in as before. Check each scope's registration mode after deploying. Rolling the migration back turns such a
+  scope into self-registration off with Google on, which under the old model lets anyone sign up with Google: turn its
+  Google sign-in off first if that matters.
+- **API clients:** `selfRegistrationEnabled` now means "open to self-registration", so it is `false` for an
+  `InviteOnly` scope too. A codeless `POST /api/auth/register` to an `InviteOnly` scope answers `403`, and turning
+  Google sign-in on in a `Closed` scope, or closing a scope whose Google sign-in is on, answers `409`.
+  `PUT /api/scopes/{id}/self-registration` still works. Release fortuna-api and fortuna-ui with this one, so Fortuna's
+  sign-up passes invitation codes, and heimdall-ui for the registration-mode and invitation screens.
+- **Operators:** the bundled `Environments/.env` file no longer overrides a variable the process already has
+  (`ArturRios.Configuration` 2.0.0): a value set in the container's environment now wins, so check it is the one you
+  want. `HEIMDALL_REGISTRATION_INVITATION_URL` and `HEIMDALL_ADMIN_INVITATION_URL` are new and optional: without them
+  an invitation's email carries the code alone, and a public host in either turns sensitive diagnostics off unless
+  `HEIMDALL_ALLOW_SENSITIVE_DIAGNOSTICS` is `true`.
+
+### Added
+
+- Scope registration modes (UC-62): `PUT /api/scopes/{id}/registration-mode` sets how anonymous callers may register
+  in a scope — `Closed`, `InviteOnly`, `OpenWithInvites` or `OpenWithoutInvites`, by name (a number naming a mode is
+  accepted too) — for System Admins and the scope's owners. Every scope response carries `registrationMode` beside
+  `selfRegistrationEnabled`. The migration maps each scope's former flag: open to `OpenWithoutInvites`, closed to
+  `Closed`, and closed with Google sign-in on to `InviteOnly`, which keeps Google sign-in on but changes who may
+  sign up with it (see Changed) (#315).
+- Heimdall's own registration mode (UC-63): `GET` and `PUT /api/system/registration-mode`, System Admins only,
+  `Closed` or `InviteOnly` and never an open mode (the validator and a check constraint both refuse one). It lives in
+  a new one-row `system_settings` table and starts `InviteOnly` (#315).
+- Registration invitations (UC-64 to UC-67). System Admins and a scope's owners invite up to 50 addresses at once to
+  a scope whose mode accepts invitations (`POST /api/scopes/{id}/registration-invitations`), and System Admins invite
+  System Admins to Heimdall (`POST /api/system/registration-invitations`). Each address is emailed its own
+  single-use code, 16 Crockford base32 characters shown as `XXXX-XXXX-XXXX-XXXX`, bound to that address, valid for
+  1 hour to 30 days (7 by default) and stored only as a SHA-256 digest: never in a response, the audit trail or a
+  Production log. The answer is a result per address: `Sent`, `AlreadyRegistered`, `CoolingDown` (one invitation
+  per address per `HEIMDALL_ADMIN_EMAIL_COOLDOWN_IN_SECONDS`) or `Invalid`. A new invitation revokes the address's
+  open one; five wrong-address attempts exhaust a code. The same actors list a target's invitations by status
+  (`GET`) and revoke one (`DELETE .../registration-invitations/{invitationId}`), and anyone may check a code with
+  `POST /api/auth/invitations/check`, rate-limited, which answers `valid` and the expiry and never the address. The
+  email links to the new optional `HEIMDALL_REGISTRATION_INVITATION_URL` (scopes) and `HEIMDALL_ADMIN_INVITATION_URL`
+  (Heimdall), or to a scope's own `registrationInvitationUrl`, set with `PUT /api/scopes/{id}/email-links`; without
+  a link it carries the code alone. Both send routes share the account-creation rate limit, 30 requests a minute
+  per acting person and 30 per address, which counts requests rather than addresses (#315).
+- Register by invitation (UC-68): `POST /api/auth/register` takes an optional `invitationCode`. With one, in a scope
+  whose mode accepts invitations, the User is created at once with its address verified and the code spent, in one
+  transaction, answering `201 Created` with `personId`. Every failure of the code answers the same `400` (#315).
+- System Admin sign-up by invitation (UC-69): `POST /api/auth/admin-registration` `{ name, email, password,
+  invitationCode }`, anonymous and rate-limited, creates a verified System Admin with a Heimdall code while
+  Heimdall's mode is `InviteOnly`, and answers `403` while it is `Closed` (#315).
+- Google sign-up by registration mode (FR-RI-23): `POST /api/auth/google` takes an optional `invitationCode`. A first
+  sign-in to an `InviteOnly` scope needs the code mailed to the Google account's address (`403` without one), an
+  `OpenWithInvites` scope takes one, and an `OpenWithoutInvites` scope refuses one (`400`). A code that creates the
+  Google User is spent with it; an existing Google User signs in as before (#315).
+- Registration-mode lookup: `GET /api/auth/registration-mode?scopeId=`, anonymous and rate-limited, answers a
+  scope's mode so a sign-up page knows whether to ask for a code; a missing or deleted scope reads `Closed`, and no
+  `scopeId` reads Heimdall's mode (#315).
+- `GET /api/about`, public: the release version the instance runs, `{ "version": "6.0.0" }` (#315).
+- Ended registration invitations — used, revoked, expired or exhausted — are purged 30 days after they end by the
+  scheduled single-use-token purge, an unused one counting from the earlier of its revocation and its expiry. An
+  erased person is cleared as the sender of the invitations they sent, and an erased person's or Google User's
+  used invitation, which holds their address, is deleted with the erasure (#315).
+
+### Changed
+
+- **Behavior change:** a scope whose self-registration was off while Google sign-in was on is migrated to
+  `InviteOnly`, so from this deploy a new Google sign-up to it needs an invitation code mailed to that Google
+  account's address (`403` without one); its existing Google Users keep signing in as before. Check each scope's
+  registration mode after deploying: Fortuna's new Google sign-ups need a code until fortuna-api and fortuna-ui pass
+  one. Rolling the migration back turns such a scope into self-registration off with Google on, which under the old
+  model lets anyone sign up with Google: turn its Google sign-in off first if that matters (#315).
+- **Behavior change:** `selfRegistrationEnabled`, in every scope response, now means "open to self-registration":
+  `true` for `OpenWithInvites` and `OpenWithoutInvites`, `false` for `Closed` and `InviteOnly`. A codeless
+  `POST /api/auth/register` to an `InviteOnly` scope answers `403` "This scope accepts registrations by invitation
+  only." (#315).
+- `PUT /api/scopes/{id}/self-registration` is kept for older clients and now sets the registration mode: `true` sets
+  `OpenWithoutInvites` and `false` sets `Closed`, under UC-62's rules (#315).
+- **Behavior change:** Google sign-in cannot be on in a `Closed` scope, held by a check constraint. Turning it on in
+  a `Closed` scope answers `409 Conflict` "Open the scope's registration before enabling Google sign-in.", and
+  closing a scope whose Google sign-in is on answers `409` "Turn off Google sign-in before closing registration.";
+  neither switches the other setting (#315).
+- The Privacy Notice is at version 1.3: it describes invitations to register — the invited address, who sent it,
+  and its 30-day retention — and identities created from now on record 1.3 (#315).
+- The release version is now kept in the source, as `<Version>` in `Directory.Build.shared.props`, which
+  `GET /api/about` reports. A release bumps it with the CHANGELOG heading (CONTRIBUTING.md), and `ApiVersionTests`
+  fails when the two differ (#315).
+- The command handlers now forward the `CancellationToken` they receive to validation, EF Core and the services
+  they call (145 calls in 49 handlers), and rule CA2016 now holds the Command project to that as it does the rest of
+  the solution. Neither the controllers nor the retention services dispatch a command with a token, so commands
+  still run to completion or roll back as one unit (#219).
+- The naming rules in `.editorconfig` now fail the build (IDE1006) instead of showing only as IDE suggestions:
+  `s_camelCase` for non-public static fields, `_camelCase` for private and internal instance fields, PascalCase for
+  constant fields, and a new rule for camelCase local constants. The existing code already follows them.
+- Every dependency is on its latest stable release again: `ArturRios.Data.PostgreSql` 3.0.2 → 4.0.0 (built on the
+  `ArturRios.Data.Relational.Core` 5.0.1 the API already used), EF Core, ASP.NET Core Data Protection and
+  `Microsoft.Extensions.*` 10.0.13 → 10.0.15 (and the `dotnet-ef` tool 10.0.15), `Google.Apis.Auth` 1.77.0 → 1.78.0,
+  OpenTelemetry 1.19 → 1.20 (`Extensions.Hosting` 1.20.1, both instrumentations 1.20.2, the Prometheus exporter
+  1.20.1-beta.1) and `Microsoft.NET.Test.Sdk` 18.11.0 → 18.12.0. OpenTelemetry stays below 1.21, which requires the
+  .NET 11 `System.Diagnostics.DiagnosticSource` 11.0.0. The HTTP API and the OpenAPI document are unchanged.
+- The `ArturRios.*` packages are on their newest releases: `ArturRios.Util.WebApi` 5.2.0 → 6.0.0, `ArturRios.Util.Test`
+  5.0.1 → 6.0.0 (test-only), `ArturRios.Data.PostgreSql` 4.0.0 → 4.0.1, `ArturRios.Data.Relational.Core` 5.0.1 →
+  5.0.2, `ArturRios.Jwt` 1.4.1 → 1.4.2, `ArturRios.Mediator` 2.0.1 → 2.0.2, `ArturRios.Messaging` 1.5.0 → 1.5.1 and
+  `ArturRios.Util` 2.2.0 → 2.2.1. With `ArturRios.Util.WebApi` on `Microsoft.OpenApi` 3, `Swashbuckle.AspNetCore` moves
+  from 10.3.1 to 11.0.1 (on `Microsoft.OpenApi` 3.11.0) for the Web API and `tools/ArturRios.Heimdall.OpenApiGen`; the
+  document is still OpenAPI 3.0.4 and the Swashbuckle move changes nothing in it.
+- **Behavior change:** `ArturRios.Util.WebApi` 6.0.0 brings `ArturRios.Configuration` 2.0.0 (it was 1.2.0), so the
+  `Environments/.env.<environment>` (or `.env.local`) file the API loads at startup no longer overrides an environment
+  variable the process already has: a value injected by the container, Compose or the shell now wins over the file's,
+  and a key repeated in the file keeps its first value. A deployment that set a variable in its environment and relied
+  on the bundled file to replace it now gets the environment's value.
+- `ArturRios.Output` comes in at 3.3.1 (it was 3.2.0) through the packages above, and its `PaginatedOutput` carries
+  `nextPageToken` and `hasNextPage`: every paginated response now also returns `"nextPageToken": null` and
+  `"hasNextPage": false`, and `docs/openapi/heimdall.json` lists both on each of the 11 `*PaginatedOutput` schemas.
+  The change is additive; no existing field changes.
+- A collection built some other way where a collection expression would do now fails the build (IDE0028 and
+  IDE0300 to IDE0306): `[]` and `[.. source]` in place of `new List<T>()`, `new[] { ... }`, `Enumerable.Empty<T>()`,
+  `.ToList()` chains and the like. The generated EF Core migrations are marked `generated_code` and left as written.
+- The OpenAPI document is now OpenAPI 3.1 (`"openapi": "3.1.2"`, it was 3.0.4), both `docs/openapi/heimdall.json`
+  and the one the API serves at `/swagger/v1/swagger.json` where Swagger is on. Nullable fields use 3.1's null
+  type instead of the `nullable` keyword, which 3.1 dropped: `type: ["null", "string"]` and the like for the 379
+  nullable scalars and arrays, and `anyOf: [{ $ref }, { type: "null" }]` for the 60 nullable references, so a
+  client generator that reads 3.1 (swagger_parser 2) accepts a `"data": null`. Everything else in the document
+  is unchanged, and nothing changes on the wire.
+
+### Fixed
+
+- Email addresses and search terms are lowercased with the invariant culture, matching the database's `lower()`,
+  so a sign-in, a lookup or a filter no longer depends on the server's culture (under a Turkish culture, `I`
+  lowercased to a dotless `ı` and the address stopped matching). The email-verification and password-reset
+  lifetimes are parsed with the invariant culture too, so `1.5` is never read as `15`. The container runs with the
+  invariant culture, so deployed instances were not affected.
+- The OpenAPI document (`docs/openapi/heimdall.json`) now matches what the API answers, so a client generated from
+  it accepts every answer the server gives. Nothing changes on the wire: statuses, bodies and JSON stay as they were.
+  - Success statuses: the creates answer `201 Created` and `POST /api/auth/register` answers `202 Accepted`, but the
+    document declared `200` for all of them. It now declares the status each operation's handler answers, read from
+    the same message-to-status maps the server uses (8 operations).
+  - Request bodies: the 30 operations that refuse a request without a body (400) now mark it `required`.
+    `POST .../applications/{id}/credentials` keeps an optional body, as the API accepts an empty one.
+  - Nullable fields: the `data` of all 59 `*DataOutput` envelopes (null whenever a response carries no payload)
+    and `DataExportCommandOutput.erasure` are now marked nullable. A `$ref` cannot be marked nullable by itself, so
+    these are written as `anyOf: [{ $ref }, { type: "null" }]` (OpenAPI 3.1, under Changed).
+- The OpenAPI document now also lists the responses that do not come from a handler, and no longer offers a media
+  type the API never sends. Nothing changes on the wire, and a client generated from the document decodes its
+  success responses exactly as before.
+  - `GET /api/healthcheck/ready` documents its `503 Service Unavailable`: the same `StringDataOutput` envelope as
+    its 200, with `"data": "Unhealthy"`. `GET /api/healthcheck` (liveness) answers only 200, as documented.
+  - Every rate-limited operation (`[EnableRateLimiting]`, including `GET /.well-known/jwks.json`) documents the
+    rate limiter's `429 Too Many Requests`: an `application/json` `ObjectDataOutput` envelope with a null `data`
+    and a `Retry-After` header in seconds.
+  - Responses no longer list `text/plain` beside `application/json` and `text/json`. Only a bare string is written
+    as `text/plain`, and no action returns one: an envelope asked for as `text/plain` is answered as
+    `application/json`.
+- The OpenAPI document now lists every error response an operation can answer, each with the body the server
+  writes for it. The 401 and 403 it already listed had no body at all. Nothing changes on the wire, and a client
+  generated from the document decodes its success responses exactly as before.
+  - Handler errors: the statuses the handler can fail with, looked up in the status map its action passes, as the
+    server does. That is 400 (41 operations), 401 (13), 403 (47), 404 (51), 409 (33), 422 (1), 429 (5, the email
+    budgets of `POST /api/persons/{id}/verification-email` and `.../password-reset` among them) and 503 (23, a
+    transient database failure). The body is the operation's own envelope with `"data": null`.
+    `scripts/error_responses.py` reads them from the source into `Documentation/error-responses.json`, which the
+    Web API embeds, and `scripts/openapi.py` regenerates it with the document.
+  - A malformed body or query value: 400 from `MalformedRequestFilter` (49 operations).
+  - Authentication and authorization: the 401 on every authenticated operation (65), the role filter's 403 (50)
+    and, newly listed, the 403 the subject-rights guard answers on every authenticated operation that is not a
+    data-subject right (61). Their body is `ProcessOutput`, which has no `data`, so it is documented as a new
+    `ProcessOutput` schema. Where the handler answers the same status, the body is documented as the operation's
+    envelope, which both bodies match.
+  - `500 Internal Server Error` on every operation (78), as `application/json` `StringDataOutput`: the exception
+    middleware writes an empty `data`.
+  - The `503` of a saturated password-hash gate, with `Retry-After`, on the 15 operations whose handler derives a
+    password hash.
+- The OpenAPI document now lists the requests the web server, Kestrel, refuses on the API's behalf. Nothing changes
+  on the wire.
+  - A request body Kestrel refuses while an action reads it: `413 Payload Too Large` over the maximum request body
+    size (30,000,000 bytes by default), `408 Request Timeout` below the minimum data rate, and `400 Bad Request` for
+    a body cut short or badly chunked. That is every operation that takes a body (31). The exception middleware
+    answers with `application/json` `StringDataOutput`, an empty `data` and the reason as the error. Where a 400
+    also comes from model binding or the handler, it is documented as `ObjectDataOutput`, which holds all three
+    bodies.
+  - A request line or headers Kestrel refuses before the API sees the request: `400`, `408` (headers too slow),
+    `414 URI Too Long`, `431 Request Header Fields Too Large` and `505 HTTP Version Not Supported`, on every
+    operation (78). Kestrel answers these itself with an empty body, so they are documented without content.
+  - `EndpointDisabledException`, which the exception middleware would answer with its own status, is not
+    documented: only `[EndpointToggle]` throws it, and no action carries one. A test now holds that.
+- The OpenAPI document now covers the last answers a client can receive, from every layer between it and the API.
+  Nothing changes on the wire.
+  - `415 Unsupported Media Type`, with no body, on every operation that takes a body (31). MVC's own
+    `UnsupportedContentTypeFilter` answers it when the body's `Content-Type` is missing or not JSON, ahead of the
+    `400` the document listed for that case.
+  - Traefik, the proxy in front of the API in production: its `429 Too Many Requests` on the 19 operations its
+    credential router limits (`POST` under `/api/auth/`, 10 a minute per source), with `Retry-After` and
+    `X-Retry-In`; and its `502 Bad Gateway`, `504 Gateway Timeout` and `500` on every operation (78), as
+    `text/plain` status text beside the API's JSON.
+  - The `500` also says that Kestrel answers it with no body when a failure escapes the exception middleware.
+  - `info.description` no longer says every endpoint answers an envelope. It explains how the error responses
+    are listed, that handler statuses are an upper bound, and which answers no operation can list: the router's
+    `404` and `405`, Traefik's own refusals, its `404` while no instance is routed and its HTTPS redirect,
+    Cloudflare's error pages, closed or reset connections, and the developer exception page.
+
+### Security
+
+- `HEIMDALL_REGISTRATION_INVITATION_URL` and `HEIMDALL_ADMIN_INVITATION_URL` now count as public hosts for NFR-28,
+  as the verification and reset links do: an instance whose invitation links name a public host runs with EF Core's
+  sensitive logging and the developer exception page off unless `HEIMDALL_ALLOW_SENSITIVE_DIAGNOSTICS` is `true`
+  (#315).
+
 ## [6.0.0] - 2026-11-10
 
 ### Upgrading from 5.x to 6.0
@@ -1069,7 +1276,8 @@ First release.
 - Deployment with Docker Compose against a host PostgreSQL, applying pending EF Core migrations at container
   start-up.
 
-[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v6.0.0...HEAD
+[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v7.0.0...HEAD
+[7.0.0]: https://github.com/artur-rios/heimdall-api/compare/v6.0.0...v7.0.0
 [6.0.0]: https://github.com/artur-rios/heimdall-api/compare/v5.0.0...v6.0.0
 [5.0.0]: https://github.com/artur-rios/heimdall-api/compare/v4.3.0...v5.0.0
 [4.3.0]: https://github.com/artur-rios/heimdall-api/compare/v4.2.0...v4.3.0

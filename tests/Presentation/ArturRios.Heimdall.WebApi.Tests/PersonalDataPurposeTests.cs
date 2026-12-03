@@ -1,5 +1,6 @@
 using System.Reflection;
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Util.Test.Attributes;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
@@ -28,11 +29,13 @@ public class PersonalDataPurposeTests
     ///     `AttemptNoticeBudget` is here because its digest of an address is pseudonymous, not
     ///     anonymous: whoever suspects an address can hash it and find its row. `ScopeOwnerInvitation`
     ///     is here because it records who invited whom to co-own which scope (UC-21).
+    ///     `RegistrationInvitation` is here because it holds an invited address, who sent it, and whom its
+    ///     code registered (FR-RI-08 to FR-RI-17).
     /// </summary>
-    private static readonly Type[] PersonalDataEntities =
+    private static readonly Type[] s_personalDataEntities =
     [
         typeof(Person), typeof(GoogleUser), typeof(AuditLog), typeof(PendingRegistration), typeof(ErasedSubject),
-        typeof(AttemptNoticeBudget), typeof(ScopeOwnerInvitation)
+        typeof(AttemptNoticeBudget), typeof(ScopeOwnerInvitation), typeof(RegistrationInvitation)
     ];
 
     /// <summary>
@@ -60,11 +63,7 @@ public class PersonalDataPurposeTests
 
     private static string ReadRecord()
     {
-        var root = Path.GetFullPath(
-            Path.Combine(
-                Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)!,
-                "..", "..", "..", "..", "..", "..", "docs", "requirements",
-                "Data Protection Document.md"));
+        var root = Repository.PathTo("docs", "requirements", "Data Protection Document.md");
 
         Assert.True(File.Exists(root), $"The record of processing was not found at {root}");
 
@@ -76,7 +75,7 @@ public class PersonalDataPurposeTests
     {
         var record = ReadRecord();
 
-        var missing = PersonalDataEntities
+        var missing = s_personalDataEntities
             .SelectMany(entity => entity
                 .GetProperties(BindingFlags.Public | BindingFlags.Instance)
                 .Where(IsStoredValue)

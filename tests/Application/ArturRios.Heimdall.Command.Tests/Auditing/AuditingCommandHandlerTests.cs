@@ -18,16 +18,35 @@ public class StubCommand : BaseCommand;
 
 public class StubOutput : CommandOutput
 {
-    public Guid Id { get; set; }
+    public Guid Id { get; init; }
 }
 
 public class StubOutputWithSideEffects : CommandOutput, IAuditedSideEffects
 {
     public Guid Id { get; set; }
 
-    public List<string> SideEffects { get; set; } = [];
+    public List<string> SideEffects { get; init; } = [];
 
     public IEnumerable<string> AuditedSideEffects() => SideEffects;
+}
+
+/// <summary>An output whose side effects each have a target of their own, as a batch of invitations does.</summary>
+public class StubOutputWithTargetedSideEffects : CommandOutput, IAuditedSideEffects
+{
+    public List<Guid> Targets { get; init; } = [];
+
+    public IEnumerable<string> AuditedSideEffects() => Targets.Select(_ => "SomethingSent");
+
+    public IEnumerable<AuditedSideEffect> AuditedSideEffectEntries(Guid? commandTargetId) =>
+        Targets.Select(target => new AuditedSideEffect("SomethingSent", target));
+}
+
+/// <summary>An output naming its target through the marker, as registration outputs carry <c>PersonId</c>.</summary>
+public class StubOutputWithAuditTarget : CommandOutput, IAuditTarget
+{
+    public Guid? PersonId { get; init; }
+
+    public Guid? AuditTargetId() => PersonId;
 }
 
 public class AuditingCommandHandlerTests
@@ -158,7 +177,7 @@ public class AuditingCommandHandlerTests
         // Given a successful result carrying a null Data (e.g. a command whose output is empty)
         var inner = new Mock<ICommandHandlerAsync<StubCommand, StubOutput>>();
         inner.Setup(h => h.HandleAsync(It.IsAny<StubCommand>()))
-            .ReturnsAsync(DataOutput<StubOutput?>.New.WithData((StubOutput?)null));
+            .ReturnsAsync(DataOutput<StubOutput?>.New.WithData(null));
         var writer = new Mock<IAuditLogWriter>();
         var handler = new AuditingCommandHandler<StubCommand, StubOutput>(inner.Object, writer.Object, NullLogger());
 
@@ -188,6 +207,30 @@ public class AuditingCommandHandlerTests
         // Then — the command's own entry, and one for the side effect, both on the same target
         writer.Verify(w => w.WriteAsync(nameof(StubCommand), targetId, true, null), Times.Once);
         writer.Verify(w => w.WriteAsync("LiftSomethingCommand", targetId, true, null), Times.Once);
+        writer.VerifyNoOtherCalls();
+    }
+
+    [UnitFact]
+    public async Task GivenAnOutputReportingSideEffectsWithTheirOwnTargets_WhenHandling_ThenEachIsRecordedOnItsTarget()
+    {
+        // Given a command with no single target of its own whose output names one per side effect
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var writer = new Mock<IAuditLogWriter>();
+        var inner = new Mock<ICommandHandlerAsync<StubCommand, StubOutputWithTargetedSideEffects>>();
+        inner.Setup(h => h.HandleAsync(It.IsAny<StubCommand>()))
+            .ReturnsAsync(DataOutput<StubOutputWithTargetedSideEffects?>.New.WithData(
+                new StubOutputWithTargetedSideEffects { Targets = [first, second] }));
+        var handler = new AuditingCommandHandler<StubCommand, StubOutputWithTargetedSideEffects>(
+            inner.Object, writer.Object, NullLogger<AuditingCommandHandler<StubCommand, StubOutputWithTargetedSideEffects>>.Instance);
+
+        // When
+        await handler.HandleAsync(new StubCommand());
+
+        // Then — the command's own entry without a target, and one entry per side effect on its own target
+        writer.Verify(w => w.WriteAsync(nameof(StubCommand), null, true, null), Times.Once);
+        writer.Verify(w => w.WriteAsync("SomethingSent", first, true, null), Times.Once);
+        writer.Verify(w => w.WriteAsync("SomethingSent", second, true, null), Times.Once);
         writer.VerifyNoOtherCalls();
     }
 
@@ -305,5 +348,26 @@ public class AuditingCommandHandlerTests
             () => handler.HandleAsync(new StubCommand()));
 
         Assert.Same(exception, thrown);
+    }
+
+    [UnitTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GivenAnOutputNamingItsAuditTarget_WhenHandling_ThenThatTargetIsRecorded(bool hasTarget)
+    {
+        // Given — an output whose target is neither an Id nor a PublicId of type Guid
+        Guid? targetId = hasTarget ? Guid.NewGuid() : null;
+        var inner = new Mock<ICommandHandlerAsync<StubCommand, StubOutputWithAuditTarget>>();
+        inner.Setup(h => h.HandleAsync(It.IsAny<StubCommand>()))
+            .ReturnsAsync(DataOutput<StubOutputWithAuditTarget?>.New.WithData(new StubOutputWithAuditTarget { PersonId = targetId }));
+        var writer = new Mock<IAuditLogWriter>();
+        var handler = new AuditingCommandHandler<StubCommand, StubOutputWithAuditTarget>(
+            inner.Object, writer.Object, NullLogger<AuditingCommandHandler<StubCommand, StubOutputWithAuditTarget>>.Instance);
+
+        // When
+        await handler.HandleAsync(new StubCommand());
+
+        // Then
+        writer.Verify(w => w.WriteAsync(nameof(StubCommand), targetId, true, null), Times.Once);
     }
 }

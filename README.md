@@ -290,6 +290,23 @@ agreement. Nothing was signed. See §6.1 and §7.1 of the
 | --- | --- | --- |
 | UC-48: List the Audit Trail | ✅ | [#174](https://github.com/artur-rios/heimdall-api/issues/174) |
 
+### Registration Invitations
+
+Registration by single-use code, bound to one address: each scope chooses whether it accepts
+invitations, and System Admins are invited into Heimdall the same way. UC-25 and UC-47 were amended
+with it — Google sign-up and self-registration now follow the scope's registration mode.
+
+| Use case | Status | Issue |
+| --- | --- | --- |
+| UC-62: Set a Scope's Registration Mode | ✅ | [#315](https://git.techcraftsmen.net/artur-rios/heimdall-api/issues/315) |
+| UC-63: Set Heimdall's Registration Mode | ✅ | [#315](https://git.techcraftsmen.net/artur-rios/heimdall-api/issues/315) |
+| UC-64: Send Registration Invitations | ✅ | [#315](https://git.techcraftsmen.net/artur-rios/heimdall-api/issues/315) |
+| UC-65: List Registration Invitations | ✅ | [#315](https://git.techcraftsmen.net/artur-rios/heimdall-api/issues/315) |
+| UC-66: Revoke a Registration Invitation | ✅ | [#315](https://git.techcraftsmen.net/artur-rios/heimdall-api/issues/315) |
+| UC-67: Check an Invitation Code | ✅ | [#315](https://git.techcraftsmen.net/artur-rios/heimdall-api/issues/315) |
+| UC-68: Register by Invitation | ✅ | [#315](https://git.techcraftsmen.net/artur-rios/heimdall-api/issues/315) |
+| UC-69: Register as a System Admin by Invitation | ✅ | [#315](https://git.techcraftsmen.net/artur-rios/heimdall-api/issues/315) |
+
 ### Platform
 
 Not use cases, tracked separately.
@@ -388,6 +405,8 @@ only a convenience wrapper around it.
 | --- | --- |
 | `HEIMDALL_EMAIL_VERIFICATION_URL` | Front-end page that verifies an email address |
 | `HEIMDALL_PASSWORD_RESET_URL` | Front-end page that sets a new password |
+| `HEIMDALL_REGISTRATION_INVITATION_URL` | Optional. Front-end sign-up page a scope invitation links to, with `code` and `scope` appended, unless the scope sets its own `registrationInvitationUrl` (`PUT /api/scopes/{id}/email-links`) |
+| `HEIMDALL_ADMIN_INVITATION_URL` | Optional. Front-end page where an invited System Admin registers, with `code` appended |
 
 Each page finishes the job by posting its token back: the verification page to
 `POST /api/auth/verify-email` (UC-14), the reset page to `POST /api/auth/password-reset` (UC-13),
@@ -397,6 +416,11 @@ their mail client holds no token of any other kind.
 Spending a token of either kind retires every other live token the person holds of that kind. A
 second "forgot password" click cannot be replayed after the first has already changed the password,
 and a verification link left in an inbox stops working once the address is verified.
+
+An invitation email (UC-64) carries its code whether or not a link is configured, so the two invitation
+links are optional: without one, the invitee types the code into the sign-up page. The page registers
+with `POST /api/auth/register` and the scope's id (UC-68), or `POST /api/auth/admin-registration`
+(UC-69), and can ask `POST /api/auth/invitations/check` first whether the code is still good (UC-67).
 
 A verification link that expired, was lost, or never arrived is replaced through
 `POST /api/auth/resend-verification` (UC-15). That one is authenticated and takes no body — the
@@ -416,8 +440,9 @@ token a password login yields. The first call for a given Google account in a gi
 Google User; every later one authenticates it.
 
 Two things must be true before it works. The scope must have Google Sign-In switched on through
-`PUT /api/scopes/{id}/google-signin` (UC-24) — it is off by default — and the API must know which
-OAuth client the tokens were minted for:
+`PUT /api/scopes/{id}/google-signin` (UC-24) — it is off by default, and can only be switched on in a
+scope whose registration mode is not `Closed` (UC-62) — and the API must know which OAuth client the
+tokens were minted for:
 
 | Variable | Value |
 | --- | --- |
@@ -428,6 +453,11 @@ the email fallback, this is not a convenience mode: verification needs an audien
 (NFR-13), and a verifier with no configured client could only reject everything or trust everything —
 so it rejects. Every other endpoint keeps working; a scope that never enabled the feature is
 unaffected either way.
+
+A first sign-in, which creates the Google User, follows the scope's registration mode as a password
+sign-up does (FR-RI-23): an `InviteOnly` scope asks for the `invitationCode` mailed to the Google
+account's address, an `OpenWithInvites` scope takes one optionally, and an `OpenWithoutInvites` scope
+refuses one. An existing Google User signs in whatever the mode.
 
 Google sign-in only ever produces a `User`-equivalent identity (FR-GO-04). It cannot create or
 authenticate a Scope Admin or System Admin, whatever the Google account is.

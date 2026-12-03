@@ -1,7 +1,7 @@
 using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Heimdall.Command.Handlers;
-using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Command.Input;
+using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Retention;
@@ -27,7 +27,7 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 [Collection(nameof(FunctionalCollection))]
 public class TokenRetentionPurgeTests(PostgresFixture fixture)
 {
-    private static readonly DataRetentionOptions Retention = new()
+    private static readonly DataRetentionOptions s_retention = new()
     {
         SingleUseTokenGrace = TimeSpan.FromDays(7),
         PurgeBatchSize = 500
@@ -43,6 +43,7 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
         var attemptNoticeBudgets = new EfRepository<AttemptNoticeBudget, long>(context);
         var googleIdTokenUses = new EfRepository<GoogleIdTokenUse, string>(context);
         var scopeOwnerInvitations = new EfRepository<ScopeOwnerInvitation, long>(context);
+        var registrationInvitations = new EfRepository<RegistrationInvitation, long>(context);
 
         return new PurgeExpiredTokensCommandHandler(
             passwordResetTokens, passwordResetTokens,
@@ -53,7 +54,8 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
             attemptNoticeBudgets, attemptNoticeBudgets,
             googleIdTokenUses, googleIdTokenUses,
             scopeOwnerInvitations, scopeOwnerInvitations,
-            retention ?? Retention);
+            registrationInvitations, registrationInvitations,
+            retention ?? s_retention);
     }
 
     [FunctionalFact]
@@ -72,20 +74,25 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
 
         var person = new Person
         {
-            PublicId = Guid.NewGuid(), Name = "Backlog Subject", Email = $"backlog-{Guid.NewGuid():N}@functional.test",
-            RoleId = (long)Roles.User, EmailVerified = true
+            PublicId = Guid.NewGuid(),
+            Name = "Backlog Subject",
+            Email = $"backlog-{Guid.NewGuid():N}@functional.test",
+            RoleId = (long)Roles.User,
+            EmailVerified = true
         };
         context.Persons.Add(person);
         await context.SaveChangesAsync();
 
         context.PasswordResetTokens.AddRange(Enumerable.Range(0, 7).Select(i => new PasswordResetToken
         {
-            PersonId = person.Id, TokenHash = Guid.NewGuid().ToString("N"), ExpiresAt = DateTime.UtcNow.AddDays(-30 - i)
+            PersonId = person.Id,
+            TokenHash = Guid.NewGuid().ToString("N"),
+            ExpiresAt = DateTime.UtcNow.AddDays(-30 - i)
         }));
         await context.SaveChangesAsync();
 
         // When — a batch of two, two batches
-        var output = await Handler(context, Retention with { PurgeBatchSize = 2, MaxBatchesPerTick = 2 })
+        var output = await Handler(context, s_retention with { PurgeBatchSize = 2, MaxBatchesPerTick = 2 })
             .HandleAsync(new PurgeExpiredTokensCommand());
 
         // Then — four removed, and the database counted the three still due
@@ -118,15 +125,21 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
 
         var expiredReset = new PasswordResetToken
         {
-            PersonId = person.Id, TokenHash = Guid.NewGuid().ToString("N"), ExpiresAt = longExpired
+            PersonId = person.Id,
+            TokenHash = Guid.NewGuid().ToString("N"),
+            ExpiresAt = longExpired
         };
         var liveReset = new PasswordResetToken
         {
-            PersonId = person.Id, TokenHash = Guid.NewGuid().ToString("N"), ExpiresAt = live
+            PersonId = person.Id,
+            TokenHash = Guid.NewGuid().ToString("N"),
+            ExpiresAt = live
         };
         var expiredVerification = new EmailVerificationToken
         {
-            PersonId = person.Id, TokenHash = Guid.NewGuid().ToString("N"), ExpiresAt = longExpired
+            PersonId = person.Id,
+            TokenHash = Guid.NewGuid().ToString("N"),
+            ExpiresAt = longExpired
         };
 
         var twoFactor = new TwoFactorAuth
@@ -160,9 +173,14 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
 
         PendingRegistration Pending(DateTime expiresAt) => new()
         {
-            ScopeId = scope.Id, Name = "Pending", Email = $"pending-{Guid.NewGuid():N}@functional.test",
-            PasswordHash = [1], Salt = [2], TokenHash = Guid.NewGuid().ToString("N"),
-            ExpiresAt = expiresAt, CreatedAt = expiresAt.AddHours(-24)
+            ScopeId = scope.Id,
+            Name = "Pending",
+            Email = $"pending-{Guid.NewGuid():N}@functional.test",
+            PasswordHash = [1],
+            Salt = [2],
+            TokenHash = Guid.NewGuid().ToString("N"),
+            ExpiresAt = expiresAt,
+            CreatedAt = expiresAt.AddHours(-24)
         };
 
         var expiredPending = Pending(longExpired);
@@ -239,11 +257,13 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
 
         var expired = new GoogleIdTokenUse
         {
-            Id = GoogleIdTokenUse.KeyOf(Guid.NewGuid().ToString("N"), "unused"), ExpiresAt = DateTime.UtcNow.AddDays(-30)
+            Id = GoogleIdTokenUse.KeyOf(Guid.NewGuid().ToString("N"), "unused"),
+            ExpiresAt = DateTime.UtcNow.AddDays(-30)
         };
         var live = new GoogleIdTokenUse
         {
-            Id = GoogleIdTokenUse.KeyOf(Guid.NewGuid().ToString("N"), "unused"), ExpiresAt = DateTime.UtcNow.AddMinutes(30)
+            Id = GoogleIdTokenUse.KeyOf(Guid.NewGuid().ToString("N"), "unused"),
+            ExpiresAt = DateTime.UtcNow.AddMinutes(30)
         };
 
         context.GoogleIdTokenUses.AddRange(expired, live);
@@ -334,27 +354,42 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
         context.Scopes.Add(scope);
         var invitee = new Person
         {
-            PublicId = Guid.NewGuid(), Name = "Invitee", Email = $"invitee-{Guid.NewGuid():N}@functional.test",
-            PasswordHash = [1], Salt = [2], RoleId = (long)Roles.ScopeAdmin
+            PublicId = Guid.NewGuid(),
+            Name = "Invitee",
+            Email = $"invitee-{Guid.NewGuid():N}@functional.test",
+            PasswordHash = [1],
+            Salt = [2],
+            RoleId = (long)Roles.ScopeAdmin
         };
         context.Persons.Add(invitee);
         await context.SaveChangesAsync();
         var now = DateTime.UtcNow;
         var old = new ScopeOwnerInvitation
         {
-            PublicId = Guid.NewGuid(), ScopeId = scope.Id, InviteePersonId = invitee.Id,
-            CreatedAt = now.AddDays(-100), ExpiresAt = now.AddDays(-93), EndedAt = now.AddDays(-91),
+            PublicId = Guid.NewGuid(),
+            ScopeId = scope.Id,
+            InviteePersonId = invitee.Id,
+            CreatedAt = now.AddDays(-100),
+            ExpiresAt = now.AddDays(-93),
+            EndedAt = now.AddDays(-91),
             Outcome = ScopeOwnerInvitationOutcomes.Declined
         };
         var lapsed = new ScopeOwnerInvitation
         {
-            PublicId = Guid.NewGuid(), ScopeId = scope.Id, InviteePersonId = invitee.Id,
-            CreatedAt = now.AddDays(-98), ExpiresAt = now.AddDays(-91)
+            PublicId = Guid.NewGuid(),
+            ScopeId = scope.Id,
+            InviteePersonId = invitee.Id,
+            CreatedAt = now.AddDays(-98),
+            ExpiresAt = now.AddDays(-91)
         };
         var recent = new ScopeOwnerInvitation
         {
-            PublicId = Guid.NewGuid(), ScopeId = scope.Id, InviteePersonId = invitee.Id,
-            CreatedAt = now.AddDays(-12), ExpiresAt = now.AddDays(-5), EndedAt = now.AddDays(-10),
+            PublicId = Guid.NewGuid(),
+            ScopeId = scope.Id,
+            InviteePersonId = invitee.Id,
+            CreatedAt = now.AddDays(-12),
+            ExpiresAt = now.AddDays(-5),
+            EndedAt = now.AddDays(-10),
             Outcome = ScopeOwnerInvitationOutcomes.Withdrawn
         };
         context.ScopeOwnerInvitations.AddRange(old, lapsed, recent);
@@ -370,5 +405,58 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
         var left = await check.ScopeOwnerInvitations.AsNoTracking()
             .Where(x => x.ScopeId == scope.Id).Select(x => x.PublicId).ToListAsync();
         Assert.Equal([recent.PublicId], left);
+    }
+
+    [FunctionalFact]
+    public async Task GivenInvitationsEndedThirtyOneAndTwentyNineDaysAgo_WhenPurged_ThenOnlyTheOlderIsRemoved()
+    {
+        // Given — used, revoked, expired and still-pending invitations of this test's own
+        await using var context = fixture.CreateContext();
+        var now = DateTime.UtcNow;
+
+        RegistrationInvitation Invitation(DateTime expiresAt, DateTime? usedAt = null, DateTime? revokedAt = null) => new()
+        {
+            PublicId = Guid.NewGuid(),
+            Email = $"purge-{Guid.NewGuid():N}@functional.test",
+            CodeHash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
+            CreatedAt = now.AddDays(-60),
+            ExpiresAt = expiresAt,
+            UsedAt = usedAt,
+            RevokedAt = revokedAt
+        };
+
+        var usedOld = Invitation(now.AddDays(-20), usedAt: now.AddDays(-31));
+        var revokedOld = Invitation(now.AddDays(-20), revokedAt: now.AddDays(-31));
+        var expiredOld = Invitation(now.AddDays(-31));
+        var usedNew = Invitation(now.AddDays(-20), usedAt: now.AddDays(-29));
+        var revokedNew = Invitation(now.AddDays(-20), revokedAt: now.AddDays(-29));
+        var expiredNew = Invitation(now.AddDays(-29));
+        // Expired, then revoked later by a new send to the address: it ended at its expiry, the earlier of the two
+        var expiredThenRevokedOld = Invitation(now.AddDays(-31), revokedAt: now.AddDays(-1));
+        var expiredThenRevokedNew = Invitation(now.AddDays(-29), revokedAt: now.AddDays(-1));
+        var pending = Invitation(now.AddDays(5));
+        context.RegistrationInvitations.AddRange(
+            usedOld, revokedOld, expiredOld, expiredThenRevokedOld,
+            usedNew, revokedNew, expiredNew, expiredThenRevokedNew, pending);
+        await context.SaveChangesAsync();
+
+        // When
+        var output = await Handler(context).HandleAsync(new PurgeExpiredTokensCommand());
+
+        // Then
+        Assert.True(output.Success);
+        Assert.True(output.Data!.RegistrationInvitationsPurged >= 4);
+        await using var check = fixture.CreateContext();
+        var ids = new[]
+            {
+                usedOld, revokedOld, expiredOld, expiredThenRevokedOld,
+                usedNew, revokedNew, expiredNew, expiredThenRevokedNew, pending
+            }
+            .Select(x => x.PublicId).ToList();
+        var left = await check.RegistrationInvitations.AsNoTracking()
+            .Where(x => ids.Contains(x.PublicId)).Select(x => x.PublicId).ToListAsync();
+        Assert.Equal(
+            new[] { usedNew, revokedNew, expiredNew, expiredThenRevokedNew, pending }.Select(x => x.PublicId).Order(),
+            left.Order());
     }
 }

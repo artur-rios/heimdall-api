@@ -11,7 +11,6 @@ using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Util.Test.Attributes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using static ArturRios.Heimdall.WebApi.Tests.Support.ApplicationSeeds;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
@@ -81,7 +80,9 @@ public class ScopeOwnerRaceTests(PostgresFixture db)
         // about to write
         var deletion = DeletePerson(held).HandleAsync(new DeletePersonCommand
         {
-            Id = second.PublicId, ActingRole = (int)Roles.SystemAdmin, ActingPersonId = Guid.NewGuid()
+            Id = second.PublicId,
+            ActingRole = (int)Roles.SystemAdmin,
+            ActingPersonId = Guid.NewGuid()
         });
         await hold.Reached.WaitAsync(TimeSpan.FromSeconds(30));
         var removal = RemoveOwner(other).HandleAsync(Removal(scope, first));
@@ -100,8 +101,10 @@ public class ScopeOwnerRaceTests(PostgresFixture db)
 
     private static RemoveScopeOwnerCommand Removal(Scope scope, Person owner) => new()
     {
-        ScopeId = scope.PublicId, PersonId = owner.PublicId,
-        ActingRole = (int)Roles.SystemAdmin, ActingPersonId = Guid.NewGuid()
+        ScopeId = scope.PublicId,
+        PersonId = owner.PublicId,
+        ActingRole = (int)Roles.SystemAdmin,
+        ActingPersonId = Guid.NewGuid()
     };
 
     private static RemoveScopeOwnerCommandHandler RemoveOwner(AppDbContext context)

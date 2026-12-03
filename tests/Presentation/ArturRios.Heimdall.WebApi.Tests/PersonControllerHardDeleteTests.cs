@@ -21,7 +21,6 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 [Collection(nameof(FunctionalCollection))]
 public class PersonControllerHardDeleteTests(PostgresFixture db) : WebApiTest<Program>(EnvironmentType.Local)
 {
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
 
     private async Task<Application> SeedApplicationAsync(Scope scope, Person owner)
     {
@@ -43,12 +42,14 @@ public class PersonControllerHardDeleteTests(PostgresFixture db) : WebApiTest<Pr
         await using var context = db.CreateContext();
         context.PasswordResetTokens.Add(new PasswordResetToken
         {
-            PersonId = person.Id, TokenHash = SingleUseTokenHash.Of(Guid.NewGuid().ToString("N")),
+            PersonId = person.Id,
+            TokenHash = SingleUseTokenHash.Of(Guid.NewGuid().ToString("N")),
             ExpiresAt = DateTime.UtcNow.AddHours(1)
         });
         context.EmailVerificationTokens.Add(new EmailVerificationToken
         {
-            PersonId = person.Id, TokenHash = SingleUseTokenHash.Of(Guid.NewGuid().ToString("N")),
+            PersonId = person.Id,
+            TokenHash = SingleUseTokenHash.Of(Guid.NewGuid().ToString("N")),
             ExpiresAt = DateTime.UtcNow.AddHours(1)
         });
         await context.SaveChangesAsync();

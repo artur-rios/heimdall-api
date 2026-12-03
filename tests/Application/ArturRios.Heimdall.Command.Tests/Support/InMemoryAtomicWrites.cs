@@ -421,7 +421,7 @@ public sealed class InMemoryAtomicWrites : IAtomicWrites
         if (!string.Equals(email, person.Email, StringComparison.Ordinal))
         {
             // A change of case alone names the same mailbox, so the verification stands (#225).
-            if (!string.Equals(email.ToLower(), person.Email.ToLower(), StringComparison.Ordinal))
+            if (!string.Equals(email.ToLowerInvariant(), person.Email.ToLowerInvariant(), StringComparison.Ordinal))
             {
                 person.EmailVerified = false;
             }
@@ -482,24 +482,35 @@ public sealed class InMemoryAtomicWrites : IAtomicWrites
     }
 
     public Task<bool> TrySetGoogleSignInAsync(Scope scope, bool enabled, DateTime now) =>
-        SetScopeAsync(scope, now, () => scope.GoogleSignInEnabled = enabled);
+        SetScopeAsync(scope, now, () => scope.GoogleSignInEnabled = enabled,
+            () => !enabled || scope.RegistrationMode != RegistrationModes.Closed);
 
-    public Task<bool> TrySetSelfRegistrationAsync(Scope scope, bool enabled, DateTime now) =>
-        SetScopeAsync(scope, now, () => scope.SelfRegistrationEnabled = enabled);
+    public Task<bool> TrySetRegistrationModeAsync(Scope scope, RegistrationModes mode, DateTime now) =>
+        SetScopeAsync(scope, now, () => scope.RegistrationMode = mode,
+            () => mode != RegistrationModes.Closed || !scope.GoogleSignInEnabled);
 
-    public Task<bool> TrySetEmailLinksAsync(
-        Scope scope, string? emailVerificationUrl, string? passwordResetUrl, DateTime now) =>
+    public Task<bool> TrySetEmailLinksAsync(Scope scope, string? emailVerificationUrl, string? passwordResetUrl,
+        string? registrationInvitationUrl, bool writeRegistrationInvitationUrl, DateTime now) =>
         SetScopeAsync(scope, now, () =>
         {
             scope.EmailVerificationUrl = emailVerificationUrl;
             scope.PasswordResetUrl = passwordResetUrl;
+
+            if (writeRegistrationInvitationUrl)
+            {
+                scope.RegistrationInvitationUrl = registrationInvitationUrl;
+            }
         });
 
-    private Task<bool> SetScopeAsync(Scope scope, DateTime now, Action set)
+    /// <summary>
+    ///     A scope setting's conditional write: nothing on a deleted scope, nor when
+    ///     <paramref name="allowed" /> says the write's own condition does not hold.
+    /// </summary>
+    private Task<bool> SetScopeAsync(Scope scope, DateTime now, Action set, Func<bool>? allowed = null)
     {
         BeforeScopeWrite?.Invoke(scope);
 
-        if (scope.IsDeleted)
+        if (scope.IsDeleted || allowed?.Invoke() == false)
         {
             return Task.FromResult(false);
         }

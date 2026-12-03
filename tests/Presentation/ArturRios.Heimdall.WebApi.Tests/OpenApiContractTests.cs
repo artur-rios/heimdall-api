@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Util.Test.Attributes;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
@@ -15,9 +16,9 @@ public class OpenApiContractTests
     // PasswordRecoveryCommand and GoogleSignInCommand take a genuine client-supplied ScopeId on
     // routes with no {scopeId} segment, which is why the route-collision test below keys off the
     // operation's own path parameters instead of a name blocklist.
-    private static readonly string[] ServerPopulated = ["actingPersonId", "actingRole"];
+    private static readonly string[] s_serverPopulated = ["actingPersonId", "actingRole"];
 
-    private static readonly string[] HttpMethods =
+    private static readonly string[] s_httpMethods =
         ["get", "put", "post", "delete", "patch", "options", "head"];
 
     [UnitFact]
@@ -66,7 +67,7 @@ public class OpenApiContractTests
     // never serves it — consumers fetch it from the API's own host or the edge network
     // (http://heimdall-api.<env>:8080), never through the web UI's host. Compared for equality, so
     // the exemption cannot go stale.
-    private static readonly string[] PathsOutsideApi = ["/.well-known/jwks.json"];
+    private static readonly string[] s_pathsOutsideApi = ["/.well-known/jwks.json"];
 
     // yggdrasil hands the web UI's host to the API only for paths under /api/ (its
     // heimdall-api.proxy.yml); anything else on that host is served by heimdall-ui's nginx, which
@@ -84,14 +85,53 @@ public class OpenApiContractTests
             .ToList();
 
         Assert.True(
-            PathsOutsideApi.SequenceEqual(outside),
-            $"Expected exactly [{string.Join(", ", PathsOutsideApi)}] outside /api/, found {outside.Count}:"
+            s_pathsOutsideApi.SequenceEqual(outside),
+            $"Expected exactly [{string.Join(", ", s_pathsOutsideApi)}] outside /api/, found {outside.Count}:"
             + Environment.NewLine
             + string.Join(Environment.NewLine, outside));
     }
 
+    // The mediator's queries inherit BaseQuery's PageNumber and PageSize, so a query bound straight from
+    // the wire publishes them even where nothing is paged. The two anonymous registration lookups are
+    // read by heimdall-ui and fortuna's generated clients, so their inputs are pinned to exactly the
+    // names SRD §5 documents.
+    [UnitFact]
+    public void GivenTheAnonymousRegistrationLookups_WhenDocumentRead_ThenTheyTakeOnlyTheirDocumentedInputs()
+    {
+        // Given
+        using var document = LoadDocument();
+        var paths = document.RootElement.GetProperty("paths");
+
+        // When
+        var modeLookup = paths.GetProperty("/api/auth/registration-mode").GetProperty("get");
+        var codeCheck = paths.GetProperty("/api/auth/invitations/check").GetProperty("post");
+
+        // Then
+        Assert.Equal(["scopeId"], ParameterNames(modeLookup, "query"));
+        Assert.Empty(RequestBodyPropertyNames(document, modeLookup));
+        Assert.Empty(ParameterNames(codeCheck, "query"));
+        Assert.Equal(["code", "scopeId"], RequestBodyPropertyNames(document, codeCheck).Order());
+    }
+
+    // Both invitation send routes are under the account-creation limit (Threat Model TH-51); a generated
+    // client must know they can answer 429.
+    [UnitFact]
+    public void GivenTheInvitationSendRoutes_WhenDocumentRead_ThenEachListsTooManyRequests()
+    {
+        // Given
+        using var document = LoadDocument();
+        var paths = document.RootElement.GetProperty("paths");
+
+        // When
+        var responses = new[] { "/api/scopes/{id}/registration-invitations", "/api/system/registration-invitations" }
+            .Select(route => paths.GetProperty(route).GetProperty("post").GetProperty("responses"));
+
+        // Then
+        Assert.All(responses, statuses => Assert.True(statuses.TryGetProperty("429", out _)));
+    }
+
     private static bool IsServerPopulated(string name) =>
-        ServerPopulated.Contains(name, StringComparer.OrdinalIgnoreCase);
+        s_serverPopulated.Contains(name, StringComparer.OrdinalIgnoreCase);
 
     private static string Report(List<string> violations) =>
         $"The published contract exposes {violations.Count} server-populated field(s):"
@@ -105,22 +145,7 @@ public class OpenApiContractTests
     // shown to fail before the fix landed.
     private static string DocumentPath() =>
         Environment.GetEnvironmentVariable("HEIMDALL_OPENAPI_DOCUMENT")
-        ?? Path.Combine(RepositoryRoot(), "docs", "openapi", "heimdall.json");
-
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-
-        while (directory is not null
-               && !File.Exists(Path.Combine(directory.FullName, "src", "ArturRios.Heimdall.sln")))
-        {
-            directory = directory.Parent;
-        }
-
-        return directory?.FullName
-               ?? throw new InvalidOperationException(
-                   $"Could not locate the repository root from {AppContext.BaseDirectory}");
-    }
+        ?? Path.Combine(Repository.Root, "docs", "openapi", "heimdall.json");
 
     private static IEnumerable<(string Route, string Method, JsonElement Operation)> Operations(
         JsonDocument document)
@@ -128,7 +153,7 @@ public class OpenApiContractTests
         foreach (var path in document.RootElement.GetProperty("paths").EnumerateObject())
         {
             foreach (var operation in path.Value.EnumerateObject()
-                         .Where(candidate => HttpMethods.Contains(candidate.Name)))
+                         .Where(candidate => s_httpMethods.Contains(candidate.Name)))
             {
                 yield return (path.Name, operation.Name.ToUpperInvariant(), operation.Value);
             }
@@ -137,10 +162,12 @@ public class OpenApiContractTests
 
     private static List<string> ParameterNames(JsonElement operation, string location) =>
         operation.TryGetProperty("parameters", out var parameters)
-            ? parameters.EnumerateArray()
-                .Where(parameter => parameter.GetProperty("in").GetString() == location)
-                .Select(parameter => parameter.GetProperty("name").GetString()!)
-                .ToList()
+            ?
+            [
+                .. parameters.EnumerateArray()
+                    .Where(parameter => parameter.GetProperty("in").GetString() == location)
+                    .Select(parameter => parameter.GetProperty("name").GetString()!)
+            ]
             : [];
 
     private static IEnumerable<string> RequestBodyPropertyNames(

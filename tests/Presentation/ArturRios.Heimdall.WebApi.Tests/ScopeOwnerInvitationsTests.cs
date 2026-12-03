@@ -7,7 +7,6 @@ using ArturRios.Util.Test.Attributes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Query;
-using static ArturRios.Heimdall.WebApi.Tests.Support.ApplicationSeeds;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
@@ -33,14 +32,14 @@ public class ScopeOwnerInvitationsTests(PostgresFixture db)
 {
     private static ScopeOwnerInvitation New(Scope scope, Person invitee, Person? inviter, DateTime createdAt,
         DateTime expiresAt) => new()
-    {
-        PublicId = Guid.NewGuid(),
-        ScopeId = scope.Id,
-        InviteePersonId = invitee.Id,
-        InvitedByPersonId = inviter?.Id,
-        CreatedAt = createdAt,
-        ExpiresAt = expiresAt
-    };
+        {
+            PublicId = Guid.NewGuid(),
+            ScopeId = scope.Id,
+            InviteePersonId = invitee.Id,
+            InvitedByPersonId = inviter?.Id,
+            CreatedAt = createdAt,
+            ExpiresAt = expiresAt
+        };
 
     private static ScopeOwnerInvitation New(Scope scope, Person invitee, Person? inviter) =>
         New(scope, invitee, inviter, DateTime.UtcNow, DateTime.UtcNow.AddDays(7));

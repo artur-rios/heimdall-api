@@ -1,10 +1,13 @@
 namespace ArturRios.Heimdall.Command.Auditing;
 
+/// <summary>One further audit entry a command's output reports: the action, and the entry's target.</summary>
+public sealed record AuditedSideEffect(string Action, Guid? TargetId);
+
 /// <summary>
 ///     An output whose command, besides its own write, carried out an action that has a use case of
 ///     its own — and that a reader of the audit trail would look for under that action's name.
 ///     <see cref="AuditingCommandHandler{TCommand,TOutput}" /> records one further entry for each,
-///     on the same target, after the command's own entry (NFR-09).
+///     after the command's own entry (NFR-09) — on the same target unless the output names another.
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -15,7 +18,7 @@ namespace ArturRios.Heimdall.Command.Auditing;
 ///         find it.
 ///     </para>
 ///     <para>
-///         A method rather than a property, so it never reaches the serialized response or the
+///         Methods rather than properties, so they never reach the serialized response or the
 ///         OpenAPI document.
 ///     </para>
 /// </remarks>
@@ -27,4 +30,12 @@ public interface IAuditedSideEffects
     ///     Empty when there were none.
     /// </summary>
     IEnumerable<string> AuditedSideEffects();
+
+    /// <summary>
+    ///     The entries to write for <see cref="AuditedSideEffects" />: by default each on the command's own
+    ///     target, <paramref name="commandTargetId" />. An output whose side effects each have a target of their
+    ///     own — the invitations of one send (FR-RI-15) — answers with those instead.
+    /// </summary>
+    IEnumerable<AuditedSideEffect> AuditedSideEffectEntries(Guid? commandTargetId) =>
+        AuditedSideEffects().Select(action => new AuditedSideEffect(action, commandTargetId));
 }

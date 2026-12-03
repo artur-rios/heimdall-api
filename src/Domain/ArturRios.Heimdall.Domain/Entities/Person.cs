@@ -209,8 +209,9 @@ public class Person : Entity<long>
     ///     matching the application's check exactly, so nothing about the rule changes; only who
     ///     enforces it does.
     ///
-    ///     Kept in step with <see cref="ScopeMembership" /> at the three places that write it:
-    ///     UC-06 path a sets both, UC-23 and UC-08's role change clear both.
+    ///     Kept in step with <see cref="ScopeMembership" /> at every place that writes it: UC-06 path a,
+    ///     UC-47's confirmation and UC-68's registration by invitation set both, UC-23 and UC-08's role
+    ///     change clear both.
     /// </remarks>
     public long? ScopeId { get; set; }
 
@@ -274,13 +275,13 @@ public class Person : Entity<long>
     // Navigation properties
 
     /// <summary>The role that classifies this person.</summary>
-    public Role Role { get; set; } = null!;
+    public Role Role { get; init; } = null!;
 
     /// <summary>
     ///     Scope-ownership join rows. Non-empty for a <c>ScopeAdmin</c> (one per owned scope), empty
     ///     for a <c>User</c>; a <c>SystemAdmin</c> may hold any number (FR-SC-08, FR-PE-10).
     /// </summary>
-    public ICollection<ScopeOwner> ScopeOwnerships { get; set; } = new List<ScopeOwner>();
+    public ICollection<ScopeOwner> ScopeOwnerships { get; set; } = [];
 
     /// <summary>
     ///     Scope-membership join row. Present for a <c>User</c> (exactly one); <c>null</c> for a
@@ -289,13 +290,13 @@ public class Person : Entity<long>
     public ScopeUser? ScopeMembership { get; set; }
 
     /// <summary>Applications owned by this person.</summary>
-    public ICollection<Application> OwnedApplications { get; set; } = new List<Application>();
+    public ICollection<Application> OwnedApplications { get; init; } = [];
 
     /// <summary>Password reset tokens issued for this person.</summary>
-    public ICollection<PasswordResetToken> PasswordResetTokens { get; set; } = new List<PasswordResetToken>();
+    public ICollection<PasswordResetToken> PasswordResetTokens { get; init; } = [];
 
     /// <summary>Email verification tokens issued for this person.</summary>
-    public ICollection<EmailVerificationToken> EmailVerificationTokens { get; set; } = new List<EmailVerificationToken>();
+    public ICollection<EmailVerificationToken> EmailVerificationTokens { get; init; } = [];
 
     /// <summary>
     ///     This person's two-factor authentication configuration (UC-36 – UC-40). <c>null</c> until

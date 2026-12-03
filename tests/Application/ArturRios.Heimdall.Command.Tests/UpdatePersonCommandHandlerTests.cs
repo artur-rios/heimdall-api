@@ -1,7 +1,7 @@
-using ArturRios.Data.Relational.Core.Repositories;
-using ArturRios.Heimdall.Command.Handlers;
 using System.Security.Cryptography;
 using System.Text;
+using ArturRios.Data.Relational.Core.Repositories;
+using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Command.Tests.Support;
@@ -38,7 +38,7 @@ public class UpdatePersonCommandHandlerTests
     ///     One Argon2id derivation for the whole class, shared by every person it builds: at 600 MB a
     ///     derivation, one per test would cost more than the tests themselves.
     /// </summary>
-    private static readonly Lazy<(byte[] Hash, byte[] Salt)> Credential = new(() =>
+    private static readonly Lazy<(byte[] Hash, byte[] Salt)> s_credential = new(() =>
     {
         var hash = Hash.EncodeWithRandomSalt(Password, out var salt, PasswordHashing.Configuration);
 
@@ -53,11 +53,12 @@ public class UpdatePersonCommandHandlerTests
         PublicId = Guid.NewGuid(),
         Name = $"user-{id}",
         Email = email,
-        PasswordHash = Credential.Value.Hash,
-        Salt = Credential.Value.Salt,
+        PasswordHash = s_credential.Value.Hash,
+        Salt = s_credential.Value.Salt,
         RoleId = (long)Roles.User,
         EmailVerified = true,
-        ScopeId = scope.Id, ScopeMembership = new ScopeUser { ScopeId = scope.Id, Scope = scope }
+        ScopeId = scope.Id,
+        ScopeMembership = new ScopeUser { ScopeId = scope.Id, Scope = scope }
     };
 
     private static Person ScopeAdmin(long id, string email = "admin@test.local", params Scope[] owned) => new()
@@ -66,11 +67,11 @@ public class UpdatePersonCommandHandlerTests
         PublicId = Guid.NewGuid(),
         Name = $"admin-{id}",
         Email = email,
-        PasswordHash = Credential.Value.Hash,
-        Salt = Credential.Value.Salt,
+        PasswordHash = s_credential.Value.Hash,
+        Salt = s_credential.Value.Salt,
         RoleId = (long)Roles.ScopeAdmin,
         EmailVerified = true,
-        ScopeOwnerships = owned.Select(scope => new ScopeOwner { ScopeId = scope.Id, Scope = scope }).ToList()
+        ScopeOwnerships = [.. owned.Select(scope => new ScopeOwner { ScopeId = scope.Id, Scope = scope })]
     };
 
     private static Person SystemAdmin(long id, string email) => new()
@@ -79,8 +80,8 @@ public class UpdatePersonCommandHandlerTests
         PublicId = Guid.NewGuid(),
         Name = $"system-admin-{id}",
         Email = email,
-        PasswordHash = Credential.Value.Hash,
-        Salt = Credential.Value.Salt,
+        PasswordHash = s_credential.Value.Hash,
+        Salt = s_credential.Value.Salt,
         RoleId = (long)Roles.SystemAdmin,
         EmailVerified = true
     };
@@ -157,7 +158,10 @@ public class UpdatePersonCommandHandlerTests
         {
             var configuration = new TwoFactorAuth
             {
-                PersonId = person.Id, IsActive = true, AppEnabled = true, TotpSecretEncrypted = [1, 2, 3]
+                PersonId = person.Id,
+                IsActive = true,
+                AppEnabled = true,
+                TotpSecretEncrypted = [1, 2, 3]
             };
             await Configurations.CreateAsync(configuration);
 
@@ -375,7 +379,9 @@ public class UpdatePersonCommandHandlerTests
         var tokens = new AsyncFakeRepository<EmailVerificationToken, long>();
         await tokens.CreateAsync(new EmailVerificationToken
         {
-            PersonId = target.Id, TokenHash = "old-address", ExpiresAt = DateTime.UtcNow.AddHours(1)
+            PersonId = target.Id,
+            TokenHash = "old-address",
+            ExpiresAt = DateTime.UtcNow.AddHours(1)
         });
         var handler = HandlerFor(persons, verificationTokens: tokens);
         var command = CommandFor(target, (int)Roles.User, actingPersonId: target.PublicId);
@@ -386,7 +392,7 @@ public class UpdatePersonCommandHandlerTests
 
         // Then the token can no longer verify the new address on the old one's behalf
         Assert.True(output.Success);
-        Assert.All(tokens.Query().ToList(), token => Assert.True(token.Used));
+        Assert.All([.. tokens.Query()], token => Assert.True(token.Used));
     }
 
     [UnitFact]
@@ -399,7 +405,9 @@ public class UpdatePersonCommandHandlerTests
         var tokens = new AsyncFakeRepository<EmailVerificationToken, long>();
         await tokens.CreateAsync(new EmailVerificationToken
         {
-            PersonId = target.Id, TokenHash = "same-address", ExpiresAt = DateTime.UtcNow.AddHours(1)
+            PersonId = target.Id,
+            TokenHash = "same-address",
+            ExpiresAt = DateTime.UtcNow.AddHours(1)
         });
         var handler = HandlerFor(persons, verificationTokens: tokens);
         var command = CommandFor(target, (int)Roles.User, actingPersonId: target.PublicId);
@@ -410,7 +418,7 @@ public class UpdatePersonCommandHandlerTests
 
         // Then
         Assert.True(output.Success);
-        Assert.All(tokens.Query().ToList(), token => Assert.False(token.Used));
+        Assert.All([.. tokens.Query()], token => Assert.False(token.Used));
     }
 
     // FR-PE-17: a password-reset link was mailed to the address being replaced, and goes with it.
@@ -436,15 +444,21 @@ public class UpdatePersonCommandHandlerTests
         var persons = await PersonsWith(target);
         var live = new PasswordResetToken
         {
-            PersonId = target.Id, TokenHash = "live", ExpiresAt = DateTime.UtcNow.AddHours(1)
+            PersonId = target.Id,
+            TokenHash = "live",
+            ExpiresAt = DateTime.UtcNow.AddHours(1)
         };
         var expired = new PasswordResetToken
         {
-            PersonId = target.Id, TokenHash = "expired", ExpiresAt = DateTime.UtcNow.AddMinutes(-1)
+            PersonId = target.Id,
+            TokenHash = "expired",
+            ExpiresAt = DateTime.UtcNow.AddMinutes(-1)
         };
         var someoneElses = new PasswordResetToken
         {
-            PersonId = target.Id + 1, TokenHash = "other", ExpiresAt = DateTime.UtcNow.AddHours(1)
+            PersonId = target.Id + 1,
+            TokenHash = "other",
+            ExpiresAt = DateTime.UtcNow.AddHours(1)
         };
         var resetTokens = await ResetTokensAsync(live, expired, someoneElses);
         var handler = HandlerFor(persons, resetTokens: resetTokens);
@@ -469,7 +483,9 @@ public class UpdatePersonCommandHandlerTests
         var persons = await PersonsWith(target);
         var live = new PasswordResetToken
         {
-            PersonId = target.Id, TokenHash = "live", ExpiresAt = DateTime.UtcNow.AddHours(1)
+            PersonId = target.Id,
+            TokenHash = "live",
+            ExpiresAt = DateTime.UtcNow.AddHours(1)
         };
         var handler = HandlerFor(persons, resetTokens: await ResetTokensAsync(live));
         var command = CommandFor(target, (int)Roles.SystemAdmin, actingPersonId: Guid.NewGuid());
@@ -491,7 +507,9 @@ public class UpdatePersonCommandHandlerTests
         var persons = await PersonsWith(target);
         var live = new PasswordResetToken
         {
-            PersonId = target.Id, TokenHash = "live", ExpiresAt = DateTime.UtcNow.AddHours(1)
+            PersonId = target.Id,
+            TokenHash = "live",
+            ExpiresAt = DateTime.UtcNow.AddHours(1)
         };
         var handler = HandlerFor(persons, resetTokens: await ResetTokensAsync(live));
         var command = CommandFor(target, (int)Roles.User, actingPersonId: target.PublicId);
@@ -513,7 +531,9 @@ public class UpdatePersonCommandHandlerTests
         var persons = await PersonsWith(target);
         var live = new PasswordResetToken
         {
-            PersonId = target.Id, TokenHash = "live", ExpiresAt = DateTime.UtcNow.AddHours(1)
+            PersonId = target.Id,
+            TokenHash = "live",
+            ExpiresAt = DateTime.UtcNow.AddHours(1)
         };
         var handler = HandlerFor(persons, resetTokens: await ResetTokensAsync(live));
         var command = CommandFor(target, (int)Roles.User, actingPersonId: target.PublicId);
@@ -536,11 +556,15 @@ public class UpdatePersonCommandHandlerTests
         var persons = await PersonsWith(target);
         var reset = new PasswordResetToken
         {
-            PersonId = target.Id, TokenHash = "reset", ExpiresAt = DateTime.UtcNow.AddHours(1)
+            PersonId = target.Id,
+            TokenHash = "reset",
+            ExpiresAt = DateTime.UtcNow.AddHours(1)
         };
         var verification = new EmailVerificationToken
         {
-            PersonId = target.Id, TokenHash = "verify", ExpiresAt = DateTime.UtcNow.AddHours(1)
+            PersonId = target.Id,
+            TokenHash = "verify",
+            ExpiresAt = DateTime.UtcNow.AddHours(1)
         };
         var verificationTokens = new AsyncFakeRepository<EmailVerificationToken, long>();
         await verificationTokens.CreateAsync(verification);
@@ -582,11 +606,15 @@ public class UpdatePersonCommandHandlerTests
         var verificationTokens = new AsyncFakeRepository<EmailVerificationToken, long>();
         var lateReset = new PasswordResetToken
         {
-            PersonId = target.Id, TokenHash = "late-reset", ExpiresAt = DateTime.UtcNow.AddHours(1)
+            PersonId = target.Id,
+            TokenHash = "late-reset",
+            ExpiresAt = DateTime.UtcNow.AddHours(1)
         };
         var lateVerification = new EmailVerificationToken
         {
-            PersonId = target.Id, TokenHash = "late-verify", ExpiresAt = DateTime.UtcNow.AddHours(1)
+            PersonId = target.Id,
+            TokenHash = "late-verify",
+            ExpiresAt = DateTime.UtcNow.AddHours(1)
         };
 
         // Issued as the address is written: an administrator's change makes no conditional write before
@@ -718,8 +746,11 @@ public class UpdatePersonCommandHandlerTests
         // When
         var output = await handler.HandleAsync(new UpdatePersonCommand
         {
-            Id = Guid.NewGuid(), Name = "Ana", Email = "ana@test.local",
-            ActingRole = (int)Roles.SystemAdmin, ActingPersonId = Guid.NewGuid()
+            Id = Guid.NewGuid(),
+            Name = "Ana",
+            Email = "ana@test.local",
+            ActingRole = (int)Roles.SystemAdmin,
+            ActingPersonId = Guid.NewGuid()
         });
 
         // Then
@@ -1294,7 +1325,7 @@ public class UpdatePersonCommandHandlerTests
 
         // Then — a recovery code is good once, here as everywhere
         Assert.True(output.Success);
-        Assert.True(Assert.Single(twoFactor.RecoveryCodes.Query().ToList()).Used);
+        Assert.True(Assert.Single([.. twoFactor.RecoveryCodes.Query()]).Used);
     }
 
     [UnitFact]
@@ -1698,7 +1729,7 @@ public class UpdatePersonCommandHandlerTests
 
         // Then
         Assert.Contains(AuthMessages.EmailSentRecently, output.Errors);
-        Assert.False(Assert.Single(twoFactor.RecoveryCodes.Query().ToList()).Used);
+        Assert.False(Assert.Single([.. twoFactor.RecoveryCodes.Query()]).Used);
     }
 
     [UnitFact]
@@ -1772,7 +1803,7 @@ public class UpdatePersonCommandHandlerTests
         Assert.False(output.Success);
         Assert.Contains(PersonMessages.EmailSignInMethodEnabled, output.Errors);
         Assert.Equal(original, target.Email);
-        Assert.False(Assert.Single(twoFactor.RecoveryCodes.Query().ToList()).Used);
+        Assert.False(Assert.Single([.. twoFactor.RecoveryCodes.Query()]).Used);
         Assert.Equal(0, target.AccountEmailsSent);
         Assert.Equal(0, target.FailedReauthenticationAttempts);
         Assert.Empty(twoFactor.NoticesSentTo);

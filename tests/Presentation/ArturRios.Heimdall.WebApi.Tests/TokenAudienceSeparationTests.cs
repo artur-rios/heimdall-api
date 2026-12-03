@@ -29,7 +29,6 @@ public class TokenAudienceSeparationTests(PostgresFixture db) : WebApiTest<Progr
 {
     private const string Password = Seeds.Password;
 
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
 
     private static string AudienceOf(string token) =>
         Assert.Single(new JwtSecurityTokenHandler().ReadJwtToken(token).Audiences);
@@ -44,7 +43,10 @@ public class TokenAudienceSeparationTests(PostgresFixture db) : WebApiTest<Progr
 
         var twoFactorAuth = new TwoFactorAuth
         {
-            PersonId = person.Id, IsActive = true, AppEnabled = false, EmailEnabled = true,
+            PersonId = person.Id,
+            IsActive = true,
+            AppEnabled = false,
+            EmailEnabled = true,
             ChallengeId = TestTokens.SeededChallengeId
         };
 
@@ -122,7 +124,7 @@ public class TokenAudienceSeparationTests(PostgresFixture db) : WebApiTest<Progr
 
         // Then — a full token, under the person audience, that works like any other
         Assert.Equal(HttpStatusCode.OK, verify.StatusCode);
-        var fullToken = verify.Body!.Data!.Token!;
+        var fullToken = verify.Body!.Data!.Token;
         Assert.Equal(TestTokens.Audiences.Person, AudienceOf(fullToken));
 
         ActAs(fullToken);
@@ -186,7 +188,8 @@ public class TokenAudienceSeparationTests(PostgresFixture db) : WebApiTest<Progr
         var crafted = TestTokens.WithAudience(
             new IdentityUser(person.PublicId, (int)Roles.SystemAdmin)
             {
-                MfaPending = true, ChallengeId = TestTokens.SeededChallengeId
+                MfaPending = true,
+                ChallengeId = TestTokens.SeededChallengeId
             },
             TestTokens.Audiences.Person);
 

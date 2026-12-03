@@ -97,6 +97,9 @@ public sealed record DataRetentionOptions
     /// <summary>Ninety days — how long an ended or expired scope owner invitation is kept.</summary>
     public static readonly TimeSpan DefaultScopeInvitationRetention = TimeSpan.FromDays(90);
 
+    /// <summary>Thirty days — how long an ended or expired registration invitation is kept.</summary>
+    public static readonly TimeSpan DefaultRegistrationInvitationRetention = TimeSpan.FromDays(30);
+
     /// <summary>Fifteen minutes — long enough to see a pattern, short enough to still be news.</summary>
     public static readonly TimeSpan DefaultMonitoringWindow = TimeSpan.FromMinutes(15);
 
@@ -285,6 +288,13 @@ public sealed record DataRetentionOptions
     /// </summary>
     public TimeSpan ScopeInvitationRetention { get; init; } = DefaultScopeInvitationRetention;
 
+    /// <summary>
+    ///     How long a registration invitation is kept once it has ended — used, revoked, expired or
+    ///     exhausted (FR-RI-24). An exhausted invitation counts from its expiry. Fixed by the Data
+    ///     Retention Schedule, so no variable sets it.
+    /// </summary>
+    public TimeSpan RegistrationInvitationRetention { get; init; } = DefaultRegistrationInvitationRetention;
+
     /// <summary>Whether security signal detection is registered at start-up (NFR-26).</summary>
     public bool SecurityMonitoringEnabled { get; init; } = true;
 
@@ -361,7 +371,7 @@ public sealed record DataRetentionOptions
     /// </summary>
     /// <remarks>
     ///     The bounds are checked on the number, before it is converted, and that ordering is the
-    ///     point: <see cref="TimeSpan.FromDays" /> throws on a large enough <c>double</c>, so a
+    ///     point: <see cref="TimeSpan.FromDays(double)" /> throws on a large enough <c>double</c>, so a
     ///     check performed on the converted value would never run. An exception here would fail
     ///     start-up, which is the one outcome this type exists to avoid.
     /// </remarks>

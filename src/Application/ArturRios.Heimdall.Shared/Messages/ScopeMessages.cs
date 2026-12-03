@@ -65,6 +65,25 @@ public static class ScopeMessages
     /// <summary>Success: the scope's verification and password-reset link bases were changed.</summary>
     public const string EmailLinksUpdatedSuccessfully = "Email links updated successfully.";
 
+    /// <summary>UC-62 success: the scope's registration mode was changed.</summary>
+    public const string RegistrationModeUpdatedSuccessfully = "Registration mode updated successfully.";
+
+    /// <summary>
+    ///     AF-62a, AF-63a (NFR-10): the request named no mode, or a number that names none. A name that is no
+    ///     mode fails to parse and answers <see cref="RequestMessages" />' malformed request instead.
+    /// </summary>
+    public const string RegistrationModeRequired = "Registration mode is required.";
+
+    /// <summary>
+    ///     AF-62d (FR-RI-03): closing a scope, by UC-62 or by <c>false</c> on the self-registration toggle, while
+    ///     its Google sign-in is on. Neither setting is switched to make room for the other.
+    /// </summary>
+    public const string CloseRequiresGoogleSignInOff = "Turn off Google sign-in before closing registration.";
+
+    /// <summary>UC-24 (FR-RI-03): enabling Google sign-in on a <c>Closed</c> scope. The mode is not opened for it.</summary>
+    public const string GoogleSignInRequiresOpenRegistration =
+        "Open the scope's registration before enabling Google sign-in.";
+
     /// <summary>
     ///     AF-24b: a Scope Admin acted on a scope they do not own. Same wording as the
     ///     <c>NotScopeOwner</c> of <see cref="PersonMessages" /> and <see cref="ApplicationMessages" />

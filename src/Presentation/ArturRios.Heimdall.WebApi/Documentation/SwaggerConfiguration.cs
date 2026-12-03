@@ -1,8 +1,14 @@
+using System.Globalization;
 using System.Reflection;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Util.WebApi.Security.Attributes;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
+using Swashbuckle.AspNetCore.Swagger;
 using Swashbuckle.AspNetCore.SwaggerGen;
 
 namespace ArturRios.Heimdall.WebApi.Documentation;
@@ -22,7 +28,56 @@ public static class SwaggerConfiguration
     /// <summary>The document name Swagger UI looks for by default, and the one served at /swagger/v1/…</summary>
     public const string DocumentName = "v1";
 
+    /// <summary>
+    ///     The OpenAPI version the document is written in, by the running API at /swagger/… and by
+    ///     tools/ArturRios.Heimdall.OpenApiGen alike.
+    /// </summary>
+    /// <remarks>
+    ///     3.1, not Swashbuckle's default of 3.0, because 3.1 spells null as JSON Schema does, with a
+    ///     <c>"null"</c> type, and that combines with a reference as readily as with a scalar. 3.0's
+    ///     <c>nullable</c> only counts beside a <c>type</c>, so a nullable reference has no 3.0
+    ///     spelling that a client generator reads as nullable without also inventing a wrapper model
+    ///     for it.
+    /// </remarks>
+    public const OpenApiSpecVersion SpecVersion = OpenApiSpecVersion.OpenApi3_1;
+
     private const string BearerScheme = "Bearer";
+
+    /// <summary>
+    ///     What the document says of its error responses, and of the answers no operation can list:
+    ///     those that belong to no operation, come from a layer in front of the deployment, or are no
+    ///     HTTP status at all. ErrorResponseFilter documents the rest on each operation.
+    /// </summary>
+    public const string ErrorsDescription =
+        "**Errors.** Each operation lists every status that the API, its web server (Kestrel) and "
+        + "the proxy in front of it in production (Traefik) can answer for it, with the body each "
+        + "writes: the API's envelopes as JSON, `ProcessOutput` from its filters, no body from "
+        + "Kestrel's own refusals, and Traefik's status text as `text/plain`. The statuses a handler "
+        + "fails with are read from the source: every message the handler and the code it reaches "
+        + "name, looked up in the status map its action passes. That is an upper bound, since a "
+        + "message the code names is taken to be one it can fail with; measured, it adds message "
+        + "names inside a status, never a status.\n\n"
+        + "**Not listed per operation.** These answers belong to no single operation, or are no HTTP "
+        + "status at all:\n\n"
+        + "- For any path: the API's `404` for a path no operation has and `405` for a method it "
+        + "lacks, without a body; Traefik's refusals of a request it cannot parse, before it routes "
+        + "it (`400`, `431` over 1 MB of headers, `501` for a transfer coding it does not support), "
+        + "its `404 page not found` while no healthy instance is routed, such as during a deploy, "
+        + "all as `text/plain`, and its redirect of a plain-HTTP request to HTTPS (`301` or `308`).\n"
+        + "- When Cloudflare proxies the host: its own error pages (the `52x` statuses, and its "
+        + "`1xxx` errors under others), as HTML.\n"
+        + "- No status at all: a connection closed or reset (a refused request body still being "
+        + "sent, a response that failed after it started, Traefik's 60-second read timeout, "
+        + "Kestrel's keep-alive timeout) and an HTTP/2 stream reset.\n"
+        + "- In Development and Local only, where it is on: the developer exception page, a `500` "
+        + "as `text/html`. It is never on for a public host.";
+
+    /// <summary>
+    ///     Serves the running API's document in <see cref="SpecVersion" />. Swashbuckle's middleware
+    ///     reads its options from the container, so this is registered with <c>ConfigureSwagger</c>
+    ///     rather than passed to <c>UseSwagger</c>, which Util.WebApi calls without arguments.
+    /// </summary>
+    public static void ConfigureEndpoint(SwaggerOptions options) => options.OpenApiVersion = SpecVersion;
 
     public static void Configure(SwaggerGenOptions options)
     {
@@ -32,13 +87,15 @@ public static class SwaggerConfiguration
             Version = "v1",
             Description =
                 "A centralized identity management API with scope-based multi-tenancy.\n\n"
-                + "Every identifier in a path is a **PublicId** (GUID), never an internal id. Every "
-                + "endpoint answers one of two envelopes — `DataOutput<T>` for a single resource, "
-                + "`PaginatedOutput<T>` for a listing.\n\n"
+                + "Every identifier in a path is a **PublicId** (GUID), never an internal id. A "
+                + "successful answer is one of two envelopes — `DataOutput<T>` for a single resource, "
+                + "`PaginatedOutput<T>` for a listing — except the key set itself from "
+                + "`GET /.well-known/jwks.json` and the bodiless `204` of withdrawing an invitation.\n\n"
                 + "Obtain a token from `POST /api/auth/login`, then authorize with it. A challenge "
                 + "token issued by a 2FA-gated login is not one: no endpoint accepts it as a bearer "
                 + "credential, and it is read only from the `challengeToken` body field of "
-                + "`POST /api/auth/2fa/verify` and `POST /api/auth/2fa/challenge/resend`.",
+                + "`POST /api/auth/2fa/verify` and `POST /api/auth/2fa/challenge/resend`.\n\n"
+                + ErrorsDescription,
             Contact = new OpenApiContact
             {
                 Name = "Artur Rios",
@@ -82,6 +139,13 @@ public static class SwaggerConfiguration
 
         options.IncludeXmlComments(xmlPath);
 
+        options.RequestBodyFilter<RequiredRequestBodyFilter>();
+        options.OperationFilter<ResponseMediaTypeFilter>();
+        options.OperationFilter<ErrorResponseFilter>();
+        options.SchemaFilter<NullableReferencePropertySchemaFilter>();
+        // After IncludeXmlComments, whose filter writes the descriptions this one takes back off.
+        options.SchemaFilter<ReferenceDescriptionSchemaFilter>();
+
         options.DocumentFilter<SecurityDocumentFilter>();
 
         // Runs last, and must: it normalises text the filters above also write.
@@ -95,8 +159,9 @@ public static class SwaggerConfiguration
 }
 
 /// <summary>
-///     Marks each operation with the security it actually requires, and documents the rejections
-///     that security produces.
+///     Marks each operation with the security it actually requires. The rejections that security
+///     produces, 401 and 403, are documented with the other error responses by
+///     <see cref="ErrorResponseFilter" />.
 ///
 ///     Authentication here is Heimdall's own — <c>AllowAnonymousAttribute</c> and
 ///     <c>RoleRequirementAttribute</c> from ArturRios.Util.WebApi, not ASP.NET Core's — so
@@ -178,12 +243,6 @@ public sealed class SecurityDocumentFilter : IDocumentFilter
             }
         ];
 
-        operation.Responses ??= new OpenApiResponses();
-
-        operation.Responses.TryAdd(
-            "401",
-            new OpenApiResponse { Description = "The token is missing, malformed, expired, or is a 2FA challenge token." });
-
         var roles = attributes
             .OfType<RoleRequirementAttribute>()
             .SelectMany(RoleNames)
@@ -198,10 +257,6 @@ public sealed class SecurityDocumentFilter : IDocumentFilter
 
             return;
         }
-
-        operation.Responses.TryAdd(
-            "403",
-            new OpenApiResponse { Description = "The token is valid but the caller does not hold a required role." });
 
         operation.Description = Append(operation.Description, $"**Requires role:** {string.Join(" or ", roles)}.");
     }
@@ -228,6 +283,166 @@ public sealed class SecurityDocumentFilter : IDocumentFilter
 
     private static string Append(string? description, string line) =>
         string.IsNullOrWhiteSpace(description) ? line : $"{description}\n\n{line}";
+}
+
+/// <summary>
+///     Marks a <c>[FromBody]</c> request body as required when the action rejects a request without
+///     one.
+///
+///     MVC refuses an empty body unless the action allows it: <c>[FromBody(EmptyBodyBehavior =
+///     EmptyBodyBehavior.Allow)]</c>, a nullable parameter, a parameter with a default value, or
+///     <c>MvcOptions.AllowEmptyInputInBodyModelBinding</c>. The refusal is a model-state error, which
+///     <c>MalformedRequestFilter</c> answers with 400 before the handler runs. Swashbuckle documents
+///     every body as optional all the same, because the API turns off MVC's implicit
+///     <c>[Required]</c> (<c>ModelBindingConfiguration</c>) and that is what it reads; so this filter
+///     states the binder's own rule instead. A generated client builds a method without a body, or
+///     with an optional one, from an optional body, which is a call the server can only refuse.
+/// </summary>
+public sealed class RequiredRequestBodyFilter(IOptions<MvcOptions> mvcOptions) : IRequestBodyFilter
+{
+    public void Apply(IOpenApiRequestBody requestBody, RequestBodyFilterContext context)
+    {
+        if (requestBody is not OpenApiRequestBody concrete
+            || context.BodyParameterDescription?.ParameterDescriptor is not { } parameter)
+        {
+            return;
+        }
+
+        concrete.Required = !AllowsEmptyBody(parameter);
+    }
+
+    private bool AllowsEmptyBody(ParameterDescriptor parameter)
+    {
+        var behavior = parameter.BindingInfo?.EmptyBodyBehavior ?? EmptyBodyBehavior.Default;
+
+        if (behavior != EmptyBodyBehavior.Default)
+        {
+            return behavior == EmptyBodyBehavior.Allow;
+        }
+
+        // What MVC infers for an unattributed parameter: a nullable one, or one with a default
+        // value, takes an empty body as "no value".
+        if (parameter is ControllerParameterDescriptor { ParameterInfo: var info }
+            && (info.HasDefaultValue
+                || new NullabilityInfoContext().Create(info).WriteState == NullabilityState.Nullable))
+        {
+            return true;
+        }
+
+        return mvcOptions.Value.AllowEmptyInputInBodyModelBinding;
+    }
+}
+
+/// <summary>
+///     Takes <c>text/plain</c> off every response whose body is not a string.
+/// </summary>
+/// <remarks>
+///     ApiExplorer offers each output formatter's media types for every response, and MVC's
+///     <c>StringOutputFormatter</c> claims <c>text/plain</c> for any type, so every envelope was
+///     documented as <c>text/plain</c> beside <c>application/json</c> and <c>text/json</c>. At run
+///     time that formatter writes only a <c>string</c>: an envelope asked for as <c>text/plain</c> is
+///     written by the JSON formatter as <c>application/json</c>, so the document named a media type
+///     the API never sends. Nothing changes on the wire; the two JSON media types stay.
+/// </remarks>
+public sealed class ResponseMediaTypeFilter : IOperationFilter
+{
+    private const string TextPlain = "text/plain";
+
+    public void Apply(OpenApiOperation operation, OperationFilterContext context)
+    {
+        foreach (var responseType in context.ApiDescription.SupportedResponseTypes)
+        {
+            if (responseType.Type == typeof(string)
+                || operation.Responses?.TryGetValue(
+                    responseType.StatusCode.ToString(CultureInfo.InvariantCulture),
+                    out var response) != true
+                || response?.Content is not { } content)
+            {
+                continue;
+            }
+
+            content.Remove(TextPlain);
+        }
+    }
+}
+
+/// <summary>
+///     Marks a property whose schema is a reference to another schema as nullable when the C# member
+///     is declared nullable.
+///
+///     The API writes nulls, so <c>"data": null</c> is on the wire whenever an envelope carries no
+///     payload (<c>DataOutput&lt;T&gt;.Data</c> is <c>T?</c>), and so is an optional section such as
+///     <c>DataExportCommandOutput.Erasure</c>. Swashbuckle already marks every other reference-typed
+///     property nullable — in OpenAPI 3.1, a <c>"null"</c> in its <c>type</c> — but a reference has
+///     no <c>type</c> of its own to add it to, so a property that refers to another schema is left
+///     looking as if it can never be null, and a client generated from the document fails on the
+///     first null it reads. The 3.1 spelling is the reference or null:
+///     <c>anyOf: [{ $ref }, { type: "null" }]</c>.
+///
+///     Only a member the nullable annotations declare nullable is wrapped: a <c>required</c> or
+///     otherwise non-nullable one keeps its plain reference, because that is a promise the code
+///     makes.
+/// </summary>
+public sealed class NullableReferencePropertySchemaFilter(ISerializerDataContractResolver resolver) : ISchemaFilter
+{
+    public void Apply(IOpenApiSchema schema, SchemaFilterContext context)
+    {
+        // Only a type's own schema: a member's schema is a reference already, or inline.
+        if (context.MemberInfo is not null
+            || context.ParameterInfo is not null
+            || schema.Properties is not { Count: > 0 } properties
+            || resolver.GetDataContractForType(context.Type).ObjectProperties is not { } members)
+        {
+            return;
+        }
+
+        var nullability = new NullabilityInfoContext();
+
+        foreach (var member in members)
+        {
+            if (properties.TryGetValue(member.Name, out var property)
+                && property is OpenApiSchemaReference reference
+                && IsNullable(nullability, member.MemberInfo))
+            {
+                properties[member.Name] = new OpenApiSchema
+                {
+                    AnyOf = [reference, new OpenApiSchema { Type = JsonSchemaType.Null }]
+                };
+            }
+        }
+    }
+
+    private static bool IsNullable(NullabilityInfoContext nullability, MemberInfo? member) =>
+        member switch
+        {
+            PropertyInfo property => nullability.Create(property).ReadState != NullabilityState.NotNull,
+            FieldInfo field => nullability.Create(field).ReadState != NullabilityState.NotNull,
+            _ => false
+        };
+}
+
+/// <summary>
+///     Leaves a bare reference to a type's schema without a description of its own.
+///
+///     Swashbuckle's XML comments filter gives a type's summary to every schema it builds for the
+///     type, a bare reference to it included: an array's items, a response body. OpenAPI 3.0 ignores
+///     anything beside a <c>$ref</c>, so the copy never reached the document; 3.1 keeps it, and it only
+///     repeats the description the referenced schema already carries, with the XML file's line
+///     endings at that. Taking it off keeps the 3.1 document the 3.0 one in everything but its
+///     nullability. A reference built for a member or a parameter is left alone: its description is
+///     the member's own documentation, not a copy.
+/// </summary>
+public sealed class ReferenceDescriptionSchemaFilter : ISchemaFilter
+{
+    public void Apply(IOpenApiSchema schema, SchemaFilterContext context)
+    {
+        if (schema is OpenApiSchemaReference reference
+            && context.MemberInfo is null
+            && context.ParameterInfo is null)
+        {
+            reference.Description = null;
+        }
+    }
 }
 
 /// <summary>

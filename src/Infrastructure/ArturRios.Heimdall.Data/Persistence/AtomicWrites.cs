@@ -170,7 +170,7 @@ public sealed class AtomicWrites(AppDbContext context) : IAtomicWrites
                     x => (x.ReauthenticationWindowStartedAt > windowStartedBy
                         ? x.FailedReauthenticationAttempts + 1
                         : 1) >= maxFailures
-                        ? (DateTime?)pausedUntil
+                        ? pausedUntil
                         : x.ReauthenticationPausedUntil)
                 .SetProperty(x => x.ReauthenticationWindowStartedAt,
                     x => (x.ReauthenticationWindowStartedAt > windowStartedBy
@@ -179,7 +179,7 @@ public sealed class AtomicWrites(AppDbContext context) : IAtomicWrites
                         ? null
                         : x.ReauthenticationWindowStartedAt > windowStartedBy
                             ? x.ReauthenticationWindowStartedAt
-                            : (DateTime?)now)
+                            : now)
                 .SetProperty(x => x.FailedReauthenticationAttempts,
                     x => (x.ReauthenticationWindowStartedAt > windowStartedBy
                         ? x.FailedReauthenticationAttempts + 1
@@ -231,9 +231,9 @@ public sealed class AtomicWrites(AppDbContext context) : IAtomicWrites
                         : x.AccountEmailsSent + 1)
                 .SetProperty(x => x.AccountEmailWindowEndsAt,
                     x => x.AccountEmailWindowEndsAt == null || x.AccountEmailWindowEndsAt <= now
-                        ? (DateTime?)windowEndsAt
+                        ? windowEndsAt
                         : x.AccountEmailWindowEndsAt)
-                .SetProperty(x => x.AccountEmailLastSentAt, (DateTime?)now)) == 1;
+                .SetProperty(x => x.AccountEmailLastSentAt, now)) == 1;
 
         if (reserved)
         {
@@ -547,7 +547,7 @@ public sealed class AtomicWrites(AppDbContext context) : IAtomicWrites
         // A change of case alone names the same mailbox — sign-in, recovery and uniqueness all match
         // addresses case-insensitively — so the verification it earned stands (#225).
         var mailboxChanged = emailChanged &&
-                             !string.Equals(email.ToLower(), readEmail.ToLower(), StringComparison.Ordinal);
+                             !string.Equals(email.ToLowerInvariant(), readEmail.ToLowerInvariant(), StringComparison.Ordinal);
 
         // The caller's save has to land with the change or not at all, so the two share a
         // transaction — one of their own, unless the caller already runs in one.
@@ -725,7 +725,7 @@ public sealed class AtomicWrites(AppDbContext context) : IAtomicWrites
     public async Task<bool> TrySetGoogleSignInAsync(Scope scope, bool enabled, DateTime now)
     {
         var written = await context.Scopes
-            .Where(x => x.Id == scope.Id && !x.IsDeleted)
+            .Where(x => x.Id == scope.Id && !x.IsDeleted && (!enabled || x.RegistrationMode != RegistrationModes.Closed))
             .ExecuteUpdateAsync(set => set
                 .SetProperty(x => x.GoogleSignInEnabled, enabled)
                 .SetProperty(x => x.UpdatedAt, now)) == 1;
@@ -739,37 +739,53 @@ public sealed class AtomicWrites(AppDbContext context) : IAtomicWrites
         return written;
     }
 
-    public async Task<bool> TrySetSelfRegistrationAsync(Scope scope, bool enabled, DateTime now)
+    public async Task<bool> TrySetRegistrationModeAsync(Scope scope, RegistrationModes mode, DateTime now)
     {
+        var closing = mode == RegistrationModes.Closed;
+
         var written = await context.Scopes
-            .Where(x => x.Id == scope.Id && !x.IsDeleted)
+            .Where(x => x.Id == scope.Id && !x.IsDeleted && (!closing || !x.GoogleSignInEnabled))
             .ExecuteUpdateAsync(set => set
-                .SetProperty(x => x.SelfRegistrationEnabled, enabled)
+                .SetProperty(x => x.RegistrationMode, mode)
                 .SetProperty(x => x.UpdatedAt, now)) == 1;
 
         if (written)
         {
-            Accept(scope, x => x.SelfRegistrationEnabled, enabled);
+            Accept(scope, x => x.RegistrationMode, mode);
             Accept(scope, x => x.UpdatedAt, now);
         }
 
         return written;
     }
 
-    public async Task<bool> TrySetEmailLinksAsync(
-        Scope scope, string? emailVerificationUrl, string? passwordResetUrl, DateTime now)
+    public async Task<bool> TrySetEmailLinksAsync(Scope scope, string? emailVerificationUrl,
+        string? passwordResetUrl, string? registrationInvitationUrl, bool writeRegistrationInvitationUrl,
+        DateTime now)
     {
         var written = await context.Scopes
             .Where(x => x.Id == scope.Id && !x.IsDeleted)
-            .ExecuteUpdateAsync(set => set
-                .SetProperty(x => x.EmailVerificationUrl, emailVerificationUrl)
-                .SetProperty(x => x.PasswordResetUrl, passwordResetUrl)
-                .SetProperty(x => x.UpdatedAt, now)) == 1;
+            .ExecuteUpdateAsync(set =>
+            {
+                set.SetProperty(x => x.EmailVerificationUrl, emailVerificationUrl)
+                    .SetProperty(x => x.PasswordResetUrl, passwordResetUrl)
+                    .SetProperty(x => x.UpdatedAt, now);
+
+                if (writeRegistrationInvitationUrl)
+                {
+                    set.SetProperty(x => x.RegistrationInvitationUrl, registrationInvitationUrl);
+                }
+            }) == 1;
 
         if (written)
         {
             Accept(scope, x => x.EmailVerificationUrl, emailVerificationUrl);
             Accept(scope, x => x.PasswordResetUrl, passwordResetUrl);
+
+            if (writeRegistrationInvitationUrl)
+            {
+                Accept(scope, x => x.RegistrationInvitationUrl, registrationInvitationUrl);
+            }
+
             Accept(scope, x => x.UpdatedAt, now);
         }
 

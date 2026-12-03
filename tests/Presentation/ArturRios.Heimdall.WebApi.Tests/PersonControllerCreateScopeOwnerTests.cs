@@ -2,7 +2,6 @@ using System.Net;
 using ArturRios.Configuration.Enums;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
-using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Output;
@@ -17,7 +16,9 @@ public class PersonControllerCreateScopeOwnerTests(PostgresFixture db) : WebApiT
 {
     private static CreateScopeOwnerCommand Command() => new()
     {
-        Name = "Owner", Email = $"owner-{Guid.NewGuid():N}@test.local", Password = "Str0ngPass!"
+        Name = "Owner",
+        Email = $"owner-{Guid.NewGuid():N}@test.local",
+        Password = "Str0ngPass!"
     };
 
     [FunctionalFact]

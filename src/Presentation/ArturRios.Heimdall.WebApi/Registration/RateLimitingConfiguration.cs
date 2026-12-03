@@ -2,12 +2,10 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading.RateLimiting;
-using ArturRios.Data.Relational.Core.DependencyInjection;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.WebApi.Security;
 using ArturRios.Output;
-using ArturRios.Util.WebApi.Configuration;
 using ArturRios.Util.WebApi.Security.Extensions;
 using Microsoft.AspNetCore.RateLimiting;
 using Serilog;
@@ -92,7 +90,8 @@ public static class RateLimitingConfiguration
     ///     Whether a request spends the account-creation address bound: only an administrator's
     ///     person access token — the full sign-in audience, neither a two-factor challenge nor a
     ///     subject-rights token (<see cref="IdentityUserMapper" /> has already held each token's marks
-    ///     to its audience) — and only the roles the four endpoints admit. Anything else is turned
+    ///     to its audience) — and only the roles the policy's endpoints admit: System Admins and Scope
+    ///     Admins on all six, the two invitation send routes included. Anything else is turned
     ///     away by the endpoint's own checks and must not use up a bound administrators share.
     /// </summary>
     private static bool CountsAgainstCreationAddress(IdentityUser? actor) =>
@@ -102,11 +101,15 @@ public static class RateLimitingConfiguration
     /// <summary>
     ///     Throttles the three endpoints that create a person with a password (<c>POST /api/persons</c>,
     ///     <c>POST /api/scopes/{id}/persons</c>, <c>POST /api/scopes/{id}/owners</c>), and the one that invites
-    ///     an existing administrator and mails them (<c>POST /api/scopes/{id}/owners/{personId}</c>), twice over:
-    ///     <see cref="AccountCreationPermitLimit" /> a minute per acting person, and as many per address.
+    ///     an existing administrator and mails them (<c>POST /api/scopes/{id}/owners/{personId}</c>), and the two
+    ///     that send registration invitations (<c>POST /api/scopes/{id}/registration-invitations</c>,
+    ///     <c>POST /api/system/registration-invitations</c>), twice over: <see cref="AccountCreationPermitLimit" />
+    ///     a minute per acting person, and as many per address, the six sharing one budget.
     ///     The first three derive an Argon2id hash through <c>PasswordHashGate</c>, and each needs only an
     ///     administrator's token, so without a bound one caller could keep the gate full and starve every
-    ///     sign-in (Threat Model TH-03); the fourth would otherwise let one caller fill an inbox.
+    ///     sign-in (Threat Model TH-03); the others would otherwise let one caller fill inboxes. The bound
+    ///     counts requests, not addresses: an invitation request mails up to fifty, so one actor's worst
+    ///     case is about 1,500 emails a minute (Threat Model TH-51).
     /// </summary>
     /// <remarks>
     ///     <para>

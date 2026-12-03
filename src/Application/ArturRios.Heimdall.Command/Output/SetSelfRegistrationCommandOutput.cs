@@ -1,3 +1,4 @@
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Mediator.Command;
 
 namespace ArturRios.Heimdall.Command.Output;
@@ -13,7 +14,15 @@ public class SetSelfRegistrationCommandOutput : CommandOutput
 
     public bool GoogleSignInEnabled { get; set; }
 
-    public bool SelfRegistrationEnabled { get; set; }
+    /// <summary>
+    ///     Whether anonymous self-registration is open for the scope (UC-47): computed, <c>true</c> exactly
+    ///     when <see cref="RegistrationMode" /> is <c>OpenWithInvites</c> or <c>OpenWithoutInvites</c>
+    ///     (FR-SR-01, FR-RI-02). Kept for clients that predate the mode.
+    /// </summary>
+    public bool SelfRegistrationEnabled => RegistrationMode.OpensSelfRegistration();
+
+    /// <summary>How the scope admits registrations (FR-RI-01), written as its name.</summary>
+    public RegistrationModes RegistrationMode { get; init; }
 
     /// <summary>Base link for this scope's verification emails, or <c>null</c> to use the global one.</summary>
     public string? EmailVerificationUrl { get; set; }
@@ -21,7 +30,10 @@ public class SetSelfRegistrationCommandOutput : CommandOutput
     /// <summary>Base link for this scope's password-reset emails, or <c>null</c> to use the global one.</summary>
     public string? PasswordResetUrl { get; set; }
 
-    public IEnumerable<Guid> OwnerIds { get; set; } = new List<Guid>();
+    /// <summary>Base link for this scope's invitation emails, or <c>null</c> to use the global one (FR-SR-10).</summary>
+    public string? RegistrationInvitationUrl { get; set; }
+
+    public IEnumerable<Guid> OwnerIds { get; set; } = [];
 
     public DateTime CreatedAt { get; set; }
 

@@ -20,6 +20,10 @@ public class SetScopeEmailLinksCommandValidator : AbstractValidator<SetScopeEmai
         RuleFor(command => command.PasswordResetUrl)
             .Must(BeUsableLink)
             .WithMessage(ScopeMessages.EmailLinkInvalid);
+
+        RuleFor(command => command.RegistrationInvitationUrl)
+            .Must(BeUsableLink)
+            .WithMessage(ScopeMessages.EmailLinkInvalid);
     }
 
     // The scheme is checked, not just absoluteness, for the reason UpdateScopeCommandValidator gives

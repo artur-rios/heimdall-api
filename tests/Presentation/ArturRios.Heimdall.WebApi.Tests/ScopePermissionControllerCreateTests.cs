@@ -2,7 +2,6 @@ using System.Net;
 using ArturRios.Configuration.Enums;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
-using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Output;
@@ -22,11 +21,11 @@ public class ScopePermissionControllerCreateTests(PostgresFixture db) : WebApiTe
 {
     private static CreateScopePermissionCommand Command(
         string? name = null, string? description = null, bool includeAsJwtClaim = false) => new()
-    {
-        Name = name ?? $"perm-{Guid.NewGuid():N}",
-        Description = description,
-        IncludeAsJwtClaim = includeAsJwtClaim
-    };
+        {
+            Name = name ?? $"perm-{Guid.NewGuid():N}",
+            Description = description,
+            IncludeAsJwtClaim = includeAsJwtClaim
+        };
 
     private static string Route(Guid scopeId) => $"/api/scopes/{scopeId}/permissions";
 

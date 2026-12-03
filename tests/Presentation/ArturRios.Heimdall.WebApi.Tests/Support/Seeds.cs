@@ -6,7 +6,7 @@ using ArturRios.Util.Hashing;
 
 namespace ArturRios.Heimdall.WebApi.Tests.Support;
 
-/// <summary>What <see cref="Seeds.ScopeAsync" /> writes beyond a unique name; every property left <c>null</c> keeps the column default.</summary>
+/// <summary>What <see cref="Seeds.ScopeAsync(AppDbContext, ScopeOptions?)" /> writes beyond a unique name; every property left <c>null</c> keeps the column default.</summary>
 public sealed record ScopeOptions
 {
     /// <summary>The scope's name; omitted, a unique <c>scope-…</c> one.</summary>
@@ -14,11 +14,28 @@ public sealed record ScopeOptions
 
     public string? Description { get; init; }
     public bool IsDeleted { get; init; }
+
+    /// <summary>
+    ///     The scope's registration mode. Unset, it follows <see cref="SelfRegistrationEnabled" />, and is
+    ///     <c>Closed</c> when that is unset too. The seed never picks one for a test: a scope with Google
+    ///     sign-in on can't be <c>Closed</c> (FR-RI-03), and the seed refuses one left so rather than choose a
+    ///     mode for it, since the mode decides whether a Google sign-up needs a code (FR-RI-23).
+    /// </summary>
+    public RegistrationModes? RegistrationMode { get; init; }
+
+    /// <summary>
+    ///     The boolean the mode replaced, for the tests written before it: <c>true</c> seeds
+    ///     <c>OpenWithoutInvites</c> and <c>false</c> <c>Closed</c>, as <c>PUT …/self-registration</c> sets
+    ///     them (FR-SR-02). Set with <see cref="RegistrationMode" />, it must agree with it — the mode is open
+    ///     to self-registration exactly when this is <c>true</c> — and the mode is seeded; the seed refuses
+    ///     the two disagreeing rather than letting the order they are written in pick one.
+    /// </summary>
     public bool? SelfRegistrationEnabled { get; init; }
+
     public bool? GoogleSignInEnabled { get; init; }
 }
 
-/// <summary>What <see cref="Seeds.PersonAsync" /> writes beyond the role; every property left unset keeps a live, verified person.</summary>
+/// <summary>What <see cref="Seeds.PersonAsync(AppDbContext, Roles, PersonOptions?)" /> writes beyond the role; every property left unset keeps a live, verified person.</summary>
 public sealed record PersonOptions
 {
     /// <summary>The full address; omitted, a unique one built from <see cref="EmailPrefix" />.</summary>
@@ -64,17 +81,17 @@ public static class Seeds
     /// <summary>The password every seeded person can sign in with.</summary>
     public const string Password = "Str0ng-Test-Pass!";
 
-    private static readonly Lazy<(byte[] Hash, byte[] Salt)> SharedCredentials = new(() =>
+    private static readonly Lazy<(byte[] Hash, byte[] Salt)> s_sharedCredentials = new(() =>
     {
-        var hash = ArturRios.Util.Hashing.Hash.EncodeWithRandomSalt(Password, out var salt, PasswordHashing.Configuration);
+        var hash = Hash.EncodeWithRandomSalt(Password, out var salt, PasswordHashing.Configuration);
         return (hash, salt);
     });
 
     /// <summary>The shared password's hash and salt, as fresh copies a row can own.</summary>
     public static (byte[] Hash, byte[] Salt) Credentials()
     {
-        var (hash, salt) = SharedCredentials.Value;
-        return (hash.ToArray(), salt.ToArray());
+        var (hash, salt) = s_sharedCredentials.Value;
+        return ([.. hash], [.. salt]);
     }
 
     public static Task<Scope> ScopeAsync(PostgresFixture db, ScopeOptions? options = null) =>
@@ -110,19 +127,41 @@ public static class Seeds
             IsDeleted = options.IsDeleted
         };
 
-        if (options.SelfRegistrationEnabled is { } open)
-        {
-            scope.SelfRegistrationEnabled = open;
-        }
+        scope.RegistrationMode = RegistrationModeOf(options);
 
         if (options.GoogleSignInEnabled is { } google)
         {
+            if (google && scope.RegistrationMode == RegistrationModes.Closed)
+            {
+                throw new InvalidOperationException(
+                    "A scope seeded with Google sign-in on needs a RegistrationMode other than Closed (FR-RI-03): " +
+                    "name the one the test means, since it decides whether a Google sign-up needs a code.");
+            }
+
             scope.GoogleSignInEnabled = google;
         }
 
         context.Scopes.Add(scope);
         await context.SaveChangesAsync();
         return scope;
+    }
+
+    private static RegistrationModes RegistrationModeOf(ScopeOptions options)
+    {
+        if (options.RegistrationMode is not { } mode)
+        {
+            return options.SelfRegistrationEnabled is true
+                ? RegistrationModes.OpenWithoutInvites
+                : RegistrationModes.Closed;
+        }
+
+        if (options.SelfRegistrationEnabled is { } open && open != mode.OpensSelfRegistration())
+        {
+            throw new InvalidOperationException(
+                $"SelfRegistrationEnabled = {open} contradicts RegistrationMode = {mode}: set one of them.");
+        }
+
+        return mode;
     }
 
     private static async Task<Person> PersonAsync(

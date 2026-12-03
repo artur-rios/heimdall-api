@@ -356,28 +356,38 @@ public interface IAtomicWrites
 
     /// <summary>
     ///     UC-24: sets the scope's <c>GoogleSignInEnabled</c> and <c>UpdatedAt</c>, and no other column,
-    ///     while it is not logically deleted (AF-24a). <c>false</c> means it was deleted, possibly since the
-    ///     caller read it, and nothing was written.
+    ///     while it is not logically deleted (AF-24a) and, when enabling, while its <c>RegistrationMode</c> is
+    ///     not <c>Closed</c> (FR-RI-03). <c>false</c> means one of those did not hold, possibly only since the
+    ///     caller read the scope, and nothing was written.
     /// </summary>
     /// <remarks>
     ///     Targeted for the reason <see cref="TryUpdateScopeDetailsAsync" /> is (#205), and so are
-    ///     <see cref="TrySetSelfRegistrationAsync" /> and <see cref="TrySetEmailLinksAsync" />: each setting
-    ///     has an endpoint of its own, and none may write back what another, or UC-03, or UC-04, wrote.
+    ///     <see cref="TrySetRegistrationModeAsync" /> and <see cref="TrySetEmailLinksAsync" />: each setting
+    ///     has an endpoint of its own, and none may write back what another, or UC-03, or UC-04, wrote. The
+    ///     mode condition is in the write, not only in the caller's check, so a scope closed meanwhile is not
+    ///     given Google sign-in; the check constraint would refuse it anyway, as an error rather than an answer.
     /// </remarks>
     Task<bool> TrySetGoogleSignInAsync(Scope scope, bool enabled, DateTime now);
 
     /// <summary>
-    ///     FR-SR-02: sets the scope's <c>SelfRegistrationEnabled</c> and <c>UpdatedAt</c>, and no other
-    ///     column, while it is not logically deleted. <c>false</c> means nothing was written.
+    ///     UC-62, FR-SR-02: sets the scope's <c>RegistrationMode</c> and <c>UpdatedAt</c>, and no other
+    ///     column, while it is not logically deleted and, when <paramref name="mode" /> is <c>Closed</c>,
+    ///     while Google sign-in is off (FR-RI-03). <c>false</c> means no row matched, and nothing was written.
     /// </summary>
-    Task<bool> TrySetSelfRegistrationAsync(Scope scope, bool enabled, DateTime now);
+    Task<bool> TrySetRegistrationModeAsync(Scope scope, RegistrationModes mode, DateTime now);
 
     /// <summary>
-    ///     Sets the scope's email links — <c>EmailVerificationUrl</c> and <c>PasswordResetUrl</c> — and
-    ///     <c>UpdatedAt</c>, and no other column, while it is not logically deleted. <c>false</c> means
-    ///     nothing was written.
+    ///     Sets the scope's email links — <c>EmailVerificationUrl</c> and <c>PasswordResetUrl</c>, and
+    ///     <c>RegistrationInvitationUrl</c> only when <paramref name="writeRegistrationInvitationUrl" /> is
+    ///     <c>true</c> — and <c>UpdatedAt</c>, and no other column, while it is not logically deleted.
+    ///     <c>false</c> means nothing was written.
     /// </summary>
-    Task<bool> TrySetEmailLinksAsync(Scope scope, string? emailVerificationUrl, string? passwordResetUrl, DateTime now);
+    /// <remarks>
+    ///     FR-SR-10: an older client's body carries no invitation link, and must not erase the stored one, so
+    ///     the caller says whether the body named it at all.
+    /// </remarks>
+    Task<bool> TrySetEmailLinksAsync(Scope scope, string? emailVerificationUrl, string? passwordResetUrl,
+        string? registrationInvitationUrl, bool writeRegistrationInvitationUrl, DateTime now);
 
     /// <summary>
     ///     UC-28: logically deletes the Google User — <c>IsDeleted</c>, <c>DeletedAt</c>,
@@ -429,8 +439,8 @@ public interface IAtomicWrites
     Task<bool> TryAnonymiseAsync(GoogleUser googleUser, string name, string email, string googleId, DateTime at);
 
     /// <summary>
-    ///     NFR-25 for a Google User a restore brought back: anonymised as <see cref="TryAnonymiseAsync(GoogleUser,
-    ///     string, string, string, DateTime)" /> does and marked a subject-requested deletion — dated when they
+    ///     NFR-25 for a Google User a restore brought back: anonymised as
+    ///     <see cref="TryAnonymiseAsync(GoogleUser, string, string, string, DateTime)" /> does and marked a subject-requested deletion — dated when they
     ///     were deleted, or <paramref name="at" /> if the restored row is live — whatever their state, so long
     ///     as they are not anonymised already.
     /// </summary>
@@ -494,7 +504,8 @@ public interface IAtomicWrites
     Task<bool> TryAnonymiseAsync(Person person, string name, string email, DateTime at);
 
     /// <summary>
-    ///     NFR-25: anonymises a person a restore brought back, as <see cref="TryAnonymiseAsync" /> does,
+    ///     NFR-25: anonymises a person a restore brought back, as
+    ///     <see cref="TryAnonymiseAsync(Person, string, string, DateTime)" /> does,
     ///     and marks them a subject-requested deletion — dated when they were deleted, or
     ///     <paramref name="at" /> if the restored row is live — whatever their state, so long as they are
     ///     not anonymised already. <c>false</c> means they were, possibly since the caller read them.

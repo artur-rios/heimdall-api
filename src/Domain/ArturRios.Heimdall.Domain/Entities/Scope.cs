@@ -1,5 +1,7 @@
 using System.ComponentModel.DataAnnotations;
+using System.Linq.Expressions;
 using ArturRios.Data.Relational.Core.Entities;
+using ArturRios.Heimdall.Domain.Enums;
 
 namespace ArturRios.Heimdall.Domain.Entities;
 
@@ -14,7 +16,7 @@ public class Scope : Entity<long>
     ///     from outside the database (API paths, response bodies, token claims). The internal
     ///     <see cref="Entity{TKey}.Id" /> is never exposed to callers.
     /// </summary>
-    public Guid PublicId { get; set; } = Guid.NewGuid();
+    public Guid PublicId { get; init; } = Guid.NewGuid();
 
     /// <summary>Scope display name. Required, unique.</summary>
     [MaxLength(200)]
@@ -34,10 +36,12 @@ public class Scope : Entity<long>
     public bool GoogleSignInEnabled { get; set; }
 
     /// <summary>
-    ///     Whether anonymous callers may register a password <c>User</c> in this scope (UC-47,
-    ///     FR-SR-01). Defaults to <c>false</c>; only the scope's owners or a System Admin may toggle it.
+    ///     How the scope admits registrations (FR-RI-01, FR-SR-01): password sign-up and Google sign-up
+    ///     alike. Defaults to <see cref="RegistrationModes.Closed" />; only the scope's owners or a System
+    ///     Admin may set it (UC-62). Never <see cref="RegistrationModes.Closed" /> while
+    ///     <see cref="GoogleSignInEnabled" /> is on, which a check constraint holds (FR-RI-03).
     /// </summary>
-    public bool SelfRegistrationEnabled { get; set; }
+    public RegistrationModes RegistrationMode { get; set; }
 
     /// <summary>
     ///     The lawful basis this tenant processes its users' data on (see <c>LegalBases</c>), or
@@ -84,8 +88,15 @@ public class Scope : Entity<long>
     [MaxLength(2048)]
     public string? PasswordResetUrl { get; set; }
 
+    /// <summary>
+    ///     Base link the invitation code is appended to in this scope's invitation emails (FR-RI-14), or
+    ///     <c>null</c> to use the deployment-wide <c>HEIMDALL_REGISTRATION_INVITATION_URL</c> (FR-SR-10).
+    /// </summary>
+    [MaxLength(2048)]
+    public string? RegistrationInvitationUrl { get; set; }
+
     /// <summary>Creation timestamp.</summary>
-    public DateTime CreatedAt { get; set; }
+    public DateTime CreatedAt { get; init; }
 
     /// <summary>Last update timestamp.</summary>
     public DateTime UpdatedAt { get; set; }
@@ -93,17 +104,28 @@ public class Scope : Entity<long>
     // Navigation properties
 
     /// <summary>Ownership join rows linking this scope to its owners (persons with the <c>ScopeAdmin</c> role).</summary>
-    public ICollection<ScopeOwner> Owners { get; set; } = new List<ScopeOwner>();
+    public ICollection<ScopeOwner> Owners { get; init; } = [];
 
     /// <summary>Membership join rows linking this scope to its users (persons with the <c>User</c> role).</summary>
-    public ICollection<ScopeUser> Users { get; set; } = new List<ScopeUser>();
+    public ICollection<ScopeUser> Users { get; init; } = [];
 
     /// <summary>Applications contained in this scope.</summary>
-    public ICollection<Application> Applications { get; set; } = new List<Application>();
+    public ICollection<Application> Applications { get; init; } = [];
 
     /// <summary>Google Users contained in this scope.</summary>
-    public ICollection<GoogleUser> GoogleUsers { get; set; } = new List<GoogleUser>();
+    public ICollection<GoogleUser> GoogleUsers { get; init; } = [];
 
     /// <summary>Scope-specific permissions defined within this scope.</summary>
-    public ICollection<ScopePermission> ScopePermissions { get; set; } = new List<ScopePermission>();
+    public ICollection<ScopePermission> ScopePermissions { get; init; } = [];
+
+    /// <summary>
+    ///     Open to self-registration (UC-47, FR-RI-02): its mode is <see cref="RegistrationModes.OpenWithInvites" />
+    ///     or <see cref="RegistrationModes.OpenWithoutInvites" />, as
+    ///     <see cref="RegistrationModesExtensions.OpensSelfRegistration" /> says. An expression, so a query and
+    ///     code holding a scope in memory ask exactly the same question; every scope response reports it as
+    ///     <c>selfRegistrationEnabled</c>.
+    /// </summary>
+    public static Expression<Func<Scope, bool>> OpenToSelfRegistration { get; } = scope =>
+        scope.RegistrationMode == RegistrationModes.OpenWithInvites ||
+        scope.RegistrationMode == RegistrationModes.OpenWithoutInvites;
 }

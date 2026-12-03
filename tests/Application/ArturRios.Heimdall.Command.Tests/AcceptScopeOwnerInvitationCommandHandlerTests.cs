@@ -23,7 +23,9 @@ public class AcceptScopeOwnerInvitationCommandHandlerTests
 
     private static AcceptScopeOwnerInvitationCommand Command(Person actor, ScopeOwnerInvitation invitation) => new()
     {
-        InvitationId = invitation.PublicId, ActingPersonId = actor.PublicId, ActingRole = (int)Roles.ScopeAdmin
+        InvitationId = invitation.PublicId,
+        ActingPersonId = actor.PublicId,
+        ActingRole = (int)Roles.ScopeAdmin
     };
 
     private static async Task<(InvitationWorld World, Scope Scope, Person Inviter, Person Invitee, ScopeOwnerInvitation Invitation)>
@@ -142,7 +144,7 @@ public class AcceptScopeOwnerInvitationCommandHandlerTests
         // Then
         Assert.Equal([ScopeInvitationMessages.InvitationNotOpen], output.Errors);
         Assert.Equal(ScopeOwnerInvitationOutcomes.Voided, invitation.Outcome);
-        Assert.Equal([(ScopeOwnerInvitationAuditActions.Voided, (Guid?)invitation.PublicId, true)], audit.Entries);
+        Assert.Equal([(ScopeOwnerInvitationAuditActions.Voided, invitation.PublicId, true)], audit.Entries);
         Assert.Empty(invitee.ScopeOwnerships);
         Assert.Empty(world.Notices.Answers);
     }
@@ -161,7 +163,7 @@ public class AcceptScopeOwnerInvitationCommandHandlerTests
         // Then
         Assert.Equal([ScopeInvitationMessages.InvitationNotOpen], output.Errors);
         Assert.Equal(ScopeOwnerInvitationOutcomes.Voided, invitation.Outcome);
-        Assert.Equal([(ScopeOwnerInvitationAuditActions.Voided, (Guid?)invitation.PublicId, true)], audit.Entries);
+        Assert.Equal([(ScopeOwnerInvitationAuditActions.Voided, invitation.PublicId, true)], audit.Entries);
         Assert.DoesNotContain(invitee.ScopeOwnerships, ownership => ownership.ScopeId == scope.Id);
     }
 
@@ -179,7 +181,7 @@ public class AcceptScopeOwnerInvitationCommandHandlerTests
         // Then
         Assert.Equal([ScopeInvitationMessages.InvitationNotOpen], output.Errors);
         Assert.Equal(ScopeOwnerInvitationOutcomes.Voided, invitation.Outcome);
-        Assert.Equal([(ScopeOwnerInvitationAuditActions.Voided, (Guid?)invitation.PublicId, true)], audit.Entries);
+        Assert.Equal([(ScopeOwnerInvitationAuditActions.Voided, invitation.PublicId, true)], audit.Entries);
         Assert.DoesNotContain(invitee.ScopeOwnerships, ownership => ownership.ScopeId == scope.Id);
     }
 
@@ -198,7 +200,7 @@ public class AcceptScopeOwnerInvitationCommandHandlerTests
         // Then
         Assert.Equal([ScopeInvitationMessages.InvitationNotOpen], output.Errors);
         Assert.Equal(ScopeOwnerInvitationOutcomes.Voided, invitation.Outcome);
-        Assert.Equal([(ScopeOwnerInvitationAuditActions.Voided, (Guid?)invitation.PublicId, true)], audit.Entries);
+        Assert.Equal([(ScopeOwnerInvitationAuditActions.Voided, invitation.PublicId, true)], audit.Entries);
         Assert.DoesNotContain(invitee.ScopeOwnerships, ownership => ownership.ScopeId == scope.Id);
         Assert.Empty(world.Notices.Answers);
     }
@@ -217,7 +219,7 @@ public class AcceptScopeOwnerInvitationCommandHandlerTests
         // Then
         Assert.Equal([ScopeInvitationMessages.InvitationNotOpen], output.Errors);
         Assert.Equal(ScopeOwnerInvitationOutcomes.Voided, invitation.Outcome);
-        Assert.Equal([(ScopeOwnerInvitationAuditActions.Voided, (Guid?)invitation.PublicId, true)], audit.Entries);
+        Assert.Equal([(ScopeOwnerInvitationAuditActions.Voided, invitation.PublicId, true)], audit.Entries);
         Assert.Empty(invitee.ScopeOwnerships);
     }
 

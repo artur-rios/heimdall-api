@@ -18,31 +18,44 @@ namespace ArturRios.Heimdall.Query.Tests;
 // name is withheld (NFR-24); AF-58a, AF-58b and the page bound.
 public class ListScopeOwnerInvitationsQueryHandlerTests
 {
-    private static readonly DateTime Now = DateTime.UtcNow;
+    private static readonly DateTime s_now = DateTime.UtcNow;
 
     private static Scope Scope(long id, bool isDeleted = false) => new()
     {
-        Id = id, PublicId = Guid.NewGuid(), Name = $"scope-{id}", IsDeleted = isDeleted
+        Id = id,
+        PublicId = Guid.NewGuid(),
+        Name = $"scope-{id}",
+        IsDeleted = isDeleted
     };
 
     private static Person Person(long id, string name, bool isDeleted = false, bool isRestricted = false) => new()
     {
-        Id = id, PublicId = Guid.NewGuid(), Name = name, Email = $"{name.ToLowerInvariant()}@test.local",
-        RoleId = (long)Roles.ScopeAdmin, IsDeleted = isDeleted,
-        ProcessingRestrictedAt = isRestricted ? Now.AddDays(-1) : null
+        Id = id,
+        PublicId = Guid.NewGuid(),
+        Name = name,
+        Email = $"{name.ToLowerInvariant()}@test.local",
+        RoleId = (long)Roles.ScopeAdmin,
+        IsDeleted = isDeleted,
+        ProcessingRestrictedAt = isRestricted ? s_now.AddDays(-1) : null
     };
 
     private static ScopeOwnerInvitation Invitation(
         long id, Scope scope, Person invitee, Person? inviter, DateTime? createdAt = null,
         DateTime? expiresAt = null, DateTime? endedAt = null) => new()
-    {
-        Id = id, PublicId = Guid.NewGuid(),
-        ScopeId = scope.Id, Scope = scope,
-        InviteePersonId = invitee.Id, Invitee = invitee,
-        InvitedByPersonId = inviter?.Id, InvitedBy = inviter,
-        CreatedAt = createdAt ?? Now.AddMinutes(-id), ExpiresAt = expiresAt ?? Now.AddDays(7),
-        EndedAt = endedAt, Outcome = endedAt is null ? null : ScopeOwnerInvitationOutcomes.Withdrawn
-    };
+        {
+            Id = id,
+            PublicId = Guid.NewGuid(),
+            ScopeId = scope.Id,
+            Scope = scope,
+            InviteePersonId = invitee.Id,
+            Invitee = invitee,
+            InvitedByPersonId = inviter?.Id,
+            InvitedBy = inviter,
+            CreatedAt = createdAt ?? s_now.AddMinutes(-id),
+            ExpiresAt = expiresAt ?? s_now.AddDays(7),
+            EndedAt = endedAt,
+            Outcome = endedAt is null ? null : ScopeOwnerInvitationOutcomes.Withdrawn
+        };
 
     private static async Task<AsyncFakeRepository<T, long>> RepositoryWith<T>(params T[] items) where T : Entity<long>
     {
@@ -72,8 +85,11 @@ public class ListScopeOwnerInvitationsQueryHandlerTests
 
     private static ListScopeOwnerInvitationsQuery Query(Scope scope, int pageSize = 20) => new()
     {
-        ScopeId = scope.PublicId, PageNumber = 1, PageSize = pageSize,
-        ActingPersonId = Guid.NewGuid(), ActingRole = (int)Roles.ScopeAdmin
+        ScopeId = scope.PublicId,
+        PageNumber = 1,
+        PageSize = pageSize,
+        ActingPersonId = Guid.NewGuid(),
+        ActingRole = (int)Roles.ScopeAdmin
     };
 
     [UnitFact]
@@ -85,11 +101,11 @@ public class ListScopeOwnerInvitationsQueryHandlerTests
         var grace = Person(2, "Grace");
         var alan = Person(3, "Alan");
         var hedy = Person(4, "Hedy");
-        var older = Invitation(1, scope, grace, ada, createdAt: Now.AddMinutes(-20));
-        var newer = Invitation(2, scope, alan, ada, createdAt: Now.AddMinutes(-10));
-        var ended = Invitation(3, scope, hedy, ada, endedAt: Now.AddMinutes(-1));
+        var older = Invitation(1, scope, grace, ada, createdAt: s_now.AddMinutes(-20));
+        var newer = Invitation(2, scope, alan, ada, createdAt: s_now.AddMinutes(-10));
+        var ended = Invitation(3, scope, hedy, ada, endedAt: s_now.AddMinutes(-1));
         var handler = Handler(await RepositoryWith(scope), await RepositoryWith(older, newer, ended,
-            Invitation(4, scope, Person(5, "Expired"), ada, createdAt: Now.AddDays(-8), expiresAt: Now.AddDays(-1))));
+            Invitation(4, scope, Person(5, "Expired"), ada, createdAt: s_now.AddDays(-8), expiresAt: s_now.AddDays(-1))));
 
         // When
         var output = await handler.HandleAsync(Query(scope));

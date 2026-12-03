@@ -62,7 +62,7 @@ public class ListScopesQueryHandler(
         // every name/email comparison in this codebase does.
         if (!string.IsNullOrWhiteSpace(query.Name))
         {
-            var name = query.Name.ToLower();
+            var name = query.Name.ToLowerInvariant();
             scopes = scopes.Where(x => x.Name.ToLower().Contains(name));
         }
 
@@ -72,11 +72,13 @@ public class ListScopesQueryHandler(
             Name = x.Name,
             Description = x.Description,
             GoogleSignInEnabled = x.GoogleSignInEnabled,
-            SelfRegistrationEnabled = x.SelfRegistrationEnabled,
+            // Scope.OpenToSelfRegistration, spelt out: a projection cannot invoke an expression.
+            RegistrationMode = x.RegistrationMode,
             DefaultLegalBasis = x.DefaultLegalBasis,
             PrivacyNoticeUri = x.PrivacyNoticeUri,
             EmailVerificationUrl = x.EmailVerificationUrl,
             PasswordResetUrl = x.PasswordResetUrl,
+            RegistrationInvitationUrl = x.RegistrationInvitationUrl,
             IsDeleted = x.IsDeleted,
             OwnerIds = x.Owners.Select(owner => owner.Person.PublicId).ToList(),
             CreatedAt = x.CreatedAt,

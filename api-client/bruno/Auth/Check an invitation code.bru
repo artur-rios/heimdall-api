@@ -1,0 +1,28 @@
+meta {
+  name: Check an invitation code
+  type: http
+  seq: 17
+}
+
+post {
+  url: {{host}}/api/auth/invitations/check
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "code": "paste-the-invitation-code-here",
+    "scopeId": "{{scopeId}}"
+  }
+}
+
+docs {
+  UC-67. Anonymous.
+
+  valid, with expiresAt, when the code would be accepted for the target now; otherwise valid: false and nothing else, whatever the cause. Leave scopeId out to check a Heimdall code. Never charges an attempt and never returns the address.
+}

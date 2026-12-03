@@ -1,9 +1,9 @@
-using ArturRios.Heimdall.WebApi.Tests.Support;
-using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.WebApi.Email;
+using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
 using Microsoft.Extensions.DependencyInjection;
@@ -56,7 +56,7 @@ public class RegistrationDispatcherTests
         BuildAsync(IRegistrationLinkSender linkSender)
     {
         var scopesRepository = new AsyncFakeRepository<Scope, long>();
-        var scope = new Scope { PublicId = Guid.NewGuid(), Name = "open", SelfRegistrationEnabled = true };
+        var scope = new Scope { PublicId = Guid.NewGuid(), Name = "open", RegistrationMode = RegistrationModes.OpenWithoutInvites };
         await scopesRepository.CreateAsync(scope);
 
         var scopes = new List<IServiceProvider>();

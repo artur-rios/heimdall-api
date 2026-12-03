@@ -9,7 +9,8 @@ Ready-to-send requests for every endpoint the API exposes, in two formats:
 
 Both cover every operation — the same set the
 [published OpenAPI document](../docs/openapi/heimdall.json) describes — and both are organised by
-subject: authentication, scopes, persons, applications, scope permissions, Google Users, health, audit trail.
+subject: authentication, scopes, persons, applications, scope permissions, Google Users, health, audit trail,
+and Heimdall's own settings (system).
 
 For what each endpoint means and who may call it, see the
 [API reference](https://docs.artur-rios.tech/heimdall-docs/docs/api/reference/). To read the schemas,
@@ -71,8 +72,9 @@ Both write to a place that takes precedence over the environment file, so the pl
 are only ever what a variable reads *before* the request that fills it has run.
 
 The one value that is not chained is a token that arrives by email — the password-reset and
-email-verification tokens. Configure the logging sender (`EMAIL_DELIVERY=Logging`) and they are
-written to the API's log rather than sent, which is where to copy them from locally.
+email-verification tokens, and registration invitation codes. Configure the logging sender
+(`EMAIL_DELIVERY=Logging`) and they are written to the API's log rather than sent, which is where to
+copy them from locally.
 
 ## Running the Bruno collection from the command line
 
@@ -95,9 +97,17 @@ npx @usebruno/cli run Auth --env Local --env-var adminEmail=you@example.com --en
 ## Rate limiting
 
 Every anonymous endpoint under `/api/auth` — login, password recovery and reset, email verification,
-Google sign-in, and two-factor verification — is limited to **10 requests per minute per IP**. A run
-of the whole `Auth` folder sits just under that, so two runs in quick succession will answer 429. It
-is the limiter working, not a broken request.
+Google sign-in, two-factor verification, registration, the invitation code check and the
+registration-mode lookup — is limited to **10 requests per minute per IP**. The `Auth` folder holds
+more anonymous requests than that, so a run of the whole folder answers 429 towards its end, and two
+runs in quick succession sooner. It is the limiter working, not a broken request.
+
+The administrator endpoints that create a person with a password (`POST /api/persons`,
+`POST /api/scopes/{id}/persons`, `POST /api/scopes/{id}/owners`), invite an existing administrator to own
+a scope (`POST /api/scopes/{id}/owners/{personId}`) or send registration invitations
+(`POST /api/scopes/{id}/registration-invitations`, `POST /api/system/registration-invitations`) share
+another limit: **30 requests per minute per acting person, and 30 per IP**. It counts requests, not the
+addresses an invitation request names.
 
 ## Keeping secrets out of git
 

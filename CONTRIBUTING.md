@@ -49,6 +49,24 @@ LICENSE
 dotnet build src/ArturRios.Heimdall.sln
 ```
 
+## Format
+
+CI (`ci/test.sh`) fails when the code does not match `.editorconfig`. Check it before you push, and drop
+`--verify-no-changes` to apply the fixes:
+
+```bash
+dotnet format src/ArturRios.Heimdall.sln --verify-no-changes --exclude-diagnostics CS8618
+```
+
+CS8618 is left out because `dotnet format` does not run EF Core's suppressor for uninitialized `DbSet` properties, so
+it reports `AppDbContext`'s, which the build does not.
+
+Commits that only reformat are listed in `.git-blame-ignore-revs`. Run this once so `git blame` skips them:
+
+```bash
+git config blame.ignoreRevsFile .git-blame-ignore-revs
+```
+
 ## Test
 
 Run the whole suite:
@@ -68,8 +86,10 @@ dotnet test src/ArturRios.Heimdall.sln --filter "Category=Unit"
 dotnet test src/ArturRios.Heimdall.sln --filter "Category=Functional"
 ```
 
-CI runs the two filters as separate steps and fails first if any test carries neither category, since neither
-step would run it: use the `[UnitFact]` / `[FunctionalFact]` family of attributes on every test.
+CI (`ci/test.sh`) runs every test in one pass, each test project in a process of its own and all of them side by
+side, with `ArturRios.Heimdall.WebApi.Tests` split into three processes by class name. It fails first if any test
+carries neither category, since neither filter above would run it: use the `[UnitFact]` / `[FunctionalFact]` family
+of attributes on every test.
 
 Every run writes a `.trx` under each project's `TestResults/` (git-ignored), so a failure is always
 recorded by name rather than only as a console count. To chase a test that fails only occasionally,
@@ -162,6 +182,12 @@ The `check` check ([`ci/check.sh`](./ci/check.sh)) fails the build if it is out 
 otherwise a controller change would keep being published with the old document, since heimdall-docs
 publishes the committed file and nothing else regenerates it.
 
+The script first rewrites `src/Presentation/ArturRios.Heimdall.WebApi/Documentation/error-responses.json`:
+the error statuses each handler can answer, which `scripts/error_responses.py` reads from the source
+(the messages a handler and the code it reaches fail with, looked up in the status map its action
+passes). The Web API embeds that file and documents each operation's error responses from it, so a
+change to a handler, a validator or a status map changes the file too: commit it with the document.
+
 ## Documentation
 
 The documentation site lives in heimdall-docs, at <https://git.techcraftsmen.net/artur-rios/heimdall-docs> (its GitHub
@@ -225,8 +251,9 @@ deployment supplies, and the database the deployment keeps between releases.
 - **Patch** — fixes that change no contract: a defect, a performance or security fix, a dependency update,
   documentation.
 
-The version is not stored in the source. It is the name of the release branch: `release/1.4.0` is deployed as the
-image tag `1.4.0-<short commit>`, which is what the yggdrasil console shows, and when it reaches production Jenkins
+The version is stored in the source as `<Version>` in `Directory.Build.shared.props`, which is what
+`GET /api/about` reports, and it is bumped with the CHANGELOG release heading (see Releasing). It is also the name
+of the release branch: `release/1.4.0` is deployed as the image tag `1.4.0-<short commit>`, which is what the yggdrasil console shows, and when it reaches production Jenkins
 tags the merge `v1.4.0` and creates the GitHub release of that name. The `branch-policy` check refuses a release
 branch whose version already has a tag. The `v1` in the OpenAPI document and its URL (`/swagger/v1/swagger.json`)
 is the document's name, not the release version, and does not change with it.
@@ -253,6 +280,8 @@ the VPS — `scripts/ygg.sh env start development` (or `homologation`) — and o
 Before cutting the release, finalize [CHANGELOG.md](./CHANGELOG.md) on `develop` through a normal `feature/` or
 `fix/` pull request, since the release branch can carry no commits of its own: rename `## [Unreleased]` to
 `## [1.4.0] - <yyyy-mm-dd>` above a fresh, empty `## [Unreleased]`, and update the compare links at the bottom.
+In the same pull request set `<Version>1.4.0</Version>` in `Directory.Build.shared.props`: `ApiVersionTests` fails
+when the assembly version and the newest CHANGELOG release differ.
 
 1. `git switch develop && git pull && git switch -c release/1.4.0 && git push -u origin release/1.4.0`
    — Jenkins deploys the branch to **homologation**. Start homologation to check the release there

@@ -1,0 +1,36 @@
+meta {
+  name: Send Heimdall registration invitations
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{host}}/api/system/registration-invitations
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "emails": ["new-admin@example.com"]
+  }
+}
+
+script:post-response {
+  if (res.body.data && res.body.data.results) {
+    const sent = res.body.data.results.find(r => r.outcome === "Sent");
+    if (sent) {
+      bru.setEnvVar("heimdallInvitationId", sent.invitationId);
+    }
+  }
+}
+
+docs {
+  UC-64. System Admin.
+
+  As the scope's route: a result per address, a code per Sent one, by email only. Heimdall's mode must be InviteOnly. Stores the first sent invitation's id as heimdallInvitationId.
+}

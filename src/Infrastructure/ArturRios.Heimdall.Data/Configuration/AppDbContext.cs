@@ -34,6 +34,8 @@ public class AppDbContext(
     public DbSet<AttemptNoticeBudget> AttemptNoticeBudgets { get; init; }
     public DbSet<ScopeOwnerInvitation> ScopeOwnerInvitations { get; init; }
     public DbSet<GoogleIdTokenUse> GoogleIdTokenUses { get; init; }
+    public DbSet<RegistrationInvitation> RegistrationInvitations { get; init; }
+    public DbSet<SystemSettings> SystemSettings { get; init; }
 
     /// <summary>
     ///     ASP.NET Core's Data Protection key ring, kept in the database rather than on a local
@@ -83,5 +85,7 @@ public class AppDbContext(
         modelBuilder.Entity<AttemptNoticeBudget>().Configure();
         modelBuilder.Entity<ScopeOwnerInvitation>().Configure();
         modelBuilder.Entity<GoogleIdTokenUse>().Configure();
+        modelBuilder.Entity<RegistrationInvitation>().Configure();
+        modelBuilder.Entity<SystemSettings>().Configure();
     }
 }

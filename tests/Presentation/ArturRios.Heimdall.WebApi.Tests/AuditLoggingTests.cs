@@ -2,7 +2,6 @@ using System.Net;
 using ArturRios.Configuration.Enums;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
-using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.WebApi.Tests.Support;
@@ -25,7 +24,8 @@ public class AuditLoggingTests(PostgresFixture db) : WebApiTest<Program>(Environ
 {
     private static CreateApplicationCommand Command(Guid ownerId, string? name = null) => new()
     {
-        Name = name ?? $"app-{Guid.NewGuid():N}", OwnerId = ownerId
+        Name = name ?? $"app-{Guid.NewGuid():N}",
+        OwnerId = ownerId
     };
 
     private static string ApplicationsRoute(Guid scopeId) => $"/api/scopes/{scopeId}/applications";

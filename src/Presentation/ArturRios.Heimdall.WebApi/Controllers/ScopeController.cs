@@ -22,6 +22,7 @@ public class ScopeController(CommandMediator commandMediator, QueryMediator quer
     /// </summary>
     [HttpPost]
     [RoleRequirement((int)Roles.SystemAdmin)]
+    [ProducesResponseType<DataOutput<CreateScopeCommandOutput>>(StatusCodes.Status201Created)]
     public async Task<ActionResult<DataOutput<CreateScopeCommandOutput?>>> Create([FromBody] CreateScopeCommand command)
     {
         var result = await commandMediator
@@ -97,8 +98,29 @@ public class ScopeController(CommandMediator commandMediator, QueryMediator quer
     }
 
     /// <summary>
-    ///     Opens or closes anonymous self-registration for a scope (UC-47 toggle, FR-SR-02). Same
-    ///     actors and refusals as the Google Sign-In toggle (UC-24).
+    ///     Sets how anonymous callers may register in a scope (UC-62, FR-RI-04): <c>Closed</c>,
+    ///     <c>InviteOnly</c>, <c>OpenWithInvites</c> or <c>OpenWithoutInvites</c>, by name. Same actors as
+    ///     the Google Sign-In toggle (UC-24); a scope whose Google sign-in is on cannot be closed (AF-62d).
+    /// </summary>
+    [HttpPut("{id:guid}/registration-mode")]
+    [RoleRequirement((int)Roles.SystemAdmin, (int)Roles.ScopeAdmin)]
+    public async Task<ActionResult<DataOutput<SetScopeRegistrationModeCommandOutput?>>> SetRegistrationMode(
+        Guid id, [FromBody] SetScopeRegistrationModeCommand command)
+    {
+        command.Id = id;
+        HttpContext.ApplyActor(command);
+
+        var result = await commandMediator
+            .ExecuteCommandAsync<SetScopeRegistrationModeCommand, SetScopeRegistrationModeCommandOutput>(command);
+
+        return result.ToActionResult(statusMap: ScopeMessageMap.StatusCodes);
+    }
+
+    /// <summary>
+    ///     Opens or closes anonymous self-registration for a scope (UC-47 toggle, FR-SR-02), kept for
+    ///     clients that predate the registration mode: <c>true</c> sets <c>OpenWithoutInvites</c> and
+    ///     <c>false</c> <c>Closed</c>, under UC-62's rules. Same actors and refusals as the Google
+    ///     Sign-In toggle (UC-24).
     /// </summary>
     [HttpPut("{id:guid}/self-registration")]
     [RoleRequirement((int)Roles.SystemAdmin, (int)Roles.ScopeAdmin)]
@@ -115,10 +137,12 @@ public class ScopeController(CommandMediator commandMediator, QueryMediator quer
     }
 
     /// <summary>
-    ///     Sets the base links the scope's verification and password-reset emails point at. A client
-    ///     system with its own screens for those steps points its users there; a link left out, or
-    ///     sent as null or empty, is cleared and the global one applies again. Same actors and
-    ///     refusals as the self-registration toggle.
+    ///     Sets the base links the scope's verification, password-reset and invitation emails point at
+    ///     (FR-SR-10). A client system with its own screens for those steps points its users there; a
+    ///     verification or password-reset link left out, or sent as null or empty, is cleared and the
+    ///     global one applies again. The invitation link is cleared only by an explicit null or empty
+    ///     value: left out, the stored one is kept. Same actors and refusals as the self-registration
+    ///     toggle.
     /// </summary>
     [HttpPut("{id:guid}/email-links")]
     [RoleRequirement((int)Roles.SystemAdmin, (int)Roles.ScopeAdmin)]

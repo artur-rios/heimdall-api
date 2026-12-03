@@ -1,7 +1,7 @@
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
-using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Command.Input.Validation;
+using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
@@ -26,13 +26,18 @@ public class SetSelfRegistrationCommandHandlerTests
     }
 
     private static async Task<(AsyncFakeRepository<Scope, long> scopes, Scope scope)> ScopeStoreAsync(
-        bool isDeleted = false, bool selfRegistrationEnabled = false)
+        bool isDeleted = false, bool selfRegistrationEnabled = false, RegistrationModes? mode = null,
+        bool googleSignInEnabled = false)
     {
         var scopes = new AsyncFakeRepository<Scope, long>();
         var scope = new Scope
         {
-            PublicId = Guid.NewGuid(), Name = "Acme", IsDeleted = isDeleted,
-            SelfRegistrationEnabled = selfRegistrationEnabled
+            PublicId = Guid.NewGuid(),
+            Name = "Acme",
+            IsDeleted = isDeleted,
+            RegistrationMode = mode ??
+                               (selfRegistrationEnabled ? RegistrationModes.OpenWithoutInvites : RegistrationModes.Closed),
+            GoogleSignInEnabled = googleSignInEnabled
         };
         await scopes.CreateAsync(scope);
         return (scopes, scope);
@@ -45,7 +50,10 @@ public class SetSelfRegistrationCommandHandlerTests
 
     private static SetSelfRegistrationCommand Command(Guid scopeId, bool? enabled) => new()
     {
-        Id = scopeId, Enabled = enabled, ActingRole = (int)Roles.SystemAdmin, ActingPersonId = Guid.NewGuid()
+        Id = scopeId,
+        Enabled = enabled,
+        ActingRole = (int)Roles.SystemAdmin,
+        ActingPersonId = Guid.NewGuid()
     };
 
     [UnitFact]
@@ -58,7 +66,7 @@ public class SetSelfRegistrationCommandHandlerTests
         Assert.True(output.Success);
         Assert.Contains(ScopeMessages.SelfRegistrationUpdatedSuccessfully, output.Messages);
         Assert.True(output.Data!.SelfRegistrationEnabled);
-        Assert.True(scopes.Query().Single().SelfRegistrationEnabled);
+        Assert.True(scopes.Query().Single().RegistrationMode.OpensSelfRegistration());
     }
 
     [UnitFact]
@@ -71,7 +79,7 @@ public class SetSelfRegistrationCommandHandlerTests
         var output = await Handler(scopes, ownershipAllowed: true).HandleAsync(command);
 
         Assert.True(output.Success);
-        Assert.True(scopes.Query().Single().SelfRegistrationEnabled);
+        Assert.True(scopes.Query().Single().RegistrationMode.OpensSelfRegistration());
     }
 
     [UnitFact]
@@ -82,7 +90,7 @@ public class SetSelfRegistrationCommandHandlerTests
         var output = await Handler(scopes).HandleAsync(Command(scope.PublicId, enabled: false));
 
         Assert.True(output.Success);
-        Assert.False(scopes.Query().Single().SelfRegistrationEnabled);
+        Assert.False(scopes.Query().Single().RegistrationMode.OpensSelfRegistration());
     }
 
     [UnitFact]
@@ -94,7 +102,7 @@ public class SetSelfRegistrationCommandHandlerTests
 
         Assert.False(output.Success);
         Assert.Contains(ScopeMessages.EnabledRequired, output.Errors);
-        Assert.True(scopes.Query().Single().SelfRegistrationEnabled);
+        Assert.True(scopes.Query().Single().RegistrationMode.OpensSelfRegistration());
     }
 
     [UnitFact]
@@ -105,7 +113,7 @@ public class SetSelfRegistrationCommandHandlerTests
         var output = await Handler(scopes).HandleAsync(Command(scope.PublicId, enabled: true));
 
         Assert.Contains(ScopeMessages.ScopeNotFound, output.Errors);
-        Assert.False(scopes.Query().Single().SelfRegistrationEnabled);
+        Assert.False(scopes.Query().Single().RegistrationMode.OpensSelfRegistration());
     }
 
     [UnitFact]
@@ -117,6 +125,52 @@ public class SetSelfRegistrationCommandHandlerTests
             .HandleAsync(Command(scope.PublicId, enabled: true));
 
         Assert.Contains(ScopeMessages.NotScopeOwner, output.Errors);
-        Assert.False(scopes.Query().Single().SelfRegistrationEnabled);
+        Assert.False(scopes.Query().Single().RegistrationMode.OpensSelfRegistration());
+    }
+
+    [UnitFact]
+    public async Task GivenSelfRegistrationTrue_WhenPut_ThenModeIsOpenWithoutInvites()
+    {
+        // Given an invite-only scope (FR-SR-02: true stands for OpenWithoutInvites)
+        var (scopes, scope) = await ScopeStoreAsync(mode: RegistrationModes.InviteOnly);
+
+        // When
+        var output = await Handler(scopes).HandleAsync(Command(scope.PublicId, enabled: true));
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Equal(RegistrationModes.OpenWithoutInvites, output.Data!.RegistrationMode);
+        Assert.True(output.Data.SelfRegistrationEnabled);
+        Assert.Equal(RegistrationModes.OpenWithoutInvites, scopes.Query().Single().RegistrationMode);
+    }
+
+    [UnitFact]
+    public async Task GivenSelfRegistrationFalse_WhenPut_ThenModeIsClosed()
+    {
+        // Given an open scope that also accepts invitations
+        var (scopes, scope) = await ScopeStoreAsync(mode: RegistrationModes.OpenWithInvites);
+
+        // When
+        var output = await Handler(scopes).HandleAsync(Command(scope.PublicId, enabled: false));
+
+        // Then false stands for Closed, not for InviteOnly
+        Assert.Equal(RegistrationModes.Closed, output.Data!.RegistrationMode);
+        Assert.Equal(RegistrationModes.Closed, scopes.Query().Single().RegistrationMode);
+    }
+
+    [UnitFact]
+    public async Task GivenGoogleOn_WhenSelfRegistrationFalse_ThenConflictAndModeUnchanged()
+    {
+        // Given an open scope with Google sign-in on (FR-RI-03 under FR-SR-02's mapping)
+        var (scopes, scope) = await ScopeStoreAsync(selfRegistrationEnabled: true, googleSignInEnabled: true);
+
+        // When
+        var output = await Handler(scopes).HandleAsync(Command(scope.PublicId, enabled: false));
+
+        // Then
+        Assert.Equal([ScopeMessages.CloseRequiresGoogleSignInOff], output.Errors);
+        var stored = scopes.Query().Single();
+        Assert.Equal(RegistrationModes.OpenWithoutInvites, stored.RegistrationMode);
+        Assert.True(stored.GoogleSignInEnabled);
     }
 }

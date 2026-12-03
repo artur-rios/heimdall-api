@@ -43,7 +43,7 @@ public class DiscardPendingRegistrationCommandHandlerTests
         PublicId = Guid.NewGuid(),
         Name = $"scope-{id}",
         IsDeleted = isDeleted,
-        SelfRegistrationEnabled = open
+        RegistrationMode = open ? RegistrationModes.OpenWithoutInvites : RegistrationModes.Closed
     };
 
     private static PendingRegistration Pending(long id, Scope scope) => new()

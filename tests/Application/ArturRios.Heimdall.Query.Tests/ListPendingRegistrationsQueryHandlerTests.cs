@@ -19,7 +19,7 @@ namespace ArturRios.Heimdall.Query.Tests;
 // (none pending → empty page) and the page bound.
 public class ListPendingRegistrationsQueryHandlerTests
 {
-    private static readonly DateTime Now = DateTime.UtcNow;
+    private static readonly DateTime s_now = DateTime.UtcNow;
 
     private static Scope Scope(long id, bool isDeleted = false, bool open = true) => new()
     {
@@ -27,25 +27,25 @@ public class ListPendingRegistrationsQueryHandlerTests
         PublicId = Guid.NewGuid(),
         Name = $"scope-{id}",
         IsDeleted = isDeleted,
-        SelfRegistrationEnabled = open
+        RegistrationMode = open ? RegistrationModes.OpenWithoutInvites : RegistrationModes.Closed
     };
 
     private static PendingRegistration Pending(
         long id, Scope scope, DateTime? createdAt = null, DateTime? expiresAt = null, int failedAttempts = 0) => new()
-    {
-        Id = id,
-        PublicId = Guid.NewGuid(),
-        ScopeId = scope.Id,
-        Scope = scope,
-        Name = $"Registrant {id}",
-        Email = $"registrant-{id}@test.local",
-        PasswordHash = [1],
-        Salt = [2],
-        TokenHash = $"hash-{id}",
-        CreatedAt = createdAt ?? Now.AddMinutes(-id),
-        ExpiresAt = expiresAt ?? Now.AddHours(1),
-        FailedAttempts = failedAttempts
-    };
+        {
+            Id = id,
+            PublicId = Guid.NewGuid(),
+            ScopeId = scope.Id,
+            Scope = scope,
+            Name = $"Registrant {id}",
+            Email = $"registrant-{id}@test.local",
+            PasswordHash = [1],
+            Salt = [2],
+            TokenHash = $"hash-{id}",
+            CreatedAt = createdAt ?? s_now.AddMinutes(-id),
+            ExpiresAt = expiresAt ?? s_now.AddHours(1),
+            FailedAttempts = failedAttempts
+        };
 
     private static async Task<AsyncFakeRepository<T, long>> RepositoryWith<T>(params T[] items) where T : Entity<long>
     {
@@ -90,8 +90,8 @@ public class ListPendingRegistrationsQueryHandlerTests
         // Given two rows in the scope, created ten minutes apart, and one in another scope
         var scope = Scope(1);
         var other = Scope(2);
-        var older = Pending(1, scope, createdAt: Now.AddMinutes(-20));
-        var newer = Pending(2, scope, createdAt: Now.AddMinutes(-10));
+        var older = Pending(1, scope, createdAt: s_now.AddMinutes(-20));
+        var newer = Pending(2, scope, createdAt: s_now.AddMinutes(-10));
         var handler = Handler(await RepositoryWith(scope, other), await RepositoryWith(older, Pending(3, other), newer));
 
         // When
@@ -109,8 +109,8 @@ public class ListPendingRegistrationsQueryHandlerTests
     {
         // Given two registrations stored in the same instant
         var scope = Scope(1);
-        var first = Pending(1, scope, createdAt: Now);
-        var second = Pending(2, scope, createdAt: Now);
+        var first = Pending(1, scope, createdAt: s_now);
+        var second = Pending(2, scope, createdAt: s_now);
         var handler = Handler(await RepositoryWith(scope), await RepositoryWith(first, second));
 
         // When
@@ -125,7 +125,7 @@ public class ListPendingRegistrationsQueryHandlerTests
     {
         // Given one live registration with three wrong guesses spent
         var scope = Scope(1);
-        var row = Pending(1, scope, createdAt: Now.AddMinutes(-5), expiresAt: Now.AddHours(23), failedAttempts: 3);
+        var row = Pending(1, scope, createdAt: s_now.AddMinutes(-5), expiresAt: s_now.AddHours(23), failedAttempts: 3);
         var handler = Handler(await RepositoryWith(scope), await RepositoryWith(row));
 
         // When
@@ -178,7 +178,7 @@ public class ListPendingRegistrationsQueryHandlerTests
         // Given a row past its expiry that the purge has not yet removed
         var scope = Scope(1);
         var handler = Handler(
-            await RepositoryWith(scope), await RepositoryWith(Pending(1, scope, expiresAt: Now.AddSeconds(-1))));
+            await RepositoryWith(scope), await RepositoryWith(Pending(1, scope, expiresAt: s_now.AddSeconds(-1))));
 
         // When
         var output = await handler.HandleAsync(Query(scope));

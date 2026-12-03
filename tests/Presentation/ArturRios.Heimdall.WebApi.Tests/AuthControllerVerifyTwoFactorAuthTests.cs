@@ -1,10 +1,10 @@
-using ArturRios.Heimdall.Command.Services;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using ArturRios.Configuration.Enums;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
+using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Query.Output;
@@ -79,7 +79,10 @@ public class AuthControllerVerifyTwoFactorAuthTests(PostgresFixture db) : WebApi
         await using var context = db.CreateContext();
         context.TwoFactorRecoveryCodes.Add(new TwoFactorRecoveryCode
         {
-            TwoFactorAuthId = twoFactorAuthId, CodeHash = hash, Used = used, UsedAt = used ? DateTime.UtcNow : null
+            TwoFactorAuthId = twoFactorAuthId,
+            CodeHash = hash,
+            Used = used,
+            UsedAt = used ? DateTime.UtcNow : null
         });
         await context.SaveChangesAsync();
 
@@ -94,7 +97,7 @@ public class AuthControllerVerifyTwoFactorAuthTests(PostgresFixture db) : WebApi
         params string[] methods) =>
         Gateway.PostAsync<DataOutput<EnableTwoFactorAuthCommandOutput?>>(
             "/api/auth/2fa/enable",
-            new EnableTwoFactorAuthCommand { Methods = methods.ToList(), CurrentPassword = Password });
+            new EnableTwoFactorAuthCommand { Methods = [.. methods], CurrentPassword = Password });
 
     private Task<HttpOutput<DataOutput<ConfirmTwoFactorAuthCommandOutput?>?>> ConfirmAsync(
         string? appCode = null, string? emailCode = null) =>
@@ -107,7 +110,9 @@ public class AuthControllerVerifyTwoFactorAuthTests(PostgresFixture db) : WebApi
             "/api/auth/2fa/verify",
             new VerifyTwoFactorAuthCommand
             {
-                ChallengeToken = challengeToken, Code = code, RecoveryCode = recoveryCode
+                ChallengeToken = challengeToken,
+                Code = code,
+                RecoveryCode = recoveryCode
             });
 
     /// <summary>Same helper <c>AuthControllerConfirmTwoFactorAuthTests</c> uses: initiates App setup
@@ -193,13 +198,15 @@ public class AuthControllerVerifyTwoFactorAuthTests(PostgresFixture db) : WebApi
         var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("typed-recovery") });
         var twoFactorAuth = await SeedActiveAsync(person, appEnabled: true, emailEnabled: false,
             totpSecretEncrypted: [1, 2, 3, 4]);
-        var issued = ArturRios.Heimdall.Command.Services.RecoveryCodes.Issue()[0];
+        var issued = RecoveryCodes.Issue()[0];
 
         await using (var context = db.CreateContext())
         {
             context.TwoFactorRecoveryCodes.Add(new TwoFactorRecoveryCode
             {
-                TwoFactorAuthId = twoFactorAuth.Id, CodeHash = issued.CodeHash, Used = false
+                TwoFactorAuthId = twoFactorAuth.Id,
+                CodeHash = issued.CodeHash,
+                Used = false
             });
             await context.SaveChangesAsync();
         }
@@ -284,7 +291,7 @@ public class AuthControllerVerifyTwoFactorAuthTests(PostgresFixture db) : WebApi
         Assert.True(verify.Body!.Data!.ProcessingRestricted);
         Assert.Contains(AuthMessages.SubjectRightsOnlySignIn, verify.Body.Messages);
 
-        Authorize(verify.Body.Data.Token!);
+        Authorize(verify.Body.Data.Token);
         var elsewhere = await Gateway.GetAsync<DataOutput<object>>($"/api/persons/{person.PublicId}");
         Assert.Equal(HttpStatusCode.Forbidden, elsewhere.StatusCode);
     }

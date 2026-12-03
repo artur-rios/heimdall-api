@@ -8,9 +8,9 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 
 /// <summary>
 ///     <c>public_id</c> on every table the identity check trusts — <c>scope</c>, <c>application</c>,
-///     <c>application_credential</c>, <c>scope_permission</c>, <c>role</c>,
-///     <c>pending_registration</c> and <c>scope_owner_invitation</c> — is immutable, and no guarded table, the identity tables included,
-///     takes an id another one holds (#199, R2 and R3), against real PostgreSQL.
+///     <c>application_credential</c>, <c>scope_permission</c>, <c>role</c>, <c>pending_registration</c>,
+///     <c>scope_owner_invitation</c> and <c>registration_invitation</c> — is immutable, and no guarded table,
+///     the identity tables included, takes an id another one holds (#199, R2 and R3), against real PostgreSQL.
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -19,7 +19,7 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 ///         person with the freed id, anonymise them, clear every audit target naming the scope, then
 ///         rename the scope back. And while only identity inserts were checked, a person inserted
 ///         first could share its id with a scope inserted after it. Both are pinned here: the rename
-///         is refused and the chain leaves the entry as it was, and every one of the nine tables
+///         is refused and the chain leaves the entry as it was, and every one of the ten tables
 ///         refuses an id another holds.
 ///     </para>
 ///     <para>
@@ -97,7 +97,10 @@ public class EntityPublicIdTests(PostgresFixture fixture)
 
         var application = new Application
         {
-            PublicId = Guid.NewGuid(), Name = Unique("entity-public-id"), ScopeId = scope.Id, OwnerId = owner.Id
+            PublicId = Guid.NewGuid(),
+            Name = Unique("entity-public-id"),
+            ScopeId = scope.Id,
+            OwnerId = owner.Id
         };
         context.Applications.Add(application);
         await context.SaveChangesAsync();
@@ -130,7 +133,9 @@ public class EntityPublicIdTests(PostgresFixture fixture)
         await using var context = fixture.CreateContext();
         var permission = new ScopePermission
         {
-            PublicId = Guid.NewGuid(), Name = Unique("entity-public-id"), ScopeId = scope.Id
+            PublicId = Guid.NewGuid(),
+            Name = Unique("entity-public-id"),
+            ScopeId = scope.Id
         };
         context.ScopePermissions.Add(permission);
         await context.SaveChangesAsync();
@@ -319,6 +324,31 @@ public class EntityPublicIdTests(PostgresFixture fixture)
         await AssertOrdinaryUpdatePassesAsync("scope_owner_invitation", publicId, "ended_at = now(), outcome = 3");
     }
 
+    [FunctionalFact]
+    public async Task GivenARegistrationInvitation_WhenItsPublicIdIsRewritten_ThenTheDatabaseRefuses()
+    {
+        // Given
+        var with = await SeedDependenciesAsync();
+        var publicId = Guid.NewGuid();
+        Assert.Null(await RunAsync(InsertStatement("registration_invitation", publicId, with)));
+
+        // When / Then
+        await AssertRewriteRefusedAsync("registration_invitation", publicId);
+    }
+
+    [FunctionalFact]
+    public async Task GivenARegistrationInvitation_WhenAnotherColumnIsUpdated_ThenTheDatabasePermitsIt()
+    {
+        // Given
+        var with = await SeedDependenciesAsync();
+        var publicId = Guid.NewGuid();
+        Assert.Null(await RunAsync(InsertStatement("registration_invitation", publicId, with)));
+
+        // When / Then — a wrong-address attempt, then a revocation, as FR-RI-11 and FR-RI-17 write them
+        await AssertOrdinaryUpdatePassesAsync(
+            "registration_invitation", publicId, "failed_attempts = failed_attempts + 1, revoked_at = now()");
+    }
+
     /// <summary>The rows a test row of any guarded table depends on.</summary>
     private sealed record Dependencies(long ScopeId, long ApplicationId, long OwnerId);
 
@@ -329,7 +359,7 @@ public class EntityPublicIdTests(PostgresFixture fixture)
         return new Dependencies(application.ScopeId, application.Id, application.OwnerId);
     }
 
-    /// <summary>An INSERT of one row with the given <c>public_id</c> into any of the nine guarded tables.</summary>
+    /// <summary>An INSERT of one row with the given <c>public_id</c> into any of the ten guarded tables.</summary>
     private static string InsertStatement(string table, Guid publicId, Dependencies with) => table switch
     {
         "person" => $"""
@@ -372,6 +402,12 @@ public class EntityPublicIdTests(PostgresFixture fixture)
                                          (public_id, scope_id, invitee_person_id, created_at, expires_at)
                                      VALUES ('{publicId}', {with.ScopeId}, {with.OwnerId}, now(), now() + interval '7 days')
                                      """,
+        "registration_invitation" => $"""
+                                      INSERT INTO heimdall.registration_invitation
+                                          (public_id, scope_id, email, code_hash, expires_at)
+                                      VALUES ('{publicId}', {with.ScopeId}, '{Unique("entity-public-id")}@functional.test',
+                                              '{Guid.NewGuid():N}{Guid.NewGuid():N}', now() + interval '7 days')
+                                      """,
         _ => throw new ArgumentOutOfRangeException(nameof(table), table, null)
     };
 
@@ -429,7 +465,8 @@ public class EntityPublicIdTests(PostgresFixture fixture)
     [InlineData("scope_permission", "application_credential")]
     [InlineData("role", "application")]
     [InlineData("pending_registration", "scope_owner_invitation")]
-    [InlineData("scope_owner_invitation", "scope")]
+    [InlineData("scope_owner_invitation", "registration_invitation")]
+    [InlineData("registration_invitation", "scope")]
     public async Task GivenAnIdAnotherTableHolds_WhenARowIsInsertedWithIt_ThenTheDatabaseRefuses(string table, string holder)
     {
         // Given — every table is inserted into once and holds an id once, so every branch of the check is
@@ -457,6 +494,7 @@ public class EntityPublicIdTests(PostgresFixture fixture)
     [InlineData("role")]
     [InlineData("pending_registration")]
     [InlineData("scope_owner_invitation")]
+    [InlineData("registration_invitation")]
     public async Task GivenAFreshId_WhenARowIsInsertedWithIt_ThenTheDatabasePermitsIt(string table)
     {
         // Given

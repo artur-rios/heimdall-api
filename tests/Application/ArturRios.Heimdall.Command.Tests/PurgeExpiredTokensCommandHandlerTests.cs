@@ -22,15 +22,15 @@ namespace ArturRios.Heimdall.Command.Tests;
 // never existed. Two of these tests exist to keep that from being optimised away.
 public class PurgeExpiredTokensCommandHandlerTests
 {
-    private static readonly TimeSpan Grace = TimeSpan.FromDays(7);
+    private static readonly TimeSpan s_grace = TimeSpan.FromDays(7);
 
     private static DataRetentionOptions Retention(
         int batchSize = 500, int maxBatches = DataRetentionOptions.DefaultMaxBatchesPerTick) => new()
-    {
-        SingleUseTokenGrace = Grace,
-        PurgeBatchSize = batchSize,
-        MaxBatchesPerTick = maxBatches
-    };
+        {
+            SingleUseTokenGrace = s_grace,
+            PurgeBatchSize = batchSize,
+            MaxBatchesPerTick = maxBatches
+        };
 
     // A token store whose deletes start failing after the first few, as when the database goes away
     // part-way through a run.
@@ -120,8 +120,10 @@ public class PurgeExpiredTokensCommandHandlerTests
         AsyncFakeRepository<ApplicationCredential, long>? credentials = null,
         AsyncFakeRepository<AttemptNoticeBudget, long>? noticeBudgets = null,
         AsyncFakeRepository<GoogleIdTokenUse, string>? googleIdTokenUses = null,
-        AsyncFakeRepository<ScopeOwnerInvitation, long>? invitations = null)
+        AsyncFakeRepository<ScopeOwnerInvitation, long>? invitations = null,
+        AsyncFakeRepository<RegistrationInvitation, long>? registrationInvitations = null)
     {
+        registrationInvitations ??= new AsyncFakeRepository<RegistrationInvitation, long>();
         pendingRegistrations ??= new AsyncFakeRepository<PendingRegistration, long>();
         credentials ??= new AsyncFakeRepository<ApplicationCredential, long>();
         noticeBudgets ??= new AsyncFakeRepository<AttemptNoticeBudget, long>();
@@ -136,6 +138,7 @@ public class PurgeExpiredTokensCommandHandlerTests
             noticeBudgets, noticeBudgets,
             googleIdTokenUses, googleIdTokenUses,
             invitations, invitations,
+            registrationInvitations, registrationInvitations,
             retention ?? Retention());
     }
 
@@ -160,7 +163,7 @@ public class PurgeExpiredTokensCommandHandlerTests
     }
 
     private static async Task<int> CountAsync<T>(AsyncFakeRepository<T, long> repository)
-        where T : ArturRios.Data.Relational.Core.Entities.Entity<long> =>
+        where T : Data.Relational.Core.Entities.Entity<long> =>
         (await repository.GetAllAsync()).Data!.Count();
 
     [UnitFact]
@@ -170,7 +173,7 @@ public class PurgeExpiredTokensCommandHandlerTests
         var passwordResetTokens = new AsyncFakeRepository<PasswordResetToken, long>();
         var emailVerificationTokens = new AsyncFakeRepository<EmailVerificationToken, long>();
         var twoFactorEmailCodes = new AsyncFakeRepository<TwoFactorEmailCode, long>();
-        var longExpired = DateTime.UtcNow - Grace - TimeSpan.FromDays(1);
+        var longExpired = DateTime.UtcNow - s_grace - TimeSpan.FromDays(1);
 
         await SeedPasswordResetTokenAsync(passwordResetTokens, longExpired);
         await SeedEmailVerificationTokenAsync(emailVerificationTokens, longExpired);
@@ -265,7 +268,7 @@ public class PurgeExpiredTokensCommandHandlerTests
         var passwordResetTokens = new AsyncFakeRepository<PasswordResetToken, long>();
         var emailVerificationTokens = new AsyncFakeRepository<EmailVerificationToken, long>();
         var twoFactorEmailCodes = new AsyncFakeRepository<TwoFactorEmailCode, long>();
-        var longExpired = DateTime.UtcNow - Grace - TimeSpan.FromDays(1);
+        var longExpired = DateTime.UtcNow - s_grace - TimeSpan.FromDays(1);
 
         for (var i = 0; i < 5; i++)
         {
@@ -302,7 +305,7 @@ public class PurgeExpiredTokensCommandHandlerTests
         var passwordResetTokens = new AsyncFakeRepository<PasswordResetToken, long>();
         var emailVerificationTokens = new AsyncFakeRepository<EmailVerificationToken, long>();
         var twoFactorEmailCodes = new AsyncFakeRepository<TwoFactorEmailCode, long>();
-        var longExpired = DateTime.UtcNow - Grace - TimeSpan.FromDays(1);
+        var longExpired = DateTime.UtcNow - s_grace - TimeSpan.FromDays(1);
 
         for (var i = 0; i < 6; i++)
         {
@@ -330,7 +333,7 @@ public class PurgeExpiredTokensCommandHandlerTests
     {
         // Given seven purgeable rows, a batch of two and at most two batches a run
         var passwordResetTokens = new AsyncFakeRepository<PasswordResetToken, long>();
-        var longExpired = DateTime.UtcNow - Grace - TimeSpan.FromDays(1);
+        var longExpired = DateTime.UtcNow - s_grace - TimeSpan.FromDays(1);
 
         for (var i = 0; i < 7; i++)
         {
@@ -361,7 +364,7 @@ public class PurgeExpiredTokensCommandHandlerTests
     {
         // Given four purgeable rows, a batch of two, and deletes that remove nothing — no progress
         var passwordResetTokens = new RacedTokenRepository();
-        var longExpired = DateTime.UtcNow - Grace - TimeSpan.FromDays(1);
+        var longExpired = DateTime.UtcNow - s_grace - TimeSpan.FromDays(1);
 
         for (var i = 0; i < 4; i++)
         {
@@ -386,7 +389,7 @@ public class PurgeExpiredTokensCommandHandlerTests
     {
         // Given six purgeable rows, a batch of two, and a store that fails from its second delete on
         var passwordResetTokens = new FailingAfterTokenRepository(succeeding: 1);
-        var longExpired = DateTime.UtcNow - Grace - TimeSpan.FromDays(1);
+        var longExpired = DateTime.UtcNow - s_grace - TimeSpan.FromDays(1);
 
         for (var i = 0; i < 6; i++)
         {
@@ -431,7 +434,7 @@ public class PurgeExpiredTokensCommandHandlerTests
         // Given one pending registration long expired, one expired inside the grace period (the
         // confirmer still answers Expired for it), and one a person may yet confirm
         var pending = new AsyncFakeRepository<PendingRegistration, long>();
-        var longExpired = await SeedPendingRegistrationAsync(pending, DateTime.UtcNow - Grace - TimeSpan.FromDays(1));
+        var longExpired = await SeedPendingRegistrationAsync(pending, DateTime.UtcNow - s_grace - TimeSpan.FromDays(1));
         var recentlyExpired = await SeedPendingRegistrationAsync(pending, DateTime.UtcNow.AddHours(-1));
         var live = await SeedPendingRegistrationAsync(pending, DateTime.UtcNow.AddHours(1));
 
@@ -459,7 +462,7 @@ public class PurgeExpiredTokensCommandHandlerTests
         // Given (FR-GO-21) a used token that expired before the grace period, one that expired inside
         // it, and one still live
         var uses = new AsyncFakeRepository<GoogleIdTokenUse, string>();
-        var stale = new GoogleIdTokenUse { Id = "a", ExpiresAt = DateTime.UtcNow - Grace - TimeSpan.FromDays(1) };
+        var stale = new GoogleIdTokenUse { Id = "a", ExpiresAt = DateTime.UtcNow - s_grace - TimeSpan.FromDays(1) };
         var recent = new GoogleIdTokenUse { Id = "b", ExpiresAt = DateTime.UtcNow.AddHours(-1) };
         var live = new GoogleIdTokenUse { Id = "c", ExpiresAt = DateTime.UtcNow.AddMinutes(30) };
         await uses.CreateAsync(stale);
@@ -489,11 +492,15 @@ public class PurgeExpiredTokensCommandHandlerTests
         var budgets = new AsyncFakeRepository<AttemptNoticeBudget, long>();
         var stale = new AttemptNoticeBudget
         {
-            AddressHash = "a", NoticesSent = 3, WindowEndsAt = DateTime.UtcNow - Grace - TimeSpan.FromDays(1)
+            AddressHash = "a",
+            NoticesSent = 3,
+            WindowEndsAt = DateTime.UtcNow - s_grace - TimeSpan.FromDays(1)
         };
         var recent = new AttemptNoticeBudget
         {
-            AddressHash = "b", NoticesSent = 1, WindowEndsAt = DateTime.UtcNow.AddHours(-1)
+            AddressHash = "b",
+            NoticesSent = 1,
+            WindowEndsAt = DateTime.UtcNow.AddHours(-1)
         };
         var open = new AttemptNoticeBudget { AddressHash = "c", NoticesSent = 2, WindowEndsAt = DateTime.UtcNow.AddHours(1) };
         await budgets.CreateAsync(stale);
@@ -522,7 +529,7 @@ public class PurgeExpiredTokensCommandHandlerTests
     public async Task GivenSpentCredentialsPastTheGrace_WhenPurging_ThenOnlyThoseAreRemoved()
     {
         // Given — revoked past the grace, expired past the grace, revoked within it, and live
-        var cutoff = DateTime.UtcNow - Grace;
+        var cutoff = DateTime.UtcNow - s_grace;
         var credentials = new AsyncFakeRepository<ApplicationCredential, long>();
         await credentials.CreateAsync(new ApplicationCredential { Id = 1, SecretHash = "a", RevokedAt = cutoff.AddMinutes(-1) });
         await credentials.CreateAsync(new ApplicationCredential { Id = 2, SecretHash = "b", ExpiresAt = cutoff.AddMinutes(-1) });
@@ -553,8 +560,12 @@ public class PurgeExpiredTokensCommandHandlerTests
         {
             var invitation = new ScopeOwnerInvitation
             {
-                PublicId = Guid.NewGuid(), ScopeId = 1, InviteePersonId = 1, CreatedAt = expiresAt.AddDays(-7),
-                ExpiresAt = expiresAt, EndedAt = endedAt,
+                PublicId = Guid.NewGuid(),
+                ScopeId = 1,
+                InviteePersonId = 1,
+                CreatedAt = expiresAt.AddDays(-7),
+                ExpiresAt = expiresAt,
+                EndedAt = endedAt,
                 Outcome = endedAt is null ? null : ScopeOwnerInvitationOutcomes.Declined
             };
             await invitations.CreateAsync(invitation);
@@ -590,8 +601,13 @@ public class PurgeExpiredTokensCommandHandlerTests
         var invitations = new AsyncFakeRepository<ScopeOwnerInvitation, long>();
         await invitations.CreateAsync(new ScopeOwnerInvitation
         {
-            PublicId = Guid.NewGuid(), ScopeId = 1, InviteePersonId = 1, CreatedAt = now.AddDays(-120),
-            ExpiresAt = now.AddDays(-113), EndedAt = now.AddDays(-10), Outcome = ScopeOwnerInvitationOutcomes.Voided
+            PublicId = Guid.NewGuid(),
+            ScopeId = 1,
+            InviteePersonId = 1,
+            CreatedAt = now.AddDays(-120),
+            ExpiresAt = now.AddDays(-113),
+            EndedAt = now.AddDays(-10),
+            Outcome = ScopeOwnerInvitationOutcomes.Voided
         });
         var handler = Handler(new(), new(), new(), invitations: invitations);
 
@@ -602,5 +618,76 @@ public class PurgeExpiredTokensCommandHandlerTests
         Assert.True(output.Success);
         Assert.Equal(0, output.Data!.ScopeOwnerInvitationsPurged);
         Assert.Single((await invitations.GetAllAsync()).Data!);
+    }
+
+    private static RegistrationInvitation EndedInvitation(string kind, DateTime end)
+    {
+        // A used or revoked invitation ends at that moment; an expired or exhausted one, at its expiry. One that
+        // expired and was revoked later — superseded by a new send, which revokes any unused, unrevoked
+        // invitation of the address — ended at its expiry, the earlier of the two.
+        var invitation = new RegistrationInvitation
+        {
+            PublicId = Guid.NewGuid(),
+            Email = $"{Guid.NewGuid():N}@test.local",
+            CodeHash = Guid.NewGuid().ToString("N"),
+            CreatedAt = end.AddDays(-7),
+            ExpiresAt = kind is "used" or "revoked" ? end.AddDays(3) : end
+        };
+
+        switch (kind)
+        {
+            case "used":
+                invitation.UsedAt = end;
+                break;
+            case "revoked":
+                invitation.RevokedAt = end;
+                break;
+            case "exhausted":
+                invitation.FailedAttempts = RegistrationInvitation.MaxFailedAttempts;
+                break;
+            case "expired-then-revoked":
+                invitation.RevokedAt = DateTime.UtcNow.AddDays(-1);
+                break;
+        }
+
+        return invitation;
+    }
+
+    [UnitTheory]
+    [InlineData("used")]
+    [InlineData("revoked")]
+    [InlineData("expired")]
+    [InlineData("exhausted")]
+    [InlineData("expired-then-revoked")]
+    public async Task GivenInvitationsEndedThirtyOneAndTwentyNineDaysAgo_WhenPurged_ThenOnlyTheOlderIsRemoved(string kind)
+    {
+        // Given
+        var now = DateTime.UtcNow;
+        var registrationInvitations = new AsyncFakeRepository<RegistrationInvitation, long>();
+        var older = EndedInvitation(kind, now.AddDays(-31));
+        var newer = EndedInvitation(kind, now.AddDays(-29));
+        var pending = new RegistrationInvitation
+        {
+            PublicId = Guid.NewGuid(),
+            Email = "pending@test.local",
+            CodeHash = Guid.NewGuid().ToString("N"),
+            CreatedAt = now.AddDays(-40),
+            ExpiresAt = now.AddDays(5)
+        };
+        await registrationInvitations.CreateAsync(older);
+        await registrationInvitations.CreateAsync(newer);
+        await registrationInvitations.CreateAsync(pending);
+        var handler = Handler(new(), new(), new(), registrationInvitations: registrationInvitations);
+
+        // When
+        var output = await handler.HandleAsync(new PurgeExpiredTokensCommand());
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Equal(1, output.Data!.RegistrationInvitationsPurged);
+        var left = (await registrationInvitations.GetAllAsync()).Data!.Select(x => x.PublicId).ToList();
+        Assert.DoesNotContain(older.PublicId, left);
+        Assert.Contains(newer.PublicId, left);
+        Assert.Contains(pending.PublicId, left);
     }
 }

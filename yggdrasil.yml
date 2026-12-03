@@ -13,7 +13,7 @@
 
 checks:
   test:                                  # Python helper tests, restore, vulnerability scan, build, migrations, tests, coverage (ci/test.sh)
-    image: mcr.microsoft.com/dotnet/sdk:10.0.402@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2
+    image: mcr.microsoft.com/dotnet/sdk:10.0.404@sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d
     run: ci/test.sh
     docker: true                         # the functional suite starts PostgreSQL through Testcontainers
     credentials:
@@ -22,18 +22,20 @@ checks:
     # The coverage report, which goes to heimdall-docs, and the .trx results of every test project.
     archive: "docs/coverage-report/**,**/TestResults/*.trx"
   docker:                                # the API's container image can still be built (ci/docker.sh)
-    image: docker:29.7.2-cli@sha256:3f4743208d2338c934d7b8bcfbe1bb54c0b2355c510ad5e0f31c0c4a54bd704e
+    image: docker:29.9.3-cli@sha256:5a7af0dcb0e46c803efe9b45371dd21cb500e5b4453250394ac6f06d49b6e6f1
     run: ci/docker.sh
     docker: true                         # the CI engine's socket: the image is built by it
   check:                                 # the committed OpenAPI document is up to date (ci/check.sh)
-    image: mcr.microsoft.com/dotnet/sdk:10.0.402@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2
+    image: mcr.microsoft.com/dotnet/sdk:10.0.404@sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d
     run: ci/check.sh
     # The generator and what it reflects over. They name the generator rather than all of tools/, because the
-    # load-test tool also lives there and cannot change what the published document says.
+    # load-test tool also lives there and cannot change what the published document says. error_responses.py
+    # derives the catalog of handler error statuses the document is built from.
     paths:
       - "src/**"
       - "tools/ArturRios.Heimdall.OpenApiGen/**"
       - "scripts/openapi.py"
+      - "scripts/error_responses.py"
       - "docs/openapi/**"
       - "ci/check.sh"
       - "ci/python.sh"

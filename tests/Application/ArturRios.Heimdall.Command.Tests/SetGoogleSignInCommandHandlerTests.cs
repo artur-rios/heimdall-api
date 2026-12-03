@@ -20,7 +20,7 @@ namespace ArturRios.Heimdall.Command.Tests;
 // the 401/403-by-attribute flows are covered by ScopeControllerSetGoogleSignInTests.
 public class SetGoogleSignInCommandHandlerTests
 {
-    private static readonly DateTime SeededUpdatedAt = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime s_seededUpdatedAt = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     private static Mock<IValidator<SetGoogleSignInCommand>> ValidValidator()
     {
@@ -44,7 +44,8 @@ public class SetGoogleSignInCommandHandlerTests
         AsyncFakeRepository<Scope, long> scopes,
         bool googleSignInEnabled = false,
         bool isDeleted = false,
-        Guid? ownerPublicId = null)
+        Guid? ownerPublicId = null,
+        RegistrationModes registrationMode = RegistrationModes.InviteOnly)
     {
         // Bogus builds the owner person; only the field the projection reads is pinned.
         var owner = new Bogus.Faker<Person>()
@@ -57,9 +58,12 @@ public class SetGoogleSignInCommandHandlerTests
             Name = $"scope-{Guid.NewGuid():N}",
             Description = "A scope",
             GoogleSignInEnabled = googleSignInEnabled,
+            // Google sign-in needs a mode other than Closed (FR-RI-03); the migration gives such scopes InviteOnly
+            RegistrationMode = registrationMode,
+            RegistrationInvitationUrl = "https://scope.test/join",
             IsDeleted = isDeleted,
-            CreatedAt = SeededUpdatedAt,
-            UpdatedAt = SeededUpdatedAt,
+            CreatedAt = s_seededUpdatedAt,
+            UpdatedAt = s_seededUpdatedAt,
             Owners = [new ScopeOwner { Person = owner }]
         };
 
@@ -155,9 +159,9 @@ public class SetGoogleSignInCommandHandlerTests
 
         // Then
         Assert.True(output.Success);
-        Assert.True(output.Data!.UpdatedAt > SeededUpdatedAt);
-        Assert.Equal(SeededUpdatedAt, output.Data.CreatedAt);
-        Assert.True((await StoredAsync(scopes, scope)).UpdatedAt > SeededUpdatedAt);
+        Assert.True(output.Data!.UpdatedAt > s_seededUpdatedAt);
+        Assert.Equal(s_seededUpdatedAt, output.Data.CreatedAt);
+        Assert.True((await StoredAsync(scopes, scope)).UpdatedAt > s_seededUpdatedAt);
     }
 
     [UnitFact]
@@ -178,6 +182,90 @@ public class SetGoogleSignInCommandHandlerTests
         Assert.Equal(scope.Name, output.Data.Name);
         Assert.Equal("A scope", output.Data.Description);
         Assert.Equal([ownerPublicId], output.Data.OwnerIds);
+        Assert.Equal(RegistrationModes.InviteOnly, output.Data.RegistrationMode);
+        Assert.False(output.Data.SelfRegistrationEnabled);
+        Assert.Equal("https://scope.test/join", output.Data.RegistrationInvitationUrl);
+    }
+
+    [UnitFact]
+    public async Task GivenAnOpenScope_WhenHandlingSetGoogleSignIn_ThenTheOutputReportsSelfRegistrationOpen()
+    {
+        // Given
+        var scopes = new AsyncFakeRepository<Scope, long>();
+        var scope = await SeedScopeAsync(scopes, registrationMode: RegistrationModes.OpenWithInvites);
+
+        // When
+        var output = await Handler(scopes).HandleAsync(Command(scope.PublicId));
+
+        // Then
+        Assert.Equal(RegistrationModes.OpenWithInvites, output.Data!.RegistrationMode);
+        Assert.True(output.Data.SelfRegistrationEnabled);
+    }
+
+    [UnitFact]
+    public async Task GivenAClosedScope_WhenGoogleEnabled_ThenConflictAndGoogleStaysOff()
+    {
+        // Given a Closed scope (FR-RI-03: Google sign-in needs a mode other than Closed)
+        var scopes = new AsyncFakeRepository<Scope, long>();
+        var scope = await SeedScopeAsync(scopes, registrationMode: RegistrationModes.Closed);
+
+        // When
+        var output = await Handler(scopes).HandleAsync(Command(scope.PublicId, enabled: true));
+
+        // Then the mode is not opened to make room for it
+        Assert.Equal([ScopeMessages.GoogleSignInRequiresOpenRegistration], output.Errors);
+        var stored = await StoredAsync(scopes, scope);
+        Assert.False(stored.GoogleSignInEnabled);
+        Assert.Equal(RegistrationModes.Closed, stored.RegistrationMode);
+        Assert.Equal(s_seededUpdatedAt, stored.UpdatedAt);
+    }
+
+    [UnitFact]
+    public async Task GivenAScopeClosedAfterTheRead_WhenGoogleEnabled_ThenConflict()
+    {
+        // Given the scope closed between the handler's read and its write
+        var scopes = new AsyncFakeRepository<Scope, long>();
+        var scope = await SeedScopeAsync(scopes);
+        var atomicWrites = new InMemoryAtomicWrites { BeforeScopeWrite = s => s.RegistrationMode = RegistrationModes.Closed };
+        var handler = new SetGoogleSignInCommandHandler(ValidValidator().Object, scopes, atomicWrites, OwnershipChecker());
+
+        // When
+        var output = await handler.HandleAsync(Command(scope.PublicId, enabled: true));
+
+        // Then
+        Assert.Equal([ScopeMessages.GoogleSignInRequiresOpenRegistration], output.Errors);
+        Assert.False((await StoredAsync(scopes, scope)).GoogleSignInEnabled);
+    }
+
+    [UnitFact]
+    public async Task GivenAScopeDeletedAfterTheRead_WhenGoogleEnabled_ThenScopeNotFound()
+    {
+        // Given a Closed scope deleted between the handler's read and its write
+        var scopes = new AsyncFakeRepository<Scope, long>();
+        var scope = await SeedScopeAsync(scopes, registrationMode: RegistrationModes.Closed);
+        var atomicWrites = new InMemoryAtomicWrites { BeforeScopeWrite = s => s.IsDeleted = true };
+        var handler = new SetGoogleSignInCommandHandler(ValidValidator().Object, scopes, atomicWrites, OwnershipChecker());
+
+        // When
+        var output = await handler.HandleAsync(Command(scope.PublicId, enabled: true));
+
+        // Then the deletion is the answer, not the Closed conflict
+        Assert.Equal([ScopeMessages.ScopeNotFound], output.Errors);
+    }
+
+    [UnitFact]
+    public async Task GivenAClosedScope_WhenGoogleDisabled_ThenOk()
+    {
+        // Given
+        var scopes = new AsyncFakeRepository<Scope, long>();
+        var scope = await SeedScopeAsync(scopes, registrationMode: RegistrationModes.Closed);
+
+        // When
+        var output = await Handler(scopes).HandleAsync(Command(scope.PublicId, enabled: false));
+
+        // Then turning it off is always allowed
+        Assert.True(output.Success);
+        Assert.False(output.Data!.GoogleSignInEnabled);
     }
 
     [UnitFact]
@@ -232,7 +320,7 @@ public class SetGoogleSignInCommandHandlerTests
 
         var stored = await StoredAsync(scopes, scope);
         Assert.False(stored.GoogleSignInEnabled);
-        Assert.Equal(SeededUpdatedAt, stored.UpdatedAt);
+        Assert.Equal(s_seededUpdatedAt, stored.UpdatedAt);
     }
 
     [UnitFact]
@@ -253,7 +341,7 @@ public class SetGoogleSignInCommandHandlerTests
 
         var stored = await StoredAsync(scopes, scope);
         Assert.False(stored.GoogleSignInEnabled);
-        Assert.Equal(SeededUpdatedAt, stored.UpdatedAt);
+        Assert.Equal(s_seededUpdatedAt, stored.UpdatedAt);
     }
 
     [UnitFact]
@@ -278,6 +366,6 @@ public class SetGoogleSignInCommandHandlerTests
 
         var stored = await StoredAsync(scopes, scope);
         Assert.True(stored.GoogleSignInEnabled);
-        Assert.Equal(SeededUpdatedAt, stored.UpdatedAt);
+        Assert.Equal(s_seededUpdatedAt, stored.UpdatedAt);
     }
 }

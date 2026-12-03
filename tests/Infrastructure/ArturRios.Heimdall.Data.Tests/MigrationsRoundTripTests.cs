@@ -31,8 +31,11 @@ public class MigrationsRoundTripTests
     [FunctionalFact]
     public async Task GivenAnEmptyDatabase_WhenEveryMigrationIsRevertedAndAppliedAgain_ThenEachStepRuns()
     {
-        // Given a PostgreSQL container nothing else uses
-        await using var container = new PostgreSqlBuilder(Image).Build();
+        // Given a PostgreSQL container nothing else uses, durability off as in the WebApi.Tests fixture: nothing
+        // in it outlives the run
+        await using var container = new PostgreSqlBuilder(Image)
+            .WithCommand("-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off")
+            .Build();
         await container.StartAsync(TestContext.Current.CancellationToken);
 
         await using var context = CreateContext(container.GetConnectionString());
@@ -45,7 +48,7 @@ public class MigrationsRoundTripTests
         await migrator.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Empty(await context.Database.GetPendingMigrationsAsync(TestContext.Current.CancellationToken));
-        Assert.Equal(all, (await context.Database.GetAppliedMigrationsAsync(TestContext.Current.CancellationToken)).ToList());
+        Assert.Equal(all, [.. await context.Database.GetAppliedMigrationsAsync(TestContext.Current.CancellationToken)]);
 
         // And every Down is run, newest first, back to the empty database
         await migrator.MigrateAsync(Zero, TestContext.Current.CancellationToken);
@@ -55,6 +58,6 @@ public class MigrationsRoundTripTests
         // Then the chain applies again from nothing, so no Down left something behind that an Up trips on
         await migrator.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal(all, (await context.Database.GetAppliedMigrationsAsync(TestContext.Current.CancellationToken)).ToList());
+        Assert.Equal(all, [.. await context.Database.GetAppliedMigrationsAsync(TestContext.Current.CancellationToken)]);
     }
 }

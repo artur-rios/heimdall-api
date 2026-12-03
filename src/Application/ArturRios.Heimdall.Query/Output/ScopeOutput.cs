@@ -1,3 +1,4 @@
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Mediator.Query;
 
 namespace ArturRios.Heimdall.Query.Output;
@@ -9,10 +10,10 @@ namespace ArturRios.Heimdall.Query.Output;
 public class ScopeOutput : QueryOutput
 {
     /// <summary>Public identifier of the scope.</summary>
-    public Guid Id { get; set; }
+    public Guid Id { get; init; }
 
     /// <summary>Scope display name.</summary>
-    public string Name { get; set; } = string.Empty;
+    public string Name { get; init; } = string.Empty;
 
     /// <summary>Scope description, if any.</summary>
     public string? Description { get; set; }
@@ -20,8 +21,15 @@ public class ScopeOutput : QueryOutput
     /// <summary>Whether Google sign-in is enabled for the scope.</summary>
     public bool GoogleSignInEnabled { get; set; }
 
-    /// <summary>Whether anonymous self-registration is open for the scope (UC-47).</summary>
-    public bool SelfRegistrationEnabled { get; set; }
+    /// <summary>
+    ///     Whether anonymous self-registration is open for the scope (UC-47): computed, <c>true</c> exactly
+    ///     when <see cref="RegistrationMode" /> is <c>OpenWithInvites</c> or <c>OpenWithoutInvites</c>
+    ///     (FR-SR-01, FR-RI-02). Kept for clients that predate the mode.
+    /// </summary>
+    public bool SelfRegistrationEnabled => RegistrationMode.OpensSelfRegistration();
+
+    /// <summary>How the scope admits registrations (FR-RI-01), written as its name.</summary>
+    public RegistrationModes RegistrationMode { get; set; }
 
     /// <summary>
     ///     The lawful basis this tenant processes its users' data on (see <c>LegalBases</c>), or
@@ -33,16 +41,19 @@ public class ScopeOutput : QueryOutput
     public string? PrivacyNoticeUri { get; set; }
 
     /// <summary>Base link for this scope's verification emails, or <c>null</c> to use the global one.</summary>
-    public string? EmailVerificationUrl { get; set; }
+    public string? EmailVerificationUrl { get; init; }
 
     /// <summary>Base link for this scope's password-reset emails, or <c>null</c> to use the global one.</summary>
-    public string? PasswordResetUrl { get; set; }
+    public string? PasswordResetUrl { get; init; }
+
+    /// <summary>Base link for this scope's invitation emails, or <c>null</c> to use the global one (FR-SR-10).</summary>
+    public string? RegistrationInvitationUrl { get; init; }
 
     /// <summary>Whether the scope is logically deleted.</summary>
-    public bool IsDeleted { get; set; }
+    public bool IsDeleted { get; init; }
 
     /// <summary>Public identifiers of the scope's owners.</summary>
-    public IEnumerable<Guid> OwnerIds { get; set; } = new List<Guid>();
+    public IEnumerable<Guid> OwnerIds { get; init; } = [];
 
     /// <summary>Creation timestamp.</summary>
     public DateTime CreatedAt { get; set; }
