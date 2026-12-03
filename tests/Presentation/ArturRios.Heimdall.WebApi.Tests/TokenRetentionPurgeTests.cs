@@ -44,6 +44,7 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
         var googleIdTokenUses = new EfRepository<GoogleIdTokenUse, string>(context);
         var scopeOwnerInvitations = new EfRepository<ScopeOwnerInvitation, long>(context);
         var registrationInvitations = new EfRepository<RegistrationInvitation, long>(context);
+        var waitingListEntries = new EfRepository<WaitingListEntry, long>(context);
 
         return new PurgeExpiredTokensCommandHandler(
             passwordResetTokens, passwordResetTokens,
@@ -55,6 +56,7 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
             googleIdTokenUses, googleIdTokenUses,
             scopeOwnerInvitations, scopeOwnerInvitations,
             registrationInvitations, registrationInvitations,
+            waitingListEntries, waitingListEntries,
             retention ?? s_retention);
     }
 
@@ -458,5 +460,64 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
         Assert.Equal(
             new[] { usedNew, revokedNew, expiredNew, expiredThenRevokedNew, pending }.Select(x => x.PublicId).Order(),
             left.Order());
+    }
+
+    // FR-WL-08: an unconfirmed entry is kept seven days from joining, a confirmed one 365 days from confirming.
+
+    private static WaitingListEntry Entry(DateTime createdAt, DateTime? confirmedAt = null) => new()
+    {
+        Email = $"purge-{Guid.NewGuid():N}@functional.test",
+        ConfirmationTokenHash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
+        CreatedAt = createdAt,
+        LastEmailSentAt = createdAt,
+        ConfirmedAt = confirmedAt,
+        PrivacyNoticeVersion = "1.4"
+    };
+
+    private async Task<List<Guid>> LeftOfAsync(params WaitingListEntry[] entries)
+    {
+        var ids = entries.Select(x => x.PublicId).ToList();
+        await using var check = fixture.CreateContext();
+        return await check.WaitingListEntries.AsNoTracking()
+            .Where(x => ids.Contains(x.PublicId)).Select(x => x.PublicId).ToListAsync();
+    }
+
+    [FunctionalFact]
+    public async Task GivenUnconfirmedEntriesEightAndSixDaysOld_WhenPurged_ThenOnlyTheOlderIsRemoved()
+    {
+        // Given
+        await using var context = fixture.CreateContext();
+        var now = DateTime.UtcNow;
+        var eightDays = Entry(now.AddDays(-8));
+        var sixDays = Entry(now.AddDays(-6));
+        context.WaitingListEntries.AddRange(eightDays, sixDays);
+        await context.SaveChangesAsync();
+
+        // When
+        var output = await Handler(context).HandleAsync(new PurgeExpiredTokensCommand());
+
+        // Then
+        Assert.True(output.Success);
+        Assert.True(output.Data!.WaitingListEntriesPurged >= 1);
+        Assert.Equal([sixDays.PublicId], await LeftOfAsync(eightDays, sixDays));
+    }
+
+    [FunctionalFact]
+    public async Task GivenEntriesConfirmed366And364DaysAgo_WhenPurged_ThenOnlyTheOlderIsRemoved()
+    {
+        // Given — both joined long ago; only the confirmation starts their clock
+        await using var context = fixture.CreateContext();
+        var now = DateTime.UtcNow;
+        var older = Entry(now.AddDays(-400), now.AddDays(-366));
+        var newer = Entry(now.AddDays(-400), now.AddDays(-364));
+        context.WaitingListEntries.AddRange(older, newer);
+        await context.SaveChangesAsync();
+
+        // When
+        var output = await Handler(context).HandleAsync(new PurgeExpiredTokensCommand());
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Equal([newer.PublicId], await LeftOfAsync(older, newer));
     }
 }

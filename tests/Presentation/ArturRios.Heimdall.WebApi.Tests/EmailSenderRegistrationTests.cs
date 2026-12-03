@@ -167,6 +167,19 @@ public class EmailSenderRegistrationTests
     }
 
     [UnitFact]
+    public void GivenTheWaitingListLinkVariable_WhenRead_ThenItIsTheWaitingListUrl()
+    {
+        // Given
+        var variables = new Dictionary<string, string?> { ["HEIMDALL_WAITING_LIST_URL"] = "https://ui.example/waiting-list" };
+
+        // When
+        var options = EmailDeliveryOptions.From(name => variables.GetValueOrDefault(name));
+
+        // Then
+        Assert.Equal("https://ui.example/waiting-list", options.WaitingListUrl);
+    }
+
+    [UnitFact]
     public void GivenNoInvitationLinkVariables_WhenRead_ThenBothAreEmpty()
     {
         // Given / When — both are optional (FR-RI-14)

@@ -95,6 +95,8 @@ public class PurgeExpiredTokensCommandHandler(
     IAsyncRepository<ScopeOwnerInvitation, long> scopeOwnerInvitationWriter,
     IAsyncReadOnlyRepository<RegistrationInvitation, long> registrationInvitationReader,
     IAsyncRepository<RegistrationInvitation, long> registrationInvitationWriter,
+    IAsyncReadOnlyRepository<WaitingListEntry, long> waitingListEntryReader,
+    IAsyncRepository<WaitingListEntry, long> waitingListEntryWriter,
     DataRetentionOptions retention)
     : ICommandHandlerAsync<PurgeExpiredTokensCommand, PurgeExpiredTokensCommandOutput>
 {
@@ -182,6 +184,18 @@ public class PurgeExpiredTokensCommandHandler(
                                            : invitation.ExpiresAt)),
             registrationInvitationWriter);
 
+        // FR-WL-08: an entry nobody confirmed is kept seven days from joining, a confirmed one 365 days from
+        // its confirmation. Fixed periods, not the token grace: the entry is the personal data, not a token.
+        var unconfirmedCutoff = DateTime.UtcNow - retention.UnconfirmedWaitingListRetention;
+        var confirmedCutoff = DateTime.UtcNow - retention.ConfirmedWaitingListRetention;
+
+        var waitingListEntries = await PurgeAsync(
+            waitingListEntryReader.Query()
+                .Where(entry => (entry.ConfirmedAt == null && entry.CreatedAt <= unconfirmedCutoff) ||
+                                (entry.ConfirmedAt != null && entry.ConfirmedAt <= confirmedCutoff))
+                .OrderBy(entry => entry.ConfirmedAt ?? entry.CreatedAt),
+            waitingListEntryWriter);
+
         // Every table is attempted before the run reports, so one failing table does not hide
         // whether the others were cleared — and the next run retries whatever was missed.
         var errors = passwordResetTokens.Errors
@@ -193,6 +207,7 @@ public class PurgeExpiredTokensCommandHandler(
             .Concat(googleIdTokenUses.Errors)
             .Concat(scopeOwnerInvitations.Errors)
             .Concat(registrationInvitations.Errors)
+            .Concat(waitingListEntries.Errors)
             .ToList();
 
         var purged = new PurgeExpiredTokensCommandOutput
@@ -206,10 +221,12 @@ public class PurgeExpiredTokensCommandHandler(
             GoogleIdTokenUsesPurged = googleIdTokenUses.Count,
             ScopeOwnerInvitationsPurged = scopeOwnerInvitations.Count,
             RegistrationInvitationsPurged = registrationInvitations.Count,
+            WaitingListEntriesPurged = waitingListEntries.Count,
             Backlog = passwordResetTokens.Backlog + emailVerificationTokens.Backlog +
                       twoFactorEmailCodes.Backlog + pendingRegistrations.Backlog +
                       applicationCredentials.Backlog + attemptNoticeBudgets.Backlog +
-                      googleIdTokenUses.Backlog + scopeOwnerInvitations.Backlog + registrationInvitations.Backlog
+                      googleIdTokenUses.Backlog + scopeOwnerInvitations.Backlog + registrationInvitations.Backlog +
+                      waitingListEntries.Backlog
         };
 
         // The counts ride along with the errors: batches removed before a failure are gone, and the run's

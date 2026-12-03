@@ -15,8 +15,26 @@ public class SensitiveDiagnosticsGuardTests
     private static PublicHostSettings Hosts(
         string? publicHost = null, string? uiHost = null, string? verificationUrl = null,
         string? resetUrl = null, string? corsOrigins = null, string? registrationInvitationUrl = null,
-        string? adminInvitationUrl = null) =>
-        new(publicHost, uiHost, verificationUrl, resetUrl, corsOrigins, registrationInvitationUrl, adminInvitationUrl);
+        string? adminInvitationUrl = null, string? waitingListUrl = null) =>
+        new(publicHost, uiHost, verificationUrl, resetUrl, corsOrigins, registrationInvitationUrl, adminInvitationUrl,
+            waitingListUrl);
+
+    [UnitTheory]
+    [InlineData("https://heimdall-dev.example.com/waiting-list")]
+    [InlineData("heimdall-dev.example.com/waiting-list")]
+    public void GivenOnlyTheWaitingListLinkNamesAPublicHost_WhenEvaluating_ThenDiagnosticsAreOff(string waitingListUrl)
+    {
+        // Given no other setting — the logging sender writes waiting-list tokens, so a link to a public page says the
+        // instance is reached from outside as much as a verification link does
+        var hosts = Hosts(waitingListUrl: waitingListUrl);
+
+        // When
+        var diagnostics = SensitiveDiagnosticsGuard.Evaluate(true, true, hosts, null);
+
+        // Then
+        Assert.Equal(SensitiveDiagnosticsDecision.Suppressed, diagnostics.Decision);
+        Assert.Equal([$"{PublicHostSettings.WaitingListUrlVariable}={UiHost}"], diagnostics.PublicHosts);
+    }
 
     [UnitFact]
     public void GivenNoDiagnostics_WhenEvaluatingWithPublicHosts_ThenTheyAreOff()

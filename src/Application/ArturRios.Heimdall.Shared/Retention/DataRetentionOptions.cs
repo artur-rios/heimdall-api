@@ -100,6 +100,12 @@ public sealed record DataRetentionOptions
     /// <summary>Thirty days — how long an ended or expired registration invitation is kept.</summary>
     public static readonly TimeSpan DefaultRegistrationInvitationRetention = TimeSpan.FromDays(30);
 
+    /// <summary>Seven days — how long a waiting-list entry nobody confirmed is kept from joining.</summary>
+    public static readonly TimeSpan DefaultUnconfirmedWaitingListRetention = TimeSpan.FromDays(7);
+
+    /// <summary>365 days — how long a confirmed waiting-list entry is kept from its confirmation.</summary>
+    public static readonly TimeSpan DefaultConfirmedWaitingListRetention = TimeSpan.FromDays(365);
+
     /// <summary>Fifteen minutes — long enough to see a pattern, short enough to still be news.</summary>
     public static readonly TimeSpan DefaultMonitoringWindow = TimeSpan.FromMinutes(15);
 
@@ -294,6 +300,15 @@ public sealed record DataRetentionOptions
     ///     Retention Schedule, so no variable sets it.
     /// </summary>
     public TimeSpan RegistrationInvitationRetention { get; init; } = DefaultRegistrationInvitationRetention;
+
+    /// <summary>
+    ///     How long a waiting-list entry is kept: from joining while unconfirmed, from its confirmation once
+    ///     confirmed (FR-WL-08). Fixed by the Data Retention Schedule, so no variable sets them.
+    /// </summary>
+    public TimeSpan UnconfirmedWaitingListRetention { get; init; } = DefaultUnconfirmedWaitingListRetention;
+
+    /// <inheritdoc cref="UnconfirmedWaitingListRetention" />
+    public TimeSpan ConfirmedWaitingListRetention { get; init; } = DefaultConfirmedWaitingListRetention;
 
     /// <summary>Whether security signal detection is registered at start-up (NFR-26).</summary>
     public bool SecurityMonitoringEnabled { get; init; } = true;

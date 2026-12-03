@@ -1,0 +1,50 @@
+### Waiting list — /api/waiting-list
+#
+# The public page's waiting list (UC-70 to UC-73). Joining, confirming and leaving are anonymous; the
+# token arrives by email (in Development, in the log), so paste it into waitingListToken. Listing and
+# removing are for System Admins.
+
+### Join the waiting list (UC-70) — anonymous, rate-limited.
+# The same 202 for every valid address: new, unconfirmed or confirmed. 503 while
+# HEIMDALL_WAITING_LIST_URL is blank.
+POST {{host}}/api/waiting-list
+Content-Type: application/json
+
+{
+  "email": "someone@example.com"
+}
+
+### Confirm a waiting-list entry (UC-71) — anonymous, rate-limited.
+# The first confirmation's time is kept. An unknown, replaced or spent token answers 400.
+POST {{host}}/api/waiting-list/confirm
+Content-Type: application/json
+
+{
+  "token": "{{waitingListToken}}"
+}
+
+### Leave the waiting list (UC-71) — anonymous, rate-limited.
+# Deletes the entry, confirmed or not.
+POST {{host}}/api/waiting-list/leave
+Content-Type: application/json
+
+{
+  "token": "{{waitingListToken}}"
+}
+
+### List the waiting list (UC-72) — System Admin.
+# Confirmed entries, oldest first; &confirmed=false for the unconfirmed ones. Stores the first
+# entry's id as waitingListEntryId.
+GET {{host}}/api/waiting-list?pageNumber=1&pageSize=20
+Authorization: Bearer {{token}}
+
+> {%
+    if (response.body.data && response.body.data.length > 0) {
+        client.global.set("waitingListEntryId", response.body.data[0].id);
+    }
+%}
+
+### Remove a waiting-list entry (UC-73) — System Admin.
+# An unknown id answers 404.
+DELETE {{host}}/api/waiting-list/{{waitingListEntryId}}
+Authorization: Bearer {{token}}

@@ -72,9 +72,9 @@ Both write to a place that takes precedence over the environment file, so the pl
 are only ever what a variable reads *before* the request that fills it has run.
 
 The one value that is not chained is a token that arrives by email — the password-reset and
-email-verification tokens, and registration invitation codes. Configure the logging sender
-(`EMAIL_DELIVERY=Logging`) and they are written to the API's log rather than sent, which is where to
-copy them from locally.
+email-verification tokens, registration invitation codes, and the waiting list's token. Configure the
+logging sender (`EMAIL_DELIVERY=Logging`) and they are written to the API's log rather than sent, which
+is where to copy them from locally.
 
 ## Running the Bruno collection from the command line
 

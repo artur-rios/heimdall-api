@@ -311,6 +311,27 @@ Heimdall's own mode (FR-RI-06) is `Closed` or `InviteOnly`, with the meanings of
 `SystemAdmin` sign-up (UC-69). It has no open mode, since that would let anyone become a System Admin,
 and no Google sign-up, since a Google identity is always a `User` (FR-GO-04).
 
+### 3.8c Waiting List
+
+While Heimdall's customer sign-up is by invitation only, anyone may leave an address on a waiting list that
+the owner invites from. The list is double opt-in: an address is listed for inviting only once its holder
+confirms it from the emailed link.
+
+| ID | Requirement | Priority |
+| ---- | ------------- | ---------- |
+| FR-WL-01 | Anyone shall be able to join the waiting list (UC-70, `POST /api/waiting-list` `{ email }`), under the anonymous authentication endpoints' rate limit. The address is validated with the person-email rules (§4.2) and refused with `400 Bad Request` — "Enter a valid email address." when it fails them. A new address is stored trimmed, unconfirmed, with the digest of a fresh token and the privacy notice version in force, and its holder is emailed a link to confirm and a link to leave. Addresses are unique without regard to case. While `HEIMDALL_WAITING_LIST_URL` is not configured, the request is refused with `503 Service Unavailable` — "The waiting list isn't open." and nothing is stored, since no confirmation link could be sent | High |
+| FR-WL-02 | Every valid join shall be answered `202 Accepted` — "Thanks. If the address is new, a confirmation email is on its way." before anything is looked up or written: the work is done after the response, through an in-process queue, so neither the answer nor its timing says whether the address was listed, unconfirmed or confirmed | High |
+| FR-WL-03 | A join for an address that is listed and unconfirmed shall replace its token and send a new email only when its last email was sent an hour ago or more, by one conditional write (NFR-27), so concurrent joins send at most one. A join for a confirmed address writes and sends nothing | High |
+| FR-WL-04 | Anyone holding an entry's current token shall be able to confirm it (UC-71, `POST /api/waiting-list/confirm` `{ token }`). The first confirmation sets `ConfirmedAt`; a later one answers the same and keeps it. A missing, malformed, replaced or unknown token answers `400 Bad Request` — "This link isn't valid." | High |
+| FR-WL-05 | Anyone holding an entry's current token shall be able to leave the list (UC-71, `POST /api/waiting-list/leave` `{ token }`), which deletes the entry, confirmed or not. An unknown token answers as in FR-WL-04 | High |
+| FR-WL-06 | A System Admin shall be able to list the waiting list (UC-72, `GET /api/waiting-list`), paginated, oldest first, confirmed entries by default and unconfirmed ones with `confirmed=false`, showing each entry's identifier, address, `joinedAt` and `confirmedAt`, never its token digest | High |
+| FR-WL-07 | A System Admin shall be able to remove an entry (UC-73, `DELETE /api/waiting-list/{entryId}`); an unknown identifier answers `404 Not Found` — "Waiting-list entry not found." | Medium |
+| FR-WL-08 | An unconfirmed entry shall be purged seven days after it was created, and a confirmed entry twelve months (365 days) after it was confirmed, by the scheduled token purge (NFR-19) | High |
+
+Every write is audited (NFR-09): confirm, leave and remove with the entry as target, and a join without
+one, since which entry it touches is decided after the response (FR-WL-02), as UC-47's is. No address
+reaches the logs (NFR-22).
+
 ### 3.9 Scope Permission Management
 
 | ID | Requirement | Priority |
@@ -368,7 +389,7 @@ Every top-level entity (`Scope`, `Role`, `Person`, `Application`, `Google User`,
 - **`Id`** — an auto-incrementing `bigint`, the physical primary key used for storage and all foreign keys (`ScopeId`, `RoleId`, `OwnerId`, `PersonId`, and the columns of `SCOPE_OWNER`/`SCOPE_USER`). Never exposed outside the database.
 - **`PublicId`** — a GUID generated at creation time, used as the entity's identifier everywhere it is addressed from outside the database: API path segments (e.g. `/api/scopes/{id}`), response bodies, and authentication token claims (e.g. the `personId`/`scopeId` claims in FR-AU-04). It is immutable, enforced by trigger, on every table listed above and on `APPLICATION_CREDENTIAL`, `PENDING_REGISTRATION`, `SCOPE_OWNER_INVITATION` and `REGISTRATION_INVITATION`, no new row of those tables may take a `PublicId` that another of them holds, and a new `PERSON` or `GOOGLE_USER` row may not take one that an audit entry names (#199): the audit trail's retention rules read it as proof that an id names a person (NFR-21).
 
-`PASSWORD_RESET_TOKEN` and `EMAIL_VERIFICATION_TOKEN` use only an internal `bigint Id` — they are never addressed by ID at all; the caller-facing reference is the random `Token` string already required by FR-PR-02/FR-EV-02. `PENDING_REGISTRATION` is reached the same way by the registrant — through the mailed token, of which only the hash is stored — and also carries a `PublicId`, the administrative reference by which a scope's owners list and discard it (FR-SR-11, FR-SR-12). `SCOPE_OWNER` and `SCOPE_USER` are join rows, not independently addressable resources, so they carry no `PublicId` either — their `ScopeId`/`PersonId` columns are internal `bigint` foreign keys. `SCOPE_OWNER_INVITATION` is the exception among the ownership tables: it carries a `PublicId`, the reference by which a scope's owners withdraw an invitation and the invitee accepts or declines it (UC-58, UC-60, UC-61). `TWO_FACTOR_AUTH` and `TWO_FACTOR_RECOVERY_CODE` follow the same no-`PublicId` pattern as the token tables: a person's two-factor configuration is reached implicitly through their own authenticated identity, never by ID in a path. `REGISTRATION_INVITATION` is reached both ways, like `PENDING_REGISTRATION`: the registrant presents the mailed code, of which only the digest is stored, and the target's owners list and revoke it by its `PublicId` (FR-RI-16, FR-RI-17). `SYSTEM_SETTINGS` is a single row (`Id = 1`) reached by its path alone, so it carries no `PublicId`.
+`PASSWORD_RESET_TOKEN` and `EMAIL_VERIFICATION_TOKEN` use only an internal `bigint Id` — they are never addressed by ID at all; the caller-facing reference is the random `Token` string already required by FR-PR-02/FR-EV-02. `PENDING_REGISTRATION` is reached the same way by the registrant — through the mailed token, of which only the hash is stored — and also carries a `PublicId`, the administrative reference by which a scope's owners list and discard it (FR-SR-11, FR-SR-12). `SCOPE_OWNER` and `SCOPE_USER` are join rows, not independently addressable resources, so they carry no `PublicId` either — their `ScopeId`/`PersonId` columns are internal `bigint` foreign keys. `SCOPE_OWNER_INVITATION` is the exception among the ownership tables: it carries a `PublicId`, the reference by which a scope's owners withdraw an invitation and the invitee accepts or declines it (UC-58, UC-60, UC-61). `TWO_FACTOR_AUTH` and `TWO_FACTOR_RECOVERY_CODE` follow the same no-`PublicId` pattern as the token tables: a person's two-factor configuration is reached implicitly through their own authenticated identity, never by ID in a path. `REGISTRATION_INVITATION` is reached both ways, like `PENDING_REGISTRATION`: the registrant presents the mailed code, of which only the digest is stored, and the target's owners list and revoke it by its `PublicId` (FR-RI-16, FR-RI-17). `SYSTEM_SETTINGS` is a single row (`Id = 1`) reached by its path alone, so it carries no `PublicId`. `WAITING_LIST_ENTRY` is reached both ways too: its holder presents the mailed token, of which only the digest is stored, and a System Admin lists and removes it by its `PublicId` (FR-WL-06, FR-WL-07). No audit rule reads its identifier as proof of anything, so it is not among the tables whose `PublicId` a trigger guards.
 
 This split keeps sequential record counts and creation order — which a raw auto-increment `Id` would reveal — out of anything a caller can see, while still giving the database compact integer keys for joins and indexes.
 
@@ -516,6 +537,17 @@ erDiagram
         bigint Id PK "Always 1: a single row"
         int RegistrationMode "Heimdall's mode: Closed 0 or InviteOnly 2 only (FR-RI-06)"
         datetime UpdatedAt "When the mode was last set"
+    }
+
+    WAITING_LIST_ENTRY {
+        bigint Id PK "Internal auto-increment identifier, never exposed"
+        guid PublicId "External identifier; the reference listed and removed by (FR-WL-06, FR-WL-07)"
+        string Email "The address, trimmed; unique on lower(Email)"
+        string ConfirmationTokenHash "SHA-256 of the mailed token, unique; the token is never stored"
+        datetime CreatedAt "When the address joined"
+        datetime ConfirmedAt "Null until confirmed (FR-WL-04)"
+        datetime LastEmailSentAt "When the last confirmation email was sent (FR-WL-03)"
+        string PrivacyNoticeVersion "The privacy notice in force when the address joined"
     }
 
     ATTEMPT_NOTICE_BUDGET {
@@ -803,6 +835,19 @@ by conditional writes that require it to be open, never by a whole-row save (NFR
 | RegistrationMode | Integer | Required; Heimdall's registration mode, `Closed` (0) or `InviteOnly` (2) only (a check constraint, FR-RI-06); `InviteOnly` when the migration creates the row |
 | UpdatedAt | DateTime | Set whenever the mode is set (UC-63) |
 
+### 4.13 Waiting List Entry Fields
+
+| Field | Type | Constraints |
+| ------- | ------ | ------------- |
+| Id | BigInt | Primary key, auto-increment, internal only |
+| PublicId | GUID | Required, unique, auto-generated on creation; external identifier |
+| Email | String | Required, trimmed; the person-email rules and length (§4.2); unique on `lower(Email)` |
+| ConfirmationTokenHash | String | Required, unique, 64 lowercase hexadecimal characters: the SHA-256 digest of the mailed token. Replaced when a new email is sent (FR-WL-03) |
+| CreatedAt | DateTime | Auto-set on creation |
+| ConfirmedAt | DateTime | Null until the first confirmation (FR-WL-04) |
+| LastEmailSentAt | DateTime | Required; when the last confirmation email was sent; written only by its conditional write (FR-WL-03) |
+| PrivacyNoticeVersion | String | Required; the version of the privacy notice in force when the address joined |
+
 ---
 
 ## 5. API Endpoints Overview
@@ -928,6 +973,11 @@ Every `{id}`, `{scopeId}`, `{personId}` (etc.) path segment below refers to the 
 | POST | `/api/system/registration-invitations` | Invite addresses to register as System Admins (`{ emails, lifetimeInSeconds? }`); a result per address (FR-RI-12, FR-RI-13, UC-64); rate-limited per actor and per address | SystemAdmin |
 | GET | `/api/system/registration-invitations` | List Heimdall's registration invitations, newest first, optionally by `status` (FR-RI-16, UC-65) | SystemAdmin |
 | DELETE | `/api/system/registration-invitations/{invitationId}` | Revoke an open Heimdall registration invitation (FR-RI-17, UC-66) | SystemAdmin |
+| POST | `/api/waiting-list` | Join the waiting list (`{ email }`); `202` for every valid address (FR-WL-01 to FR-WL-03, UC-70) | No (anonymous, rate-limited) |
+| POST | `/api/waiting-list/confirm` | Confirm a waiting-list entry with its mailed token (`{ token }`) (FR-WL-04, UC-71) | No (anonymous, rate-limited) |
+| POST | `/api/waiting-list/leave` | Leave the waiting list with the mailed token (`{ token }`) (FR-WL-05, UC-71) | No (anonymous, rate-limited) |
+| GET | `/api/waiting-list` | List the waiting list, oldest first, confirmed by default, `confirmed=false` for the rest (FR-WL-06, UC-72) | SystemAdmin |
+| DELETE | `/api/waiting-list/{entryId}` | Remove a waiting-list entry (FR-WL-07, UC-73) | SystemAdmin |
 | GET | `/api/about` | The API's version, `{ version }`: the assembly's informational version without its commit hash, kept equal to the newest release in the CHANGELOG | No |
 
 ---
@@ -1247,6 +1297,12 @@ block-beta
     block:row28:5
         AB1["Read the API Version"] AB2["✅"] AB3["✅"] AB4["✅"] AB5["✅"]
     end
+    block:row29:5
+        AC1["Join / Confirm / Leave the Waiting List"] AC2["✅"] AC3["✅"] AC4["✅"] AC5["✅"]
+    end
+    block:row30:5
+        AD1["List / Remove Waiting-List Entries"] AD2["✅"] AD3["❌"] AD4["❌"] AD5["❌"]
+    end
 ```
 
 | Action | SystemAdmin | ScopeAdmin | User | Anonymous |
@@ -1292,6 +1348,8 @@ block-beta
 | Register by Invitation (scope `User`) | ✅ | ✅ | ✅ | ✅ (with the scope's code) |
 | Register as a System Admin by Invitation | ✅ | ✅ | ✅ | ✅ (with a Heimdall code) |
 | Read the API Version | ✅ | ✅ | ✅ | ✅ |
+| Join / Confirm / Leave the Waiting List | ✅ | ✅ | ✅ | ✅ |
+| List / Remove Waiting-List Entries | ✅ | ❌ | ❌ | ❌ |
 | List Pending Registrations | ✅ | ✅ (owned scope) | ❌ | ❌ |
 | Discard a Pending Registration | ✅ | ✅ (owned scope) | ❌ | ❌ |
 | Google Sign-Up / Sign-In | N/A | N/A | N/A | ✅ (unauthenticated call) |
@@ -1402,6 +1460,7 @@ Notes on cascading behavior:
 | Google Sign-In | FR-GO-01 through FR-GO-21 |
 | Self-Registration | FR-SR-01 through FR-SR-15 |
 | Registration Invitations | FR-RI-01 through FR-RI-24 |
+| Waiting List | FR-WL-01 through FR-WL-08 |
 | Scope Permission CRUD | FR-SP-01 through FR-SP-09 |
 | Two-Factor Authentication | FR-2F-01 through FR-2F-20 |
 | Audit Trail | FR-AT-01 through FR-AT-02 |

@@ -35,6 +35,8 @@ public static class EmailRegistrationExtensions
         this IServiceCollection services, IHostEnvironment environment, EmailDeliveryOptions options)
     {
         services.AddSingleton(options);
+        // UC-70 (AF-70f): the waiting list takes joins only while its confirmation link can be built.
+        services.AddSingleton(new WaitingListOptions(!string.IsNullOrWhiteSpace(options.WaitingListUrl)));
 
         if (!options.HermesConfigured)
         {
@@ -61,6 +63,7 @@ public static class EmailRegistrationExtensions
             services.AddScoped<IEmailChangeNoticeSender, LoggingEmailChangeNoticeSender>();
             services.AddScoped<IScopeInvitationNoticeSender, LoggingScopeInvitationNoticeSender>();
             services.AddScoped<IRegistrationInvitationSender, LoggingRegistrationInvitationSender>();
+            services.AddScoped<IWaitingListConfirmationSender, LoggingWaitingListConfirmationSender>();
 
             return services;
         }
@@ -77,6 +80,7 @@ public static class EmailRegistrationExtensions
         services.AddScoped<IEmailChangeNoticeSender, MailgunEmailChangeNoticeSender>();
         services.AddScoped<IScopeInvitationNoticeSender, MailgunScopeInvitationNoticeSender>();
         services.AddScoped<IRegistrationInvitationSender, MailgunRegistrationInvitationSender>();
+        services.AddScoped<IWaitingListConfirmationSender, MailgunWaitingListConfirmationSender>();
 
         return services;
     }
@@ -137,6 +141,12 @@ public static class EmailRegistrationExtensions
         services.AddSingleton(registration);
         services.AddScoped<IPendingRegistrationConfirmer, PendingRegistrationConfirmer>();
         services.AddHostedService<RegistrationDispatcher>();
+        // UC-70 runs in the same two halves (FR-WL-02): the handler queues, the dispatcher adds or renews the entry
+        // and mails it after the caller has been answered.
+        services.AddSingleton<WaitingListQueue>();
+        services.AddSingleton<IWaitingListQueue>(provider => provider.GetRequiredService<WaitingListQueue>());
+        services.AddScoped<WaitingListProcessor>();
+        services.AddHostedService<WaitingListDispatcher>();
 
         return services;
     }

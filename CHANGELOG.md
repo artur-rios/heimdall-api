@@ -7,6 +7,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Upgrading
+
+- **Operators:** set `HEIMDALL_WAITING_LIST_URL` to heimdall-ui's waiting-list page (for example
+  `https://heimdall.example.com/waiting-list`). While it is blank the waiting list is closed: a join answers `503`
+  and stores nothing. A public host in it turns sensitive diagnostics off unless
+  `HEIMDALL_ALLOW_SENSITIVE_DIAGNOSTICS` is `true`.
+
+### Added
+
+- Waiting list (UC-70 to UC-73). `POST /api/waiting-list` `{ email }`, anonymous and rate-limited, answers every
+  valid address the same `202` before anything is looked up; after the response it stores the address, once without
+  regard to case, unconfirmed, and emails a link to confirm and a link to leave, at most once an hour while
+  unconfirmed. `POST /api/waiting-list/confirm` and `/leave` `{ token }` confirm the entry (keeping its first time)
+  or delete it; an unknown, replaced or spent token answers one `400`. System Admins list the confirmed entries,
+  oldest first, or the unconfirmed ones with `confirmed=false` (`GET /api/waiting-list`), and remove one
+  (`DELETE /api/waiting-list/{entryId}`). The token is stored only as a SHA-256 digest and never reaches a
+  response. Entries are kept seven days unconfirmed and 365 days from confirmation; the hourly retention run
+  removes them after. A new `waiting_list_entry` table, and the privacy notice moves to version 1.4.
+
 ## [7.0.0] - 2026-12-02
 
 ### Upgrading from 6.x to 7.0

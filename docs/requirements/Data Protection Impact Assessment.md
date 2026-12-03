@@ -272,6 +272,28 @@ bounds them is the audit trail and the tenant's own obligations under the
 invited address — the invitee's mailbox, in practice — can register, as they could follow a
 password-reset link; that is the mailbox's security, not the code's (Threat Model TH-46).
 
+### R-10 · The waiting list holds an address someone else typed
+
+| | |
+| --- | --- |
+| **Risk to the person** | Anyone can type a stranger's address into the waiting-list form (UC-70). The stranger then receives an email they did not ask for, and their address sits in a table until it is purged. Repeated submissions could fill their inbox |
+| **Severity** | Low · **Likelihood** Medium · **Residual** Low |
+
+Controls:
+
+- **Double opt-in.** An unconfirmed address is never invited and never listed by default (FR-WL-06); it
+  gets only the confirmation email, which says it can be ignored and carries a link to leave.
+- **One email an hour.** A repeat for an unconfirmed address sends nothing until an hour has passed,
+  by one conditional write (FR-WL-03, NFR-27), and the endpoint is under the anonymous rate limit.
+- **One answer.** Every valid join answers the same, before anything is looked up (FR-WL-02), so the form
+  cannot be used to learn whether someone is on the list.
+- **A short life.** An unconfirmed entry is purged after seven days, and a confirmed one after twelve
+  months (FR-WL-08); leaving deletes it at once.
+
+*Residual.* A stranger's address can still receive one confirmation email an hour for as long as someone
+keeps typing it in. A daily cap per address, as FR-SR-14 gives registration-attempt notices, would bound
+it further and is not built.
+
 ## 5. Summary
 
 | Risk | Residual |
@@ -285,6 +307,7 @@ password-reset link; that is the mailbox's security, not the code's (Threat Mode
 | R-07 · Cross-border email delivery | Low |
 | R-08 · A breach nobody notices | Low |
 | R-09 · Invitations to people who never asked | Low |
+| R-10 · The waiting list holds an address someone else typed | Low |
 
 **No residual risk is rated High**, and Art. 36 prior consultation is not required.
 

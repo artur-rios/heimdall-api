@@ -63,5 +63,6 @@ public class TokenRetentionService(
               $"{purged.AttemptNoticeBudgetsPurged} attempt-notice budget, " +
               $"{purged.GoogleIdTokenUsesPurged} used Google ID token, " +
               $"{purged.ScopeOwnerInvitationsPurged} scope owner invitation, " +
-              $"{purged.RegistrationInvitationsPurged} registration invitation";
+              $"{purged.RegistrationInvitationsPurged} registration invitation, " +
+              $"{purged.WaitingListEntriesPurged} waiting-list entry";
 }
