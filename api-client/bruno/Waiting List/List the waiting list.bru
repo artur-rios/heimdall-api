@@ -1,0 +1,23 @@
+meta {
+  name: List the waiting list
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{host}}/api/waiting-list?pageNumber=1&pageSize=20
+  body: none
+  auth: inherit
+}
+
+script:post-response {
+  if (res.body.data && res.body.data.length > 0) {
+    bru.setEnvVar("waitingListEntryId", res.body.data[0].id);
+  }
+}
+
+docs {
+  UC-72. System Admin.
+
+  Confirmed entries, oldest first; &confirmed=false for the unconfirmed ones. Never the token or its digest.
+}

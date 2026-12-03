@@ -1,0 +1,27 @@
+meta {
+  name: Leave the waiting list
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{host}}/api/waiting-list/leave
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "token": "{{waitingListToken}}"
+  }
+}
+
+docs {
+  UC-71. Anonymous, rate-limited.
+
+  Deletes the entry, confirmed or not.
+}
