@@ -41,6 +41,8 @@ public class PurgeExpiredTokensCommandOutput : CommandOutput
     /// <summary>Registration invitations that ended or expired more than 30 days ago, removed (FR-RI-24).</summary>
     public int RegistrationInvitationsPurged { get; init; }
 
+    public int WaitingListEntriesPurged { get; init; }
+
     /// <summary>
     ///     Rows across all nine tables still due once the run ended (#206): left because a table reached
     ///     <c>MaxBatchesPerTick</c> full batches. Zero when every table drained.
@@ -56,5 +58,6 @@ public class PurgeExpiredTokensCommandOutput : CommandOutput
     public int TotalPurged =>
         PasswordResetTokensPurged + EmailVerificationTokensPurged + TwoFactorEmailCodesPurged +
         PendingRegistrationsPurged + ApplicationCredentialsPurged + AttemptNoticeBudgetsPurged +
-        GoogleIdTokenUsesPurged + ScopeOwnerInvitationsPurged + RegistrationInvitationsPurged;
+        GoogleIdTokenUsesPurged + ScopeOwnerInvitationsPurged + RegistrationInvitationsPurged +
+        WaitingListEntriesPurged;
 }
