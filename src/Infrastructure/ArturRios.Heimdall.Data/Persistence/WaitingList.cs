@@ -10,6 +10,15 @@ public sealed class WaitingList(AppDbContext context) : IWaitingList
 {
     public async Task<bool> TryAddAsync(WaitingListEntry entry)
     {
+        // A repeat join is the ordinary path: look first, so it never becomes a refused INSERT, which EF logs as an
+        // Error and PostgreSQL logs with the address in its DETAIL (NFR-22). The catch below is for the race only.
+        var address = entry.Email.ToLowerInvariant();
+
+        if (await context.WaitingListEntries.AnyAsync(x => x.Email.ToLower() == address))
+        {
+            return false;
+        }
+
         context.WaitingListEntries.Add(entry);
 
         try

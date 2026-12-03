@@ -1,8 +1,10 @@
+using System.Data.Common;
 using ArturRios.Heimdall.Data.Persistence;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Util.Test.Attributes;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
@@ -42,10 +44,24 @@ public class WaitingListPersistenceTests(PostgresFixture db)
         return await context.WaitingListEntries.AsNoTracking().SingleOrDefaultAsync(x => x.PublicId == publicId);
     }
 
-    private async Task<T> WithListAsync<T>(Func<WaitingList, Task<T>> act)
+    private async Task<T> WithListAsync<T>(Func<WaitingList, Task<T>> act, params IInterceptor[] interceptors)
     {
-        await using var context = db.CreateContext();
+        await using var context = db.CreateContext(interceptors);
         return await act(new WaitingList(context));
+    }
+
+    // Counts the statements PostgreSQL refused: each one is an Error in the application's log and, with the
+    // address in its DETAIL, a line in the database server's log (NFR-22).
+    private sealed class FailedCommands : DbCommandInterceptor
+    {
+        public int Count { get; private set; }
+
+        public override Task CommandFailedAsync(DbCommand command, CommandErrorEventData eventData,
+            CancellationToken cancellationToken = default)
+        {
+            Count++;
+            return Task.CompletedTask;
+        }
     }
 
     [FunctionalFact]
@@ -76,6 +92,23 @@ public class WaitingListPersistenceTests(PostgresFixture db)
         // Then
         Assert.False(added);
         Assert.Null(await StoredAsync(again.PublicId));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnEntry_WhenAddedAgain_ThenNoStatementFails()
+    {
+        // Given — a repeat join is the ordinary path, not a race
+        var email = Address();
+        await InsertAsync(NewEntry(email, DateTime.UtcNow));
+        var failed = new FailedCommands();
+
+        // When
+        var added = await WithListAsync(list => list.TryAddAsync(NewEntry(email.ToUpperInvariant(), DateTime.UtcNow)),
+            failed);
+
+        // Then
+        Assert.False(added);
+        Assert.Equal(0, failed.Count);
     }
 
     [FunctionalFact]
