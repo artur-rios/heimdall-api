@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [7.1.0] - 2026-12-03
+
 ### Upgrading
 
 - **Operators:** set `HEIMDALL_WAITING_LIST_URL` to heimdall-ui's waiting-list page (for example
@@ -1295,7 +1297,8 @@ First release.
 - Deployment with Docker Compose against a host PostgreSQL, applying pending EF Core migrations at container
   start-up.
 
-[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v7.0.0...HEAD
+[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v7.1.0...HEAD
+[7.1.0]: https://github.com/artur-rios/heimdall-api/compare/v7.0.0...v7.1.0
 [7.0.0]: https://github.com/artur-rios/heimdall-api/compare/v6.0.0...v7.0.0
 [6.0.0]: https://github.com/artur-rios/heimdall-api/compare/v5.0.0...v6.0.0
 [5.0.0]: https://github.com/artur-rios/heimdall-api/compare/v4.3.0...v5.0.0
