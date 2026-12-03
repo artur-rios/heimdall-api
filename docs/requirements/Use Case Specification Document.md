@@ -3424,16 +3424,17 @@ sequenceDiagram
     U->>API: POST /api/waiting-list { email }
     API->>API: Validate the address
     API->>Q: Enqueue the request
+    API->>DB: Write the audit entry (no target)
     API-->>U: 202 Accepted — one message for every case
     Q->>DB: Insert an unconfirmed entry with a token digest — or, for an unconfirmed address last mailed an hour ago or more, replace its digest
-    Q->>DB: Write the audit entry (target: the entry)
     Q->>ES: Send the confirmation email (confirm and leave links)
 ```
 
 1. The caller sends an email address.
 2. The system validates it with the person-email rules (FR-PE-09's format and length).
 3. The system queues the request and answers `202 Accepted` — "Thanks. If the address is new, a confirmation email is on its way." before doing anything else, so the answer and its timing say nothing about the address (FR-WL-02).
-4. After the response, the system inserts an unconfirmed entry for the address (trimmed, compared without regard to case) with the digest of a fresh token and the privacy notice version in force, audits it with the entry as target, and emails a link to confirm (UC-71) and a link to leave (UC-71).
+4. The request is audited without a target, as UC-47's is: which entry it touches is decided only after the response.
+5. After the response, the system inserts an unconfirmed entry for the address (trimmed, compared without regard to case) with the digest of a fresh token and the privacy notice version in force, and emails a link to confirm (UC-71) and a link to leave (UC-71).
 
 **Alternative Flows:**
 

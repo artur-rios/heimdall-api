@@ -328,7 +328,8 @@ confirms it from the emailed link.
 | FR-WL-07 | A System Admin shall be able to remove an entry (UC-73, `DELETE /api/waiting-list/{entryId}`); an unknown identifier answers `404 Not Found` — "Waiting-list entry not found." | Medium |
 | FR-WL-08 | An unconfirmed entry shall be purged seven days after it was created, and a confirmed entry twelve months (365 days) after it was confirmed, by the scheduled token purge (NFR-19) | High |
 
-Every write — join, confirm, leave and remove — is audited with the entry as target (NFR-09); no address
+Every write is audited (NFR-09): confirm, leave and remove with the entry as target, and a join without
+one, since which entry it touches is decided after the response (FR-WL-02), as UC-47's is. No address
 reaches the logs (NFR-22).
 
 ### 3.9 Scope Permission Management

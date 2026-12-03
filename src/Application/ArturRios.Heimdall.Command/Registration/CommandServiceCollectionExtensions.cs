@@ -47,6 +47,9 @@ public static class CommandServiceCollectionExtensions
         services.AddScoped<IValidator<SendRegistrationInvitationsCommand>, SendRegistrationInvitationsCommandValidator>();
         services.AddAuditedCommandHandler<SendRegistrationInvitationsCommand, SendRegistrationInvitationsCommandOutput, SendRegistrationInvitationsCommandHandler>();
         services.AddAuditedCommandHandler<RevokeRegistrationInvitationCommand, RevokeRegistrationInvitationCommandOutput, RevokeRegistrationInvitationCommandHandler>();
+        // UC-70 (FR-WL-01, FR-WL-02): the request half; WaitingListProcessor does the rest after the response.
+        services.AddScoped<IValidator<JoinWaitingListCommand>, JoinWaitingListCommandValidator>();
+        services.AddAuditedCommandHandler<JoinWaitingListCommand, JoinWaitingListCommandOutput, JoinWaitingListCommandHandler>();
         services.AddScoped<IValidator<SetScopeEmailLinksCommand>, SetScopeEmailLinksCommandValidator>();
         services.AddAuditedCommandHandler<SetScopeEmailLinksCommand, SetScopeEmailLinksCommandOutput, SetScopeEmailLinksCommandHandler>();
         // UC-50 (FR-SR-12): no validator — both identifiers are route values already constrained to

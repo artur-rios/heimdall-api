@@ -1,0 +1,15 @@
+using ArturRios.Util.Http;
+
+namespace ArturRios.Heimdall.Shared.Messages;
+
+public static class WaitingListMessageMap
+{
+    public static readonly IReadOnlyDictionary<string, int> StatusCodes =
+        DataAccessMessageMap.CombinedWith(new Dictionary<string, int>
+        {
+            // UC-70: one answer for every valid address (FR-WL-02), AF-70a and AF-70f.
+            [WaitingListMessages.JoinAccepted] = HttpStatusCodes.Accepted,
+            [WaitingListMessages.EmailInvalid] = HttpStatusCodes.BadRequest,
+            [WaitingListMessages.WaitingListClosed] = HttpStatusCodes.ServiceUnavailable
+        });
+}
