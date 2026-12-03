@@ -74,6 +74,8 @@ Two consequences that are easy to miss:
 | Google-authenticated users | `GOOGLE_USER` |
 | Invited addresses — people a scope's owners or a System Admin invited to register, who may hold no account yet (FR-RI-12) | `REGISTRATION_INVITATION` |
 
+| Waiting-list addresses — people who asked to be invited to become customers (FR-WL-01) | `WAITING_LIST_ENTRY` |
+
 An invited address is the one category here that need not have asked for anything: the invitee's
 address is typed by someone else. A scope invitation is the tenant's processing, on the same footing
 as the identities in its scope (§3), and Heimdall processes it for them; a Heimdall invitation, which
@@ -98,6 +100,7 @@ system. Its `OwnerId` names a person, but the row describes the system.
 | Network | Client IP address: the rate limiter's partition key (in memory), and every request's entry in the application logs (12 months) | Bound anonymous request rates; detect and investigate attacks on accounts | Art. 7 IX, Art. 46 | Art. 6(1)(f), Art. 32 |
 | Delivery | Recipient address passed to Mailgun | Send verification, reset and second-factor emails, and the notice of an email change to the previous address (FR-PE-15) | Art. 7 V | Art. 6(1)(b) |
 | Invitation addresses | `RegistrationInvitation.Email`, the sender (`InvitedByPersonId`), the code's digest, and the times it was sent, used, revoked or expires | Send the invitation and its code, and let only that address register with it (FR-RI-08 to FR-RI-14); show the target's owners what they sent (FR-RI-16). Purged 30 days after the invitation ends (Data Retention Schedule); a used invitation is deleted at once when the identity it registered is erased (anonymised, or anonymised again after a restore), since it holds that identity's address beside its id (FR-RI-24) | Art. 7 IX (legítimo interesse) of the inviting controller — the tenant for a scope invitation, Heimdall for its own; Art. 7 V once the invitee registers | Art. 6(1)(f); Art. 6(1)(b) once the invitee registers |
+| Waiting-list addresses | `WaitingListEntry.Email`, the confirmation token's digest, and when it joined, was mailed and was confirmed | Invite the holder to become a customer once they confirm the address (FR-WL-01 to FR-WL-08) | Art. 7 V (procedimentos preliminares a pedido do titular) | Art. 6(1)(b) steps at the data subject's request before a contract |
 
 **Consent is not a basis anywhere in this table**, and that is deliberate. Every processing operation
 here is necessary to run an identity service the account holder is a party to, or is required of the
@@ -277,6 +280,21 @@ the code is logged only by the logging sender of a deployment without email deli
 refuses to start as (Threat Model TH-23). A code check (UC-67) tells the caller only whether the code
 is open for the target and when it expires, never the address.
 
+### `WAITING_LIST_ENTRY`
+
+| Column | Purpose |
+| --- | --- |
+| `PublicId` | The reference a System Admin lists and removes an entry by (UC-72, UC-73). Random; the holder never sees it |
+| `Email` | The address to invite. Until it is confirmed it may be someone else's, typed by a stranger, which is why nothing but the confirmation email is ever sent to an unconfirmed address and why it is purged after seven days (FR-WL-08) |
+| `ConfirmationTokenHash` | Recognising the mailed confirm-and-leave token without storing it. A SHA-256 digest; the token is only in the email |
+| `CreatedAt`, `ConfirmedAt` | When the address joined and was confirmed, which start the two retention clocks (Data Retention Schedule) |
+| `LastEmailSentAt` | Bounding confirmation emails to one an hour per address (FR-WL-03) |
+| `PrivacyNoticeVersion` | Which notice the holder was shown when they joined |
+
+Heimdall's own processing, not a tenant's: the controller is the one in §2, on the basis of steps taken
+at the holder's request before a contract (LGPD Art. 7 V, GDPR Art. 6(1)(b)). Only System Admins read
+it (UC-72); the token digest is never returned or audited, and no address reaches the logs (NFR-22).
+
 ### Two decisions this review settled
 
 **`ProfilePictureUrl` stays, and it is the weakest case here.** The issue that prompted this review
@@ -304,7 +322,7 @@ weighed against the same test.
 
 | Recipient | What reaches them | Why |
 | --- | --- | --- |
-| **Mailgun** (Sinch) | Recipient email address, message body | Delivering verification, password reset, registration invitation and second-factor emails |
+| **Mailgun** (Sinch) | Recipient email address, message body | Delivering verification, password reset, registration invitation, waiting-list confirmation and second-factor emails |
 | **Tenant scope organisations** | The identities within their own scope, the self-registrations awaiting confirmation in it (UC-49: name, address, timestamps, guesses left), and the registration invitations sent to it (UC-65: address, status, timestamps, sender) | They are the controller for those; see §3 |
 | **Hosting provider** | Everything, at rest | Running the database and the API |
 

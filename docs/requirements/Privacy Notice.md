@@ -50,6 +50,11 @@ raise anything with the address above, and it will be answered or passed to them
 | **A record of actions taken on your account** | To be able to say what happened, and when, if it is ever disputed |
 | **If you were invited to register: your email address, who invited you, and when** | To send you the invitation code, and to let you — and only you, at that address — register with it. Kept even if you never register, until the invitation is purged (§6). The code itself is not kept, only a fingerprint that recognises it |
 
+**If you joined the waiting list: your email address, when you joined, and whether you confirmed it.**
+It is used only to invite you to become a Heimdall customer, and for nothing else. Until you follow the
+confirmation link, nothing more is sent to you than that link, at most once an hour, however many times
+the address is typed in. The same email has a link to leave the list, which deletes the entry at once.
+
 **An invitation can reach you before you have an account.** An organisation using Heimdall, or one
 of Heimdall's own administrators, may type your address to invite you to register. You did not ask
 for that email, so it says who sent it and that you can ignore it; if you do, nothing else happens,
@@ -69,7 +74,9 @@ Almost everything here is held because it is **necessary to run an account you a
 Art. 7 V, GDPR Art. 6(1)(b). The security data is held on **legitimate interests** (LGPD Art. 7 IX,
 GDPR Art. 6(1)(f)): defending accounts against people trying to break into them. An invitation to
 register is held on the **legitimate interest** of whoever invited you, in offering you an account
-they expect you to want; for an organisation's invitation, that organisation decides it. The erasure
+they expect you to want; for an organisation's invitation, that organisation decides it. A waiting-list
+entry is held because **you asked to be invited**: steps taken at your request before a contract (LGPD
+Art. 7 V, GDPR Art. 6(1)(b)). The erasure
 records are held because the **law requires** it (LGPD Art. 7 II, GDPR Art. 6(1)(c)).
 
 We do not ask you to consent to any of it, deliberately. Consent can be withdrawn at any moment, and
@@ -108,6 +115,7 @@ short version:
 | **If an administrator deletes your account** | Anonymised after **90 days**, so a mistake can be undone |
 | **Password reset and verification links** | A week after they expire |
 | **An invitation to register** | 30 days after it ends: when it is used, withdrawn, or expires |
+| **The waiting list** | Unconfirmed: 7 days. Confirmed: 12 months, or until you leave or are invited |
 | **Records of actions on your account** | 18 months, then stripped of anything identifying you |
 | **Logs of your requests, including your IP address** | 12 months, then deleted |
 
