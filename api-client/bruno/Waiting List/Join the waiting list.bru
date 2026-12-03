@@ -1,0 +1,27 @@
+meta {
+  name: Join the waiting list
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{host}}/api/waiting-list
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "email": "someone@example.com"
+  }
+}
+
+docs {
+  UC-70. Anonymous, rate-limited.
+
+  The same 202 for every valid address: new, unconfirmed or confirmed. 503 while HEIMDALL_WAITING_LIST_URL is blank. The token arrives by email (in Development, in the log): paste it into waitingListToken.
+}

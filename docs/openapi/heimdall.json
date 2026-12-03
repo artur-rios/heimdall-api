@@ -16197,6 +16197,750 @@
           }
         ]
       }
+    },
+    "/api/waiting-list": {
+      "get": {
+        "tags": [
+          "WaitingList"
+        ],
+        "summary": "UC-72: a page of the waiting list, oldest first; confirmed entries unless `confirmed=false`.",
+        "description": "**Requires role:** System Admin.",
+        "operationId": "WaitingList_List",
+        "parameters": [
+          {
+            "name": "Confirmed",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "PageNumber",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingListEntryOutputPaginatedOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingListEntryOutputPaginatedOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. The request could not be bound: its body or a query value is malformed or missing. The handler refused the request with a message the operation's status map answers with this status. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingListEntryOutputPaginatedOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingListEntryOutputPaginatedOutput"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. The token is missing, malformed, expired or revoked, is a 2FA challenge token, or names an identity that no longer exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout. Kestrel refused the request before the API saw it: its headers arrived too slowly. No body."
+          },
+          "414": {
+            "description": "URI Too Long. Kestrel refused the request before the API saw it: its request line is longer than the limit (8 KB by default). No body."
+          },
+          "431": {
+            "description": "Request Header Fields Too Large. Kestrel refused the request before the API saw it: its headers are larger than the limit (32 KB, or 100 headers, by default). No body."
+          },
+          "500": {
+            "description": "Internal Server Error. An unexpected failure: the body's `data` is an empty string. If a failure escapes the exception middleware before an answer has started, in the middleware ahead of it or while it writes its own, Kestrel answers instead, with no body. Traefik, in front of the API in production, failed to relay the request for another reason: the `text/plain` status text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway. Traefik, in front of the API in production, could not reach an instance, or the connection to it broke: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "505": {
+            "description": "HTTP Version Not Supported. Kestrel refused the request before the API saw it: it names an HTTP version Kestrel does not speak. No body."
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "WaitingList"
+        ],
+        "summary": "UC-70: join the waiting list. Every valid address is answered `202` with one message before anything is\nlooked up (FR-WL-02); the entry and its confirmation email follow after the response.",
+        "description": "**Anonymous** — no bearer token required.",
+        "operationId": "WaitingList_Join",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinWaitingListCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinWaitingListCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinWaitingListCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinWaitingListCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinWaitingListCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. The request could not be bound: its body or a query value is malformed or missing. The handler refused the request with a message the operation's status map answers with this status. Kestrel refused the request body as the action read it: it was cut short of its Content-Length, or badly chunked. The body's `data` is an empty string. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout. Kestrel refused the request body as the action read it: it arrived slower than the minimum data rate (240 bytes a second by default). The body's `data` is an empty string. Kestrel refused the request before the API saw it: its headers arrived too slowly. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large. Kestrel refused the request body as the action read it: it is larger than the maximum request body size (30,000,000 bytes by default). The body's `data` is an empty string.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "URI Too Long. Kestrel refused the request before the API saw it: its request line is longer than the limit (8 KB by default). No body."
+          },
+          "415": {
+            "description": "Unsupported Media Type. The body's `Content-Type` is missing or is one no input formatter reads: only JSON is (`application/json`, `text/json` and `application/*+json`). MVC answers with no body."
+          },
+          "429": {
+            "description": "Too Many Requests. The caller's budget for this operation is spent until the window ends.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              }
+            }
+          },
+          "431": {
+            "description": "Request Header Fields Too Large. Kestrel refused the request before the API saw it: its headers are larger than the limit (32 KB, or 100 headers, by default). No body."
+          },
+          "500": {
+            "description": "Internal Server Error. An unexpected failure: the body's `data` is an empty string. If a failure escapes the exception middleware before an answer has started, in the middleware ahead of it or while it writes its own, Kestrel answers instead, with no body. Traefik, in front of the API in production, failed to relay the request for another reason: the `text/plain` status text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway. Traefik, in front of the API in production, could not reach an instance, or the connection to it broke: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinWaitingListCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinWaitingListCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "505": {
+            "description": "HTTP Version Not Supported. Kestrel refused the request before the API saw it: it names an HTTP version Kestrel does not speak. No body."
+          }
+        },
+        "security": [ ]
+      }
+    },
+    "/api/waiting-list/{entryId}": {
+      "delete": {
+        "tags": [
+          "WaitingList"
+        ],
+        "summary": "UC-73: remove a waiting-list entry.",
+        "description": "**Requires role:** System Admin.",
+        "operationId": "WaitingList_Remove",
+        "parameters": [
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingListEntryCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingListEntryCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body."
+          },
+          "401": {
+            "description": "Unauthorized. The token is missing, malformed, expired or revoked, is a 2FA challenge token, or names an identity that no longer exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingListEntryCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingListEntryCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout. Kestrel refused the request before the API saw it: its headers arrived too slowly. No body."
+          },
+          "414": {
+            "description": "URI Too Long. Kestrel refused the request before the API saw it: its request line is longer than the limit (8 KB by default). No body."
+          },
+          "431": {
+            "description": "Request Header Fields Too Large. Kestrel refused the request before the API saw it: its headers are larger than the limit (32 KB, or 100 headers, by default). No body."
+          },
+          "500": {
+            "description": "Internal Server Error. An unexpected failure: the body's `data` is an empty string. If a failure escapes the exception middleware before an answer has started, in the middleware ahead of it or while it writes its own, Kestrel answers instead, with no body. Traefik, in front of the API in production, failed to relay the request for another reason: the `text/plain` status text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway. Traefik, in front of the API in production, could not reach an instance, or the connection to it broke: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "505": {
+            "description": "HTTP Version Not Supported. Kestrel refused the request before the API saw it: it names an HTTP version Kestrel does not speak. No body."
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/waiting-list/confirm": {
+      "post": {
+        "tags": [
+          "WaitingList"
+        ],
+        "summary": "UC-71: confirm a waiting-list entry with the token from its email (FR-WL-04).",
+        "description": "**Anonymous** — no bearer token required.",
+        "operationId": "WaitingList_Confirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmWaitingListEntryCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmWaitingListEntryCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmWaitingListEntryCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingListEntryCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingListEntryCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. The request could not be bound: its body or a query value is malformed or missing. The handler refused the request with a message the operation's status map answers with this status. Kestrel refused the request body as the action read it: it was cut short of its Content-Length, or badly chunked. The body's `data` is an empty string. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout. Kestrel refused the request body as the action read it: it arrived slower than the minimum data rate (240 bytes a second by default). The body's `data` is an empty string. Kestrel refused the request before the API saw it: its headers arrived too slowly. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large. Kestrel refused the request body as the action read it: it is larger than the maximum request body size (30,000,000 bytes by default). The body's `data` is an empty string.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "URI Too Long. Kestrel refused the request before the API saw it: its request line is longer than the limit (8 KB by default). No body."
+          },
+          "415": {
+            "description": "Unsupported Media Type. The body's `Content-Type` is missing or is one no input formatter reads: only JSON is (`application/json`, `text/json` and `application/*+json`). MVC answers with no body."
+          },
+          "429": {
+            "description": "Too Many Requests. The caller's budget for this operation is spent until the window ends.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              }
+            }
+          },
+          "431": {
+            "description": "Request Header Fields Too Large. Kestrel refused the request before the API saw it: its headers are larger than the limit (32 KB, or 100 headers, by default). No body."
+          },
+          "500": {
+            "description": "Internal Server Error. An unexpected failure: the body's `data` is an empty string. If a failure escapes the exception middleware before an answer has started, in the middleware ahead of it or while it writes its own, Kestrel answers instead, with no body. Traefik, in front of the API in production, failed to relay the request for another reason: the `text/plain` status text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway. Traefik, in front of the API in production, could not reach an instance, or the connection to it broke: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "505": {
+            "description": "HTTP Version Not Supported. Kestrel refused the request before the API saw it: it names an HTTP version Kestrel does not speak. No body."
+          }
+        },
+        "security": [ ]
+      }
+    },
+    "/api/waiting-list/leave": {
+      "post": {
+        "tags": [
+          "WaitingList"
+        ],
+        "summary": "UC-71: leave the waiting list with the token from its email (FR-WL-05).",
+        "description": "**Anonymous** — no bearer token required.",
+        "operationId": "WaitingList_Leave",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaveWaitingListCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaveWaitingListCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaveWaitingListCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingListEntryCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingListEntryCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. The request could not be bound: its body or a query value is malformed or missing. The handler refused the request with a message the operation's status map answers with this status. Kestrel refused the request body as the action read it: it was cut short of its Content-Length, or badly chunked. The body's `data` is an empty string. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout. Kestrel refused the request body as the action read it: it arrived slower than the minimum data rate (240 bytes a second by default). The body's `data` is an empty string. Kestrel refused the request before the API saw it: its headers arrived too slowly. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large. Kestrel refused the request body as the action read it: it is larger than the maximum request body size (30,000,000 bytes by default). The body's `data` is an empty string.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "URI Too Long. Kestrel refused the request before the API saw it: its request line is longer than the limit (8 KB by default). No body."
+          },
+          "415": {
+            "description": "Unsupported Media Type. The body's `Content-Type` is missing or is one no input formatter reads: only JSON is (`application/json`, `text/json` and `application/*+json`). MVC answers with no body."
+          },
+          "429": {
+            "description": "Too Many Requests. The caller's budget for this operation is spent until the window ends.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              }
+            }
+          },
+          "431": {
+            "description": "Request Header Fields Too Large. Kestrel refused the request before the API saw it: its headers are larger than the limit (32 KB, or 100 headers, by default). No body."
+          },
+          "500": {
+            "description": "Internal Server Error. An unexpected failure: the body's `data` is an empty string. If a failure escapes the exception middleware before an answer has started, in the middleware ahead of it or while it writes its own, Kestrel answers instead, with no body. Traefik, in front of the API in production, failed to relay the request for another reason: the `text/plain` status text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway. Traefik, in front of the API in production, could not reach an instance, or the connection to it broke: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "505": {
+            "description": "HTTP Version Not Supported. Kestrel refused the request before the API saw it: it names an HTTP version Kestrel does not speak. No body."
+          }
+        },
+        "security": [ ]
+      }
     }
   },
   "components": {
@@ -16869,6 +17613,18 @@
               {
                 "type": "null"
               }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ConfirmWaitingListEntryCommand": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": [
+              "null",
+              "string"
             ]
           }
         },
@@ -19415,6 +20171,64 @@
         },
         "additionalProperties": false
       },
+      "JoinWaitingListCommand": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "JoinWaitingListCommandOutput": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "JoinWaitingListCommandOutputDataOutput": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "errors": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "success": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JoinWaitingListCommandOutput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "JsonWebKeyDocument": {
         "type": "object",
         "properties": {
@@ -19487,6 +20301,18 @@
         },
         "additionalProperties": false,
         "description": "The RFC 7517 key set `GET /.well-known/jwks.json` answers with: the public keys Heimdall's\ntokens verify under, the current key first. Documentation only — the endpoint writes the set\nfrom `TokenSigningKeys.JwksJson` and never serializes this type."
+      },
+      "LeaveWaitingListCommand": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "LiftProcessingRestrictionCommand": {
         "type": "object",
@@ -23302,6 +24128,153 @@
           }
         },
         "additionalProperties": false
+      },
+      "WaitingListEntryCommandOutput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "WaitingListEntryCommandOutputDataOutput": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "errors": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "success": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaitingListEntryCommandOutput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "WaitingListEntryOutput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "joinedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "confirmedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "WaitingListEntryOutputPaginatedOutput": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "errors": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "success": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "data": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/WaitingListEntryOutput"
+            }
+          },
+          "pageNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalItems": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int32",
+            "readOnly": true
+          },
+          "nextPageToken": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hasNextPage": {
+            "type": "boolean",
+            "readOnly": true
+          }
+        },
+        "additionalProperties": false
       }
     },
     "securitySchemes": {
@@ -23363,6 +24336,9 @@
     },
     {
       "name": "System"
+    },
+    {
+      "name": "WaitingList"
     }
   ]
 }

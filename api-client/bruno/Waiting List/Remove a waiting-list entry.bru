@@ -1,0 +1,17 @@
+meta {
+  name: Remove a waiting-list entry
+  type: http
+  seq: 5
+}
+
+delete {
+  url: {{host}}/api/waiting-list/{{waitingListEntryId}}
+  body: none
+  auth: inherit
+}
+
+docs {
+  UC-73. System Admin.
+
+  An unknown id answers 404.
+}

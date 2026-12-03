@@ -31,6 +31,8 @@ namespace ArturRios.Heimdall.WebApi.Tests.Support;
 /// </remarks>
 public sealed class PostgresFixture : IAsyncLifetime
 {
+    public const string WaitingListUrl = "http://localhost:8081/waiting-list";
+
     private const string ConnectionStringVariable = "HEIMDALL_DATA_CONNECTIONSTRING";
     private const string DatabaseTypeVariable = "HEIMDALL_DATA_DATABASETYPE";
     private const string TokenIssuerVariable = "HEIMDALL_AUTH_TOKEN_ISSUER";
@@ -226,6 +228,10 @@ public sealed class PostgresFixture : IAsyncLifetime
         Environment.SetEnvironmentVariable(TokenIssuerVariable, "heimdall-tests");
         Environment.SetEnvironmentVariable(TokenAudienceVariable, "heimdall-tests");
         Environment.SetEnvironmentVariable(ApplicationTokenOptions.AudienceVariable, ApplicationTokenAudience);
+
+        // The waiting list refuses joins while no confirmation link can be built (AF-70f). A local address, so the
+        // instance stays private for NFR-28.
+        Environment.SetEnvironmentVariable(PublicHostSettings.WaitingListUrlVariable, WaitingListUrl);
 
         // Every functional test starts a host of its own, and none of them is ever collected:
         // ASP.NET Core's rate-limiting middleware runs a timer it never stops, started where the

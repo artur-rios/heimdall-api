@@ -121,8 +121,10 @@ public class PurgeExpiredTokensCommandHandlerTests
         AsyncFakeRepository<AttemptNoticeBudget, long>? noticeBudgets = null,
         AsyncFakeRepository<GoogleIdTokenUse, string>? googleIdTokenUses = null,
         AsyncFakeRepository<ScopeOwnerInvitation, long>? invitations = null,
-        AsyncFakeRepository<RegistrationInvitation, long>? registrationInvitations = null)
+        AsyncFakeRepository<RegistrationInvitation, long>? registrationInvitations = null,
+        AsyncFakeRepository<WaitingListEntry, long>? waitingListEntries = null)
     {
+        waitingListEntries ??= new AsyncFakeRepository<WaitingListEntry, long>();
         registrationInvitations ??= new AsyncFakeRepository<RegistrationInvitation, long>();
         pendingRegistrations ??= new AsyncFakeRepository<PendingRegistration, long>();
         credentials ??= new AsyncFakeRepository<ApplicationCredential, long>();
@@ -139,6 +141,7 @@ public class PurgeExpiredTokensCommandHandlerTests
             googleIdTokenUses, googleIdTokenUses,
             invitations, invitations,
             registrationInvitations, registrationInvitations,
+            waitingListEntries, waitingListEntries,
             retention ?? Retention());
     }
 

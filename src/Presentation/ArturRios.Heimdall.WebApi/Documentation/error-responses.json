@@ -1107,5 +1107,34 @@
     "503": [
       "RelationalErrors.TransientMessage"
     ]
+  },
+  "WaitingList_Confirm": {
+    "400": [
+      "WaitingListMessages.InvalidLink"
+    ]
+  },
+  "WaitingList_Join": {
+    "400": [
+      "IValidator",
+      "WaitingListMessages.EmailInvalid"
+    ],
+    "503": [
+      "WaitingListMessages.WaitingListClosed"
+    ]
+  },
+  "WaitingList_Leave": {
+    "400": [
+      "WaitingListMessages.InvalidLink"
+    ]
+  },
+  "WaitingList_List": {
+    "400": [
+      "IValidator"
+    ]
+  },
+  "WaitingList_Remove": {
+    "404": [
+      "WaitingListMessages.EntryNotFound"
+    ]
   }
 }

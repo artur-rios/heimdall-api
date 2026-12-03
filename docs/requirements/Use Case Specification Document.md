@@ -11,7 +11,7 @@ description: "The actor-facing use cases, each with its main flow and numbered a
 
 ### 1.1 Purpose
 
-This document specifies the actor-facing use cases for the **Heimdall API** — UC-01 through UC-29 and UC-31 through UC-69. Each describes actor interactions, preconditions, postconditions, main flows, and alternative/exception flows.
+This document specifies the actor-facing use cases for the **Heimdall API** — UC-01 through UC-29 and UC-31 through UC-73. Each describes actor interactions, preconditions, postconditions, main flows, and alternative/exception flows.
 
 UC-30 (Check API Health) is specified in the [Operations & Infrastructure Document](Operations%20%26%20Infrastructure%20Document.md), §3.5, alongside the FR-HC requirements it realises: it describes how the system is operated rather than what it does for an actor, and keeping it with the monitoring requirements keeps the two together.
 
@@ -118,6 +118,13 @@ graph LR
         UC69[UC-69: Register as a System Admin by Invitation]
     end
 
+    subgraph "Waiting List"
+        UC70[UC-70: Join the Waiting List]
+        UC71[UC-71: Confirm a Waiting-List Address / Leave the List]
+        UC72[UC-72: List the Waiting List]
+        UC73[UC-73: Remove a Waiting-List Entry]
+    end
+
     SA --> UC01 & UC02 & UC03 & UC04 & UC05
     SA --> UC21 & UC22 & UC23
     SCA --> UC02 & UC21 & UC22 & UC23
@@ -152,6 +159,9 @@ graph LR
     SA --> UC63
     UC64 --> ES
     AN --> UC67 & UC68 & UC69
+    AN --> UC70 & UC71
+    UC70 --> ES
+    SA --> UC72 & UC73
 ```
 
 ---
@@ -3390,6 +3400,177 @@ sequenceDiagram
 
 ---
 
+### UC-70: Join the Waiting List
+
+| Field | Value |
+| ------- | ------- |
+| **ID** | UC-70 |
+| **Name** | Join the Waiting List |
+| **Actors** | Anonymous |
+| **Description** | Leave an email address on Heimdall's waiting list, via `POST /api/waiting-list` `{ email }`, so the owner can later invite its holder to become a customer. The address joins only once its holder follows the emailed confirmation link (UC-71) |
+| **Preconditions** | None |
+| **Postconditions** | For an address not yet listed, an unconfirmed entry exists and a confirmation email is sent; for one already listed, at most a new confirmation link is sent (FR-WL-03). The answer is the same in every case (FR-WL-02) |
+
+**Main Flow:**
+
+```mermaid
+sequenceDiagram
+    actor U as Anonymous
+    participant API as Heimdall API
+    participant Q as Waiting-list queue
+    participant DB as Database
+    participant ES as Email Service
+
+    U->>API: POST /api/waiting-list { email }
+    API->>API: Validate the address
+    API->>Q: Enqueue the request
+    API->>DB: Write the audit entry (no target)
+    API-->>U: 202 Accepted — one message for every case
+    Q->>DB: Insert an unconfirmed entry with a token digest — or, for an unconfirmed address last mailed an hour ago or more, replace its digest
+    Q->>ES: Send the confirmation email (confirm and leave links)
+```
+
+1. The caller sends an email address.
+2. The system validates it with the person-email rules (FR-PE-09's format and length).
+3. The system queues the request and answers `202 Accepted` — "Thanks. If the address is new, a confirmation email is on its way." before doing anything else, so the answer and its timing say nothing about the address (FR-WL-02).
+4. The request is audited without a target, as UC-47's is: which entry it touches is decided only after the response.
+5. After the response, the system inserts an unconfirmed entry for the address (trimmed, compared without regard to case) with the digest of a fresh token and the privacy notice version in force, and emails a link to confirm (UC-71) and a link to leave (UC-71).
+
+**Alternative Flows:**
+
+| ID | Condition | Outcome |
+| ---- | ----------- | --------- |
+| AF-70a | The address is missing, malformed or too long | `400 Bad Request` — "Enter a valid email address." Nothing is queued |
+| AF-70b | The address is listed and unconfirmed, and its last email was sent an hour ago or more | The same `202`. The entry's token is replaced by a fresh one, so the earlier links stop working, and a new confirmation email is sent (FR-WL-03) |
+| AF-70c | The address is listed and unconfirmed, and its last email was sent less than an hour ago | The same `202`. Nothing is written or sent |
+| AF-70d | The address is listed and confirmed | The same `202`. Nothing is written or sent |
+| AF-70e | More requests from the caller's address than the anonymous authentication endpoints' rate limit allows | `429 Too Many Requests` — "Too many requests." with `Retry-After` |
+| AF-70f | `HEIMDALL_WAITING_LIST_URL` is not configured, so no confirmation link could be sent | `503 Service Unavailable` — "The waiting list isn't open." Nothing is queued or stored |
+
+> **On disclosure and abuse.** Someone can type a stranger's address. Double opt-in is the answer: the
+> stranger gets one email they can ignore, at most one an hour, and an unconfirmed entry is purged after
+> seven days (FR-WL-08). Nobody is invited from an address that was never confirmed.
+
+---
+
+### UC-71: Confirm a Waiting-List Address / Leave the List
+
+| Field | Value |
+| ------- | ------- |
+| **ID** | UC-71 |
+| **Name** | Confirm a Waiting-List Address / Leave the List |
+| **Actors** | Anonymous (the holder of the emailed link) |
+| **Description** | Confirm a waiting-list entry, via `POST /api/waiting-list/confirm` `{ token }`, or remove it, via `POST /api/waiting-list/leave` `{ token }`, with the token from UC-70's email |
+| **Preconditions** | The token is the entry's current one |
+| **Postconditions** | Confirm: the entry's `ConfirmedAt` is set, if it was not. Leave: the entry no longer exists. Each is audited with the entry as target |
+
+**Main Flow:**
+
+```mermaid
+sequenceDiagram
+    actor U as Link holder
+    participant API as Heimdall API
+    participant DB as Database
+
+    U->>API: POST /api/waiting-list/confirm { token }
+    API->>DB: Find the entry by the token's digest; set ConfirmedAt if unset
+    API->>DB: Write the audit entry (target: the entry)
+    API-->>U: 200 OK — "Your place on the waiting list is confirmed."
+```
+
+1. The holder follows the confirmation link; the page sends its token.
+2. The system digests the token, finds the entry, and sets `ConfirmedAt` unless it is already set (FR-WL-04).
+3. The system audits the confirmation and answers `200 OK` — "Your place on the waiting list is confirmed."
+
+**Leaving.** The holder follows the leave link and presses the page's button; the page sends
+`POST /api/waiting-list/leave` with the token. The system deletes the entry with that digest, audits it,
+and answers `200 OK` — "You've left the waiting list." (FR-WL-05). The same token works for leaving
+whether or not the entry was confirmed, until the entry is gone.
+
+**Alternative Flows:**
+
+| ID | Condition | Outcome |
+| ---- | ----------- | --------- |
+| AF-71a | The token is missing, malformed or matches no entry — never issued, replaced by a later email (AF-70b), or its entry left or purged | `400 Bad Request` — "This link isn't valid." One message for every cause. Nothing changes |
+| AF-71b | The entry is already confirmed (confirm only) | `200 OK` as the main flow. `ConfirmedAt` keeps its first value |
+| AF-71c | More requests from the caller's address than the anonymous authentication endpoints' rate limit allows | `429 Too Many Requests` — "Too many requests." with `Retry-After` |
+
+---
+
+### UC-72: List the Waiting List
+
+| Field | Value |
+| ------- | ------- |
+| **ID** | UC-72 |
+| **Name** | List the Waiting List |
+| **Actors** | System Admin |
+| **Description** | Page through the waiting list, via `GET /api/waiting-list?pageNumber=&pageSize=&confirmed=`, oldest first |
+| **Preconditions** | Actor is an authenticated System Admin |
+| **Postconditions** | None |
+
+**Main Flow:**
+
+```mermaid
+sequenceDiagram
+    actor A as System Admin
+    participant API as Heimdall API
+    participant DB as Database
+
+    A->>API: GET /api/waiting-list?pageNumber=1&pageSize=20
+    API->>DB: Confirmed entries (by default), oldest first, one page
+    API-->>A: 200 OK — the page of entries
+```
+
+1. The System Admin asks for a page of the list; `confirmed` defaults to `true`, and `false` lists the unconfirmed entries instead.
+2. The system answers `200 OK` with the page: each entry's identifier, address, `joinedAt` and `confirmedAt`, oldest first (FR-WL-06). No token or digest is on the wire.
+
+**Alternative Flows:**
+
+| ID | Condition | Outcome |
+| ---- | ----------- | --------- |
+| AF-72a | The caller is not authenticated | `401 Unauthorized` |
+| AF-72b | The caller is not a System Admin | `403 Forbidden` |
+| AF-72c | The paging values are out of range | `400 Bad Request` with the pagination message, as the other lists |
+
+---
+
+### UC-73: Remove a Waiting-List Entry
+
+| Field | Value |
+| ------- | ------- |
+| **ID** | UC-73 |
+| **Name** | Remove a Waiting-List Entry |
+| **Actors** | System Admin |
+| **Description** | Delete an entry from the waiting list, via `DELETE /api/waiting-list/{entryId}` |
+| **Preconditions** | Actor is an authenticated System Admin |
+| **Postconditions** | The entry no longer exists; the removal is audited with the entry as target |
+
+**Main Flow:**
+
+```mermaid
+sequenceDiagram
+    actor A as System Admin
+    participant API as Heimdall API
+    participant DB as Database
+
+    A->>API: DELETE /api/waiting-list/{entryId}
+    API->>DB: Delete the entry
+    API->>DB: Write the audit entry (target: the entry)
+    API-->>A: 200 OK — "The entry was removed."
+```
+
+1. The System Admin asks to remove an entry by the identifier UC-72 returned.
+2. The system deletes it, audits the removal, and answers `200 OK` — "The entry was removed." (FR-WL-07).
+
+**Alternative Flows:**
+
+| ID | Condition | Outcome |
+| ---- | ----------- | --------- |
+| AF-73a | No entry has that identifier, including one removed a moment earlier | `404 Not Found` — "Waiting-list entry not found." |
+| AF-73b | The caller is not authenticated, or not a System Admin | `401 Unauthorized` / `403 Forbidden` |
+
+---
+
 ## 3. Use Case — Requirements Traceability
 
 | Use Case | Requirements Covered |
@@ -3457,6 +3638,10 @@ sequenceDiagram
 | UC-67: Check an Invitation Code | FR-RI-09, FR-RI-18, FR-RI-19 |
 | UC-68: Register by Invitation | FR-RI-09 through FR-RI-11, FR-RI-20, FR-RI-21, FR-SR-03, NFR-23, NFR-27 |
 | UC-69: Register as a System Admin by Invitation | FR-RI-06, FR-RI-09 through FR-RI-11, FR-RI-21, FR-RI-22, FR-PE-09, NFR-23, NFR-27 |
+| UC-70: Join the Waiting List | FR-WL-01, FR-WL-02, FR-WL-03, NFR-09, NFR-27 |
+| UC-71: Confirm a Waiting-List Address / Leave the List | FR-WL-04, FR-WL-05, NFR-09 |
+| UC-72: List the Waiting List | FR-WL-06 |
+| UC-73: Remove a Waiting-List Entry | FR-WL-07, NFR-09 |
 
 ---
 

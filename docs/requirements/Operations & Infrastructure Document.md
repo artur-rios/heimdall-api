@@ -222,6 +222,13 @@ bases, each the sign-up page of the environment's own front end:
 | `HEIMDALL_REGISTRATION_INVITATION_URL` | A scope invitation's sign-up page, when the scope sets no `RegistrationInvitationUrl` of its own (FR-SR-10). The link appends `?code=<code>&scope=<scopeId>` |
 | `HEIMDALL_ADMIN_INVITATION_URL` | heimdall-ui's System Admin sign-up page, for Heimdall's own invitations. The link appends `?code=<code>` |
 
+**The waiting list needs its link.** `HEIMDALL_WAITING_LIST_URL` is heimdall-ui's waiting-list base,
+for example `https://heimdall.example/waiting-list`; the confirmation email (FR-WL-01) links
+`<base>/confirm?token=<token>` and `<base>/leave?token=<token>`. Unlike the invitation links, it is
+not optional for the feature: a confirmation has no code to type, so while it is empty the join endpoint
+answers `503 Service Unavailable` — "The waiting list isn't open." — and stores nothing. A public host in
+it makes the instance public for NFR-28, as the other links do.
+
 Left empty, the email carries the code alone, which still works: the invitee types it into the
 sign-up page. Like the verification and reset links, a public host in either makes the instance
 public for NFR-28. Heimdall's own registration mode starts `InviteOnly` on a new database (FR-RI-06),

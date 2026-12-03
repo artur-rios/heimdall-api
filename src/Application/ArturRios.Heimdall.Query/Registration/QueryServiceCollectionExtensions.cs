@@ -48,6 +48,9 @@ public static class QueryServiceCollectionExtensions
             .AddScoped<IPaginatedQueryHandlerAsync<ListRegistrationInvitationsQuery, RegistrationInvitationOutput>,
                 ListRegistrationInvitationsQueryHandler>();
         services
+            .AddScoped<IPaginatedQueryHandlerAsync<ListWaitingListQuery, WaitingListEntryOutput>,
+                ListWaitingListQueryHandler>();
+        services
             .AddScoped<IQueryHandlerAsync<CheckInvitationCodeQuery, InvitationCodeCheckOutput>,
                 CheckInvitationCodeQueryHandler>();
         services
@@ -110,6 +113,7 @@ public static class QueryServiceCollectionExtensions
         services
             .AddScoped<IValidator<ListRegistrationInvitationsQuery>, ListRegistrationInvitationsQueryValidator>();
         services.AddScoped<IValidator<ListSystemAdminsQuery>, ListSystemAdminsQueryValidator>();
+        services.AddScoped<IValidator<ListWaitingListQuery>, ListWaitingListQueryValidator>();
         services
             .AddScoped<IValidator<ListScopeApplicationsQuery>, ListScopeApplicationsQueryValidator>();
         services

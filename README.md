@@ -307,6 +307,19 @@ with it — Google sign-up and self-registration now follow the scope's registra
 | UC-68: Register by Invitation | ✅ | [#315](https://git.techcraftsmen.net/artur-rios/heimdall-api/issues/315) |
 | UC-69: Register as a System Admin by Invitation | ✅ | [#315](https://git.techcraftsmen.net/artur-rios/heimdall-api/issues/315) |
 
+### Waiting List
+
+Anyone may leave an address on Heimdall's waiting list from the public page; it counts once confirmed
+from its email, and System Admins read the list to choose whom to invite. Kept seven days unconfirmed
+and 365 days from confirmation.
+
+| Use case | Status | Issue |
+| --- | --- | --- |
+| UC-70: Join the Waiting List | ✅ | — |
+| UC-71: Confirm or Leave the Waiting List | ✅ | — |
+| UC-72: List the Waiting List | ✅ | — |
+| UC-73: Remove a Waiting-List Entry | ✅ | — |
+
 ### Platform
 
 Not use cases, tracked separately.
@@ -407,6 +420,7 @@ only a convenience wrapper around it.
 | `HEIMDALL_PASSWORD_RESET_URL` | Front-end page that sets a new password |
 | `HEIMDALL_REGISTRATION_INVITATION_URL` | Optional. Front-end sign-up page a scope invitation links to, with `code` and `scope` appended, unless the scope sets its own `registrationInvitationUrl` (`PUT /api/scopes/{id}/email-links`) |
 | `HEIMDALL_ADMIN_INVITATION_URL` | Optional. Front-end page where an invited System Admin registers, with `code` appended |
+| `HEIMDALL_WAITING_LIST_URL` | Front-end waiting-list page; the confirmation email links `<url>/confirm` and `<url>/leave` with `token` appended. Blank: the waiting list is closed and a join answers `503` |
 
 Each page finishes the job by posting its token back: the verification page to
 `POST /api/auth/verify-email` (UC-14), the reset page to `POST /api/auth/password-reset` (UC-13),
