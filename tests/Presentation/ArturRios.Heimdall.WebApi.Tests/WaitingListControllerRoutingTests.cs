@@ -13,6 +13,8 @@ public class WaitingListControllerRoutingTests
 {
     [UnitTheory]
     [InlineData(nameof(WaitingListController.Join), "waiting-list")]
+    [InlineData(nameof(WaitingListController.Confirm), "waiting-list/confirm")]
+    [InlineData(nameof(WaitingListController.Leave), "waiting-list/leave")]
     public void GivenAnAnonymousAction_WhenInspected_ThenAnAnonymousPostUnderTheAuthRateLimitPolicy(
         string action, string template)
     {

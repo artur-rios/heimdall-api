@@ -10,6 +10,10 @@ public static class WaitingListMessageMap
             // UC-70: one answer for every valid address (FR-WL-02), AF-70a and AF-70f.
             [WaitingListMessages.JoinAccepted] = HttpStatusCodes.Accepted,
             [WaitingListMessages.EmailInvalid] = HttpStatusCodes.BadRequest,
-            [WaitingListMessages.WaitingListClosed] = HttpStatusCodes.ServiceUnavailable
+            [WaitingListMessages.WaitingListClosed] = HttpStatusCodes.ServiceUnavailable,
+            // UC-71 and AF-71a.
+            [WaitingListMessages.Confirmed] = HttpStatusCodes.Ok,
+            [WaitingListMessages.Left] = HttpStatusCodes.Ok,
+            [WaitingListMessages.InvalidLink] = HttpStatusCodes.BadRequest
         });
 }

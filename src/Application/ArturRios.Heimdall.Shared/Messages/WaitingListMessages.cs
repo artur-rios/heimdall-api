@@ -6,4 +6,7 @@ public static class WaitingListMessages
     public const string JoinAccepted = "Thanks. If the address is new, a confirmation email is on its way.";
     public const string EmailInvalid = "Enter a valid email address.";
     public const string WaitingListClosed = "The waiting list isn't open.";
+    public const string Confirmed = "Your place on the waiting list is confirmed.";
+    public const string Left = "You've left the waiting list.";
+    public const string InvalidLink = "This link isn't valid.";
 }

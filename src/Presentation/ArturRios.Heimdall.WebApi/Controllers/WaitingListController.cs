@@ -30,4 +30,30 @@ public class WaitingListController(CommandMediator commandMediator) : Controller
 
         return result.ToActionResult(statusMap: WaitingListMessageMap.StatusCodes);
     }
+
+    /// <summary>UC-71: confirm a waiting-list entry with the token from its email (FR-WL-04).</summary>
+    [HttpPost("waiting-list/confirm")]
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitingConfiguration.AuthEndpointRateLimitPolicy)]
+    public async Task<ActionResult<DataOutput<WaitingListEntryCommandOutput?>>> Confirm(
+        [FromBody] ConfirmWaitingListEntryCommand command)
+    {
+        var result = await commandMediator
+            .ExecuteCommandAsync<ConfirmWaitingListEntryCommand, WaitingListEntryCommandOutput>(command);
+
+        return result.ToActionResult(statusMap: WaitingListMessageMap.StatusCodes);
+    }
+
+    /// <summary>UC-71: leave the waiting list with the token from its email (FR-WL-05).</summary>
+    [HttpPost("waiting-list/leave")]
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitingConfiguration.AuthEndpointRateLimitPolicy)]
+    public async Task<ActionResult<DataOutput<WaitingListEntryCommandOutput?>>> Leave(
+        [FromBody] LeaveWaitingListCommand command)
+    {
+        var result = await commandMediator
+            .ExecuteCommandAsync<LeaveWaitingListCommand, WaitingListEntryCommandOutput>(command);
+
+        return result.ToActionResult(statusMap: WaitingListMessageMap.StatusCodes);
+    }
 }
