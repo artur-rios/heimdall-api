@@ -1,5 +1,6 @@
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
 
 namespace ArturRios.Heimdall.WebApi.Tests.Support;
 
@@ -35,6 +36,13 @@ public static class CustomerSeeds
         context.CustomerAccounts.Add(account);
         await context.SaveChangesAsync();
         return account;
+    }
+
+    /// <summary>The person who holds <paramref name="account" />, as stored.</summary>
+    public static async Task<Person> HolderAsync(PostgresFixture db, CustomerAccount account)
+    {
+        await using var context = db.CreateContext();
+        return await context.Persons.AsNoTracking().SingleAsync(x => x.Id == account.PersonId);
     }
 
     /// <summary>A scope billed to <paramref name="account" /> and owned by its holder.</summary>

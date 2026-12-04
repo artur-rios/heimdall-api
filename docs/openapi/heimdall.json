@@ -10225,6 +10225,256 @@
         ]
       }
     },
+    "/api/persons/me/deletion-impact": {
+      "get": {
+        "tags": [
+          "Person"
+        ],
+        "summary": "What deleting or erasing the caller's own account would take with it: the billed scopes nobody else\nowns (deleted with it), the billed scopes somebody else owns (kept, frozen until someone pays), and the\nunbilled scopes nobody else owns (which refuse the deletion, NFR-12). Shown before they deactivate or\nerase it, so reachable by a restricted session.",
+        "description": "**Any authenticated caller** — the handler decides who may act, so no role is required at the door.",
+        "operationId": "Person_GetMyDeletionImpact",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionImpactOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionImpactOutputDataOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body."
+          },
+          "401": {
+            "description": "Unauthorized. The token is missing, malformed, expired or revoked, is a 2FA challenge token, or names an identity that no longer exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionImpactOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionImpactOutputDataOutput"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout. Kestrel refused the request before the API saw it: its headers arrived too slowly. No body."
+          },
+          "414": {
+            "description": "URI Too Long. Kestrel refused the request before the API saw it: its request line is longer than the limit (8 KB by default). No body."
+          },
+          "431": {
+            "description": "Request Header Fields Too Large. Kestrel refused the request before the API saw it: its headers are larger than the limit (32 KB, or 100 headers, by default). No body."
+          },
+          "500": {
+            "description": "Internal Server Error. An unexpected failure: the body's `data` is an empty string. If a failure escapes the exception middleware before an answer has started, in the middleware ahead of it or while it writes its own, Kestrel answers instead, with no body. Traefik, in front of the API in production, failed to relay the request for another reason: the `text/plain` status text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway. Traefik, in front of the API in production, could not reach an instance, or the connection to it broke: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "505": {
+            "description": "HTTP Version Not Supported. Kestrel refused the request before the API saw it: it names an HTTP version Kestrel does not speak. No body."
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/persons/{id}/deletion-impact": {
+      "get": {
+        "tags": [
+          "Person"
+        ],
+        "summary": "What deleting a person (UC-09, UC-10) would take with them, as\n`GET /api/persons/me/deletion-impact` answers it for the caller. System Admin only.",
+        "description": "**Requires role:** System Admin.",
+        "operationId": "Person_GetDeletionImpact",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionImpactOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionImpactOutputDataOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body."
+          },
+          "401": {
+            "description": "Unauthorized. The token is missing, malformed, expired or revoked, is a 2FA challenge token, or names an identity that no longer exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionImpactOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionImpactOutputDataOutput"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout. Kestrel refused the request before the API saw it: its headers arrived too slowly. No body."
+          },
+          "414": {
+            "description": "URI Too Long. Kestrel refused the request before the API saw it: its request line is longer than the limit (8 KB by default). No body."
+          },
+          "431": {
+            "description": "Request Header Fields Too Large. Kestrel refused the request before the API saw it: its headers are larger than the limit (32 KB, or 100 headers, by default). No body."
+          },
+          "500": {
+            "description": "Internal Server Error. An unexpected failure: the body's `data` is an empty string. If a failure escapes the exception middleware before an answer has started, in the middleware ahead of it or while it writes its own, Kestrel answers instead, with no body. Traefik, in front of the API in production, failed to relay the request for another reason: the `text/plain` status text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway. Traefik, in front of the API in production, could not reach an instance, or the connection to it broke: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "505": {
+            "description": "HTTP Version Not Supported. Kestrel refused the request before the API saw it: it names an HTTP version Kestrel does not speak. No body."
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/persons/scope-admins": {
       "get": {
         "tags": [
@@ -19185,6 +19435,81 @@
         },
         "additionalProperties": false
       },
+      "DeletionImpactOutput": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ScopeImpactOutput"
+            }
+          },
+          "frozen": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ScopeImpactOutput"
+            }
+          },
+          "blocking": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ScopeImpactOutput"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "DeletionImpactOutputDataOutput": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "errors": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "success": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeletionImpactOutput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "DisableTwoFactorAuthCommand": {
         "type": "object",
         "properties": {
@@ -22525,6 +22850,39 @@
                 "type": "null"
               }
             ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ScopeImpactOutput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "users": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "applications": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "otherOwners": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         },
         "additionalProperties": false

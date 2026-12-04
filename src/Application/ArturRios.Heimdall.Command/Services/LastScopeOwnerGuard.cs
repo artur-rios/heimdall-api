@@ -56,4 +56,28 @@ public static class LastScopeOwnerGuard
 
         return scopeIds.Any(scopeId => !coOwnedScopeIds.Contains(scopeId));
     }
+
+    /// <summary>
+    ///     <see cref="WouldStripLastOwnerAsync" /> over the <b>unbilled</b> scopes among <paramref name="scopeIds" />
+    ///     only: the deletions (UC-09, UC-10, UC-42 and the retry of a blocked request) take the billed scopes the
+    ///     person alone owns with them (<see cref="CustomerScopeCascade" />), so only an unbilled one still blocks.
+    ///     UC-22 removes one ownership and cascades nothing, so it keeps the full guard.
+    /// </summary>
+    public static async Task<bool> WouldStripLastUnbilledOwnerAsync(
+        long personId, IReadOnlyCollection<long> scopeIds, IAsyncReadOnlyRepository<Person, long> personReader)
+    {
+        if (scopeIds.Count == 0)
+        {
+            return false;
+        }
+
+        var unbilled = await personReader.Query()
+            .Where(person => person.Id == personId)
+            .SelectMany(person => person.ScopeOwnerships)
+            .Where(ownership => scopeIds.Contains(ownership.ScopeId) && ownership.Scope.CustomerAccountId == null)
+            .Select(ownership => ownership.ScopeId)
+            .ToListAsync();
+
+        return await WouldStripLastOwnerAsync(personId, unbilled, personReader);
+    }
 }

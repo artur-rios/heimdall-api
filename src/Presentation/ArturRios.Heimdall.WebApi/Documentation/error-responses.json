@@ -602,6 +602,16 @@
       "PersonMessages.PersonNotFound"
     ]
   },
+  "Person_GetDeletionImpact": {
+    "404": [
+      "PersonMessages.PersonNotFound"
+    ]
+  },
+  "Person_GetMyDeletionImpact": {
+    "404": [
+      "PersonMessages.PersonNotFound"
+    ]
+  },
   "Person_HardDelete": {
     "403": [
       "PersonMessages.CannotDeleteSelf"
@@ -684,6 +694,7 @@
       "PersonMessages.ScopeNotFound"
     ],
     "409": [
+      "CustomerAccountMessages.PayerCannotBeRemoved",
       "PersonMessages.ScopeWouldLoseLastOwner"
     ]
   },

@@ -69,7 +69,7 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
                 RegistrationInvitations,
                 auditLog ?? AuditLog,
                 NullLogger<AnonymiseExpiredDeletionsCommandHandler>.Instance,
-                Transactions, Locks);
+                Transactions, Locks, NoCustomerScopeCascade.Instance);
 
         /// <summary>The handler's own <c>ScopeOwnerInvitationVoided</c> entries.</summary>
         public List<(string Action, Guid? TargetId, bool Succeeded)> Voids() =>
@@ -126,7 +126,7 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
             ErasureDueAt = erasureDueAt,
             ErasureBlockedReason = erasureBlockedReason,
             RoleId = (long)role,
-            ScopeOwnerships = [.. ownedScopeIds.Select(scopeId => new ScopeOwner { ScopeId = scopeId })]
+            ScopeOwnerships = [.. ownedScopeIds.Select(scopeId => new ScopeOwner { ScopeId = scopeId, Scope = new Scope { Id = scopeId } })]
         };
 
         await fakes.Persons.CreateAsync(person);

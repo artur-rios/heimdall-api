@@ -29,6 +29,8 @@ public static class QueryServiceCollectionExtensions
         services
             .AddScoped<IQueryHandlerAsync<GetPersonByIdQuery, PersonOutput>, GetPersonByIdQueryHandler>();
         services
+            .AddScoped<IQueryHandlerAsync<GetDeletionImpactQuery, DeletionImpactOutput>, GetDeletionImpactQueryHandler>();
+        services
             .AddScoped<IPaginatedQueryHandlerAsync<ListScopePersonsQuery, PersonOutput>, ListScopePersonsQueryHandler>();
         services
             .AddScoped<IPaginatedQueryHandlerAsync<ListScopeOwnersQuery, PersonOutput>, ListScopeOwnersQueryHandler>();

@@ -1,0 +1,352 @@
+using System.Net;
+using ArturRios.Configuration.Enums;
+using ArturRios.Heimdall.Command.Input;
+using ArturRios.Heimdall.Command.Output;
+using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Query.Output;
+using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Services;
+using ArturRios.Heimdall.WebApi.Tests.Support;
+using ArturRios.Output;
+using ArturRios.Util.Test.Attributes;
+using ArturRios.Util.Test.Functional;
+using Microsoft.EntityFrameworkCore;
+
+namespace ArturRios.Heimdall.WebApi.Tests;
+
+// Functional tests for the cascade of a customer's deletion to the billed scopes they alone own (UC-09, UC-10,
+// UC-42 and the anonymisation pass), the payer guard on UC-22, and UC-05's cleanup of a holderless account. A
+// billed scope somebody else owns stays, frozen: its account loses its plan and takes no new users. An unbilled
+// scope the person alone owns still refuses the deletion (NFR-12).
+[Collection(nameof(FunctionalCollection))]
+public class CustomerScopeCascadeTests(PostgresFixture db) : WebApiTest<Program>(EnvironmentType.Local)
+{
+    private sealed record Customer(CustomerAccount Account, Person Holder, Scope Sole, Person SoleMember);
+
+    /// <summary>A complimentary customer with one billed scope they alone own, with one User in it.</summary>
+    private async Task<Customer> CustomerAsync()
+    {
+        var account = await CustomerSeeds.AccountAsync(db);
+        await using (var context = db.CreateContext())
+        {
+            context.Attach(account);
+            account.IsComplimentary = true;
+            account.ComplimentaryUntil = DateTime.UtcNow.AddDays(30);
+            await context.SaveChangesAsync();
+        }
+
+        var sole = await CustomerSeeds.BilledScopeAsync(db, account);
+        var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = sole });
+        return new Customer(account, await CustomerSeeds.HolderAsync(db, account), sole, member);
+    }
+
+    private async Task<Scope> CoOwnedScopeAsync(CustomerAccount account)
+    {
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Name = "Grace", Owns = [scope] });
+        return scope;
+    }
+
+    private async Task<Scope?> ScopeAsync(Scope scope)
+    {
+        await using var context = db.CreateContext();
+        return await context.Scopes.AsNoTracking().SingleOrDefaultAsync(x => x.Id == scope.Id);
+    }
+
+    private async Task<Person?> PersonAsync(Person person)
+    {
+        await using var context = db.CreateContext();
+        return await context.Persons.AsNoTracking().SingleOrDefaultAsync(x => x.Id == person.Id);
+    }
+
+    private async Task<CustomerAccount?> AccountAsync(CustomerAccount account)
+    {
+        await using var context = db.CreateContext();
+        return await context.CustomerAccounts.AsNoTracking().SingleOrDefaultAsync(x => x.Id == account.Id);
+    }
+
+    private Task<HttpStatusCode> DeleteAsync(Person person) => SendAsSystemAdminAsync($"/api/persons/{person.PublicId}");
+
+    private Task<HttpStatusCode> HardDeleteAsync(Person person) =>
+        SendAsSystemAdminAsync($"/api/persons/{person.PublicId}/hard");
+
+    private async Task<HttpStatusCode> SendAsSystemAdminAsync(string route)
+    {
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+        var response = await Gateway.DeleteAsync<DataOutput<object?>>(route);
+        return response.StatusCode;
+    }
+
+    [FunctionalFact]
+    public async Task GivenACustomer_WhenLogicallyDeleted_ThenTheirSoleScopeIsSoftDeletedAndTheAccountIsNoPlan()
+    {
+        // Given
+        var customer = await CustomerAsync();
+
+        // When
+        var status = await DeleteAsync(customer.Holder);
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.True((await ScopeAsync(customer.Sole))!.IsDeleted);
+        Assert.True((await PersonAsync(customer.SoleMember))!.IsDeleted);
+        var account = (await AccountAsync(customer.Account))!;
+        Assert.Equal(CustomerAccountStatuses.NoPlan, account.Status);
+        Assert.False(account.IsComplimentary);
+        Assert.Null(account.ComplimentaryUntil);
+        Assert.Equal(customer.Holder.Id, account.PersonId);
+    }
+
+    [FunctionalFact]
+    public async Task GivenACustomer_WhenLogicallyDeleted_ThenTheCoOwnedScopeStaysAndRefusesNewUsers()
+    {
+        // Given
+        var customer = await CustomerAsync();
+        var shared = await CoOwnedScopeAsync(customer.Account);
+
+        // When
+        var status = await DeleteAsync(customer.Holder);
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.False((await ScopeAsync(shared))!.IsDeleted);
+        await using var context = db.CreateContext();
+        Assert.Equal(LimitRefusal.NotActive, await TestCustomerLimits.For(context).CheckNewUserAsync(shared.Id));
+    }
+
+    [FunctionalFact]
+    public async Task GivenACustomer_WhenHardDeleted_ThenTheSoleScopesAreGoneAndTheAccountIsHolderless()
+    {
+        // Given
+        var customer = await CustomerAsync();
+        var shared = await CoOwnedScopeAsync(customer.Account);
+
+        // When
+        var status = await HardDeleteAsync(customer.Holder);
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Null(await ScopeAsync(customer.Sole));
+        Assert.Null(await PersonAsync(customer.SoleMember));
+        Assert.Null(await PersonAsync(customer.Holder));
+        Assert.NotNull(await ScopeAsync(shared));
+        var account = (await AccountAsync(customer.Account))!;
+        Assert.Null(account.PersonId);
+        Assert.Equal(CustomerAccountStatuses.NoPlan, account.Status);
+    }
+
+    [FunctionalFact]
+    public async Task GivenACustomerWithOnlySoleScopes_WhenHardDeleted_ThenTheAccountIsDeletedToo()
+    {
+        // Given
+        var customer = await CustomerAsync();
+
+        // When
+        var status = await HardDeleteAsync(customer.Holder);
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Null(await ScopeAsync(customer.Sole));
+        Assert.Null(await AccountAsync(customer.Account));
+    }
+
+    [FunctionalFact]
+    public async Task GivenACustomerAlreadyLogicallyDeleted_WhenHardDeleted_ThenTheSoftDeletedSoleScopeIsGone()
+    {
+        // Given
+        var customer = await CustomerAsync();
+        Assert.Equal(HttpStatusCode.OK, await DeleteAsync(customer.Holder));
+
+        // When
+        var status = await HardDeleteAsync(customer.Holder);
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Null(await ScopeAsync(customer.Sole));
+        Assert.Null(await AccountAsync(customer.Account));
+    }
+
+    [FunctionalFact]
+    public async Task GivenACustomer_WhenErasureIsRequested_ThenItIsNotBlockedAndTheSoleScopeIsSoftDeleted()
+    {
+        // Given
+        var customer = await CustomerAsync();
+        Authorize(TestTokens.For(customer.Holder.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var response = await Gateway.PostAsync<DataOutput<RequestErasureCommandOutput?>>(
+            "/api/auth/erasure-request", new { password = Seeds.Password });
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(response.Body!.Data!.Blocked);
+        Assert.True((await PersonAsync(customer.Holder))!.IsDeleted);
+        Assert.True((await ScopeAsync(customer.Sole))!.IsDeleted);
+        Assert.Equal(CustomerAccountStatuses.NoPlan, (await AccountAsync(customer.Account))!.Status);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnErasureDue_WhenTheAnonymisationPassRuns_ThenTheSoleScopesAreHardDeleted()
+    {
+        // Given a customer suspended long ago, past the window, their sole scope soft-deleted with them
+        var customer = await CustomerAsync();
+        Assert.Equal(HttpStatusCode.OK, await DeleteAsync(customer.Holder));
+        await using (var context = db.CreateContext())
+        {
+            await context.Persons.Where(x => x.Id == customer.Holder.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(p => p.DeletedAt, DateTime.UtcNow.AddDays(-400)));
+        }
+
+        // When
+        await using (var context = db.CreateContext())
+        {
+            await IdentityAnonymisationTests.Handler(context).HandleAsync(new AnonymiseExpiredDeletionsCommand());
+        }
+
+        // Then
+        Assert.NotNull((await PersonAsync(customer.Holder))!.AnonymisedAt);
+        Assert.Null(await ScopeAsync(customer.Sole));
+        Assert.Null(await AccountAsync(customer.Account));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnErasureDueWithACoOwnedScope_WhenTheAnonymisationPassRuns_ThenTheAccountIsHolderless()
+    {
+        // Given
+        var customer = await CustomerAsync();
+        var shared = await CoOwnedScopeAsync(customer.Account);
+        Assert.Equal(HttpStatusCode.OK, await DeleteAsync(customer.Holder));
+        await using (var context = db.CreateContext())
+        {
+            await context.Persons.Where(x => x.Id == customer.Holder.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(p => p.DeletedAt, DateTime.UtcNow.AddDays(-400)));
+        }
+
+        // When
+        await using (var context = db.CreateContext())
+        {
+            await IdentityAnonymisationTests.Handler(context).HandleAsync(new AnonymiseExpiredDeletionsCommand());
+        }
+
+        // Then
+        Assert.NotNull(await ScopeAsync(shared));
+        Assert.Null((await AccountAsync(customer.Account))!.PersonId);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAScopeAdminWhoIsLastOwnerOfAnUnbilledScope_WhenDeleted_Then409AsBefore()
+    {
+        // Given a customer who also alone owns an unbilled scope
+        var customer = await CustomerAsync();
+        var unbilled = await Seeds.ScopeAsync(db);
+        await using (var context = db.CreateContext())
+        {
+            context.ScopeOwners.Add(new ScopeOwner { ScopeId = unbilled.Id, PersonId = customer.Holder.Id });
+            await context.SaveChangesAsync();
+        }
+
+        // When
+        var status = await DeleteAsync(customer.Holder);
+
+        // Then — refused, and nothing of theirs touched
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.False((await PersonAsync(customer.Holder))!.IsDeleted);
+        Assert.False((await ScopeAsync(customer.Sole))!.IsDeleted);
+        Assert.Equal(CustomerAccountStatuses.Active, (await AccountAsync(customer.Account))!.Status);
+    }
+
+    [FunctionalFact]
+    public async Task GivenTheImpact_WhenTheDeletionRuns_ThenExactlyTheListedScopesAreDeleted()
+    {
+        // Given two sole scopes and a co-owned one, previewed
+        var customer = await CustomerAsync();
+        var secondSole = await CustomerSeeds.BilledScopeAsync(db, customer.Account);
+        var shared = await CoOwnedScopeAsync(customer.Account);
+        Authorize(TestTokens.For(customer.Holder.PublicId, (int)Roles.ScopeAdmin));
+        var impact = (await Gateway.GetAsync<DataOutput<DeletionImpactOutput?>>("/api/persons/me/deletion-impact"))
+            .Body!.Data!;
+
+        // When
+        Assert.Equal(HttpStatusCode.OK, await DeleteAsync(customer.Holder));
+
+        // Then
+        await using var context = db.CreateContext();
+        var deleted = await context.Scopes
+            .Where(x => x.IsDeleted && x.Owners.Any(o => o.PersonId == customer.Holder.Id))
+            .Select(x => x.PublicId)
+            .ToListAsync();
+        Assert.Equal(new[] { customer.Sole.PublicId, secondSole.PublicId }.Order(), impact.Deleted.Select(x => x.Id).Order());
+        Assert.Equal(impact.Deleted.Select(x => x.Id).Order(), deleted.Order());
+        Assert.Equal([shared.PublicId], impact.Frozen.Select(x => x.Id));
+    }
+
+    [FunctionalFact]
+    public async Task GivenACoOwnerAddedAfterThePreview_WhenTheDeletionRuns_ThenThatScopeIsKept()
+    {
+        // Given
+        var customer = await CustomerAsync();
+        Authorize(TestTokens.For(customer.Holder.PublicId, (int)Roles.ScopeAdmin));
+        var impact = (await Gateway.GetAsync<DataOutput<DeletionImpactOutput?>>("/api/persons/me/deletion-impact"))
+            .Body!.Data!;
+        Assert.Equal(customer.Sole.PublicId, Assert.Single(impact.Deleted).Id);
+        await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Owns = [customer.Sole] });
+
+        // When
+        Assert.Equal(HttpStatusCode.OK, await DeleteAsync(customer.Holder));
+
+        // Then
+        Assert.False((await ScopeAsync(customer.Sole))!.IsDeleted);
+    }
+
+    [FunctionalFact]
+    public async Task GivenTheLiveHolder_WhenRemovedFromTheirBilledScope_Then409()
+    {
+        // Given
+        var customer = await CustomerAsync();
+        var shared = await CoOwnedScopeAsync(customer.Account);
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+
+        // When
+        var response = await Gateway.DeleteAsync<DataOutput<RemoveScopeOwnerCommandOutput?>>(
+            $"/api/scopes/{shared.PublicId}/owners/{customer.Holder.PublicId}");
+
+        // Then
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.PayerCannotBeRemoved], response.Body!.Errors);
+    }
+
+    [FunctionalFact]
+    public async Task GivenACoOwner_WhenRemovedFromABilledScope_Then200()
+    {
+        // Given
+        var customer = await CustomerAsync();
+        var coOwner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Owns = [customer.Sole] });
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+
+        // When
+        var response = await Gateway.DeleteAsync<DataOutput<RemoveScopeOwnerCommandOutput?>>(
+            $"/api/scopes/{customer.Sole.PublicId}/owners/{coOwner.PublicId}");
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAHolderlessAccountsLastScope_WhenHardDeleted_ThenTheAccountIsDeletedToo()
+    {
+        // Given an account whose holder is gone, with one frozen scope left
+        var customer = await CustomerAsync();
+        var shared = await CoOwnedScopeAsync(customer.Account);
+        Assert.Equal(HttpStatusCode.OK, await HardDeleteAsync(customer.Holder));
+
+        // When
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+        var response = await Gateway.DeleteAsync<DataOutput<HardDeleteScopeCommandOutput?>>(
+            $"/api/scopes/{shared.PublicId}/hard");
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Null(await AccountAsync(customer.Account));
+    }
+}

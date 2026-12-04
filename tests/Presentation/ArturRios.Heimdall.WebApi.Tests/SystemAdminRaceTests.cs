@@ -78,7 +78,7 @@ public class SystemAdminRaceTests(PostgresFixture db)
         var persons = new EfRepository<Person, long>(context);
 
         return new DeletePersonCommandHandler(persons, new ScopeOwnershipChecker(persons), new AtomicWrites(context),
-            new WriteTransactions(context), new InvariantLocks(context));
+            new WriteTransactions(context), new InvariantLocks(context), TestCustomerScopeCascade.For(context));
     }
 
     /// <summary>The database's active System Admins (NFR-32).</summary>

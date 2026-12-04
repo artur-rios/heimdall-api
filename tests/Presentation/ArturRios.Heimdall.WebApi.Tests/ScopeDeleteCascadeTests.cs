@@ -168,7 +168,8 @@ public class ScopeDeleteCascadeTests(PostgresFixture db)
         new ErasedSubjects(context),
         new ScopeCascades(context),
         new WriteTransactions(context),
-        new InvariantLocks(context));
+        new InvariantLocks(context),
+        TestCustomerScopeCascade.For(context));
 
     /// <summary>Whether a command succeeded, counting one that threw — as a failed write may — as failed.</summary>
     private static async Task<bool> SucceedsAsync<T>(Func<Task<DataOutput<T>>> run)

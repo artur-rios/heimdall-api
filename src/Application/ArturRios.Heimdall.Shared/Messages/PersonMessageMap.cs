@@ -108,6 +108,8 @@ public static class PersonMessageMap
             [PaginationMessages.FilterTooLong] = HttpStatusCodes.BadRequest,
             // UC-06 into a billed scope (FR-BI-05), as CustomerAccountMessageMap maps them.
             [CustomerAccountMessages.AccountNotActive] = HttpStatusCodes.Forbidden,
-            [CustomerAccountMessages.UserLimitReached] = HttpStatusCodes.Forbidden
+            [CustomerAccountMessages.UserLimitReached] = HttpStatusCodes.Forbidden,
+            // UC-22: the live holder of the account paying for the scope.
+            [CustomerAccountMessages.PayerCannotBeRemoved] = HttpStatusCodes.Conflict
         });
 }

@@ -30,7 +30,8 @@ public class HardDeleteScopeCommandHandlerTests
 
         public HardDeleteScopeCommandHandler Handler() => new(
             Scopes, Scopes, Persons, GoogleUsers, Applications, ScopePermissions, ErasedSubjects,
-            new InMemoryScopeCascades(Persons, GoogleUsers, Applications), InMemoryWriteTransactions.Instance, Locks);
+            new InMemoryScopeCascades(Persons, GoogleUsers, Applications), InMemoryWriteTransactions.Instance, Locks,
+            NoCustomerScopeCascade.Instance);
     }
 
     private static async Task<Fakes> EmptyFakes()

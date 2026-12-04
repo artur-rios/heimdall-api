@@ -50,7 +50,8 @@ public class RequestErasureCommandHandlerTests
         new(new RequestErasureCommandValidator(),
             persons, googleUsers,
             Verifier(payload), Retention(), atomicWrites ?? InMemoryAtomicWrites.Instance,
-            transactions ?? InMemoryWriteTransactions.Instance, locks ?? InMemoryInvariantLocks.Instance);
+            transactions ?? InMemoryWriteTransactions.Instance, locks ?? InMemoryInvariantLocks.Instance,
+            NoCustomerScopeCascade.Instance);
 
     private static async Task<Person> SeedPersonAsync(
         AsyncFakeRepository<Person, long> persons,
@@ -72,7 +73,7 @@ public class RequestErasureCommandHandlerTests
             ScopeOwnerships =
             [
                 .. ownedScopeIds
-                    .Select(scopeId => new ScopeOwner { ScopeId = scopeId })
+                    .Select(scopeId => new ScopeOwner { ScopeId = scopeId, Scope = new Scope { Id = scopeId } })
             ]
         };
 
