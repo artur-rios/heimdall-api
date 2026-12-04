@@ -134,7 +134,7 @@ graph LR
 | FR-PE-08 | Logically deleted persons shall not appear in default query results unless explicitly requested | Medium |
 | FR-PE-09 | A `User` person's email must be unique among the `User`s of their scope; a `ScopeAdmin` or `SystemAdmin` person's email must be unique among all `ScopeAdmin` and `SystemAdmin` persons system-wide. The two namespaces are independent: an admin address and a scoped `User` address never collide with each other, because login resolves them by different lookups (FR-AU-01/02). Comparison is case-insensitive | High |
 | FR-PE-10 | A person with the `SystemAdmin` role must not be a member of any scope (no `SCOPE_USER` row). They may be a named owner of scopes (FR-SC-08): a promotion to `SystemAdmin` removes the person's scope membership and keeps their scope ownerships, so a scope they owned, and the applications they own, keep a valid owner | High |
-| FR-PE-11 | A person with the `ScopeAdmin` role must own **at least one** scope, and must not belong to any scope as a `User`. This is an invariant the scope-assignment operations maintain (UC-01, UC-06 path c, UC-21, UC-23); removing the scope itself (UC-05) or the last ownership row (UC-22) can still leave a `ScopeAdmin` owning none — see §8 | High |
+| FR-PE-11 | A person with the `ScopeAdmin` role must own **at least one** scope, and must not belong to any scope as a `User`. This is an invariant the scope-assignment operations maintain (UC-01, UC-06 path c, UC-21, UC-23); removing the scope itself (UC-05) or the last ownership row (UC-22) can still leave a `ScopeAdmin` owning none — see §8. A `ScopeAdmin` who holds a customer account (FR-BI-02) is exempt: they may own none, as a new customer does until they create a scope | High |
 | FR-PE-12 | The system shall allow listing the persons who may own a scope — the `ScopeAdmin` persons of the system, and for a `SystemAdmin` caller the `SystemAdmin` persons too — with pagination and optional case-insensitive name and email filters, and optional exclusion of the current owners of a named scope. Readable by a `SystemAdmin` or a `ScopeAdmin`. The projection is the person's identifier, name, and email only — no role, owned scopes, verification, two-factor state, or timestamps. When the exclusion is requested, the caller must be entitled to manage the named scope, since comparing the filtered and unfiltered results would otherwise enumerate that scope's owners | High |
 | FR-PE-13 | The system shall allow listing the `SystemAdmin` persons of the system, with pagination and optional case-insensitive name and email filters, ordered by name. Readable by a `SystemAdmin` only. Logically deleted persons and persons whose processing is restricted (NFR-24) are not listed. The projection is the person's identifier, name, and email only, as in FR-PE-12 | Medium |
 | FR-PE-14 | A person changing their own email shall prove they are the account holder: the request shall carry their current password (`currentPassword`) and, when their two-factor authentication is active, a current second factor (`twoFactorCode`: an authenticator-app or email code, or an unused recovery code, which is spent; since no endpoint sends an email code to a signed-in caller, a person whose only method is Email uses a recovery code). A missing or wrong password, or a missing or wrong second factor when one is required, shall be refused with `401 Unauthorized` and "The password or code is incorrect." (FR-AU-13), the refusal UC-39 gives for the same failures, before the new address is checked for uniqueness, and nothing shall change. The password is verified through the password-hash gate (TH-03), and the endpoint is under the credential endpoints' rate limit (NFR-18). An administrator changing another person's email presents no credential of that person, and a change that leaves the email as it is asks for none. The email counts as changed unless the trimmed values are equal ordinally, so a change of case is a change, and a changed address is stored trimmed | High |
@@ -299,6 +299,7 @@ ownership keeps its own invitations (FR-SC-14 to FR-SC-18), which are unrelated 
 | FR-RI-22 | Anyone shall be able to register as a `SystemAdmin` with a Heimdall invitation (UC-69, `POST /api/auth/admin-registration`), under the anonymous authentication endpoints' rate limit. While Heimdall is `Closed` the request is refused with `403 Forbidden` — "Sign-up is closed."; while it is `InviteOnly`, the code is required — a missing one answers as an invalid one, `400 Bad Request` — "This invitation code is not valid." — and is redeemed as FR-RI-20 and FR-RI-21 say, where the target is Heimdall and an address is held when any administrator holds it (FR-PE-09). The identity created is a `SystemAdmin`, verified, with no scope | High |
 | FR-RI-23 | A Google sign-in that would create a Google User (UC-25, with an optional `invitationCode`) shall be governed by the scope's mode: `InviteOnly` requires a code, refusing its absence with `403 Forbidden` — "This scope accepts registrations by invitation only."; `OpenWithInvites` takes one optionally; `OpenWithoutInvites` takes none, refusing one with `400 Bad Request` — "This invitation code is not valid.". A code given is checked against the Google account's verified address as FR-RI-20 says (charged as FR-RI-11, the same `400` for every failure), and is spent in the transaction that creates the Google User, so the owner's list shows it used. A sign-up is audited with the created Google User as target (NFR-09). An existing Google User signs in as before, with or without a code, which is then neither checked nor spent | High |
 | FR-RI-24 | An invitation shall be deleted with its scope (`ON DELETE CASCADE`). Its sender reference shall be set to null when the sender is hard-deleted and cleared when they are anonymised. An invitation that registered a person or a Google User shall be deleted when that identity is anonymised (NFR-20), or anonymised again after a restore (NFR-25), since it holds their address beside their id. An invitation that has ended — used, revoked, or past its expiry — shall be purged 30 days after it ended — its `UsedAt`; for an unused invitation, the earlier of its `RevokedAt` and its `ExpiresAt`, so one that expired and was revoked later (a new send revokes the address's unused invitation, expired or not) counts from its expiry; an exhausted invitation counts from its expiry, since exhaustion is not stamped — by the scheduled single-use-token purge (NFR-19) | Medium |
+| FR-RI-25 | Every invitation shall have a kind: a scope's is `ScopeUser`; a Heimdall invitation is `SystemAdmin` or `Customer`, named by its sender — `kind` is required on `POST /api/system/registration-invitations`, and a missing or unknown kind is refused with `400 Bad Request` — "Choose the invitation's kind: systemAdmin or customer." A `Customer` invitation may carry a free plan and its end (`complimentaryPlan`, `complimentaryUntil`, which must lie in the future), which the account starts on (FR-BI-03); no other kind may. A code redeems only where its kind is expected: UC-69 takes `SystemAdmin`, UC-74 `Customer`, UC-68 and UC-25 `ScopeUser`; any other answers as an invalid code, without charging a wrong-address attempt. Sending a `Customer` invitation marks the address's waiting-list entry invited (`InvitedAt`) | High |
 
 | Mode | Password sign-up | Google sign-up (Google sign-in on) | Invitations |
 | --- | --- | --- | --- |
@@ -324,13 +325,38 @@ confirms it from the emailed link.
 | FR-WL-03 | A join for an address that is listed and unconfirmed shall replace its token and send a new email only when its last email was sent an hour ago or more, by one conditional write (NFR-27), so concurrent joins send at most one. A join for a confirmed address shall, under the same hour and the same single write, replace its token and send an email offering only the link to leave, so a member who lost the first email can still leave (FR-WL-05); its confirmation is unchanged | High |
 | FR-WL-04 | Anyone holding an entry's current token shall be able to confirm it (UC-71, `POST /api/waiting-list/confirm` `{ token }`). The first confirmation sets `ConfirmedAt`; a later one answers the same and keeps it. A missing, malformed, replaced or unknown token answers `400 Bad Request` — "This link isn't valid." | High |
 | FR-WL-05 | Anyone holding an entry's current token shall be able to leave the list (UC-71, `POST /api/waiting-list/leave` `{ token }`), which deletes the entry, confirmed or not. An unknown token answers as in FR-WL-04 | High |
-| FR-WL-06 | A System Admin shall be able to list the waiting list (UC-72, `GET /api/waiting-list`), paginated, oldest first, confirmed entries by default and unconfirmed ones with `confirmed=false`, showing each entry's identifier, address, `joinedAt` and `confirmedAt`, never its token digest | High |
+| FR-WL-06 | A System Admin shall be able to list the waiting list (UC-72, `GET /api/waiting-list`), paginated, oldest first, confirmed entries by default and unconfirmed ones with `confirmed=false`, showing each entry's identifier, address, `joinedAt`, `confirmedAt` and `invitedAt`, never its token digest; `invited=true` or `false` narrows the list to entries sent a customer invitation (FR-RI-25) or not | High |
 | FR-WL-07 | A System Admin shall be able to remove an entry (UC-73, `DELETE /api/waiting-list/{entryId}`); an unknown identifier answers `404 Not Found` — "Waiting-list entry not found." | Medium |
 | FR-WL-08 | An unconfirmed entry shall be purged seven days after its last confirmation email was sent (`LastEmailSentAt`), so every link works for the seven days its email states, and a confirmed entry twelve months (365 days) after it was confirmed, by the scheduled token purge (NFR-19) | High |
 
 Every write is audited (NFR-09): confirm, leave and remove with the entry as target, and a join without
 one, since which entry it touches is decided after the response (FR-WL-02), as UC-47's is. No address
 reaches the logs (NFR-22).
+
+### 3.8d Customer Accounts
+
+A paying customer of Heimdall is a `ScopeAdmin` who holds a **customer account**: a plan that limits how many
+scopes the account may own and how many users those scopes may hold together. Billing through Paddle (stage 2b)
+and what happens when a customer stops paying (stage 2c) come later; until then an account is either without a
+plan or on a plan the owner granted for free. The owner's own scopes — every scope a System Admin creates — have
+no paying account and are never limited.
+
+| ID | Requirement | Priority |
+| ---- | ------------- | ---------- |
+| FR-BI-01 | The system shall hold three plans, seeded by migration: `starter` "Starter" (1 scope, 1,000 users), `growth` "Growth" (5 scopes, 10,000 users) and `scale` "Scale" (20 scopes, 50,000 users). **Users** are the live `User`-role persons with a membership in one of the account's live billed scopes plus the non-deleted Google users in them, pooled across those scopes; the account holder, co-owners and applications do not count. **Scopes** are the account's billed scopes that are not logically deleted | High |
+| FR-BI-02 | A customer account belongs to at most one `ScopeAdmin` (its holder) and has a status: `NoPlan`, `Active`, `PastDue` or `Suspended` (the last two are set by later stages). An account is **in force** when it is `Active`, has a plan, has a holder, and is not on a free grant that has ended; an `Active` account whose grant has ended reads as `NoPlan`. An account whose holder was deleted while one of its scopes had another owner is **holderless**: it is never in force | High |
+| FR-BI-03 | Anyone holding an open `Customer` invitation (FR-RI-25) shall be able to register as a customer (UC-74, `POST /api/auth/customer-registration` `{ name, email, password, invitationCode }`) while Heimdall's registration mode accepts invitations: the system creates a verified `ScopeAdmin` with no scope and a customer account — `NoPlan`, or `Active` on the invitation's free plan — spends the code, and deletes the address's waiting-list entry, in one transaction. Only a `Customer` code qualifies; any other is refused as an invalid code | High |
+| FR-BI-04 | A customer shall be able to create scopes (UC-01), which are billed to their account and owned by them alone — a customer names no other owners; co-owners are invited afterwards (UC-21) — and update and logically delete the scopes their account pays for (UC-03, UC-04). A co-owner who is not the holder gains nothing from this. Scope names are unique, without regard to case, within each paying account and among unbilled scopes, so one customer cannot learn another's names; a logically deleted scope's name still counts within its group | High |
+| FR-BI-05 | A new user in a billed scope — created by an owner or a System Admin (UC-06), confirmed after self-registration (UC-47), registered by invitation (UC-68), or signing up with Google (UC-25) — shall be refused while the paying account is not in force or its users are at or past the plan's limit. Anonymous callers are answered `403 Forbidden` — "This app isn't accepting new accounts right now."; a scope's owner or a System Admin is answered `403 Forbidden` — "Your plan's user limit is reached." or "Your account has no active plan." Existing users, and Google users signing in again, are never refused by this rule. Users created at the same moment may pass the limit by a few: the limit bounds billing, not safety | High |
+| FR-BI-06 | A customer's new scope shall be refused with `403 Forbidden` — "Your plan's scope limit is reached." or "Your account has no active plan." — unless the account is in force and below its plan's scope limit. Scopes created at the same moment may pass the limit by one, as FR-BI-05 accepts | High |
+| FR-BI-07 | Deleting a customer shall take with it the billed scopes they alone own: their logical deletion (UC-09) or erasure request (UC-42) logically deletes every live billed scope of their account with no other live owner, with everything in it, and sets the account to `NoPlan`; their hard deletion (UC-10) or the completion of their erasure hard-deletes those scopes, live or logically deleted. A billed scope with another live owner stays, frozen (FR-BI-02), and the account is kept holderless while any such scope remains, otherwise deleted. NFR-12's last-owner rule no longer applies to billed scopes; it still refuses for unbilled ones. Before either, `GET /api/persons/me/deletion-impact` (and, for a System Admin, `GET /api/persons/{id}/deletion-impact`) lists the scopes that would be deleted with their user and application counts, the scopes that would stay frozen with their other owners, and the unbilled scopes that still block | High |
+| FR-BI-08 | The live holder of an account shall not be removed from a scope that account pays for (UC-22): `409 Conflict` — "The account paying for this scope can't be removed." | High |
+| FR-BI-09 | A System Admin shall be able to open a customer account for an existing `ScopeAdmin`, optionally on a free plan (UC-80, `POST /api/customer-accounts`), grant a free plan with or without an end date (`PUT /api/customer-accounts/{accountId}/complimentary`), which makes the account `Active` on it, and end a grant (`DELETE` on the same path), which returns the account to `NoPlan` | High |
+| FR-BI-10 | A System Admin shall be able to list customer accounts, oldest first, optionally by status, each with its holder, status, plan, free-grant end, and scope and user counts against the limits (UC-81); a holder shall be able to read their own account the same way (UC-75, `GET /api/customer-account`) | Medium |
+| FR-BI-11 | A System Admin shall be able to move a frozen scope to another account (UC-82, `PUT /api/scopes/{scopeId}/customer-account` `{ accountId }`) whose holder is a live owner of the scope, while that account is in force and below its scope limit and the name is free in it; a holderless account left with no scope is deleted in the same write | Medium |
+| FR-BI-12 | A token issued to a person who holds a customer account shall carry the claim `customerAccount: "true"`, so a client can offer them customer screens; a `ScopeAdmin` holding an account may sign in with no live scope (AF-11e) | High |
+
+Every write is audited (NFR-09) with the account, the scope or the new person as target.
 
 ### 3.9 Scope Permission Management
 
@@ -412,12 +438,16 @@ erDiagram
     SCOPE |o--o{ REGISTRATION_INVITATION : "admits registrations through"
     PERSON |o--o{ REGISTRATION_INVITATION : "sends"
     PERSON ||--o| TWO_FACTOR_AUTH : "configures"
+    PERSON ||--o| CUSTOMER_ACCOUNT : "holds"
+    PLAN ||--o{ CUSTOMER_ACCOUNT : "limits"
+    CUSTOMER_ACCOUNT ||--o{ SCOPE : "pays for"
     TWO_FACTOR_AUTH ||--o{ TWO_FACTOR_RECOVERY_CODE : "issues"
 
     SCOPE {
         bigint Id PK "Internal auto-increment identifier"
         guid PublicId "External identifier, used in API paths/responses"
-        string Name "Scope display name"
+        string Name "Scope display name; unique without regard to case within its paying account, or among unbilled scopes (FR-BI-04)"
+        bigint CustomerAccountId FK "Paying customer account (internal Id); null for an unbilled scope a System Admin created (FR-BI-04)"
         string Description "Optional description"
         bool IsDeleted "Logical deletion flag"
         bool GoogleSignInEnabled "Whether Google sign-up/sign-in is enabled for this scope"
@@ -520,7 +550,10 @@ erDiagram
     REGISTRATION_INVITATION {
         bigint Id PK "Internal auto-increment identifier, never exposed"
         guid PublicId "External identifier; the reference listed and revoked by (FR-RI-16, FR-RI-17)"
-        bigint ScopeId FK "Target scope (internal Id); null for a Heimdall (SystemAdmin) invitation"
+        bigint ScopeId FK "Target scope (internal Id); null for a Heimdall invitation"
+        int Kind "SystemAdmin 0, Customer 1, ScopeUser 2; ScopeUser exactly when ScopeId is set (FR-RI-25)"
+        bigint ComplimentaryPlanId FK "Free plan granted at sign-up; Customer only (FR-RI-25)"
+        datetime ComplimentaryUntil "End of that grant; null for none"
         string Email "Invited address, trimmed"
         string CodeHash "SHA-256 of the code's canonical form, unique; the code is never stored (FR-RI-09)"
         bigint InvitedByPersonId FK "Person who sent it; optional, cleared on anonymisation"
@@ -548,6 +581,28 @@ erDiagram
         datetime ConfirmedAt "Null until confirmed (FR-WL-04)"
         datetime LastEmailSentAt "When the last confirmation email was sent (FR-WL-03)"
         string PrivacyNoticeVersion "The privacy notice in force when the address joined"
+        datetime InvitedAt "When a Customer invitation was last sent to the address (UC-64)"
+    }
+
+    PLAN {
+        bigint Id PK "Internal identifier"
+        string Code "starter, growth or scale; unique"
+        string Name "Display name"
+        int MaxScopes "Live billed scopes allowed (FR-BI-01)"
+        int MaxUsers "Users allowed across them (FR-BI-01)"
+        bool IsPublic "Offered on the public page"
+    }
+
+    CUSTOMER_ACCOUNT {
+        bigint Id PK "Internal auto-increment identifier, never exposed"
+        guid PublicId "External identifier"
+        bigint PersonId FK "The holder, a ScopeAdmin; unique; null once the holder is gone (FR-BI-07)"
+        bigint PlanId FK "Current plan; null without one"
+        int Status "NoPlan 0, Active 1, PastDue 2, Suspended 3 (FR-BI-02)"
+        bool IsComplimentary "Whether the plan is a free grant (FR-BI-09)"
+        datetime ComplimentaryUntil "End of the grant; null for none"
+        datetime CreatedAt "Creation timestamp"
+        datetime UpdatedAt "Last change"
     }
 
     ATTEMPT_NOTICE_BUDGET {
@@ -808,7 +863,10 @@ Exactly ten rows are created together at confirmation (FR-2F-05) or regeneration
 | ------- | ------ | ------------- |
 | Id | BigInt | Primary key, auto-increment, internal only |
 | PublicId | GUID | Required, unique, auto-generated on creation; external identifier; immutable, enforced by trigger, and never the `PublicId` of another entity's row when inserted (#199) |
-| ScopeId | BigInt | Foreign key to Scope.Id (internal), optional: null for a Heimdall invitation, which registers a `SystemAdmin`; deleted with the scope |
+| ScopeId | BigInt | Foreign key to Scope.Id (internal), optional: null for a Heimdall invitation, which registers a `SystemAdmin` or a customer; deleted with the scope |
+| Kind | Integer | Required: `SystemAdmin` (0), `Customer` (1) or `ScopeUser` (2); `ScopeUser` exactly when `ScopeId` is set (a check constraint, FR-RI-25) |
+| ComplimentaryPlanId | BigInt | Foreign key to Plan.Id, optional; only on a `Customer` invitation (a check constraint): the free plan its account starts on |
+| ComplimentaryUntil | DateTime | Optional; only with `ComplimentaryPlanId`: when that grant ends |
 | Email | String | Required, the invited address, trimmed; the person-email rules and length (§4.2) |
 | CodeHash | String | Required, unique, 64 lowercase hexadecimal characters: the SHA-256 digest of the code's canonical form (FR-RI-09). The code itself exists only in the invitation email |
 | InvitedByPersonId | BigInt | Foreign key to Person.Id (internal), optional; set to null when that person is hard-deleted, cleared when they are anonymised |
@@ -847,6 +905,35 @@ by conditional writes that require it to be open, never by a whole-row save (NFR
 | ConfirmedAt | DateTime | Null until the first confirmation (FR-WL-04) |
 | LastEmailSentAt | DateTime | Required; when the last email was sent; written only by its conditional write (FR-WL-03); an unconfirmed entry is purged seven days after it (FR-WL-08) |
 | PrivacyNoticeVersion | String | Required; the version of the privacy notice in force when the address joined |
+| InvitedAt | DateTime | Null until a `Customer` invitation is sent to the address (UC-64); set again by each later one |
+
+### 4.14 Plan Fields
+
+| Field | Type | Constraints |
+| ------- | ------ | ------------- |
+| Id | BigInt | Primary key; seeded `1` to `3` |
+| Code | String | Required, unique: `starter`, `growth`, `scale` |
+| Name | String | Required |
+| MaxScopes | Integer | Required, positive (FR-BI-01) |
+| MaxUsers | Integer | Required, positive (FR-BI-01) |
+| IsPublic | Boolean | Required |
+
+### 4.15 Customer Account Fields
+
+| Field | Type | Constraints |
+| ------- | ------ | ------------- |
+| Id | BigInt | Primary key, auto-increment, internal only |
+| PublicId | GUID | Required, unique, auto-generated on creation; external identifier |
+| PersonId | BigInt | Foreign key to Person.Id, unique where set; set to null when the person is hard-deleted while a billed scope remains (FR-BI-07) |
+| PlanId | BigInt | Foreign key to Plan.Id, optional |
+| Status | Integer | Required: `NoPlan` (0), `Active` (1), `PastDue` (2), `Suspended` (3) (FR-BI-02) |
+| IsComplimentary | Boolean | Required; whether the plan is a free grant (FR-BI-09) |
+| ComplimentaryUntil | DateTime | Optional; the grant's end |
+| CreatedAt | DateTime | Auto-set on creation |
+| UpdatedAt | DateTime | Set on every change |
+
+`Scope.CustomerAccountId` refers to this table and refuses the account's deletion while any scope, live or
+logically deleted, still names it.
 
 ---
 
@@ -858,11 +945,12 @@ Every `{id}`, `{scopeId}`, `{personId}` (etc.) path segment below refers to the 
 
 | Method | Endpoint | Description | Auth Required |
 | -------- | ---------- | ------------- | --------------- |
-| POST | `/api/scopes` | Create a new scope with at least one initial owner | SystemAdmin |
+| POST | `/api/scopes` | Create a new scope: a SystemAdmin's, unbilled, with at least one initial owner; a customer's, billed to their account and owned by them (FR-BI-04, FR-BI-06) | SystemAdmin, ScopeAdmin holding a customer account |
 | GET | `/api/scopes` | List scopes — all of them for a SystemAdmin, the ones they own for a ScopeAdmin | SystemAdmin, ScopeAdmin |
 | GET | `/api/scopes/{id}` | Get scope by ID | Authenticated |
-| PUT | `/api/scopes/{id}` | Update a scope | SystemAdmin |
-| DELETE | `/api/scopes/{id}` | Logically delete a scope | SystemAdmin |
+| PUT | `/api/scopes/{id}` | Update a scope | SystemAdmin, the holder of the account paying for it |
+| PUT | `/api/scopes/{id}/customer-account` | Move a frozen billed scope to another account (`{ accountId }`) (FR-BI-11, UC-82) | SystemAdmin |
+| DELETE | `/api/scopes/{id}` | Logically delete a scope | SystemAdmin, the holder of the account paying for it |
 | DELETE | `/api/scopes/{id}/hard` | Hard delete a scope | SystemAdmin |
 | POST | `/api/scopes/{id}/owners/{personId}` | Add an existing Scope Admin or System Admin as an owner (SystemAdmin: `201`, or `200` if already one), or invite them (existing Owner: `202`, FR-SC-14) | SystemAdmin, existing Owner |
 | POST | `/api/scopes/{id}/owners` | Create a brand-new `ScopeAdmin` person, directly made an owner of the scope | SystemAdmin, existing Owner |
@@ -886,6 +974,8 @@ Every `{id}`, `{scopeId}`, `{personId}` (etc.) path segment below refers to the 
 | Method | Endpoint | Description | Auth Required |
 | -------- | ---------- | ------------- | --------------- |
 | POST | `/api/persons` | Create a `SystemAdmin` or `ScopeAdmin` person (no scope) | SystemAdmin |
+| GET | `/api/persons/me/deletion-impact` | What deleting or erasing the caller would take with it (FR-BI-07) | Authenticated (also a restricted session) |
+| GET | `/api/persons/{id}/deletion-impact` | The same for any person (FR-BI-07) | SystemAdmin |
 | POST | `/api/scopes/{scopeId}/persons` | Create a `User` person within a scope | ScopeAdmin (owner)+ |
 | GET | `/api/scopes/{scopeId}/persons` | List Users within a scope | ScopeAdmin (owner)+ |
 | GET | `/api/persons/{id}` | Get person by ID | Authenticated |
@@ -921,6 +1011,7 @@ Every `{id}`, `{scopeId}`, `{personId}` (etc.) path segment below refers to the 
 | Method | Endpoint | Description | Auth Required |
 | -------- | ---------- | ------------- | --------------- |
 | POST | `/api/auth/login` | Authenticate by email + password | No |
+| POST | `/api/auth/customer-registration` | Register as a customer with a `Customer` invitation code (`{ name, email, password, invitationCode }`) (FR-BI-03, UC-74) | No (rate-limited) |
 | POST | `/api/auth/password-recovery` | Request password reset email | No |
 | POST | `/api/auth/password-reset` | Reset password with token | No |
 | POST | `/api/auth/verify-email` | Verify email with token; a token that names a pending self-registration confirms it and also takes the optional `password` chosen at sign-up (FR-SR-09) | No |
@@ -970,13 +1061,18 @@ Every `{id}`, `{scopeId}`, `{personId}` (etc.) path segment below refers to the 
 | -------- | ---------- | ------------- | --------------- |
 | GET | `/api/system/registration-mode` | Heimdall's registration mode and when it was set, `{ mode, updatedAt }` (FR-RI-06, UC-63) | SystemAdmin |
 | PUT | `/api/system/registration-mode` | Set Heimdall's registration mode (`{ mode }`: `Closed` or `InviteOnly`) (FR-RI-06, UC-63) | SystemAdmin |
-| POST | `/api/system/registration-invitations` | Invite addresses to register as System Admins (`{ emails, lifetimeInSeconds? }`); a result per address (FR-RI-12, FR-RI-13, UC-64); rate-limited per actor and per address | SystemAdmin |
+| POST | `/api/system/registration-invitations` | Invite addresses to register as System Admins or customers (`{ kind, emails, lifetimeInSeconds?, complimentaryPlan?, complimentaryUntil? }`, `kind` required); a result per address (FR-RI-12, FR-RI-13, FR-RI-25, UC-64); rate-limited per actor and per address | SystemAdmin |
 | GET | `/api/system/registration-invitations` | List Heimdall's registration invitations, newest first, optionally by `status` (FR-RI-16, UC-65) | SystemAdmin |
 | DELETE | `/api/system/registration-invitations/{invitationId}` | Revoke an open Heimdall registration invitation (FR-RI-17, UC-66) | SystemAdmin |
 | POST | `/api/waiting-list` | Join the waiting list (`{ email }`); `202` for every valid address (FR-WL-01 to FR-WL-03, UC-70) | No (anonymous, rate-limited) |
 | POST | `/api/waiting-list/confirm` | Confirm a waiting-list entry with its mailed token (`{ token }`) (FR-WL-04, UC-71) | No (anonymous, rate-limited) |
 | POST | `/api/waiting-list/leave` | Leave the waiting list with the mailed token (`{ token }`) (FR-WL-05, UC-71) | No (anonymous, rate-limited) |
-| GET | `/api/waiting-list` | List the waiting list, oldest first, confirmed by default, `confirmed=false` for the rest (FR-WL-06, UC-72) | SystemAdmin |
+| GET | `/api/waiting-list` | List the waiting list, oldest first, confirmed by default, `confirmed=false` for the rest; `invited=true|false` filters by whether a customer invitation was sent (FR-WL-06, UC-72) | SystemAdmin |
+| GET | `/api/customer-account` | The caller's customer account: status, plan, usage (FR-BI-10, UC-75) | ScopeAdmin holding an account |
+| GET | `/api/customer-accounts` | List customer accounts, oldest first, optionally by `status` (FR-BI-10, UC-81) | SystemAdmin |
+| POST | `/api/customer-accounts` | Open an account for an existing ScopeAdmin (`{ personId, plan?, until? }`) (FR-BI-09, UC-80) | SystemAdmin |
+| PUT | `/api/customer-accounts/{accountId}/complimentary` | Grant a free plan (`{ plan, until? }`) (FR-BI-09, UC-80) | SystemAdmin |
+| DELETE | `/api/customer-accounts/{accountId}/complimentary` | End a free plan (FR-BI-09, UC-80) | SystemAdmin |
 | DELETE | `/api/waiting-list/{entryId}` | Remove a waiting-list entry (FR-WL-07, UC-73) | SystemAdmin |
 | GET | `/api/about` | The API's version, `{ version }`: the assembly's informational version without its commit hash, kept equal to the newest release in the CHANGELOG | No |
 
@@ -1001,7 +1097,7 @@ where a control is narrower than the threat it appears to cover.
 | NFR-09 | Logging | Every attempted write shall produce one audit entry, whether it succeeded, was refused or failed with an exception (the exception continues to the caller; its text is never recorded, and a refusal by the password-hash gate records its canonical message), recording the acting identity, the operation, the affected entity where one was resolved, the outcome, and — on a refusal — the reason. The reason is drawn from the application's own messages, never from caller-supplied input |
 | NFR-10 | Validation | All inputs shall be validated before processing. An input that cannot be bound — a body that is not JSON, or a value of the wrong type in the body or query string — is refused with `400 Bad Request` and the message "The request is malformed.", before the action runs. Authentication and role checks come first, so an unauthenticated caller still receives `401` and a caller of the wrong role `403`; refusals that depend on data, made in a handler, come after |
 | NFR-11 | Data Integrity | Hard deletion of a person must cascade to the applications they own |
-| NFR-12 | Data Integrity | A scope must always retain at least one owner; removing the last owner or hard-deleting the last owning person must be rejected. Only an *active* owner keeps a scope owned: one not logically deleted, with no erasure requested and whose processing is not restricted — none of the others can administer the scope (#211). So removing an owner (UC-22), logically or permanently deleting a person (UC-09, UC-10) or suspending them for erasure (UC-42, whose request is then recorded but blocked) is refused when it would leave one of their scopes with no other active owner. Each such decision is made, and written, holding the rows of the scopes it concerns, so two of them on one scope at the same moment cannot both pass (#202) |
+| NFR-12 | Data Integrity | A scope must always retain at least one owner; removing the last owner or hard-deleting the last owning person must be rejected. Only an *active* owner keeps a scope owned: one not logically deleted, with no erasure requested and whose processing is not restricted — none of the others can administer the scope (#211). So removing an owner (UC-22), logically or permanently deleting a person (UC-09, UC-10) or suspending them for erasure (UC-42, whose request is then recorded but blocked) is refused when it would leave one of their scopes with no other active owner. Each such decision is made, and written, holding the rows of the scopes it concerns, so two of them on one scope at the same moment cannot both pass (#202) Billed scopes are the exception (FR-BI-07): deleting or erasing the holder of the account paying for one takes it with them when they are its only live owner, and leaves it frozen otherwise, so the rule's refusal applies to unbilled scopes only. |
 | NFR-13 | Security | Google ID tokens must be verified (signature, issuer `accounts.google.com`/`https://accounts.google.com`, audience matching the configured OAuth client ID, and expiration) before their claims are trusted |
 | NFR-14 | Data Integrity | Hard deletion of a scope must also cascade to its Google Users |
 | NFR-15 | Security | Internal `bigint` primary/foreign keys must never appear in API responses, API paths, or token claims; only `PublicId` (GUID) values may be exposed to callers |
@@ -1307,11 +1403,16 @@ block-beta
 
 | Action | SystemAdmin | ScopeAdmin | User | Anonymous |
 | -------- | :-----------: | :----------: | :----: | :---------: |
-| Create Scope | ✅ | ❌ | ❌ | ❌ |
+| Create Scope | ✅ | ✅ (holding a customer account, within its plan) | ❌ | ❌ |
 | Read Scope by ID | ✅ | ✅ (owned) | ✅ (belongs to) | ❌ |
 | List Scopes | ✅ | ✅ (owned scopes only) | ❌ | ❌ |
-| Update Scope | ✅ | ❌ | ❌ | ❌ |
-| Delete Scope (logical) | ✅ | ❌ | ❌ | ❌ |
+| Update Scope | ✅ | ✅ (holder of its paying account) | ❌ | ❌ |
+| Delete Scope (logical) | ✅ | ✅ (holder of its paying account) | ❌ | ❌ |
+| Move a Frozen Scope to Another Account | ✅ | ❌ | ❌ | ❌ |
+| Read Own Customer Account | ❌ | ✅ (holder) | ❌ | ❌ |
+| Open / List Customer Accounts, Grant or End a Free Plan | ✅ | ❌ | ❌ | ❌ |
+| Register as a Customer | ❌ | ❌ | ❌ | ✅ (holds a Customer code) |
+| Read Own Deletion Impact | ✅ (self) | ✅ (self) | ✅ (self) | ❌ |
 | Delete Scope (hard) | ✅ | ❌ | ❌ | ❌ |
 | Add/Remove Scope Owner (existing ScopeAdmin) | ✅ | ✅ (owned scope) | ❌ | ❌ |
 | Create User (in scope) | ✅ | ✅ (owned scope) | ❌ | ❌ |
@@ -1459,8 +1560,9 @@ Notes on cascading behavior:
 | Email Verification | FR-EV-01 through FR-EV-08 |
 | Google Sign-In | FR-GO-01 through FR-GO-21 |
 | Self-Registration | FR-SR-01 through FR-SR-15 |
-| Registration Invitations | FR-RI-01 through FR-RI-24 |
+| Registration Invitations | FR-RI-01 through FR-RI-25 |
 | Waiting List | FR-WL-01 through FR-WL-08 |
+| Customer Accounts | FR-BI-01 through FR-BI-12 |
 | Scope Permission CRUD | FR-SP-01 through FR-SP-09 |
 | Two-Factor Authentication | FR-2F-01 through FR-2F-20 |
 | Audit Trail | FR-AT-01 through FR-AT-02 |

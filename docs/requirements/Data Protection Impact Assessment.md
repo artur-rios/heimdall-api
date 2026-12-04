@@ -295,6 +295,28 @@ Controls:
 keeps typing it in. A daily cap per address, as FR-SR-14 gives registration-attempt notices, would bound
 it further and is not built.
 
+### R-11 · Deleting a customer deletes their tenants' users
+
+| | |
+| --- | --- |
+| **Risk to the person** | A customer who deletes their account, or asks to be erased, takes with them the billed scopes nobody else owns (FR-BI-07), and with those scopes every `User`, Google User and application in them. The tenant's users lose their accounts on a decision that was not theirs. A System Admin deleting a customer does the same |
+| **Severity** | Medium · **Likelihood** Low · **Residual** Low |
+
+Controls:
+
+- **Told first.** Before the confirmation, `GET /api/persons/me/deletion-impact` (or `/{id}/` for a System
+  Admin) lists every scope that would go, with its user and application counts, and the client shows the
+  list; the deletion takes exactly the scopes that rule names at the moment it runs.
+- **Co-owned scopes stay.** A billed scope with another live owner is kept, frozen: its users keep signing
+  in, and a System Admin can move it to that owner's account (UC-82).
+- **A logical deletion first.** UC-09 and an erasure request only logically delete the scopes; the
+  scopes and their users are restored with the person within the deadlines of the Data Retention
+  Schedule §4, and only the hard deletion or the anonymisation pass removes them for good.
+- **The owner's own scopes are never touched.** Unbilled scopes keep NFR-12's refusal.
+
+*Residual.* The users of a deleted tenant are not told by Heimdall: the customer is the controller for
+them (Data Protection Document §3) and owes them that notice.
+
 ## 5. Summary
 
 | Risk | Residual |
@@ -309,6 +331,7 @@ it further and is not built.
 | R-08 · A breach nobody notices | Low |
 | R-09 · Invitations to people who never asked | Low |
 | R-10 · The waiting list holds an address someone else typed | Low |
+| R-11 · Deleting a customer deletes their tenants' users | Low |
 
 **No residual risk is rated High**, and Art. 36 prior consultation is not required.
 

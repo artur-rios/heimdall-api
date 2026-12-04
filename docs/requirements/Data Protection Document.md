@@ -75,6 +75,7 @@ Two consequences that are easy to miss:
 | Invited addresses — people a scope's owners or a System Admin invited to register, who may hold no account yet (FR-RI-12) | `REGISTRATION_INVITATION` |
 
 | Waiting-list addresses — people who asked to be invited to become customers (FR-WL-01) | `WAITING_LIST_ENTRY` |
+| Customers — `ScopeAdmin` persons holding a customer account (FR-BI-02) | `PERSON`, `CUSTOMER_ACCOUNT` |
 
 An invited address is the one category here that need not have asked for anything: the invitee's
 address is typed by someone else. A scope invitation is the tenant's processing, on the same footing
@@ -101,6 +102,7 @@ system. Its `OwnerId` names a person, but the row describes the system.
 | Delivery | Recipient address passed to Mailgun | Send verification, reset and second-factor emails, and the notice of an email change to the previous address (FR-PE-15) | Art. 7 V | Art. 6(1)(b) |
 | Invitation addresses | `RegistrationInvitation.Email`, the sender (`InvitedByPersonId`), the code's digest, and the times it was sent, used, revoked or expires | Send the invitation and its code, and let only that address register with it (FR-RI-08 to FR-RI-14); show the target's owners what they sent (FR-RI-16). Purged 30 days after the invitation ends (Data Retention Schedule); a used invitation is deleted at once when the identity it registered is erased (anonymised, or anonymised again after a restore), since it holds that identity's address beside its id (FR-RI-24) | Art. 7 IX (legítimo interesse) of the inviting controller — the tenant for a scope invitation, Heimdall for its own; Art. 7 V once the invitee registers | Art. 6(1)(f); Art. 6(1)(b) once the invitee registers |
 | Waiting-list addresses | `WaitingListEntry.Email`, the confirmation token's digest, and when it joined, was mailed and was confirmed | Invite the holder to become a customer once they confirm the address (FR-WL-01 to FR-WL-08) | Art. 7 V (procedimentos preliminares a pedido do titular) | Art. 6(1)(b) steps at the data subject's request before a contract |
+| Customer account | `CustomerAccount.PersonId`, the plan, the status, any free grant and its end, and the scopes it pays for (`Scope.CustomerAccountId`) | Apply the plan's limits to the customer's scopes and show the customer and System Admins the account (FR-BI-01 to FR-BI-11) | Art. 7 V | Art. 6(1)(b) contract |
 
 **Consent is not a basis anywhere in this table**, and that is deliberate. Every processing operation
 here is necessary to run an identity service the account holder is a party to, or is required of the
@@ -263,7 +265,9 @@ while the inviter is neither logically deleted nor restricted.
 | Column | Purpose |
 | --- | --- |
 | `PublicId` | The reference a target's owners list and revoke an invitation by (UC-65, UC-66). Random, so it discloses nothing by itself; the invitee never sees it |
-| `ScopeId` | The scope the code registers a `User` into, or none for a Heimdall invitation, which registers a `SystemAdmin` — and so whose owners may see and revoke it |
+| `ScopeId` | The scope the code registers a `User` into, or none for a Heimdall invitation, which registers a `SystemAdmin` or a customer — and so whose owners may see and revoke it |
+| `Kind` | What the code registers: a `SystemAdmin`, a customer or a scope's `User` (FR-RI-25). Not personal by itself |
+| `ComplimentaryPlanId`, `ComplimentaryUntil` | The free plan a customer invitation starts the account on, and its end. They describe the offer, not the invitee |
 | `Email` | The address the code was sent to, and the only one it registers (FR-RI-08). Until the code is used it is the address of someone who is not yet a data subject of the system in any other way |
 | `CodeHash` | Recognising the mailed code without storing it (FR-RI-09). A SHA-256 digest of the code's canonical form; the code itself is only ever in the invitation email |
 | `InvitedByPersonId` | Who sent it, so the target's owners can see who invited whom (FR-RI-16). Cleared when that person is anonymised, and set to null when they are hard-deleted (FR-RI-24) |
@@ -290,10 +294,26 @@ is open for the target and when it expires, never the address.
 | `CreatedAt`, `ConfirmedAt` | When the address joined and was confirmed, which start the two retention clocks (Data Retention Schedule) |
 | `LastEmailSentAt` | Bounding confirmation emails to one an hour per address (FR-WL-03), and starting an unconfirmed entry's seven days (FR-WL-08) |
 | `PrivacyNoticeVersion` | Which notice the holder was shown when they joined |
+| `InvitedAt` | When a customer invitation was last sent to the address, so a System Admin does not invite the same person twice (UC-72). It changes no retention period |
 
 Heimdall's own processing, not a tenant's: the controller is the one in §2, on the basis of steps taken
 at the holder's request before a contract (LGPD Art. 7 V, GDPR Art. 6(1)(b)). Only System Admins read
 it (UC-72); the token digest is never returned or audited, and no address reaches the logs (NFR-22).
+
+### `CUSTOMER_ACCOUNT`
+
+| Column | Purpose |
+| --- | --- |
+| `PublicId` | The reference System Admins list and grant by (UC-80, UC-81). Random |
+| `PersonId` | Whose account it is. Set to null when that person is hard-deleted or anonymised while a scope another owner keeps still names the account (FR-BI-07); the row then holds no personal data |
+| `PlanId`, `Status`, `IsComplimentary`, `ComplimentaryUntil` | What the customer may do: how many scopes and users, and until when a free plan lasts (FR-BI-01, FR-BI-02, FR-BI-09) |
+| `CreatedAt`, `UpdatedAt` | When the account was opened and last changed |
+
+Heimdall's own processing, as the controller in §2, under the customer's contract (LGPD Art. 7 V, GDPR
+Art. 6(1)(b)). The holder reads it (UC-75) and System Admins list it (UC-81). A scope's users are not
+customers: the account is invisible to them and to the tenant's co-owners. Deleting the holder
+deletes with them the billed scopes nobody else owns, after showing them which (FR-BI-07), and those
+scopes' identities go with them as UC-04 and UC-05 already do.
 
 ### Two decisions this review settled
 
