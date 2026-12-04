@@ -1,5 +1,6 @@
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Time;
 using FluentValidation;
 
 namespace ArturRios.Heimdall.Command.Input.Validation;
@@ -20,7 +21,7 @@ public class OpenCustomerAccountCommandValidator : AbstractValidator<OpenCustome
             .WithMessage(CustomerAccountMessages.PlanUnknown);
 
         RuleFor(command => command.Until)
-            .Must(until => until > DateTime.UtcNow)
+            .Must(until => until is { } value && UtcInstant.Of(value) > DateTime.UtcNow)
             .When(command => command.Until is not null)
             .WithMessage(CustomerAccountMessages.UntilInPast);
     }

@@ -14,9 +14,10 @@ using Microsoft.EntityFrameworkCore;
 namespace ArturRios.Heimdall.Command.Handlers;
 
 /// <summary>
-///     Handles <see cref="MoveScopeToCustomerAccountCommand" /> (UC-82): a frozen scope is billed to the account of
-///     one of its live owners, if that account has room for it and no scope of the same name; the account it leaves
-///     is deleted if it is holderless and left with no scope. The route admits System Admins only.
+///     Handles <see cref="MoveScopeToCustomerAccountCommand" /> (UC-82): a frozen scope — its account's holder gone,
+///     logically deleted or suspended for erasure (<see cref="CustomerAccount.Frozen" />) — is billed to the account
+///     of one of its live owners, if that account has room for it and no scope of the same name; the account it
+///     leaves is deleted if it is holderless and left with no scope. The route admits System Admins only.
 /// </summary>
 /// <remarks>
 ///     The whole move runs under the scope's lock, in one transaction. The scope is billed by a targeted write that
@@ -71,6 +72,12 @@ public class MoveScopeToCustomerAccountCommandHandler(
         if (scope.CustomerAccountId is not { } sourceId)
         {
             return output.WithError(CustomerAccountMessages.ScopeNotBilled);
+        }
+
+        // AF-82b: only a frozen scope moves; while its account has its holder, the scope is theirs to pay for.
+        if (!await accountReader.Query().Where(x => x.Id == sourceId).AnyAsync(CustomerAccount.Frozen, cancellationToken))
+        {
+            return output.WithError(CustomerAccountMessages.ScopeNotFrozen);
         }
 
         var target = await accountReader.Query()

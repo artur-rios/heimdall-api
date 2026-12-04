@@ -444,4 +444,65 @@ public class CustomerAccountControllerTests(PostgresFixture db) : WebApiTest<Pro
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal([CustomerAccountMessages.AccountHolderless], response.Body!.Errors);
     }
+
+    // AF-80c: a holder logically deleted, or suspended for their erasure, left the account's scopes frozen; a grant
+    // would put it back in force for a person who is gone. Its scopes move instead (UC-82).
+    [FunctionalFact]
+    public async Task GivenAnAccountWhoseHolderIsLogicallyDeleted_WhenGranted_Then409()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db, planId: null, status: CustomerAccountStatuses.NoPlan);
+        await using (var context = db.CreateContext())
+        {
+            await context.Persons.Where(x => x.Id == account.PersonId)
+                .ExecuteUpdateAsync(x => x.SetProperty(p => p.IsDeleted, true));
+        }
+
+        AsSystemAdmin();
+
+        // When
+        var response = await Gateway.PutAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            $"{Route}/{account.PublicId}/complimentary", new { plan = "scale" });
+
+        // Then
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.AccountFrozen], response.Body!.Errors);
+        Assert.Equal(CustomerAccountStatuses.NoPlan, (await ReloadAsync(account)).Status);
+    }
+
+    // A date with no offset — what a datetime-local input sends — is taken as UTC, as the API's other instants are.
+    [FunctionalFact]
+    public async Task GivenAnEndWithNoOffset_WhenGranted_ThenItIsStoredAsUtc()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db, planId: null, status: CustomerAccountStatuses.NoPlan);
+        AsSystemAdmin();
+
+        // When
+        var response = await Gateway.PutAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            $"{Route}/{account.PublicId}/complimentary", new { plan = "scale", until = "2099-01-31T23:59:59" });
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(new DateTime(2099, 1, 31, 23, 59, 59, DateTimeKind.Utc),
+            (await ReloadAsync(account)).ComplimentaryUntil!.Value.ToUniversalTime());
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnEndWithNoOffset_WhenOpeningAnAccount_ThenItIsStoredAsUtc()
+    {
+        // Given
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin);
+        AsSystemAdmin();
+
+        // When
+        var response = await Gateway.PostAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            Route, new { personId = person.PublicId, plan = "growth", until = "2099-01-31T23:59:59" });
+
+        // Then
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        await using var context = db.CreateContext();
+        var stored = await context.CustomerAccounts.AsNoTracking().SingleAsync(x => x.PersonId == person.Id);
+        Assert.Equal(new DateTime(2099, 1, 31, 23, 59, 59, DateTimeKind.Utc), stored.ComplimentaryUntil!.Value.ToUniversalTime());
+    }
 }

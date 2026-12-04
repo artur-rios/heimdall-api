@@ -82,7 +82,11 @@ public class ListScopesQueryHandler(
             IsDeleted = x.IsDeleted,
             OwnerIds = x.Owners.Select(owner => owner.Person.PublicId).ToList(),
             CustomerAccountId = x.CustomerAccount == null ? null : x.CustomerAccount.PublicId,
-            CustomerAccountHolderless = x.CustomerAccount != null && x.CustomerAccount.PersonId == null,
+            // CustomerAccount.Frozen, inline: the projection cannot call an expression.
+            CustomerAccountFrozen = x.CustomerAccount != null &&
+                                    (x.CustomerAccount.PersonId == null || x.CustomerAccount.Person!.IsDeleted ||
+                                     (x.CustomerAccount.Person.ErasureRequestedAt != null &&
+                                      x.CustomerAccount.Person.ErasureBlockedReason == null)),
             CreatedAt = x.CreatedAt,
             UpdatedAt = x.UpdatedAt
         });

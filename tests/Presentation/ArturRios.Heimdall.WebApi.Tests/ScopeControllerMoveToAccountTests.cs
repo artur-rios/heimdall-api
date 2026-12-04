@@ -11,6 +11,7 @@ using ArturRios.Util.Http;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Functional;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
@@ -31,6 +32,35 @@ public class ScopeControllerMoveToAccountTests(PostgresFixture db) : WebApiTest<
         await using var context = db.CreateContext();
         await context.Persons.Where(x => x.Id == source.PersonId).ExecuteDeleteAsync();
         return new Frozen(scope, source, coOwner);
+    }
+
+    /// <summary>
+    ///     A scope billed to an account whose holder is logically deleted, as UC-09's suspension leaves it, still
+    ///     owned by a co-owner.
+    /// </summary>
+    private async Task<Frozen> FrozenByDeletionAsync()
+    {
+        var source = await CustomerSeeds.AccountAsync(db, planId: null, status: CustomerAccountStatuses.NoPlan);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, source);
+        var coOwner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Owns = [scope] });
+        await SetHolderAsync(source, x => x.SetProperty(p => p.IsDeleted, true));
+        return new Frozen(scope, source, coOwner);
+    }
+
+    private async Task SetHolderAsync(
+        CustomerAccount account,
+        Action<UpdateSettersBuilder<Person>> change)
+    {
+        await using var context = db.CreateContext();
+        await context.Persons.Where(x => x.Id == account.PersonId).ExecuteUpdateAsync(change);
+    }
+
+    private async Task<bool> FrozenWhenViewedAsync(Scope scope)
+    {
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+        var response = await Gateway.GetAsync<DataOutput<ScopeOutput?>>($"/api/scopes/{scope.PublicId}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return response.Body!.Data!.CustomerAccountFrozen;
     }
 
     private Task<HttpOutput<DataOutput<MoveScopeToCustomerAccountCommandOutput?>?>> MoveAsync(
@@ -199,10 +229,10 @@ public class ScopeControllerMoveToAccountTests(PostgresFixture db) : WebApiTest<
         Assert.Equal(frozen.Source.Id, (await ReloadAsync(frozen.Scope)).CustomerAccountId);
     }
 
-    // The UI offers the move where it applies: it reads the paying account, and whether it lost its holder, from
-    // the scope itself.
+    // The UI offers the move where it applies: it reads the paying account, and whether it is frozen, from the
+    // scope itself.
     [FunctionalFact]
-    public async Task GivenAFrozenScope_WhenViewed_ThenItsAccountShowsAsHolderless()
+    public async Task GivenAFrozenScope_WhenViewed_ThenItsAccountShowsAsFrozen()
     {
         // Given
         var frozen = await FrozenAsync();
@@ -216,14 +246,14 @@ public class ScopeControllerMoveToAccountTests(PostgresFixture db) : WebApiTest<
         // Then
         Assert.Equal(HttpStatusCode.OK, single.StatusCode);
         Assert.Equal(frozen.Source.PublicId, single.Body!.Data!.CustomerAccountId);
-        Assert.True(single.Body.Data.CustomerAccountHolderless);
+        Assert.True(single.Body.Data.CustomerAccountFrozen);
         var row = Assert.Single(listed.Body!.Data!, x => x.Id == frozen.Scope.PublicId);
         Assert.Equal(frozen.Source.PublicId, row.CustomerAccountId);
-        Assert.True(row.CustomerAccountHolderless);
+        Assert.True(row.CustomerAccountFrozen);
     }
 
     [FunctionalFact]
-    public async Task GivenABilledScopeWithItsHolder_WhenViewed_ThenItsAccountIsNotHolderless()
+    public async Task GivenABilledScopeWithItsHolder_WhenViewed_ThenItsAccountIsNotFrozen()
     {
         // Given
         var account = await CustomerSeeds.AccountAsync(db);
@@ -235,7 +265,7 @@ public class ScopeControllerMoveToAccountTests(PostgresFixture db) : WebApiTest<
 
         // Then
         Assert.Equal(account.PublicId, response.Body!.Data!.CustomerAccountId);
-        Assert.False(response.Body.Data.CustomerAccountHolderless);
+        Assert.False(response.Body.Data.CustomerAccountFrozen);
     }
 
     [FunctionalFact]
@@ -250,6 +280,74 @@ public class ScopeControllerMoveToAccountTests(PostgresFixture db) : WebApiTest<
 
         // Then
         Assert.Null(response.Body!.Data!.CustomerAccountId);
-        Assert.False(response.Body.Data.CustomerAccountHolderless);
+        Assert.False(response.Body.Data.CustomerAccountFrozen);
+    }
+
+    // UC-82 moves a frozen scope only: one whose account still has its holder is theirs to pay for.
+    [FunctionalFact]
+    public async Task GivenAScopeWhoseAccountStillHasItsHolder_WhenMoved_Then409()
+    {
+        // Given
+        var source = await CustomerSeeds.AccountAsync(db);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, source);
+        var coOwner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Owns = [scope] });
+        var target = await CustomerSeeds.AccountAsync(db, holder: coOwner);
+
+        // When
+        var response = await MoveAsync(scope, target.PublicId);
+
+        // Then
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.ScopeNotFrozen], response.Body!.Errors);
+        Assert.Equal(source.Id, (await ReloadAsync(scope)).CustomerAccountId);
+    }
+
+    // A logical deletion freezes the scopes somebody else still owns as surely as a permanent one: they can be
+    // moved without waiting for the holder to be erased. The source keeps its holder until then.
+    [FunctionalFact]
+    public async Task GivenAScopeFrozenByItsHoldersLogicalDeletion_WhenMoved_ThenItIsBilledThere()
+    {
+        // Given
+        var frozen = await FrozenByDeletionAsync();
+        var target = await CustomerSeeds.AccountAsync(db, holder: frozen.CoOwner);
+
+        // When
+        var response = await MoveAsync(frozen.Scope, target.PublicId);
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(target.Id, (await ReloadAsync(frozen.Scope)).CustomerAccountId);
+        Assert.True(await ExistsAsync(frozen.Source));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAScopeWhoseHolderIsLogicallyDeleted_WhenViewed_ThenItsAccountShowsAsFrozen()
+    {
+        var frozen = await FrozenByDeletionAsync();
+
+        Assert.True(await FrozenWhenViewedAsync(frozen.Scope));
+    }
+
+    // UC-42's suspension freezes them too, but a blocked request suspends nothing.
+    [FunctionalFact]
+    public async Task GivenAScopeWhoseHolderIsSuspendedForErasure_WhenViewed_ThenItsAccountShowsAsFrozen()
+    {
+        var account = await CustomerSeeds.AccountAsync(db, planId: null, status: CustomerAccountStatuses.NoPlan);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        await SetHolderAsync(account, x => x.SetProperty(p => p.ErasureRequestedAt, DateTime.UtcNow));
+
+        Assert.True(await FrozenWhenViewedAsync(scope));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAScopeWhoseHoldersErasureIsBlocked_WhenViewed_ThenItsAccountIsNotFrozen()
+    {
+        var account = await CustomerSeeds.AccountAsync(db);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        await SetHolderAsync(account, x => x
+            .SetProperty(p => p.ErasureRequestedAt, DateTime.UtcNow)
+            .SetProperty(p => p.ErasureBlockedReason, "blocked"));
+
+        Assert.False(await FrozenWhenViewedAsync(scope));
     }
 }

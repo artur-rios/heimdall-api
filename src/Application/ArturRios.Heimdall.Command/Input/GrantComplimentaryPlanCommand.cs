@@ -3,7 +3,7 @@ using ArturRios.Mediator.Command;
 
 namespace ArturRios.Heimdall.Command.Input;
 
-/// <summary>UC-81: a System Admin puts an account on a free plan, until <see cref="Until" /> or with no end.</summary>
+/// <summary>UC-80: a System Admin puts an account on a free plan, until <see cref="Until" /> or with no end.</summary>
 public class GrantComplimentaryPlanCommand : BaseCommand
 {
     [JsonIgnore]

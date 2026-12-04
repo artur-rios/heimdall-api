@@ -62,10 +62,11 @@ public class ScopeOutput : QueryOutput
     public Guid? CustomerAccountId { get; init; }
 
     /// <summary>
-    ///     Whether the paying account has lost its holder, which leaves the scope frozen until a System Admin
-    ///     moves it to an owner's account (UC-82); <c>false</c> for an unbilled scope.
+    ///     Whether the paying account is frozen — its holder gone, logically deleted or suspended for erasure — which
+    ///     leaves the scope taking no new users until a System Admin moves it to an owner's account (UC-82);
+    ///     <c>false</c> for an unbilled scope.
     /// </summary>
-    public bool CustomerAccountHolderless { get; init; }
+    public bool CustomerAccountFrozen { get; init; }
 
     /// <summary>Creation timestamp.</summary>
     public DateTime CreatedAt { get; set; }

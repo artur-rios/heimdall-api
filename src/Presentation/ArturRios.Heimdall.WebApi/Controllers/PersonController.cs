@@ -301,13 +301,16 @@ public class PersonController(CommandMediator commandMediator, QueryMediator que
 
     /// <summary>
     ///     What deleting a person (UC-09, UC-10) would take with them, as
-    ///     <c>GET /api/persons/me/deletion-impact</c> answers it for the caller. System Admin only.
+    ///     <c>GET /api/persons/me/deletion-impact</c> answers it for the caller. With <c>permanent=true</c>, what
+    ///     UC-10's hard deletion takes: also the billed scopes they alone own that are already logically deleted,
+    ///     and every member of each, deleted or not. System Admin only.
     /// </summary>
     [HttpGet("persons/{id:guid}/deletion-impact")]
     [RoleRequirement((int)Roles.SystemAdmin)]
-    public async Task<ActionResult<DataOutput<DeletionImpactOutput?>>> GetDeletionImpact(Guid id)
+    public async Task<ActionResult<DataOutput<DeletionImpactOutput?>>> GetDeletionImpact(
+        Guid id, [FromQuery] bool permanent = false)
     {
-        var query = new GetDeletionImpactQuery { PersonId = id };
+        var query = new GetDeletionImpactQuery { PersonId = id, Permanent = permanent };
         HttpContext.ApplyActor(query);
 
         var result = await queryMediator.ExecuteQueryAsync<GetDeletionImpactQuery, DeletionImpactOutput>(

@@ -15,8 +15,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace ArturRios.Heimdall.WebApi.Controllers;
 
 /// <summary>
-///     Customer accounts (FR-BI): a customer reads their own (UC-75); a System Admin lists them, opens one for a Scope
-///     Admin (UC-80), and grants or ends a free plan (UC-81).
+///     Customer accounts (FR-BI): a customer reads their own (UC-75); a System Admin opens one for a Scope Admin and
+///     grants or ends a free plan (UC-80), and lists them (UC-81).
 /// </summary>
 [Route("api")]
 public class CustomerAccountController(CommandMediator commandMediator, QueryMediator queryMediator) : Controller
@@ -70,7 +70,7 @@ public class CustomerAccountController(CommandMediator commandMediator, QueryMed
     }
 
     /// <summary>
-    ///     Puts an account on a plan for free (UC-81), until <c>until</c> or with no end, whatever it had before.
+    ///     Puts an account on a plan for free (UC-80), until <c>until</c> or with no end, whatever it had before.
     ///     System Admin only.
     /// </summary>
     [HttpPut("customer-accounts/{accountId:guid}/complimentary")]
@@ -87,7 +87,7 @@ public class CustomerAccountController(CommandMediator commandMediator, QueryMed
     }
 
     /// <summary>
-    ///     Ends an account's free plan now (UC-81), which leaves it without a plan. 409 for an account with no free
+    ///     Ends an account's free plan now (UC-80), which leaves it without a plan. 409 for an account with no free
     ///     plan. System Admin only.
     /// </summary>
     [HttpDelete("customer-accounts/{accountId:guid}/complimentary")]

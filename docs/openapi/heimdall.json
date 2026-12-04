@@ -7517,7 +7517,7 @@
         "tags": [
           "CustomerAccount"
         ],
-        "summary": "Puts an account on a plan for free (UC-81), until `until` or with no end, whatever it had before.\nSystem Admin only.",
+        "summary": "Puts an account on a plan for free (UC-80), until `until` or with no end, whatever it had before.\nSystem Admin only.",
         "description": "**Requires role:** System Admin.",
         "operationId": "CustomerAccount_GrantComplimentary",
         "parameters": [
@@ -7735,7 +7735,7 @@
         "tags": [
           "CustomerAccount"
         ],
-        "summary": "Ends an account's free plan now (UC-81), which leaves it without a plan. 409 for an account with no free\nplan. System Admin only.",
+        "summary": "Ends an account's free plan now (UC-80), which leaves it without a plan. 409 for an account with no free\nplan. System Admin only.",
         "description": "**Requires role:** System Admin.",
         "operationId": "CustomerAccount_EndComplimentary",
         "parameters": [
@@ -11211,7 +11211,7 @@
         "tags": [
           "Person"
         ],
-        "summary": "What deleting a person (UC-09, UC-10) would take with them, as\n`GET /api/persons/me/deletion-impact` answers it for the caller. System Admin only.",
+        "summary": "What deleting a person (UC-09, UC-10) would take with them, as\n`GET /api/persons/me/deletion-impact` answers it for the caller. With `permanent=true`, what\nUC-10's hard deletion takes: also the billed scopes they alone own that are already logically deleted,\nand every member of each, deleted or not. System Admin only.",
         "description": "**Requires role:** System Admin.",
         "operationId": "Person_GetDeletionImpact",
         "parameters": [
@@ -11222,6 +11222,14 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "permanent",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           }
         ],
@@ -11242,7 +11250,19 @@
             }
           },
           "400": {
-            "description": "Bad Request. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body."
+            "description": "Bad Request. The request could not be bound: its body or a query value is malformed or missing. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              }
+            }
           },
           "401": {
             "description": "Unauthorized. The token is missing, malformed, expired or revoked, is a 2FA challenge token, or names an identity that no longer exists.",
@@ -24480,7 +24500,7 @@
             ],
             "format": "uuid"
           },
-          "customerAccountHolderless": {
+          "customerAccountFrozen": {
             "type": "boolean"
           },
           "createdAt": {

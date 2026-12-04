@@ -9,6 +9,7 @@ using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.Shared.Security;
 using ArturRios.Heimdall.Shared.Services;
+using ArturRios.Heimdall.Shared.Time;
 using ArturRios.Mediator.Command.Interfaces;
 using ArturRios.Output;
 using FluentValidation;
@@ -102,7 +103,7 @@ public class SendRegistrationInvitationsCommandHandler(
         var terms = new InvitationTerms(
             command.TargetKind()!.Value,
             command.ComplimentaryPlan is { } plan ? Plan.SeededIds[plan.Trim()] : null,
-            command.ComplimentaryUntil);
+            command.ComplimentaryUntil is { } until ? UtcInstant.Of(until) : null);
         var inviter = await personReader.Query()
             .FirstOrDefaultAsync(x => x.PublicId == command.ActingPersonId, cancellationToken);
         var now = DateTime.UtcNow;

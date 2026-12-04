@@ -145,4 +145,37 @@ public class PersonControllerDeletionImpactTests(PostgresFixture db) : WebApiTes
         Assert.Empty(impact.Frozen);
         Assert.Empty(impact.Blocking);
     }
+
+    // UC-10's purge also removes the billed scopes they alone own that are already logically deleted, and every
+    // member of each, deleted or not: the permanent preview names all of it.
+    [FunctionalFact]
+    public async Task GivenASoftDeletedBilledScopeTheyAloneOwn_WhenThePermanentImpactIsRead_ThenItIsListedWithEveryMember()
+    {
+        // Given a live billed scope with a deleted User, and a logically deleted one with a live User
+        var account = await CustomerSeeds.AccountAsync(db);
+        var live = await CustomerSeeds.BilledScopeAsync(db, account, new ScopeOptions { Name = $"Live {Guid.NewGuid():N}" });
+        await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = live });
+        await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = live, IsDeleted = true });
+        var gone = await CustomerSeeds.BilledScopeAsync(
+            db, account, new ScopeOptions { Name = $"Gone {Guid.NewGuid():N}", IsDeleted = true });
+        await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = gone });
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+
+        // When
+        var permanent = await Gateway.GetAsync<DataOutput<DeletionImpactOutput?>>(
+            $"/api/persons/{holder.PublicId}/deletion-impact?permanent=true");
+        var logical = await Gateway.GetAsync<DataOutput<DeletionImpactOutput?>>(
+            $"/api/persons/{holder.PublicId}/deletion-impact");
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, permanent.StatusCode);
+        var deleted = permanent.Body!.Data!.Deleted;
+        Assert.Equal([gone.PublicId, live.PublicId], deleted.Select(x => x.Id));
+        Assert.Equal(1, deleted[0].Users);
+        Assert.Equal(2, deleted[1].Users);
+        var logicalDeleted = Assert.Single(logical.Body!.Data!.Deleted);
+        Assert.Equal(live.PublicId, logicalDeleted.Id);
+        Assert.Equal(1, logicalDeleted.Users);
+    }
 }

@@ -334,6 +334,29 @@ public class RegistrationInvitationControllerSendTests(PostgresFixture db) : Web
         Assert.Equal(until, stored.ComplimentaryUntil!.Value, TimeSpan.FromMilliseconds(1));
     }
 
+    // A date with no offset — what a datetime-local input sends — is taken as UTC, as the API's other instants are.
+    [FunctionalFact]
+    public async Task GivenAFreePlanEndWithNoOffset_WhenSendingToHeimdall_ThenItIsStoredAsUtc()
+    {
+        // Given
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+        var email = NewAddress();
+
+        // When
+        var response = await SendBodyAsync(HeimdallRoute, new
+        {
+            emails = new[] { email },
+            kind = "customer",
+            complimentaryPlan = "growth",
+            complimentaryUntil = "2099-01-31T23:59:59"
+        });
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var stored = Assert.Single(await StoredAsync(email));
+        Assert.Equal(new DateTime(2099, 1, 31, 23, 59, 59, DateTimeKind.Utc), stored.ComplimentaryUntil!.Value.ToUniversalTime());
+    }
+
     [FunctionalFact]
     public async Task GivenAKind_WhenSendingToAScope_ThenBadRequestKindNotAllowed()
     {
