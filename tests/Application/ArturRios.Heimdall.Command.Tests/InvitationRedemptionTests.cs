@@ -2,6 +2,7 @@ using System.Data.Common;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Security;
 using ArturRios.Util.Test.Attributes;
@@ -41,6 +42,7 @@ public class InvitationRedemptionTests
         {
             PublicId = Guid.NewGuid(),
             ScopeId = scopeId,
+            Kind = scopeId is null ? RegistrationInvitationKinds.SystemAdmin : RegistrationInvitationKinds.ScopeUser,
             Email = email,
             CodeHash = code.Hash,
             CreatedAt = s_now.AddDays(-1),

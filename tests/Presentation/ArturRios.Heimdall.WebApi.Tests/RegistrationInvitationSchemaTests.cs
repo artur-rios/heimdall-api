@@ -31,6 +31,7 @@ public class RegistrationInvitationSchemaTests(PostgresFixture db)
         {
             PublicId = Guid.NewGuid(),
             ScopeId = scope?.Id,
+            Kind = scope?.Id is null ? RegistrationInvitationKinds.SystemAdmin : RegistrationInvitationKinds.ScopeUser,
             Email = email,
             CodeHash = $"{Guid.NewGuid():N}{Guid.NewGuid():N}",
             InvitedByPersonId = inviter?.Id,

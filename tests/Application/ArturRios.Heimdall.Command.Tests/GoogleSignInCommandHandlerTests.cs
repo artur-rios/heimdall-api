@@ -1014,6 +1014,7 @@ public class GoogleSignInCommandHandlerTests
         {
             PublicId = Guid.NewGuid(),
             ScopeId = world.Scope.Id,
+            Kind = RegistrationInvitationKinds.ScopeUser,
             Email = email,
             CodeHash = code.Hash,
             CreatedAt = DateTime.UtcNow.AddDays(-1),

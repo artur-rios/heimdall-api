@@ -40,6 +40,7 @@ public class RegistrationInvitationControllerListAndRevokeTests(PostgresFixture 
         var invitation = new RegistrationInvitation
         {
             ScopeId = scope?.Id,
+            Kind = scope?.Id is null ? RegistrationInvitationKinds.SystemAdmin : RegistrationInvitationKinds.ScopeUser,
             Email = $"invitee-{Guid.NewGuid():N}@test.local",
             CodeHash = InvitationCode.New().Hash,
             InvitedByPersonId = invitedBy?.Id,

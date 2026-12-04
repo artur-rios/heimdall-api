@@ -1,5 +1,6 @@
 using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -143,6 +144,7 @@ public sealed class RegistrationInvitations(AppDbContext context) : IRegistratio
         {
             PublicId = Guid.NewGuid(),
             ScopeId = scopeId,
+            Kind = scopeId is null ? RegistrationInvitationKinds.SystemAdmin : RegistrationInvitationKinds.ScopeUser,
             Email = email,
             CodeHash = codeHash,
             InvitedByPersonId = invitedByPersonId,

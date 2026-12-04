@@ -1,4 +1,5 @@
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Util.Test.Mock;
 
@@ -37,6 +38,7 @@ public sealed class InMemoryRegistrationInvitations(
         {
             PublicId = Guid.NewGuid(),
             ScopeId = scopeId,
+            Kind = scopeId is null ? RegistrationInvitationKinds.SystemAdmin : RegistrationInvitationKinds.ScopeUser,
             Email = email,
             CodeHash = codeHash,
             InvitedByPersonId = invitedByPersonId,

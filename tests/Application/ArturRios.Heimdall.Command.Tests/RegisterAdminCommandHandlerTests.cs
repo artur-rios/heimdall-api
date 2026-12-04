@@ -54,6 +54,7 @@ public class RegisterAdminCommandHandlerTests
         {
             PublicId = Guid.NewGuid(),
             ScopeId = scopeId,
+            Kind = scopeId is null ? RegistrationInvitationKinds.SystemAdmin : RegistrationInvitationKinds.ScopeUser,
             Email = email,
             CodeHash = code.Hash,
             CreatedAt = DateTime.UtcNow.AddDays(-1),

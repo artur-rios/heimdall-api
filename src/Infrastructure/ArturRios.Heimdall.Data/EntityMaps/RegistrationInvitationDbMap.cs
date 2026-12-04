@@ -14,6 +14,15 @@ internal static class RegistrationInvitationDbMap
         {
             table.HasCheckConstraint("ck_registration_invitation_attempts", "failed_attempts BETWEEN 0 AND 5");
             table.HasCheckConstraint("ck_registration_invitation_one_end", "used_at IS NULL OR revoked_at IS NULL");
+            // A scope's invitation is ScopeUser and a Heimdall one never is; only a Customer invitation carries a
+            // free plan, and its end only with it (FR-RI-25).
+            table.HasCheckConstraint(
+                "ck_registration_invitation_kind_matches_target", "(scope_id IS NOT NULL) = (kind = 2)");
+            table.HasCheckConstraint("ck_registration_invitation_kind_known", "kind BETWEEN 0 AND 2");
+            table.HasCheckConstraint(
+                "ck_registration_invitation_complimentary_customer_only",
+                "(complimentary_plan_id IS NULL AND complimentary_until IS NULL) OR " +
+                "(kind = 1 AND complimentary_plan_id IS NOT NULL)");
         });
 
         // Internal bigint Id as the key. The registrant's reference is the mailed code; the target's owners'
@@ -45,6 +54,12 @@ internal static class RegistrationInvitationDbMap
             .HasForeignKey(x => x.ScopeId)
             .IsRequired(false)
             .OnDelete(DeleteBehavior.Cascade);
+
+        invitation.HasOne(x => x.ComplimentaryPlan)
+            .WithMany()
+            .HasForeignKey(x => x.ComplimentaryPlanId)
+            .IsRequired(false)
+            .OnDelete(DeleteBehavior.Restrict);
 
         // The sender's removal does not end it: the invitation stands for the target, not for them.
         invitation.HasOne(x => x.InvitedBy)

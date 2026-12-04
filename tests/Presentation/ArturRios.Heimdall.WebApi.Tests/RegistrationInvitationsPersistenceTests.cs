@@ -30,6 +30,7 @@ public class RegistrationInvitationsPersistenceTests(PostgresFixture db)
         {
             PublicId = Guid.NewGuid(),
             ScopeId = scopeId,
+            Kind = scopeId is null ? RegistrationInvitationKinds.SystemAdmin : RegistrationInvitationKinds.ScopeUser,
             Email = email,
             CodeHash = InvitationCode.New().Hash,
             CreatedAt = createdAt,

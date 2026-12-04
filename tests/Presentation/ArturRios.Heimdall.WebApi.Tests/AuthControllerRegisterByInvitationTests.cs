@@ -40,6 +40,7 @@ public class AuthControllerRegisterByInvitationTests(PostgresFixture db) : WebAp
         var invitation = new RegistrationInvitation
         {
             ScopeId = scope?.Id,
+            Kind = scope?.Id is null ? RegistrationInvitationKinds.SystemAdmin : RegistrationInvitationKinds.ScopeUser,
             Email = email,
             CodeHash = code.Hash,
             CreatedAt = DateTime.UtcNow.AddMinutes(-1),

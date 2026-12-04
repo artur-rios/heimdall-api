@@ -37,6 +37,7 @@ public class CheckInvitationCodeQueryHandlerTests
         {
             PublicId = Guid.NewGuid(),
             ScopeId = scope?.Id,
+            Kind = scope?.Id is null ? RegistrationInvitationKinds.SystemAdmin : RegistrationInvitationKinds.ScopeUser,
             Email = "invitee@test.local",
             CodeHash = code.Hash,
             CreatedAt = s_now.AddMinutes(-1),

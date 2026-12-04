@@ -253,6 +253,77 @@ namespace ArturRios.Heimdall.Data.Migrations
                     b.ToTable("audit_log", "heimdall");
                 });
 
+            modelBuilder.Entity("ArturRios.Heimdall.Domain.Entities.CustomerAccount", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasColumnOrder(1);
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime?>("ComplimentaryUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("complimentary_until");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<bool>("IsComplimentary")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_complimentary");
+
+                    b.Property<long?>("PersonId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("person_id");
+
+                    b.Property<long?>("PlanId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("plan_id");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("public_id");
+
+                    b.Property<int>("Status")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("status");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id")
+                        .HasName("pk_customer_account");
+
+                    b.HasIndex("PersonId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_customer_account_person_id")
+                        .HasFilter("person_id IS NOT NULL");
+
+                    b.HasIndex("PlanId")
+                        .HasDatabaseName("ix_customer_account_plan_id");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_customer_account_public_id");
+
+                    b.ToTable("customer_account", "heimdall", t =>
+                        {
+                            t.HasCheckConstraint("ck_customer_account_status_known", "status BETWEEN 0 AND 3");
+                        });
+                });
+
             modelBuilder.Entity("ArturRios.Heimdall.Domain.Entities.EmailVerificationToken", b =>
                 {
                     b.Property<long>("Id")
@@ -799,6 +870,79 @@ namespace ArturRios.Heimdall.Data.Migrations
                     b.ToTable("person", "heimdall");
                 });
 
+            modelBuilder.Entity("ArturRios.Heimdall.Domain.Entities.Plan", b =>
+                {
+                    b.Property<long>("Id")
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasColumnOrder(1);
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("code");
+
+                    b.Property<bool>("IsPublic")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_public");
+
+                    b.Property<int>("MaxScopes")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_scopes");
+
+                    b.Property<int>("MaxUsers")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_users");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("name");
+
+                    b.HasKey("Id")
+                        .HasName("pk_plan");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_plan_code");
+
+                    b.ToTable("plan", "heimdall", t =>
+                        {
+                            t.HasCheckConstraint("ck_plan_limits_positive", "max_scopes > 0 AND max_users > 0");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1L,
+                            Code = "starter",
+                            IsPublic = true,
+                            MaxScopes = 1,
+                            MaxUsers = 1000,
+                            Name = "Starter"
+                        },
+                        new
+                        {
+                            Id = 2L,
+                            Code = "growth",
+                            IsPublic = true,
+                            MaxScopes = 5,
+                            MaxUsers = 10000,
+                            Name = "Growth"
+                        },
+                        new
+                        {
+                            Id = 3L,
+                            Code = "scale",
+                            IsPublic = true,
+                            MaxScopes = 20,
+                            MaxUsers = 50000,
+                            Name = "Scale"
+                        });
+                });
+
             modelBuilder.Entity("ArturRios.Heimdall.Domain.Entities.RegistrationInvitation", b =>
                 {
                     b.Property<long>("Id")
@@ -814,6 +958,14 @@ namespace ArturRios.Heimdall.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("code_hash");
+
+                    b.Property<long?>("ComplimentaryPlanId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("complimentary_plan_id");
+
+                    b.Property<DateTime?>("ComplimentaryUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("complimentary_until");
 
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
@@ -840,6 +992,10 @@ namespace ArturRios.Heimdall.Data.Migrations
                     b.Property<long?>("InvitedByPersonId")
                         .HasColumnType("bigint")
                         .HasColumnName("invited_by_person_id");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer")
+                        .HasColumnName("kind");
 
                     b.Property<Guid>("PublicId")
                         .HasColumnType("uuid")
@@ -872,6 +1028,9 @@ namespace ArturRios.Heimdall.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_registration_invitation_code_hash");
 
+                    b.HasIndex("ComplimentaryPlanId")
+                        .HasDatabaseName("ix_registration_invitation_complimentary_plan_id");
+
                     b.HasIndex("InvitedByPersonId")
                         .HasDatabaseName("ix_registration_invitation_invited_by_person_id");
 
@@ -885,6 +1044,12 @@ namespace ArturRios.Heimdall.Data.Migrations
                     b.ToTable("registration_invitation", "heimdall", t =>
                         {
                             t.HasCheckConstraint("ck_registration_invitation_attempts", "failed_attempts BETWEEN 0 AND 5");
+
+                            t.HasCheckConstraint("ck_registration_invitation_complimentary_customer_only", "(complimentary_plan_id IS NULL AND complimentary_until IS NULL) OR (kind = 1 AND complimentary_plan_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_registration_invitation_kind_known", "kind BETWEEN 0 AND 2");
+
+                            t.HasCheckConstraint("ck_registration_invitation_kind_matches_target", "(scope_id IS NOT NULL) = (kind = 2)");
 
                             t.HasCheckConstraint("ck_registration_invitation_one_end", "used_at IS NULL OR revoked_at IS NULL");
                         });
@@ -941,6 +1106,10 @@ namespace ArturRios.Heimdall.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
+
+                    b.Property<long?>("CustomerAccountId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("customer_account_id");
 
                     b.Property<int?>("DefaultLegalBasis")
                         .HasColumnType("integer")
@@ -1008,9 +1177,8 @@ namespace ArturRios.Heimdall.Data.Migrations
                     b.HasKey("Id")
                         .HasName("pk_scope");
 
-                    b.HasIndex("Name")
-                        .IsUnique()
-                        .HasDatabaseName("ix_scope_name");
+                    b.HasIndex("CustomerAccountId")
+                        .HasDatabaseName("ix_scope_customer_account_id");
 
                     b.HasIndex("PublicId")
                         .IsUnique()
@@ -1434,6 +1602,10 @@ namespace ArturRios.Heimdall.Data.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("email");
 
+                    b.Property<DateTime?>("InvitedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("invited_at");
+
                     b.Property<DateTime>("LastEmailSentAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_email_sent_at");
@@ -1518,6 +1690,25 @@ namespace ArturRios.Heimdall.Data.Migrations
                     b.Navigation("Application");
                 });
 
+            modelBuilder.Entity("ArturRios.Heimdall.Domain.Entities.CustomerAccount", b =>
+                {
+                    b.HasOne("ArturRios.Heimdall.Domain.Entities.Person", "Person")
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_customer_account_person_person_id");
+
+                    b.HasOne("ArturRios.Heimdall.Domain.Entities.Plan", "Plan")
+                        .WithMany()
+                        .HasForeignKey("PlanId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_customer_account_plan_plan_id");
+
+                    b.Navigation("Person");
+
+                    b.Navigation("Plan");
+                });
+
             modelBuilder.Entity("ArturRios.Heimdall.Domain.Entities.EmailVerificationToken", b =>
                 {
                     b.HasOne("ArturRios.Heimdall.Domain.Entities.Person", "Person")
@@ -1580,6 +1771,12 @@ namespace ArturRios.Heimdall.Data.Migrations
 
             modelBuilder.Entity("ArturRios.Heimdall.Domain.Entities.RegistrationInvitation", b =>
                 {
+                    b.HasOne("ArturRios.Heimdall.Domain.Entities.Plan", "ComplimentaryPlan")
+                        .WithMany()
+                        .HasForeignKey("ComplimentaryPlanId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_registration_invitation_plans_complimentary_plan_id");
+
                     b.HasOne("ArturRios.Heimdall.Domain.Entities.Person", "InvitedBy")
                         .WithMany()
                         .HasForeignKey("InvitedByPersonId")
@@ -1592,9 +1789,22 @@ namespace ArturRios.Heimdall.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .HasConstraintName("fk_registration_invitation_scope_scope_id");
 
+                    b.Navigation("ComplimentaryPlan");
+
                     b.Navigation("InvitedBy");
 
                     b.Navigation("Scope");
+                });
+
+            modelBuilder.Entity("ArturRios.Heimdall.Domain.Entities.Scope", b =>
+                {
+                    b.HasOne("ArturRios.Heimdall.Domain.Entities.CustomerAccount", "CustomerAccount")
+                        .WithMany()
+                        .HasForeignKey("CustomerAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_scope_customer_accounts_customer_account_id");
+
+                    b.Navigation("CustomerAccount");
                 });
 
             modelBuilder.Entity("ArturRios.Heimdall.Domain.Entities.ScopeOwner", b =>

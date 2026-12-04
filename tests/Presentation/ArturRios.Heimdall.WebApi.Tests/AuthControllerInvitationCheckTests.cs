@@ -33,6 +33,7 @@ public class AuthControllerInvitationCheckTests(PostgresFixture db) : WebApiTest
         var invitation = new RegistrationInvitation
         {
             ScopeId = scope?.Id,
+            Kind = scope?.Id is null ? RegistrationInvitationKinds.SystemAdmin : RegistrationInvitationKinds.ScopeUser,
             Email = $"secret-address-{Guid.NewGuid():N}@test.local",
             CodeHash = code.Hash,
             CreatedAt = DateTime.UtcNow.AddMinutes(-1),

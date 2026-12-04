@@ -94,6 +94,7 @@ public class RegisterCommandHandlerTests
         {
             PublicId = Guid.NewGuid(),
             ScopeId = scope.Id,
+            Kind = RegistrationInvitationKinds.ScopeUser,
             Email = email,
             CodeHash = code.Hash,
             CreatedAt = DateTime.UtcNow.AddDays(-1),

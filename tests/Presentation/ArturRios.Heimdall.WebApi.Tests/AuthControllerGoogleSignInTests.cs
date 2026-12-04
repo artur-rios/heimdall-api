@@ -665,6 +665,7 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
         var invitation = new RegistrationInvitation
         {
             ScopeId = scope.Id,
+            Kind = RegistrationInvitationKinds.ScopeUser,
             Email = email,
             CodeHash = code.Hash,
             CreatedAt = DateTime.UtcNow.AddMinutes(-1),

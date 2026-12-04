@@ -366,6 +366,7 @@ public class SendRegistrationInvitationsCommandHandlerTests
         var earlier = new RegistrationInvitation
         {
             ScopeId = scope.Id,
+            Kind = RegistrationInvitationKinds.ScopeUser,
             Email = "New@Test.local",
             CodeHash = "earlier",
             CreatedAt = DateTime.UtcNow.AddMinutes(-1),
@@ -394,6 +395,7 @@ public class SendRegistrationInvitationsCommandHandlerTests
         await _invitations.CreateAsync(new RegistrationInvitation
         {
             ScopeId = other.Id,
+            Kind = RegistrationInvitationKinds.ScopeUser,
             Email = "new@test.local",
             CodeHash = "other",
             CreatedAt = DateTime.UtcNow.AddMinutes(-1),
@@ -415,6 +417,7 @@ public class SendRegistrationInvitationsCommandHandlerTests
         var earlier = new RegistrationInvitation
         {
             ScopeId = scope.Id,
+            Kind = RegistrationInvitationKinds.ScopeUser,
             Email = "new@test.local",
             CodeHash = "earlier",
             CreatedAt = DateTime.UtcNow.AddMinutes(-10),
