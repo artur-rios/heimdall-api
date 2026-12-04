@@ -3012,6 +3012,218 @@
         "security": [ ]
       }
     },
+    "/api/auth/customer-registration": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Registers a customer — a `ScopeAdmin` holding a customer account — with a customer invitation code a\nSystem Admin sent to the address (UC-74, FR-BI-03). Open to anonymous callers — the code is the caller's\nwhole authority — and rate-limited with the other anonymous authentication endpoints.",
+        "description": "201 \"Your account is ready. You can sign in now.\" with the new person's `personId`: a verified\n`ScopeAdmin` with no scope and their customer account — `Active` on the invitation's free plan when\nit carries one, `NoPlan` otherwise — exist, the code is spent and the address's waiting-list entry is\ndeleted, in one transaction. While Heimdall's registration mode is `Closed` it answers 403 \"Sign-up is\nclosed.\" and the code is not looked at (AF-74a). A missing code, and every failure of one — including a\nSystem Admin's or a scope's code — answers 400 \"This invitation code is not valid.\" (AF-74b). An address a\nlive `ScopeAdmin` or `SystemAdmin` holds answers 409 \"This address already has an account. Sign\nin instead.\" and the code is not spent (AF-74c). A malformed name, email or password answers 400 with UC-06\npath b's message (AF-74d).\n\n**Anonymous** — no bearer token required.",
+        "operationId": "Auth_RegisterCustomer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterCustomerCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterCustomerCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterCustomerCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterCustomerCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterCustomerCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. The request could not be bound: its body or a query value is malformed or missing. The handler refused the request with a message the operation's status map answers with this status. Kestrel refused the request body as the action read it: it was cut short of its Content-Length, or badly chunked. The body's `data` is an empty string. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterCustomerCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterCustomerCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout. Kestrel refused the request body as the action read it: it arrived slower than the minimum data rate (240 bytes a second by default). The body's `data` is an empty string. Kestrel refused the request before the API saw it: its headers arrived too slowly. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterCustomerCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterCustomerCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large. Kestrel refused the request body as the action read it: it is larger than the maximum request body size (30,000,000 bytes by default). The body's `data` is an empty string.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "URI Too Long. Kestrel refused the request before the API saw it: its request line is longer than the limit (8 KB by default). No body."
+          },
+          "415": {
+            "description": "Unsupported Media Type. The body's `Content-Type` is missing or is one no input formatter reads: only JSON is (`application/json`, `text/json` and `application/*+json`). MVC answers with no body."
+          },
+          "429": {
+            "description": "Too Many Requests. The caller's budget for this operation is spent until the window ends. Traefik's limit on the credential routes in production, 10 a minute per source with a burst of 10, refused the request before it reached the API: the `text/plain` status text, with `Retry-After` and `X-Retry-In`, or `No bursty traffic allowed` without them.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-Retry-In": {
+                "description": "Traefik's exact wait, as a Go duration such as `5.9s`, on its own 429.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "431": {
+            "description": "Request Header Fields Too Large. Kestrel refused the request before the API saw it: its headers are larger than the limit (32 KB, or 100 headers, by default). No body."
+          },
+          "500": {
+            "description": "Internal Server Error. An unexpected failure: the body's `data` is an empty string. If a failure escapes the exception middleware before an answer has started, in the middleware ahead of it or while it writes its own, Kestrel answers instead, with no body. Traefik, in front of the API in production, failed to relay the request for another reason: the `text/plain` status text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway. Traefik, in front of the API in production, could not reach an instance, or the connection to it broke: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterCustomerCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterCustomerCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "505": {
+            "description": "HTTP Version Not Supported. Kestrel refused the request before the API saw it: it names an HTTP version Kestrel does not speak. No body."
+          }
+        },
+        "security": [ ]
+      }
+    },
     "/api/auth/password-reset": {
       "post": {
         "tags": [
@@ -17536,6 +17748,13 @@
             ],
             "description": "The scope's public id; none checks a Heimdall invitation.",
             "format": "uuid"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The kind the code must have: `systemAdmin` (the default for Heimdall) or `customer`; a scope's codes\nare `scopeUser`."
           }
         },
         "additionalProperties": false
@@ -21520,12 +21739,118 @@
         },
         "additionalProperties": false
       },
+      "RegisterCustomerCommand": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "password": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "invitationCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegisterCustomerCommandOutput": {
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegisterCustomerCommandOutputDataOutput": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "errors": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "success": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegisterCustomerCommandOutput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegistrationInvitationKinds": {
+        "enum": [
+          "SystemAdmin",
+          "Customer",
+          "ScopeUser"
+        ],
+        "type": "string"
+      },
       "RegistrationInvitationOutput": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RegistrationInvitationKinds"
+          },
+          "complimentaryPlan": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "complimentaryUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           },
           "email": {
             "type": [
@@ -22763,6 +23088,25 @@
       "SendRegistrationInvitationsCommand": {
         "type": "object",
         "properties": {
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "complimentaryPlan": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "complimentaryUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
           "emails": {
             "type": [
               "null",

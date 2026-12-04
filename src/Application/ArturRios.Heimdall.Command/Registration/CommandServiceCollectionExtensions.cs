@@ -93,6 +93,8 @@ public static class CommandServiceCollectionExtensions
         services.AddAuditedCommandHandler<RegisterCommand, RegisterCommandOutput, RegisterCommandHandler>();
         services.AddScoped<IValidator<RegisterAdminCommand>, RegisterAdminCommandValidator>();
         services.AddAuditedCommandHandler<RegisterAdminCommand, RegisterAdminCommandOutput, RegisterAdminCommandHandler>();
+        services.AddScoped<IValidator<RegisterCustomerCommand>, RegisterCustomerCommandValidator>();
+        services.AddAuditedCommandHandler<RegisterCustomerCommand, RegisterCustomerCommandOutput, RegisterCustomerCommandHandler>();
         services.AddScoped<IValidator<ResetPasswordCommand>, ResetPasswordCommandValidator>();
         services.AddAuditedCommandHandler<ResetPasswordCommand, ResetPasswordCommandOutput, ResetPasswordCommandHandler>();
         services.AddScoped<IValidator<VerifyEmailCommand>, VerifyEmailCommandValidator>();

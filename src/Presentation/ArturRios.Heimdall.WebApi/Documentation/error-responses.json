@@ -349,6 +349,25 @@
       "RelationalErrors.TransientMessage"
     ]
   },
+  "Auth_RegisterCustomer": {
+    "400": [
+      "AuthMessages.InvitationCodeInvalid",
+      "IValidator"
+    ],
+    "403": [
+      "AuthMessages.AdminRegistrationClosed"
+    ],
+    "409": [
+      "AuthMessages.AddressAlreadyRegistered",
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage"
+    ],
+    "503": [
+      "PasswordHashGate",
+      "RelationalErrors.TransientMessage"
+    ]
+  },
   "Auth_RequestErasure": {
     "400": [
       "IValidator"
@@ -784,8 +803,13 @@
   "RegistrationInvitation_SendForHeimdall": {
     "400": [
       "IValidator",
+      "RegistrationInvitationMessages.ComplimentaryNotAllowed",
+      "RegistrationInvitationMessages.ComplimentaryUntilInPast",
       "RegistrationInvitationMessages.EmailsRequired",
+      "RegistrationInvitationMessages.KindNotAllowed",
+      "RegistrationInvitationMessages.KindRequired",
       "RegistrationInvitationMessages.LifetimeOutOfRange",
+      "RegistrationInvitationMessages.PlanUnknown",
       "RegistrationInvitationMessages.TooManyEmails"
     ],
     "403": [
@@ -801,8 +825,13 @@
   "RegistrationInvitation_SendForScope": {
     "400": [
       "IValidator",
+      "RegistrationInvitationMessages.ComplimentaryNotAllowed",
+      "RegistrationInvitationMessages.ComplimentaryUntilInPast",
       "RegistrationInvitationMessages.EmailsRequired",
+      "RegistrationInvitationMessages.KindNotAllowed",
+      "RegistrationInvitationMessages.KindRequired",
       "RegistrationInvitationMessages.LifetimeOutOfRange",
+      "RegistrationInvitationMessages.PlanUnknown",
       "RegistrationInvitationMessages.TooManyEmails"
     ],
     "403": [

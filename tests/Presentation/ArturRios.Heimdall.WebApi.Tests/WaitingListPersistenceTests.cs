@@ -332,4 +332,21 @@ public class WaitingListPersistenceTests(PostgresFixture db)
         // Then
         Assert.Null(failure);
     }
+
+    [FunctionalFact]
+    public async Task GivenAnEntry_WhenDeletedByItsAddressInAnotherCase_ThenItIsGone()
+    {
+        // Given
+        var entry = await InsertAsync(NewEntry(Address(), DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(-1)));
+
+        // When
+        await WithListAsync(async list =>
+        {
+            await list.DeleteByEmailAsync(entry.Email.ToUpperInvariant());
+            return true;
+        });
+
+        // Then
+        Assert.Null(await StoredAsync(entry.PublicId));
+    }
 }

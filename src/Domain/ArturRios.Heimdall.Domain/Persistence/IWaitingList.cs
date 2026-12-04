@@ -41,4 +41,10 @@ public interface IWaitingList
     ///     case (UC-64, FR-RI-25). An address with no entry changes nothing.
     /// </summary>
     Task MarkInvitedAsync(string email, DateTime now);
+
+    /// <summary>
+    ///     Deletes <paramref name="email" />'s entry, matched without regard to case, once the address has signed up as a
+    ///     customer (UC-74). An address with no entry changes nothing.
+    /// </summary>
+    Task DeleteByEmailAsync(string email);
 }
