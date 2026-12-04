@@ -3,6 +3,7 @@ using ArturRios.Configuration.Enums;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Query.Output;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Output;
@@ -176,5 +177,59 @@ public class ScopeControllerMoveToAccountTests(PostgresFixture db) : WebApiTest<
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal(frozen.Source.Id, (await ReloadAsync(frozen.Scope)).CustomerAccountId);
+    }
+
+    // The UI offers the move where it applies: it reads the paying account, and whether it lost its holder, from
+    // the scope itself.
+    [FunctionalFact]
+    public async Task GivenAFrozenScope_WhenViewed_ThenItsAccountShowsAsHolderless()
+    {
+        // Given
+        var frozen = await FrozenAsync();
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+
+        // When
+        var single = await Gateway.GetAsync<DataOutput<ScopeOutput?>>($"/api/scopes/{frozen.Scope.PublicId}");
+        var listed = await Gateway.GetAsync<PaginatedOutput<ScopeOutput>>(
+            $"/api/scopes?name={Uri.EscapeDataString(frozen.Scope.Name)}&pageNumber=1&pageSize=50");
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, single.StatusCode);
+        Assert.Equal(frozen.Source.PublicId, single.Body!.Data!.CustomerAccountId);
+        Assert.True(single.Body.Data.CustomerAccountHolderless);
+        var row = Assert.Single(listed.Body!.Data!, x => x.Id == frozen.Scope.PublicId);
+        Assert.Equal(frozen.Source.PublicId, row.CustomerAccountId);
+        Assert.True(row.CustomerAccountHolderless);
+    }
+
+    [FunctionalFact]
+    public async Task GivenABilledScopeWithItsHolder_WhenViewed_ThenItsAccountIsNotHolderless()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+
+        // When
+        var response = await Gateway.GetAsync<DataOutput<ScopeOutput?>>($"/api/scopes/{scope.PublicId}");
+
+        // Then
+        Assert.Equal(account.PublicId, response.Body!.Data!.CustomerAccountId);
+        Assert.False(response.Body.Data.CustomerAccountHolderless);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnUnbilledScope_WhenViewed_ThenItHasNoAccount()
+    {
+        // Given
+        var scope = await Seeds.ScopeAsync(db);
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+
+        // When
+        var response = await Gateway.GetAsync<DataOutput<ScopeOutput?>>($"/api/scopes/{scope.PublicId}");
+
+        // Then
+        Assert.Null(response.Body!.Data!.CustomerAccountId);
+        Assert.False(response.Body.Data.CustomerAccountHolderless);
     }
 }

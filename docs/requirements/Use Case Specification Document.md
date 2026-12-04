@@ -3775,7 +3775,7 @@ sequenceDiagram
 | **ID** | UC-82 |
 | **Name** | Move a Scope to Another Customer Account |
 | **Actors** | System Admin |
-| **Description** | Bill a frozen scope — one whose paying account lost its holder (FR-BI-07) — to the account of one of its remaining owners, via `PUT /api/scopes/{scopeId}/customer-account` `{ accountId }` |
+| **Description** | Bill a frozen scope — one whose paying account lost its holder (FR-BI-07) — to the account of one of its remaining owners, via `PUT /api/scopes/{scopeId}/customer-account` `{ accountId }`. A scope's view (UC-02) and listing carry `customerAccountId` and `customerAccountHolderless`, so a client tells a frozen scope apart |
 | **Preconditions** | Actor is an authenticated System Admin; the scope is live and billed |
 | **Postconditions** | The scope is billed to the target account; a holderless source account left with no scope is deleted; the move is audited with the scope as target |
 

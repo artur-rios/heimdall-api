@@ -55,6 +55,18 @@ public class ScopeOutput : QueryOutput
     /// <summary>Public identifiers of the scope's owners.</summary>
     public IEnumerable<Guid> OwnerIds { get; init; } = [];
 
+    /// <summary>
+    ///     Public identifier of the customer account that pays for the scope (FR-BI-04), or <c>null</c> for an
+    ///     unbilled scope.
+    /// </summary>
+    public Guid? CustomerAccountId { get; init; }
+
+    /// <summary>
+    ///     Whether the paying account has lost its holder, which leaves the scope frozen until a System Admin
+    ///     moves it to an owner's account (UC-82); <c>false</c> for an unbilled scope.
+    /// </summary>
+    public bool CustomerAccountHolderless { get; init; }
+
     /// <summary>Creation timestamp.</summary>
     public DateTime CreatedAt { get; set; }
 

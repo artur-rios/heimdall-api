@@ -47,6 +47,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   (`GET /api/customer-accounts`), open one for a Scope Admin (`POST /api/customer-accounts`), grant or end a free
   plan (`PUT` and `DELETE /api/customer-accounts/{accountId}/complimentary`), and bill a frozen scope to the account
   of one of its owners (`PUT /api/scopes/{scopeId}/customer-account`). Every write is audited.
+- A scope's view and listing carry `customerAccountId`, the account that pays for it, and
+  `customerAccountHolderless`, true while that account has lost its holder and the scope is frozen.
 
 ### Changed
 
