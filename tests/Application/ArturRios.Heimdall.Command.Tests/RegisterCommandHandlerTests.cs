@@ -84,7 +84,8 @@ public class RegisterCommandHandlerTests
     private RegisterCommandHandler Handler(
         AsyncFakeRepository<Scope, long> scopes, IRegistrationQueue queue, IAsyncRepository<Person, long>? writer = null) =>
         new(new RegisterCommandValidator(), scopes, queue, _persons, _googleUsers, writer ?? _persons,
-            new InvitationRedemption(new InMemoryRegistrationInvitations(_invitations), _transactions));
+            new InvitationRedemption(new InMemoryRegistrationInvitations(_invitations), _transactions),
+            NoCustomerLimits.Instance);
 
     private async Task<(RegistrationInvitation Invitation, string Code)> InvitationAsync(
         Scope scope, string email = InvitedEmail)
@@ -229,7 +230,7 @@ public class RegisterCommandHandlerTests
         var googleUsers = new Mock<IAsyncReadOnlyRepository<GoogleUser, long>>(MockBehavior.Strict);
         var handler = new RegisterCommandHandler(
             new RegisterCommandValidator(), scopes, queue, persons.Object, googleUsers.Object, persons.Object,
-            new InvitationRedemption(new InMemoryRegistrationInvitations(_invitations), _transactions));
+            new InvitationRedemption(new InMemoryRegistrationInvitations(_invitations), _transactions), NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));

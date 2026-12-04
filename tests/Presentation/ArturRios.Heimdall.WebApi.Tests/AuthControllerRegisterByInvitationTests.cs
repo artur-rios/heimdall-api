@@ -365,4 +365,23 @@ public class AuthControllerRegisterByInvitationTests(PostgresFixture db) : WebAp
         Assert.Equal(person.PublicId, invitation.RegisteredPersonPublicId);
         Assert.Equal(0, invitation.FailedAttempts);
     }
+
+    [FunctionalFact]
+    public async Task GivenABilledScopeAtItsLimit_WhenSigningUpByInvitation_Then403AndTheCodeIsNotSpent()
+    {
+        // Given (FR-BI-05)
+        var (scope, _) = await CustomerSeeds.ScopeAtUserLimitAsync(
+            db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly });
+        var email = UniqueEmail("invited-late");
+        var (seeded, code) = await SeedAsync(scope, email);
+
+        // When
+        var (status, body) = await RegisterAsync(scope, email, code.Display);
+
+        // Then
+        Assert.Equal(HttpStatusCode.Forbidden, status);
+        Assert.Equal([AuthMessages.ScopeNotAcceptingAccounts], Strings(body, "errors"));
+        Assert.Empty(await PersonsAsync(scope, email));
+        AssertNothingSpentOrCharged(await InvitationAsync(seeded));
+    }
 }

@@ -331,4 +331,21 @@ public class AuthControllerConfirmRegistrationTests(PostgresFixture db) : WebApi
         Assert.Equal(wrongPassword.Body!.Errors, unconfirmed.Body.Errors);
         Assert.Null(unconfirmed.Body.Data?.Token);
     }
+
+    [FunctionalFact]
+    public async Task GivenABilledScopeAtItsLimit_WhenAPendingRegistrationIsConfirmed_ThenNoPersonIsCreated()
+    {
+        // Given — the limit was reached after the request was accepted (FR-BI-05)
+        var (scope, _) = await CustomerSeeds.ScopeAtUserLimitAsync(
+            db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites });
+        var email = UniqueEmail("late");
+        var token = await SeedPendingAsync(scope, email);
+
+        // When
+        var response = await VerifyAsync(token);
+
+        // Then
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(await PersonsAsync(scope, email));
+    }
 }

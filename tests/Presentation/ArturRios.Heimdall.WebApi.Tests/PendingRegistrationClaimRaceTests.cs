@@ -77,7 +77,7 @@ public class PendingRegistrationClaimRaceTests(PostgresFixture db)
 
         return new PendingRegistrationConfirmer(pending, pending, persons,
             new EfRepository<GoogleUser, long>(context), persons, new AtomicWrites(context),
-            new WriteTransactions(context), NullLogger<PendingRegistrationConfirmer>.Instance);
+            new WriteTransactions(context), NullLogger<PendingRegistrationConfirmer>.Instance, TestCustomerLimits.For(context));
     }
 
     private async Task<(Scope Scope, string Email, string TokenHash)> SeedPendingAsync()

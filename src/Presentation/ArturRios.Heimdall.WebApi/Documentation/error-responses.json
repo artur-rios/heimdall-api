@@ -233,7 +233,8 @@
     "403": [
       "AuthMessages.GoogleEmailNotVerified",
       "AuthMessages.GoogleSignInUnavailable",
-      "AuthMessages.RegistrationByInvitationOnly"
+      "AuthMessages.RegistrationByInvitationOnly",
+      "AuthMessages.ScopeNotAcceptingAccounts"
     ],
     "409": [
       "AuthMessages.EmailAlreadyExists",
@@ -317,7 +318,8 @@
     ],
     "403": [
       "AuthMessages.RegistrationByInvitationOnly",
-      "AuthMessages.RegistrationUnavailable"
+      "AuthMessages.RegistrationUnavailable",
+      "AuthMessages.ScopeNotAcceptingAccounts"
     ],
     "409": [
       "AuthMessages.AddressAlreadyRegistered",
@@ -561,6 +563,8 @@
       "IValidator"
     ],
     "403": [
+      "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.UserLimitReached",
       "PersonMessages.NotScopeOwner"
     ],
     "404": [

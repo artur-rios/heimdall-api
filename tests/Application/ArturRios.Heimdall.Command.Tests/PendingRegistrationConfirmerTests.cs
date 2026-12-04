@@ -97,7 +97,7 @@ public class PendingRegistrationConfirmerTests
             ILogger<PendingRegistrationConfirmer>? logger = null) =>
             new(pendingReader ?? Pending, pendingWriter ?? Pending, Persons, GoogleUsers,
                 personWriter ?? Persons, AtomicWrites, Transactions,
-                logger ?? NullLogger<PendingRegistrationConfirmer>.Instance);
+                logger ?? NullLogger<PendingRegistrationConfirmer>.Instance, NoCustomerLimits.Instance);
 
         public async Task<Scope> ScopeAsync(bool open = true, bool isDeleted = false)
         {

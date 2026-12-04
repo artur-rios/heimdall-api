@@ -904,4 +904,47 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
         Assert.Equal(stored.PublicId, invitation.RegisteredGoogleUserPublicId);
         Assert.Equal(0, invitation.FailedAttempts);
     }
+
+    // FR-BI-05: a billed scope at its limit takes no new Google User, while those it has keep signing in.
+
+    [FunctionalFact]
+    public async Task GivenABilledScopeAtItsLimit_WhenANewGoogleUserSignsIn_Then403()
+    {
+        // Given
+        var (scope, _) = await CustomerSeeds.ScopeAtUserLimitAsync(db, new ScopeOptions
+        {
+            RegistrationMode = RegistrationModes.OpenWithoutInvites,
+            GoogleSignInEnabled = true
+        });
+
+        // When
+        var response = await SignInAsync(
+            scope.PublicId, TestGoogleTokens.For($"google-sub-{Guid.NewGuid():N}", UniqueEmail("late")));
+
+        // Then
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Contains(AuthMessages.ScopeNotAcceptingAccounts, response.Body!.Errors);
+        Assert.Empty(await StoredAsync(scope));
+    }
+
+    [FunctionalFact]
+    public async Task GivenABilledScopeAtItsLimit_WhenAnExistingGoogleUserSignsIn_ThenTheyAreSignedIn()
+    {
+        // Given — the anti-goal: existing users keep working
+        var account = await CustomerSeeds.AccountAsync(db, await CustomerSeeds.PlanAsync(db, maxScopes: 1, maxUsers: 1));
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account, new ScopeOptions
+        {
+            RegistrationMode = RegistrationModes.OpenWithoutInvites,
+            GoogleSignInEnabled = true
+        });
+        var subject = $"google-sub-{Guid.NewGuid():N}";
+        var email = UniqueEmail("existing");
+        await SeedGoogleUserAsync(scope, subject, email);
+
+        // When
+        var response = await SignInAsync(scope.PublicId, TestGoogleTokens.For(subject, email));
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
 }

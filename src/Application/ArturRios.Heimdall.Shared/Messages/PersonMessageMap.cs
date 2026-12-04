@@ -105,6 +105,9 @@ public static class PersonMessageMap
             // UC-07 reads b to e (NFR-10) — invalid pagination or an over-length name/email filter.
             [PaginationMessages.InvalidPageNumber] = HttpStatusCodes.BadRequest,
             [PaginationMessages.InvalidPageSize] = HttpStatusCodes.BadRequest,
-            [PaginationMessages.FilterTooLong] = HttpStatusCodes.BadRequest
+            [PaginationMessages.FilterTooLong] = HttpStatusCodes.BadRequest,
+            // UC-06 into a billed scope (FR-BI-05), as CustomerAccountMessageMap maps them.
+            [CustomerAccountMessages.AccountNotActive] = HttpStatusCodes.Forbidden,
+            [CustomerAccountMessages.UserLimitReached] = HttpStatusCodes.Forbidden
         });
 }

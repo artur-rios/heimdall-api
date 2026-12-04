@@ -7,6 +7,7 @@ using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Mediator.Command.Interfaces;
 using ArturRios.Output;
 using Microsoft.EntityFrameworkCore;
@@ -41,7 +42,8 @@ public class GoogleSignInCommandHandler(
     IAsyncRepository<GoogleUser, long> googleUserWriter,
     IAuthTokenIssuer tokenIssuer,
     IAtomicWrites atomicWrites,
-    IInvitationRedemption redemption)
+    IInvitationRedemption redemption,
+    ICustomerLimits limits)
     : ICommandHandlerAsync<GoogleSignInCommand, GoogleSignInCommandOutput>
 {
     public async Task<DataOutput<GoogleSignInCommandOutput?>> HandleAsync(GoogleSignInCommand command, CancellationToken cancellationToken = default)
@@ -309,6 +311,12 @@ public class GoogleSignInCommandHandler(
             return (null, output.WithError(AuthMessages.EmailAlreadyExists));
         }
 
+        // FR-BI-05: a billed scope at its limit takes no new Google User; those it has keep signing in.
+        if (await limits.CheckNewUserAsync(scope.Id, cancellationToken) != LimitRefusal.None)
+        {
+            return (null, output.WithError(AuthMessages.ScopeNotAcceptingAccounts));
+        }
+
         var creation = await googleUserWriter.CreateAsync(newGoogleUser, cancellationToken);
 
         return creation.Success
@@ -359,11 +367,20 @@ public class GoogleSignInCommandHandler(
         // A store failure other than the unique index is answered as the repository reports it, as the
         // codeless path answers it; the transaction is rolled back all the same.
         DataOutput<long>? failedCreation = null;
+        var limitReached = false;
 
         var refusal = await redemption.RedeemAsync(invitation, newGoogleUser.Email, async _ =>
         {
             if (await AddressTakenAsync(newGoogleUser.Email, newGoogleUser.ScopeId, cancellationToken))
             {
+                return (false, null, null);
+            }
+
+            // FR-BI-05: refused, the code is not spent.
+            if (await limits.CheckNewUserAsync(newGoogleUser.ScopeId, cancellationToken) != LimitRefusal.None)
+            {
+                limitReached = true;
+
                 return (false, null, null);
             }
 
@@ -385,6 +402,11 @@ public class GoogleSignInCommandHandler(
         if (failedCreation is not null)
         {
             return (null, output.WithErrors(failedCreation.Errors));
+        }
+
+        if (limitReached)
+        {
+            return (null, output.WithError(AuthMessages.ScopeNotAcceptingAccounts));
         }
 
         return refusal switch
