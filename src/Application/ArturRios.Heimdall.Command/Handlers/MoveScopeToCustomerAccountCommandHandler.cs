@@ -105,7 +105,8 @@ public class MoveScopeToCustomerAccountCommandHandler(
 
         var name = scope.Name.ToLower();
 
-        if (await scopeReader.Query().AnyAsync(x => x.CustomerAccountId == target.Id && !x.IsDeleted &&
+        // A logically deleted scope's name still counts within its account, as ux_scope_billed_name has it.
+        if (await scopeReader.Query().AnyAsync(x => x.CustomerAccountId == target.Id &&
                                                     x.Name.ToLower() == name, cancellationToken))
         {
             return output.WithError(ScopeMessages.NameAlreadyExists);

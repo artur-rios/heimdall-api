@@ -122,6 +122,26 @@ public class ScopeControllerMoveToAccountTests(PostgresFixture db) : WebApiTest<
         Assert.Equal([ScopeMessages.NameAlreadyExists], response.Body!.Errors);
     }
 
+    // A logically deleted scope's name still counts within its account, as the unique index has it.
+    [FunctionalFact]
+    public async Task GivenANameTakenByASoftDeletedScopeInTheTarget_WhenMoved_Then409()
+    {
+        // Given
+        var name = $"Gone {Guid.NewGuid():N}";
+        var frozen = await FrozenAsync(name);
+        var target = await CustomerSeeds.AccountAsync(
+            db, await CustomerSeeds.PlanAsync(db, maxScopes: 5, maxUsers: 10), holder: frozen.CoOwner);
+        await CustomerSeeds.BilledScopeAsync(db, target, new ScopeOptions { Name = name.ToLowerInvariant(), IsDeleted = true });
+
+        // When
+        var response = await MoveAsync(frozen.Scope, target.PublicId);
+
+        // Then
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal([ScopeMessages.NameAlreadyExists], response.Body!.Errors);
+        Assert.Equal(frozen.Source.Id, (await ReloadAsync(frozen.Scope)).CustomerAccountId);
+    }
+
     [FunctionalFact]
     public async Task GivenAnUnknownAccount_WhenMoved_Then404()
     {
