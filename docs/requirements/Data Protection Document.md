@@ -288,7 +288,7 @@ is open for the target and when it expires, never the address.
 | `Email` | The address to invite. Until it is confirmed it may be someone else's, typed by a stranger, which is why nothing but the confirmation email is ever sent to an unconfirmed address and why it is purged after seven days (FR-WL-08) |
 | `ConfirmationTokenHash` | Recognising the mailed confirm-and-leave token without storing it. A SHA-256 digest; the token is only in the email |
 | `CreatedAt`, `ConfirmedAt` | When the address joined and was confirmed, which start the two retention clocks (Data Retention Schedule) |
-| `LastEmailSentAt` | Bounding confirmation emails to one an hour per address (FR-WL-03) |
+| `LastEmailSentAt` | Bounding confirmation emails to one an hour per address (FR-WL-03), and starting an unconfirmed entry's seven days (FR-WL-08) |
 | `PrivacyNoticeVersion` | Which notice the holder was shown when they joined |
 
 Heimdall's own processing, not a tenant's: the controller is the one in §2, on the basis of steps taken

@@ -7,6 +7,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Waiting list: a confirmed address that joins again, at most once an hour, is emailed a new link to leave the list
+  (the earlier links stop working), so a member who lost the first email can still leave. Before, it was sent
+  nothing.
+- Waiting list: `POST /api/waiting-list/confirm` and `/leave` no longer return the entry's `id` in `data`, which is
+  now an empty object: the caller is anonymous and holds only the token. The audit entry still names the entry.
+
+### Fixed
+
+- Waiting list: an unconfirmed entry is kept seven days from its last confirmation email rather than from joining,
+  so a link sent again late in the week works for the seven days the email states.
+
 ## [7.1.0] - 2026-12-03
 
 ### Upgrading

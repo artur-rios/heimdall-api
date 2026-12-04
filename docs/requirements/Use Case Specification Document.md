@@ -3409,7 +3409,7 @@ sequenceDiagram
 | **Actors** | Anonymous |
 | **Description** | Leave an email address on Heimdall's waiting list, via `POST /api/waiting-list` `{ email }`, so the owner can later invite its holder to become a customer. The address joins only once its holder follows the emailed confirmation link (UC-71) |
 | **Preconditions** | None |
-| **Postconditions** | For an address not yet listed, an unconfirmed entry exists and a confirmation email is sent; for one already listed, at most a new confirmation link is sent (FR-WL-03). The answer is the same in every case (FR-WL-02) |
+| **Postconditions** | For an address not yet listed, an unconfirmed entry exists and a confirmation email is sent; for one already listed, at most a new link is sent: to confirm and leave while unconfirmed, only to leave once confirmed (FR-WL-03). The answer is the same in every case (FR-WL-02) |
 
 **Main Flow:**
 
@@ -3426,8 +3426,8 @@ sequenceDiagram
     API->>Q: Enqueue the request
     API->>DB: Write the audit entry (no target)
     API-->>U: 202 Accepted — one message for every case
-    Q->>DB: Insert an unconfirmed entry with a token digest — or, for an unconfirmed address last mailed an hour ago or more, replace its digest
-    Q->>ES: Send the confirmation email (confirm and leave links)
+    Q->>DB: Insert an unconfirmed entry with a token digest — or, for a listed address last mailed an hour ago or more, replace its digest
+    Q->>ES: Send the confirmation email (confirm and leave links), or to a confirmed address the leave link
 ```
 
 1. The caller sends an email address.
@@ -3443,13 +3443,14 @@ sequenceDiagram
 | AF-70a | The address is missing, malformed or too long | `400 Bad Request` — "Enter a valid email address." Nothing is queued |
 | AF-70b | The address is listed and unconfirmed, and its last email was sent an hour ago or more | The same `202`. The entry's token is replaced by a fresh one, so the earlier links stop working, and a new confirmation email is sent (FR-WL-03) |
 | AF-70c | The address is listed and unconfirmed, and its last email was sent less than an hour ago | The same `202`. Nothing is written or sent |
-| AF-70d | The address is listed and confirmed | The same `202`. Nothing is written or sent |
+| AF-70d | The address is listed and confirmed, and its last email was sent an hour ago or more | The same `202`. The entry's token is replaced, so the earlier links stop working, and an email says the address is on the list and confirmed and carries only a link to leave (FR-WL-03). `ConfirmedAt` is unchanged |
 | AF-70e | More requests from the caller's address than the anonymous authentication endpoints' rate limit allows | `429 Too Many Requests` — "Too many requests." with `Retry-After` |
 | AF-70f | `HEIMDALL_WAITING_LIST_URL` is not configured, so no confirmation link could be sent | `503 Service Unavailable` — "The waiting list isn't open." Nothing is queued or stored |
+| AF-70g | The address is listed and confirmed, and its last email was sent less than an hour ago | The same `202`. Nothing is written or sent |
 
 > **On disclosure and abuse.** Someone can type a stranger's address. Double opt-in is the answer: the
-> stranger gets one email they can ignore, at most one an hour, and an unconfirmed entry is purged after
-> seven days (FR-WL-08). Nobody is invited from an address that was never confirmed.
+> stranger gets one email they can ignore, at most one an hour, and an unconfirmed entry is purged seven
+> days after its last email (FR-WL-08). Nobody is invited from an address that was never confirmed.
 
 ---
 
@@ -3480,7 +3481,7 @@ sequenceDiagram
 
 1. The holder follows the confirmation link; the page sends its token.
 2. The system digests the token, finds the entry, and sets `ConfirmedAt` unless it is already set (FR-WL-04).
-3. The system audits the confirmation and answers `200 OK` — "Your place on the waiting list is confirmed."
+3. The system audits the confirmation and answers `200 OK` — "Your place on the waiting list is confirmed." The answer carries no data: the caller holds only the token, and the entry's identifier, which the audit entry records, is not theirs to know.
 
 **Leaving.** The holder follows the leave link and presses the page's button; the page sends
 `POST /api/waiting-list/leave` with the token. The system deletes the entry with that digest, audits it,
@@ -3491,7 +3492,7 @@ whether or not the entry was confirmed, until the entry is gone.
 
 | ID | Condition | Outcome |
 | ---- | ----------- | --------- |
-| AF-71a | The token is missing, malformed or matches no entry — never issued, replaced by a later email (AF-70b), or its entry left or purged | `400 Bad Request` — "This link isn't valid." One message for every cause. Nothing changes |
+| AF-71a | The token is missing, malformed or matches no entry — never issued, replaced by a later email (AF-70b, AF-70d), or its entry left or purged | `400 Bad Request` — "This link isn't valid." One message for every cause. Nothing changes |
 | AF-71b | The entry is already confirmed (confirm only) | `200 OK` as the main flow. `ConfirmedAt` keeps its first value |
 | AF-71c | More requests from the caller's address than the anonymous authentication endpoints' rate limit allows | `429 Too Many Requests` — "Too many requests." with `Retry-After` |
 
