@@ -21,7 +21,7 @@ public enum RedemptionFailures
 
 /// <summary>
 ///     Redeems a registration invitation code (FR-RI-10, FR-RI-11, FR-RI-21) for whichever identity a registration
-///     creates: a password <c>User</c> (UC-68), a <c>SystemAdmin</c> (UC-69) or a Google User (UC-25). The caller
+///     creates: a password <c>User</c> (UC-68), a <c>SystemAdmin</c> (UC-69), a customer (UC-74) or a Google User (UC-25). The caller
 ///     checks the target's mode; this checks the code, and spends it with the identity's creation.
 /// </summary>
 public interface IInvitationRedemption
@@ -31,10 +31,12 @@ public interface IInvitationRedemption
     ///     (<c>null</c> for Heimdall) and <paramref name="email" />. A code that is malformed, unknown, not open at
     ///     <paramref name="now" /> or another target's is <see cref="RedemptionFailures.InvalidCode" />; one for
     ///     another address (compared case-insensitively) is charged a wrong-address attempt first, then is
-    ///     <see cref="RedemptionFailures.InvalidCode" /> too. Nothing is spent.
+    ///     <see cref="RedemptionFailures.InvalidCode" /> too. A code of another <paramref name="kind" /> than the
+    ///     registration's is <see cref="RedemptionFailures.InvalidCode" /> before its address is compared, so it is
+    ///     never charged (FR-RI-25). Nothing is spent.
     /// </summary>
     Task<(RegistrationInvitation? invitation, RedemptionFailures? failure)> ClaimAsync(
-        string? code, long? scopeId, string email, DateTime now);
+        string? code, long? scopeId, string email, DateTime now, RegistrationInvitationKinds kind);
 
     /// <summary>
     ///     In one transaction: runs <paramref name="createIdentity" />, then spends <paramref name="invitation" />
@@ -81,7 +83,7 @@ public class InvitationRedemption(IRegistrationInvitations invitations, IWriteTr
     : IInvitationRedemption
 {
     public async Task<(RegistrationInvitation? invitation, RedemptionFailures? failure)> ClaimAsync(
-        string? code, long? scopeId, string email, DateTime now)
+        string? code, long? scopeId, string email, DateTime now, RegistrationInvitationKinds kind)
     {
         // FR-RI-09: anything that is not a code never reaches the database.
         var hash = InvitationCode.HashOf(code);
@@ -93,9 +95,10 @@ public class InvitationRedemption(IRegistrationInvitations invitations, IWriteTr
 
         var invitation = await invitations.FindByHashAsync(hash);
 
-        // A code for another target is refused before the address is compared, and so is never charged: its address
-        // is a question for its own target alone.
-        if (invitation is null || !IsOpen(invitation, now) || invitation.ScopeId != scopeId)
+        // A code for another target, or of another kind, is refused before the address is compared, and so is never
+        // charged: its address is a question for its own target and kind alone. A customer's code never makes a
+        // System Admin (FR-RI-25).
+        if (invitation is null || !IsOpen(invitation, now) || invitation.ScopeId != scopeId || invitation.Kind != kind)
         {
             return (null, RedemptionFailures.InvalidCode);
         }

@@ -34,12 +34,18 @@ public class CheckInvitationCodeQueryHandler(
             return Invalid();
         }
 
+        // FR-RI-25: a code is valid only for the kind the page asks about.
+        if (ExpectedKind(query) is not { } kind)
+        {
+            return Invalid();
+        }
+
         var now = DateTime.UtcNow;
         var invitation = await invitationReader.Query()
             .Where(RegistrationInvitation.OpenAt(now))
             .FirstOrDefaultAsync(x => x.CodeHash == hash, cancellationToken);
 
-        if (invitation is null)
+        if (invitation is null || invitation.Kind != kind)
         {
             return Invalid();
         }
@@ -79,6 +85,19 @@ public class CheckInvitationCodeQueryHandler(
                 new InvitationCodeCheckOutput { Valid = true, ExpiresAt = invitation.ExpiresAt })
             : Invalid();
     }
+
+    /// <summary>
+    ///     The kind <paramref name="query" /> checks for: a scope's codes are <c>ScopeUser</c>, and a Heimdall check is a
+    ///     System Admin's unless it names <c>customer</c>; <c>null</c> for a kind that does not fit the target.
+    /// </summary>
+    private static RegistrationInvitationKinds? ExpectedKind(CheckInvitationCodeQuery query) =>
+        (query.ScopeId, query.Kind?.Trim().ToLowerInvariant()) switch
+        {
+            (not null, null or "scopeuser") => RegistrationInvitationKinds.ScopeUser,
+            (null, null or "systemadmin") => RegistrationInvitationKinds.SystemAdmin,
+            (null, "customer") => RegistrationInvitationKinds.Customer,
+            _ => null
+        };
 
     private static DataOutput<InvitationCodeCheckOutput?> Invalid() =>
         DataOutput<InvitationCodeCheckOutput?>.New.WithData(new InvitationCodeCheckOutput { Valid = false });

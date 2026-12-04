@@ -270,7 +270,8 @@ public class GoogleSignInCommandHandler(
                 return (null, output.WithError(AuthMessages.InvitationCodeInvalid));
             }
 
-            (invitation, _) = await redemption.ClaimAsync(invitationCode, scope.Id, payload.Email, now);
+            (invitation, _) = await redemption.ClaimAsync(
+                invitationCode, scope.Id, payload.Email, now, RegistrationInvitationKinds.ScopeUser);
 
             if (invitation is null)
             {

@@ -11,4 +11,10 @@ public class CheckInvitationCodeQuery : BaseQuery
     public string? Code { get; init; }
 
     public Guid? ScopeId { get; init; }
+
+    /// <summary>
+    ///     The kind the code must have (FR-RI-25): <c>systemAdmin</c> or <c>customer</c> for Heimdall, where none means
+    ///     <c>systemAdmin</c>; a scope's codes are <c>scopeUser</c>. Any other value makes the code not valid.
+    /// </summary>
+    public string? Kind { get; init; }
 }

@@ -65,7 +65,8 @@ public class RegistrationInvitationsPersistenceTests(PostgresFixture db)
     {
         await using var context = db.CreateContext();
         return await new RegistrationInvitations(context)
-            .OpenAsync(scopeId, email, codeHash, null, now, now.AddDays(7));
+            .OpenAsync(scopeId, email, codeHash, null, now, now.AddDays(7),
+                scopeId is null ? RegistrationInvitationKinds.SystemAdmin : RegistrationInvitationKinds.ScopeUser);
     }
 
     /// <summary>Spends with a fresh context and a fresh copy of the row, as a registration request would.</summary>
@@ -166,8 +167,10 @@ public class RegistrationInvitationsPersistenceTests(PostgresFixture db)
 
         // When — whichever loses the partial unique index retries once and revokes the winner
         var opened = await Task.WhenAll(
-            new RegistrationInvitations(first).OpenAsync(null, email, InvitationCode.New().Hash, null, now, now.AddDays(7)),
-            new RegistrationInvitations(second).OpenAsync(null, email, InvitationCode.New().Hash, null, now, now.AddDays(7)));
+            new RegistrationInvitations(first).OpenAsync(null, email, InvitationCode.New().Hash, null, now, now.AddDays(7),
+                RegistrationInvitationKinds.SystemAdmin),
+            new RegistrationInvitations(second).OpenAsync(null, email, InvitationCode.New().Hash, null, now, now.AddDays(7),
+                RegistrationInvitationKinds.SystemAdmin));
 
         // Then
         var rows = await OfAddressAsync(null, email);
@@ -190,7 +193,8 @@ public class RegistrationInvitationsPersistenceTests(PostgresFixture db)
 
         // When — the partial unique index refuses the insert, and the open is retried once
         var opened = await new RegistrationInvitations(context)
-            .OpenAsync(null, email, InvitationCode.New().Hash, null, now, now.AddDays(7));
+            .OpenAsync(null, email, InvitationCode.New().Hash, null, now, now.AddDays(7),
+                RegistrationInvitationKinds.SystemAdmin);
 
         // Then
         Assert.NotNull(other);
@@ -326,7 +330,8 @@ public class RegistrationInvitationsPersistenceTests(PostgresFixture db)
         await using (var setup = db.CreateContext())
         {
             invitation = await new RegistrationInvitations(setup)
-                .OpenAsync(null, NewAddress(), InvitationCode.New().Hash, inviter.Id, DateTime.UtcNow, DateTime.UtcNow.AddDays(7));
+                .OpenAsync(null, NewAddress(), InvitationCode.New().Hash, inviter.Id, DateTime.UtcNow, DateTime.UtcNow.AddDays(7),
+                    RegistrationInvitationKinds.SystemAdmin);
         }
 
         Assert.Equal(inviter.Id, (await StoredAsync(invitation)).InvitedByPersonId);
@@ -415,5 +420,26 @@ public class RegistrationInvitationsPersistenceTests(PostgresFixture db)
         // Then
         Assert.False(await ExistsAsync(theirs));
         Assert.True(await ExistsAsync(others));
+    }
+
+    [FunctionalFact]
+    public async Task GivenACustomerKindWithAGrant_WhenOpened_ThenTheKindAndGrantAreStored()
+    {
+        // Given
+        var email = NewAddress();
+        var now = DateTime.UtcNow;
+        var until = now.AddMonths(3);
+        await using var context = db.CreateContext();
+
+        // When
+        var opened = await new RegistrationInvitations(context).OpenAsync(null, email, InvitationCode.New().Hash, null,
+            now, now.AddDays(7), RegistrationInvitationKinds.Customer, Plan.ScaleId, until);
+
+        // Then
+        await using var reader = db.CreateContext();
+        var stored = await reader.RegistrationInvitations.AsNoTracking().SingleAsync(x => x.Id == opened.Id);
+        Assert.Equal(RegistrationInvitationKinds.Customer, stored.Kind);
+        Assert.Equal(Plan.ScaleId, stored.ComplimentaryPlanId);
+        Assert.Equal(until, stored.ComplimentaryUntil!.Value, TimeSpan.FromMilliseconds(1));
     }
 }

@@ -114,7 +114,8 @@ public class RegisterCommandHandler(
         var now = DateTime.UtcNow;
         var address = command.Email.Trim();
 
-        var (invitation, refused) = await redemption.ClaimAsync(command.InvitationCode, scope.Id, address, now);
+        var (invitation, refused) = await redemption.ClaimAsync(
+            command.InvitationCode, scope.Id, address, now, RegistrationInvitationKinds.ScopeUser);
 
         if (invitation is null)
         {

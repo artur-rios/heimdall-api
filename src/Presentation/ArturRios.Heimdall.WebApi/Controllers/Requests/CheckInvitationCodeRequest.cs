@@ -6,4 +6,8 @@ namespace ArturRios.Heimdall.WebApi.Controllers.Requests;
 
 /// <param name="Code">The invitation code, in any case, with or without hyphens.</param>
 /// <param name="ScopeId">The scope's public id; none checks a Heimdall invitation.</param>
-public record CheckInvitationCodeRequest(string? Code, Guid? ScopeId);
+/// <param name="Kind">
+///     The kind the code must have: <c>systemAdmin</c> (the default for Heimdall) or <c>customer</c>; a scope's codes
+///     are <c>scopeUser</c>.
+/// </param>
+public record CheckInvitationCodeRequest(string? Code, Guid? ScopeId, string? Kind = null);

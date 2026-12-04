@@ -62,7 +62,8 @@ public sealed record PublicHostSettings(
     string? CorsAllowedOrigins,
     string? RegistrationInvitationUrl = null,
     string? AdminInvitationUrl = null,
-    string? WaitingListUrl = null)
+    string? WaitingListUrl = null,
+    string? CustomerInvitationUrl = null)
 {
     /// <summary>The host name the mobile and desktop clients reach the API under.</summary>
     public const string PublicHostVariable = "PUBLIC_HOST";
@@ -82,6 +83,9 @@ public sealed record PublicHostSettings(
     /// <summary>Where a Heimdall invitation's link points (the web UI's System Admin sign-up page).</summary>
     public const string AdminInvitationUrlVariable = "HEIMDALL_ADMIN_INVITATION_URL";
 
+    /// <summary>Where a customer invitation's link points (the web UI's customer sign-up page, FR-RI-25).</summary>
+    public const string CustomerInvitationUrlVariable = "HEIMDALL_CUSTOMER_INVITATION_URL";
+
     /// <summary>Where the waiting list's confirm and leave links point (the web UI, UC-70).</summary>
     public const string WaitingListUrlVariable = "HEIMDALL_WAITING_LIST_URL";
 
@@ -96,7 +100,8 @@ public sealed record PublicHostSettings(
         Environment.GetEnvironmentVariable(CorsAllowedOriginsVariable),
         Environment.GetEnvironmentVariable(RegistrationInvitationUrlVariable),
         Environment.GetEnvironmentVariable(AdminInvitationUrlVariable),
-        Environment.GetEnvironmentVariable(WaitingListUrlVariable));
+        Environment.GetEnvironmentVariable(WaitingListUrlVariable),
+        Environment.GetEnvironmentVariable(CustomerInvitationUrlVariable));
 
     /// <summary>
     ///     Every setting that names a public host, as <c>VARIABLE=host</c>. The two host variables are
@@ -121,7 +126,8 @@ public sealed record PublicHostSettings(
             {
                 (VerificationUrlVariable, VerificationUrl), (PasswordResetUrlVariable, PasswordResetUrl),
                 (RegistrationInvitationUrlVariable, RegistrationInvitationUrl),
-                (AdminInvitationUrlVariable, AdminInvitationUrl), (WaitingListUrlVariable, WaitingListUrl)
+                (AdminInvitationUrlVariable, AdminInvitationUrl), (WaitingListUrlVariable, WaitingListUrl),
+                (CustomerInvitationUrlVariable, CustomerInvitationUrl)
             }
             .Concat((CorsAllowedOrigins ?? string.Empty)
                 .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)

@@ -31,18 +31,22 @@ public class InvitationRedemptionTests
         public override string SqlState => "23505";
     }
 
+    // The kind a target's own codes have (FR-RI-25): what its registration paths ask for.
+    private static RegistrationInvitationKinds KindFor(long? scopeId) =>
+        scopeId is null ? RegistrationInvitationKinds.SystemAdmin : RegistrationInvitationKinds.ScopeUser;
+
     private InvitationRedemption Redemption() => new(new InMemoryRegistrationInvitations(_store), _transactions);
 
     private async Task<(RegistrationInvitation Invitation, string Code)> SeedAsync(
         long? scopeId = ScopeId, string email = Email, DateTime? expiresAt = null, DateTime? usedAt = null,
-        DateTime? revokedAt = null, int failedAttempts = 0)
+        DateTime? revokedAt = null, int failedAttempts = 0, RegistrationInvitationKinds? kind = null)
     {
         var code = InvitationCode.New();
         var invitation = new RegistrationInvitation
         {
             PublicId = Guid.NewGuid(),
             ScopeId = scopeId,
-            Kind = scopeId is null ? RegistrationInvitationKinds.SystemAdmin : RegistrationInvitationKinds.ScopeUser,
+            Kind = kind ?? KindFor(scopeId),
             Email = email,
             CodeHash = code.Hash,
             CreatedAt = s_now.AddDays(-1),
@@ -73,7 +77,7 @@ public class InvitationRedemptionTests
         var (invitation, code) = await SeedAsync();
 
         // When
-        var (claimed, failure) = await Redemption().ClaimAsync(code, ScopeId, Email, s_now);
+        var (claimed, failure) = await Redemption().ClaimAsync(code, ScopeId, Email, s_now, KindFor(ScopeId));
 
         // Then
         Assert.Null(failure);
@@ -90,7 +94,7 @@ public class InvitationRedemptionTests
 
         // When — lower case, hyphens dropped, spaces around; the address in upper case
         var (claimed, failure) = await Redemption().ClaimAsync(
-            $"  {code.Replace("-", "").ToLowerInvariant()} ", ScopeId, Email.ToUpperInvariant(), s_now);
+            $"  {code.Replace("-", "").ToLowerInvariant()} ", ScopeId, Email.ToUpperInvariant(), s_now, KindFor(ScopeId));
 
         // Then
         Assert.Null(failure);
@@ -109,7 +113,7 @@ public class InvitationRedemptionTests
         await SeedAsync();
 
         // When
-        var (claimed, failure) = await Redemption().ClaimAsync(code, ScopeId, Email, s_now);
+        var (claimed, failure) = await Redemption().ClaimAsync(code, ScopeId, Email, s_now, KindFor(ScopeId));
 
         // Then
         Assert.Null(claimed);
@@ -123,7 +127,7 @@ public class InvitationRedemptionTests
         await SeedAsync();
 
         // When
-        var (claimed, failure) = await Redemption().ClaimAsync(InvitationCode.New().Display, ScopeId, Email, s_now);
+        var (claimed, failure) = await Redemption().ClaimAsync(InvitationCode.New().Display, ScopeId, Email, s_now, KindFor(ScopeId));
 
         // Then
         Assert.Null(claimed);
@@ -148,7 +152,7 @@ public class InvitationRedemptionTests
         var attempts = invitation.FailedAttempts;
 
         // When
-        var (claimed, failure) = await Redemption().ClaimAsync(code, ScopeId, Email, s_now);
+        var (claimed, failure) = await Redemption().ClaimAsync(code, ScopeId, Email, s_now, KindFor(ScopeId));
 
         // Then
         Assert.Null(claimed);
@@ -163,7 +167,7 @@ public class InvitationRedemptionTests
         var (invitation, code) = await SeedAsync(scopeId: ScopeId + 1);
 
         // When — even with another address, a code for another target is never charged here
-        var (claimed, failure) = await Redemption().ClaimAsync(code, ScopeId, "someone-else@test.local", s_now);
+        var (claimed, failure) = await Redemption().ClaimAsync(code, ScopeId, "someone-else@test.local", s_now, KindFor(ScopeId));
 
         // Then
         Assert.Null(claimed);
@@ -178,7 +182,7 @@ public class InvitationRedemptionTests
         var (_, code) = await SeedAsync(scopeId: null);
 
         // When
-        var (claimed, failure) = await Redemption().ClaimAsync(code, ScopeId, Email, s_now);
+        var (claimed, failure) = await Redemption().ClaimAsync(code, ScopeId, Email, s_now, KindFor(ScopeId));
 
         // Then
         Assert.Null(claimed);
@@ -192,7 +196,7 @@ public class InvitationRedemptionTests
         var (_, code) = await SeedAsync();
 
         // When
-        var (claimed, failure) = await Redemption().ClaimAsync(code, null, Email, s_now);
+        var (claimed, failure) = await Redemption().ClaimAsync(code, null, Email, s_now, KindFor(null));
 
         // Then
         Assert.Null(claimed);
@@ -206,7 +210,7 @@ public class InvitationRedemptionTests
         var (invitation, code) = await SeedAsync();
 
         // When
-        var (claimed, failure) = await Redemption().ClaimAsync(code, ScopeId, "guess@test.local", s_now);
+        var (claimed, failure) = await Redemption().ClaimAsync(code, ScopeId, "guess@test.local", s_now, KindFor(ScopeId));
 
         // Then
         Assert.Null(claimed);
@@ -223,11 +227,11 @@ public class InvitationRedemptionTests
 
         for (var i = 0; i < RegistrationInvitation.MaxFailedAttempts; i++)
         {
-            await Redemption().ClaimAsync(code, ScopeId, $"guess-{i}@test.local", s_now);
+            await Redemption().ClaimAsync(code, ScopeId, $"guess-{i}@test.local", s_now, KindFor(ScopeId));
         }
 
         // When
-        var (claimed, failure) = await Redemption().ClaimAsync(code, ScopeId, Email, s_now);
+        var (claimed, failure) = await Redemption().ClaimAsync(code, ScopeId, Email, s_now, KindFor(ScopeId));
 
         // Then
         Assert.Null(claimed);
@@ -372,5 +376,52 @@ public class InvitationRedemptionTests
         Assert.Equal(RedemptionFailures.InvalidCode, failure);
         Assert.Null(invitation.UsedAt);
         Assert.Equal(0, _transactions.Committed);
+    }
+
+    // FR-RI-25: a code redeems only where its kind is expected, and one of another kind costs its invitation nothing.
+
+    [UnitFact]
+    public async Task GivenACustomerCode_WhenClaimedAsASystemAdmin_ThenInvalidCode()
+    {
+        // Given
+        var (_, code) = await SeedAsync(scopeId: null, kind: RegistrationInvitationKinds.Customer);
+
+        // When
+        var (claimed, failure) =
+            await Redemption().ClaimAsync(code, null, Email, s_now, RegistrationInvitationKinds.SystemAdmin);
+
+        // Then
+        Assert.Null(claimed);
+        Assert.Equal(RedemptionFailures.InvalidCode, failure);
+    }
+
+    [UnitFact]
+    public async Task GivenACustomerCode_WhenClaimedAsACustomer_ThenTheInvitation()
+    {
+        // Given
+        var (invitation, code) = await SeedAsync(scopeId: null, kind: RegistrationInvitationKinds.Customer);
+
+        // When
+        var (claimed, failure) =
+            await Redemption().ClaimAsync(code, null, Email, s_now, RegistrationInvitationKinds.Customer);
+
+        // Then
+        Assert.Null(failure);
+        Assert.Equal(invitation.PublicId, claimed!.PublicId);
+    }
+
+    [UnitFact]
+    public async Task GivenACodeOfAnotherKind_WhenClaimed_ThenNoWrongAddressAttemptIsCharged()
+    {
+        // Given — a System Admin's code, presented as a customer's, for another address
+        var (invitation, code) = await SeedAsync(scopeId: null);
+
+        // When
+        var (_, failure) = await Redemption().ClaimAsync(
+            code, null, "someone-else@test.local", s_now, RegistrationInvitationKinds.Customer);
+
+        // Then
+        Assert.Equal(RedemptionFailures.InvalidCode, failure);
+        Assert.Equal(0, _store.Query().Single(x => x.Id == invitation.Id).FailedAttempts);
     }
 }

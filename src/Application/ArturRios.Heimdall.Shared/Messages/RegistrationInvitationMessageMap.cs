@@ -19,6 +19,11 @@ public static class RegistrationInvitationMessageMap
             [RegistrationInvitationMessages.EmailsRequired] = HttpStatusCodes.BadRequest,
             [RegistrationInvitationMessages.TooManyEmails] = HttpStatusCodes.BadRequest,
             [RegistrationInvitationMessages.LifetimeOutOfRange] = HttpStatusCodes.BadRequest,
+            [RegistrationInvitationMessages.KindRequired] = HttpStatusCodes.BadRequest,
+            [RegistrationInvitationMessages.KindNotAllowed] = HttpStatusCodes.BadRequest,
+            [RegistrationInvitationMessages.ComplimentaryNotAllowed] = HttpStatusCodes.BadRequest,
+            [RegistrationInvitationMessages.PlanUnknown] = HttpStatusCodes.BadRequest,
+            [RegistrationInvitationMessages.ComplimentaryUntilInPast] = HttpStatusCodes.BadRequest,
             [RegistrationInvitationMessages.InvitationsNotAccepted] = HttpStatusCodes.Conflict,
             [RegistrationInvitationMessages.InvitationsProcessed] = HttpStatusCodes.Ok,
             // UC-66: revoking, and the three states an invitation cannot be revoked from.

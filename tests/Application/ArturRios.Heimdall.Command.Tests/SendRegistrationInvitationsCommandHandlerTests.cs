@@ -7,6 +7,7 @@ using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.Shared.Security;
 using ArturRios.Heimdall.Shared.Services;
@@ -30,6 +31,7 @@ public class SendRegistrationInvitationsCommandHandlerTests
     private readonly AsyncFakeRepository<GoogleUser, long> _googleUsers = new();
     private readonly AsyncFakeRepository<RegistrationInvitation, long> _invitations = new();
     private readonly RecordingRegistrationInvitationSender _sender = new();
+    private readonly Mock<IWaitingList> _waitingList = new();
 
     private SendRegistrationInvitationsCommandHandler Handler(bool owner = true, string? cooldownSeconds = null)
     {
@@ -40,7 +42,7 @@ public class SendRegistrationInvitationsCommandHandlerTests
 
         return new SendRegistrationInvitationsCommandHandler(
             new SendRegistrationInvitationsCommandValidator(), _scopes, _settings, _persons, _googleUsers, _invitations,
-            ownership.Object, new InMemoryRegistrationInvitations(_invitations), _sender,
+            ownership.Object, new InMemoryRegistrationInvitations(_invitations), _sender, _waitingList.Object,
             AdminEmailOptions.From(cooldownSeconds));
     }
 
@@ -88,9 +90,14 @@ public class SendRegistrationInvitationsCommandHandlerTests
 
     private static SendRegistrationInvitationsCommand Command(
         Guid? scopeId, IEnumerable<string> emails, int? lifetimeInSeconds = null,
-        Roles actingRole = Roles.SystemAdmin, Guid? actingPersonId = null) => new()
+        Roles actingRole = Roles.SystemAdmin, Guid? actingPersonId = null, string? kind = null,
+        string? plan = null, DateTime? until = null) => new()
         {
             ScopeId = scopeId,
+            // A Heimdall send names its kind (FR-RI-25): a System Admin's unless the test says otherwise.
+            Kind = kind ?? (scopeId is null ? "systemAdmin" : null),
+            ComplimentaryPlan = plan,
+            ComplimentaryUntil = until,
             Emails = [.. emails],
             LifetimeInSeconds = lifetimeInSeconds,
             ActingRole = (int)actingRole,
@@ -560,5 +567,116 @@ public class SendRegistrationInvitationsCommandHandlerTests
         var entries = sideEffects.AuditedSideEffectEntries(null).ToList();
         Assert.Equal(sentIds, entries.Select(entry => entry.TargetId));
         Assert.All(entries, entry => Assert.Equal(RegistrationInvitationAuditActions.Sent, entry.Action));
+    }
+
+    // FR-RI-25: every invitation has a kind, a customer one may carry a free plan, and sending one marks the
+    // address's waiting-list entry invited.
+
+    [UnitFact]
+    public async Task GivenAScopeInvitation_WhenSent_ThenItsKindIsScopeUser()
+    {
+        // Given
+        var scope = await ScopeAsync();
+
+        // When
+        await Handler().HandleAsync(Command(scope.PublicId, ["new@test.local"]));
+
+        // Then
+        Assert.Equal(RegistrationInvitationKinds.ScopeUser, Assert.Single(_invitations.Query()).Kind);
+        Assert.Equal(RegistrationInvitationKinds.ScopeUser, Assert.Single(_sender.Sent).Kind);
+    }
+
+    [UnitFact]
+    public async Task GivenNoKind_WhenSentToHeimdall_Then400KindRequiredAndNothingSent()
+    {
+        // Given
+        await HeimdallAsync(RegistrationModes.InviteOnly);
+        var command = Command(null, ["new@test.local"]);
+        command.Kind = null;
+
+        // When
+        var output = await Handler().HandleAsync(command);
+
+        // Then
+        Assert.False(output.Success);
+        Assert.Equal([RegistrationInvitationMessages.KindRequired], output.Errors);
+        Assert.Equal(HttpStatusCodes.BadRequest, StatusOf(RegistrationInvitationMessages.KindRequired));
+        Assert.Empty(_invitations.Query());
+        Assert.Empty(_sender.Sent);
+    }
+
+    [UnitFact]
+    public async Task GivenASystemAdminKind_WhenSentToHeimdall_ThenTheInvitationIsForASystemAdmin()
+    {
+        // Given
+        await HeimdallAsync(RegistrationModes.InviteOnly);
+
+        // When
+        await Handler().HandleAsync(Command(null, ["new@test.local"], kind: "SystemAdmin"));
+
+        // Then
+        var stored = Assert.Single(_invitations.Query());
+        Assert.Equal(RegistrationInvitationKinds.SystemAdmin, stored.Kind);
+        Assert.Null(stored.ComplimentaryPlanId);
+    }
+
+    [UnitFact]
+    public async Task GivenKindCustomerWithGrowthUntilNextYear_WhenSent_ThenTheInvitationCarriesTheGrant()
+    {
+        // Given
+        await HeimdallAsync(RegistrationModes.InviteOnly);
+        var until = DateTime.UtcNow.AddYears(1);
+
+        // When
+        var output = await Handler().HandleAsync(
+            Command(null, ["new@test.local"], kind: "customer", plan: "Growth", until: until));
+
+        // Then
+        Assert.True(output.Success);
+        var stored = Assert.Single(_invitations.Query());
+        Assert.Equal(RegistrationInvitationKinds.Customer, stored.Kind);
+        Assert.Equal(Plan.GrowthId, stored.ComplimentaryPlanId);
+        Assert.Equal(until, stored.ComplimentaryUntil);
+        Assert.Equal(RegistrationInvitationKinds.Customer, Assert.Single(_sender.Sent).Kind);
+    }
+
+    [UnitFact]
+    public async Task GivenAConfirmedWaitingListAddress_WhenACustomerInvitationIsSent_ThenItsEntryIsMarkedInvited()
+    {
+        // Given
+        await HeimdallAsync(RegistrationModes.InviteOnly);
+
+        // When
+        await Handler().HandleAsync(Command(null, ["Listed@test.local"], kind: "customer"));
+
+        // Then — as typed: the port matches without regard to case
+        _waitingList.Verify(x => x.MarkInvitedAsync("Listed@test.local", It.IsAny<DateTime>()), Times.Once);
+    }
+
+    [UnitFact]
+    public async Task GivenAnAdministratorInvitation_WhenSentToAListedAddress_ThenTheEntryIsNotMarked()
+    {
+        // Given
+        await HeimdallAsync(RegistrationModes.InviteOnly);
+
+        // When
+        await Handler().HandleAsync(Command(null, ["listed@test.local"], kind: "systemAdmin"));
+
+        // Then
+        _waitingList.Verify(x => x.MarkInvitedAsync(It.IsAny<string>(), It.IsAny<DateTime>()), Times.Never);
+    }
+
+    [UnitFact]
+    public async Task GivenACustomerInvitationToAHeldAddress_WhenSent_ThenTheEntryIsNotMarked()
+    {
+        // Given — the address already has an account, so nothing is sent to it
+        await HeimdallAsync(RegistrationModes.InviteOnly);
+        await PersonAsync("admin@test.local", Roles.ScopeAdmin);
+
+        // When
+        await Handler().HandleAsync(Command(null, ["admin@test.local"], kind: "customer"));
+
+        // Then
+        _waitingList.Verify(x => x.MarkInvitedAsync(It.IsAny<string>(), It.IsAny<DateTime>()), Times.Never);
     }
 }

@@ -22,7 +22,8 @@ public sealed class InMemoryRegistrationInvitations(
     : IRegistrationInvitations
 {
     public async Task<RegistrationInvitation> OpenAsync(
-        long? scopeId, string email, string codeHash, long? invitedByPersonId, DateTime now, DateTime expiresAt)
+        long? scopeId, string email, string codeHash, long? invitedByPersonId, DateTime now, DateTime expiresAt,
+        RegistrationInvitationKinds kind, long? complimentaryPlanId = null, DateTime? complimentaryUntil = null)
     {
         var address = email.ToLowerInvariant();
 
@@ -38,7 +39,9 @@ public sealed class InMemoryRegistrationInvitations(
         {
             PublicId = Guid.NewGuid(),
             ScopeId = scopeId,
-            Kind = scopeId is null ? RegistrationInvitationKinds.SystemAdmin : RegistrationInvitationKinds.ScopeUser,
+            Kind = kind,
+            ComplimentaryPlanId = complimentaryPlanId,
+            ComplimentaryUntil = complimentaryUntil,
             Email = email,
             CodeHash = codeHash,
             InvitedByPersonId = invitedByPersonId,

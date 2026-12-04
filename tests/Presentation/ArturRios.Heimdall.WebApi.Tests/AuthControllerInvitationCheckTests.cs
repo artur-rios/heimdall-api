@@ -26,14 +26,14 @@ public class AuthControllerInvitationCheckTests(PostgresFixture db) : WebApiTest
 
     private async Task<(RegistrationInvitation Invitation, IssuedInvitationCode Code)> SeedAsync(
         Scope? scope, DateTime? expiresAt = null, DateTime? usedAt = null, DateTime? revokedAt = null,
-        int failedAttempts = 0)
+        int failedAttempts = 0, RegistrationInvitationKinds? kind = null)
     {
         var code = InvitationCode.New();
         await using var context = db.CreateContext();
         var invitation = new RegistrationInvitation
         {
             ScopeId = scope?.Id,
-            Kind = scope?.Id is null ? RegistrationInvitationKinds.SystemAdmin : RegistrationInvitationKinds.ScopeUser,
+            Kind = kind ?? (scope?.Id is null ? RegistrationInvitationKinds.SystemAdmin : RegistrationInvitationKinds.ScopeUser),
             Email = $"secret-address-{Guid.NewGuid():N}@test.local",
             CodeHash = code.Hash,
             CreatedAt = DateTime.UtcNow.AddMinutes(-1),
@@ -67,9 +67,9 @@ public class AuthControllerInvitationCheckTests(PostgresFixture db) : WebApiTest
         return Gateway.Client.SendAsync(request);
     }
 
-    private async Task<JsonElement> CheckAsync(string? code, Guid? scopeId)
+    private async Task<JsonElement> CheckAsync(string? code, Guid? scopeId, string? kind = null)
     {
-        var response = await PostCheckAsync(new { code, scopeId });
+        var response = await PostCheckAsync(new { code, scopeId, kind });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         return document.RootElement.GetProperty("data").Clone();
@@ -252,4 +252,73 @@ public class AuthControllerInvitationCheckTests(PostgresFixture db) : WebApiTest
         data.TryGetProperty("expiresAt", out var value) && value.ValueKind != JsonValueKind.Null
             ? value.GetDateTime()
             : null;
+
+    // AF-67d (FR-RI-25): a code is valid only for the kind checked; a Heimdall check is a System Admin's unless it
+    // names another.
+
+    [FunctionalFact]
+    public async Task GivenACustomerCode_WhenCheckedWithoutKind_ThenNotValid()
+    {
+        // Given
+        var (_, code) = await SeedAsync(null, kind: RegistrationInvitationKinds.Customer);
+
+        // When
+        var data = await CheckAsync(code.Display, null);
+
+        // Then
+        Assert.False(data.GetProperty("valid").GetBoolean());
+    }
+
+    [FunctionalFact]
+    public async Task GivenACustomerCode_WhenCheckedAsCustomer_ThenValid()
+    {
+        // Given
+        var (_, code) = await SeedAsync(null, kind: RegistrationInvitationKinds.Customer);
+
+        // When
+        var data = await CheckAsync(code.Display, null, "customer");
+
+        // Then
+        Assert.True(data.GetProperty("valid").GetBoolean());
+    }
+
+    [FunctionalFact]
+    public async Task GivenASystemAdminCode_WhenCheckedAsCustomer_ThenNotValid()
+    {
+        // Given
+        var (_, code) = await SeedAsync(null);
+
+        // When
+        var data = await CheckAsync(code.Display, null, "customer");
+
+        // Then
+        Assert.False(data.GetProperty("valid").GetBoolean());
+    }
+
+    [FunctionalFact]
+    public async Task GivenAScopeCode_WhenCheckedAsCustomer_ThenNotValid()
+    {
+        // Given
+        var scope = await ScopeAsync();
+        var (_, code) = await SeedAsync(scope);
+
+        // When
+        var data = await CheckAsync(code.Display, scope.PublicId, "customer");
+
+        // Then
+        Assert.False(data.GetProperty("valid").GetBoolean());
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnUnknownKind_WhenChecked_ThenNotValidRatherThanRefused()
+    {
+        // Given
+        var (_, code) = await SeedAsync(null);
+
+        // When
+        var data = await CheckAsync(code.Display, null, "owner");
+
+        // Then
+        Assert.False(data.GetProperty("valid").GetBoolean());
+    }
 }

@@ -299,4 +299,37 @@ public class WaitingListPersistenceTests(PostgresFixture db)
         Assert.False(second);
         Assert.Null(await StoredAsync(entry.PublicId));
     }
+
+    [FunctionalFact]
+    public async Task GivenAnEntry_WhenMarkedInvitedInAnotherCase_ThenInvitedAtIsSet()
+    {
+        // Given
+        var entry = await InsertAsync(NewEntry(Address(), DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(-1)));
+        var now = DateTime.UtcNow;
+
+        // When
+        await WithListAsync(async list =>
+        {
+            await list.MarkInvitedAsync(entry.Email.ToUpperInvariant(), now);
+            return true;
+        });
+
+        // Then
+        Assert.Equal(now, (await StoredAsync(entry.PublicId))!.InvitedAt!.Value, TimeSpan.FromMilliseconds(1));
+    }
+
+    [FunctionalFact]
+    public async Task GivenNoEntry_WhenMarkedInvited_ThenNothingFails()
+    {
+        // When
+        var failure = await Record.ExceptionAsync(() =>
+            WithListAsync(async list =>
+            {
+                await list.MarkInvitedAsync(Address(), DateTime.UtcNow);
+                return true;
+            }));
+
+        // Then
+        Assert.Null(failure);
+    }
 }

@@ -61,7 +61,8 @@ public class RegisterAdminCommandHandler(
         var address = command.Email.Trim();
 
         // AF-69b: a missing code answers as any other invalid one.
-        var (invitation, refused) = await redemption.ClaimAsync(command.InvitationCode, scopeId: null, address, now);
+        var (invitation, refused) = await redemption.ClaimAsync(
+            command.InvitationCode, scopeId: null, address, now, RegistrationInvitationKinds.SystemAdmin);
 
         if (invitation is null)
         {

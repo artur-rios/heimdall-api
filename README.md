@@ -420,6 +420,7 @@ only a convenience wrapper around it.
 | `HEIMDALL_PASSWORD_RESET_URL` | Front-end page that sets a new password |
 | `HEIMDALL_REGISTRATION_INVITATION_URL` | Optional. Front-end sign-up page a scope invitation links to, with `code` and `scope` appended, unless the scope sets its own `registrationInvitationUrl` (`PUT /api/scopes/{id}/email-links`) |
 | `HEIMDALL_ADMIN_INVITATION_URL` | Optional. Front-end page where an invited System Admin registers, with `code` appended |
+| `HEIMDALL_CUSTOMER_INVITATION_URL` | Optional. Front-end page where an invited customer registers, with `code` appended |
 | `HEIMDALL_WAITING_LIST_URL` | Front-end waiting-list page; the confirmation email links `<url>/confirm` and `<url>/leave` with `token` appended. Blank: the waiting list is closed and a join answers `503` |
 
 Each page finishes the job by posting its token back: the verification page to

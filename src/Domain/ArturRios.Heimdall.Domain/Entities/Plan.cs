@@ -18,6 +18,18 @@ public class Plan : Entity<long>
     /// <summary>The seeded Scale plan's id.</summary>
     public const long ScaleId = 3;
 
+    /// <summary>
+    ///     The seeded plans' ids by code, without regard to case: the migration writes these rows with these ids, so a
+    ///     code a request names is resolved without a query.
+    /// </summary>
+    public static IReadOnlyDictionary<string, long> SeededIds { get; } =
+        new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["starter"] = StarterId,
+            ["growth"] = GrowthId,
+            ["scale"] = ScaleId
+        };
+
     /// <summary>How the API names it: <c>starter</c>, <c>growth</c> or <c>scale</c>.</summary>
     [MaxLength(32)]
     public string Code { get; init; } = string.Empty;

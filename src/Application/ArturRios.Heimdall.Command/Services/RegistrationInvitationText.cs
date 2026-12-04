@@ -1,4 +1,5 @@
 using System.Globalization;
+using ArturRios.Heimdall.Domain.Enums;
 
 namespace ArturRios.Heimdall.Command.Services;
 
@@ -23,9 +24,12 @@ public static class RegistrationInvitationText
     public static string Body(RegistrationInvitationEmail email, string link)
     {
         var inviter = ScopeInvitationNoticeText.OneLine(email.InviterName);
-        var invitation = email.ScopeId is null
-            ? $"{inviter} invited you to register as a System Admin of Heimdall."
-            : $"{inviter} invited you to create an account in {ScopeInvitationNoticeText.OneLine(email.TargetName)}.";
+        var invitation = email.Kind switch
+        {
+            RegistrationInvitationKinds.Customer => $"{inviter} invited you to become a Heimdall customer.",
+            RegistrationInvitationKinds.SystemAdmin => $"{inviter} invited you to register as a System Admin of Heimdall.",
+            _ => $"{inviter} invited you to create an account in {ScopeInvitationNoticeText.OneLine(email.TargetName)}."
+        };
         var action = string.IsNullOrEmpty(link)
             ? $"To accept, register with this email address and this invitation code: {email.Code}"
             : $"To accept, open this link and register with this email address: {link}\n\nYour invitation code is {email.Code}.";

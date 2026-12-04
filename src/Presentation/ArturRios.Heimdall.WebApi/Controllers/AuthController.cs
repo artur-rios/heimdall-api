@@ -730,7 +730,7 @@ public class AuthController(CommandMediator commandMediator, QueryMediator query
         [FromBody] CheckInvitationCodeRequest request)
     {
         // Mapped rather than bound as the query, so BaseQuery's paging fields stay out of the contract.
-        var query = new CheckInvitationCodeQuery { Code = request.Code, ScopeId = request.ScopeId };
+        var query = new CheckInvitationCodeQuery { Code = request.Code, ScopeId = request.ScopeId, Kind = request.Kind };
 
         var result = await queryMediator
             .ExecuteQueryAsync<CheckInvitationCodeQuery, InvitationCodeCheckOutput>(query, HttpContext.RequestAborted);

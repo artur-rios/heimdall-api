@@ -22,6 +22,13 @@ public static class RegistrationInvitationMessages
     /// <summary>UC-64 (FR-RI-12): a lifetime outside 1 hour to 30 days, refused rather than clamped.</summary>
     public const string LifetimeOutOfRange = "An invitation must be valid for between 1 hour and 30 days.";
 
+    // AF-64l to AF-64p (FR-RI-25): the kind and the free plan.
+    public const string KindRequired = "Choose the invitation's kind: systemAdmin or customer.";
+    public const string KindNotAllowed = "A scope's invitations have no kind to choose.";
+    public const string ComplimentaryNotAllowed = "Only a customer invitation can carry a free plan.";
+    public const string PlanUnknown = "Choose a plan: starter, growth or scale.";
+    public const string ComplimentaryUntilInPast = "The free plan must end in the future.";
+
     /// <summary>UC-64 (FR-RI-12): the target's mode does not accept invitations; nothing is sent.</summary>
     public const string InvitationsNotAccepted = "Registration here doesn't accept invitations.";
 

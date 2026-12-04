@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Security;
 using ArturRios.Mediator.Command;
 
@@ -6,8 +7,9 @@ namespace ArturRios.Heimdall.Command.Input;
 
 /// <summary>
 ///     Intent to invite addresses to register (UC-64, FR-RI-12): in a scope, as <c>User</c>s, or in Heimdall, as
-///     <c>SystemAdmin</c>s. The target comes from the route and the actor from the token; the body carries the
-///     addresses and, optionally, how long the codes stay valid.
+///     <c>SystemAdmin</c>s or customers (FR-RI-25). The target comes from the route and the actor from the token; the
+///     body carries the addresses, for Heimdall the kind, for a customer an optional free plan, and optionally how
+///     long the codes stay valid.
 /// </summary>
 public class SendRegistrationInvitationsCommand : BaseCommand, IActorScoped
 {
@@ -27,6 +29,18 @@ public class SendRegistrationInvitationsCommand : BaseCommand, IActorScoped
     [JsonIgnore]
     public Guid? ScopeId { get; set; }
 
+    /// <summary>
+    ///     For Heimdall, what the codes register: <c>systemAdmin</c> or <c>customer</c>, in any case; required there and
+    ///     refused for a scope, whose invitations always register its Users (FR-RI-25).
+    /// </summary>
+    public string? Kind { get; set; }
+
+    /// <summary>A customer invitation's free plan: <c>starter</c>, <c>growth</c> or <c>scale</c>.</summary>
+    public string? ComplimentaryPlan { get; init; }
+
+    /// <summary>When that free plan ends, in the future; none for a plan without an end.</summary>
+    public DateTime? ComplimentaryUntil { get; init; }
+
     /// <summary>The addresses to invite, 1 to 50 once trimmed and with case-insensitive duplicates collapsed.</summary>
     public List<string> Emails { get; init; } = [];
 
@@ -38,6 +52,25 @@ public class SendRegistrationInvitationsCommand : BaseCommand, IActorScoped
 
     [JsonIgnore]
     public int ActingRole { get; set; }
+
+    /// <summary>
+    ///     The kind the codes will have: <c>ScopeUser</c> for a scope, else the one <see cref="Kind" /> names, or
+    ///     <c>null</c> when it names neither Heimdall kind. A method, so it never reaches the OpenAPI document.
+    /// </summary>
+    public RegistrationInvitationKinds? TargetKind()
+    {
+        if (ScopeId is not null)
+        {
+            return RegistrationInvitationKinds.ScopeUser;
+        }
+
+        return Kind?.Trim().ToLowerInvariant() switch
+        {
+            "systemadmin" => RegistrationInvitationKinds.SystemAdmin,
+            "customer" => RegistrationInvitationKinds.Customer,
+            _ => null
+        };
+    }
 
     /// <summary>
     ///     The addresses to process, in the order given: each trimmed, blanks dropped, and every later one equal to an

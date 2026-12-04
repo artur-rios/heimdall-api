@@ -1,4 +1,5 @@
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.WebApi.Email;
 using ArturRios.Messaging.Email;
 using ArturRios.Output;
@@ -43,11 +44,14 @@ public class MailgunRegistrationInvitationSenderTests
     private static readonly EmailDeliveryOptions s_options = new()
     {
         RegistrationInvitationUrl = "https://app.example/join",
-        AdminInvitationUrl = "https://admin.example/join"
+        AdminInvitationUrl = "https://admin.example/join",
+        CustomerInvitationUrl = "https://ui.example/customer-sign-up"
     };
 
-    private static RegistrationInvitationEmail Email(Guid? scopeId, string? scopeLinkBase = null) =>
-        new("grace@test.local", Code, scopeId is null ? "Heimdall" : "Acme", "Ada", s_expiresAt, scopeId, scopeLinkBase);
+    private static RegistrationInvitationEmail Email(
+        Guid? scopeId, string? scopeLinkBase = null, RegistrationInvitationKinds? kind = null) =>
+        new("grace@test.local", Code, scopeId is null ? "Heimdall" : "Acme", "Ada", s_expiresAt, scopeId, scopeLinkBase,
+            kind ?? (scopeId is null ? RegistrationInvitationKinds.SystemAdmin : RegistrationInvitationKinds.ScopeUser));
 
     private static MailgunRegistrationInvitationSender Sender(IEmailService emailService, EmailDeliveryOptions? options = null) =>
         new(emailService, options ?? s_options, NullLogger<MailgunRegistrationInvitationSender>.Instance);
@@ -138,5 +142,38 @@ public class MailgunRegistrationInvitationSenderTests
 
         // Then
         Assert.Null(exception);
+    }
+
+    // FR-RI-25: a customer's invitation says what it is for and links to the customer sign-up page.
+
+    [UnitFact]
+    public async Task GivenACustomerInvitation_WhenSent_ThenTheLinkIsTheCustomerBaseWithTheCodeOnly()
+    {
+        // Given
+        var emailService = new StubEmailService();
+
+        // When
+        await Sender(emailService).SendAsync(Email(null, kind: RegistrationInvitationKinds.Customer));
+
+        // Then
+        Assert.Contains($"https://ui.example/customer-sign-up?code={Code}", emailService.Body);
+        Assert.DoesNotContain("https://admin.example/join", emailService.Body);
+        Assert.Contains("invited you to become a Heimdall customer", emailService.Body);
+        Assert.DoesNotContain("System Admin", emailService.Body);
+    }
+
+    [UnitFact]
+    public async Task GivenACustomerInvitationAndNoCustomerBase_WhenSent_ThenTheBodyCarriesTheCodeAlone()
+    {
+        // Given — the admin base is set, but it is the System Admin page, not the customer one
+        var emailService = new StubEmailService();
+        var options = new EmailDeliveryOptions { AdminInvitationUrl = "https://admin.example/join" };
+
+        // When
+        await Sender(emailService, options).SendAsync(Email(null, kind: RegistrationInvitationKinds.Customer));
+
+        // Then
+        Assert.Contains(Code, emailService.Body);
+        Assert.DoesNotContain("http", emailService.Body);
     }
 }
