@@ -321,12 +321,12 @@ confirms it from the emailed link.
 | ---- | ------------- | ---------- |
 | FR-WL-01 | Anyone shall be able to join the waiting list (UC-70, `POST /api/waiting-list` `{ email }`), under the anonymous authentication endpoints' rate limit. The address is validated with the person-email rules (§4.2) and refused with `400 Bad Request` — "Enter a valid email address." when it fails them. A new address is stored trimmed, unconfirmed, with the digest of a fresh token and the privacy notice version in force, and its holder is emailed a link to confirm and a link to leave. Addresses are unique without regard to case. While `HEIMDALL_WAITING_LIST_URL` is not configured, the request is refused with `503 Service Unavailable` — "The waiting list isn't open." and nothing is stored, since no confirmation link could be sent | High |
 | FR-WL-02 | Every valid join shall be answered `202 Accepted` — "Thanks. If the address is new, a confirmation email is on its way." before anything is looked up or written: the work is done after the response, through an in-process queue, so neither the answer nor its timing says whether the address was listed, unconfirmed or confirmed | High |
-| FR-WL-03 | A join for an address that is listed and unconfirmed shall replace its token and send a new email only when its last email was sent an hour ago or more, by one conditional write (NFR-27), so concurrent joins send at most one. A join for a confirmed address writes and sends nothing | High |
+| FR-WL-03 | A join for an address that is listed and unconfirmed shall replace its token and send a new email only when its last email was sent an hour ago or more, by one conditional write (NFR-27), so concurrent joins send at most one. A join for a confirmed address shall, under the same hour and the same single write, replace its token and send an email offering only the link to leave, so a member who lost the first email can still leave (FR-WL-05); its confirmation is unchanged | High |
 | FR-WL-04 | Anyone holding an entry's current token shall be able to confirm it (UC-71, `POST /api/waiting-list/confirm` `{ token }`). The first confirmation sets `ConfirmedAt`; a later one answers the same and keeps it. A missing, malformed, replaced or unknown token answers `400 Bad Request` — "This link isn't valid." | High |
 | FR-WL-05 | Anyone holding an entry's current token shall be able to leave the list (UC-71, `POST /api/waiting-list/leave` `{ token }`), which deletes the entry, confirmed or not. An unknown token answers as in FR-WL-04 | High |
 | FR-WL-06 | A System Admin shall be able to list the waiting list (UC-72, `GET /api/waiting-list`), paginated, oldest first, confirmed entries by default and unconfirmed ones with `confirmed=false`, showing each entry's identifier, address, `joinedAt` and `confirmedAt`, never its token digest | High |
 | FR-WL-07 | A System Admin shall be able to remove an entry (UC-73, `DELETE /api/waiting-list/{entryId}`); an unknown identifier answers `404 Not Found` — "Waiting-list entry not found." | Medium |
-| FR-WL-08 | An unconfirmed entry shall be purged seven days after it was created, and a confirmed entry twelve months (365 days) after it was confirmed, by the scheduled token purge (NFR-19) | High |
+| FR-WL-08 | An unconfirmed entry shall be purged seven days after its last confirmation email was sent (`LastEmailSentAt`), so every link works for the seven days its email states, and a confirmed entry twelve months (365 days) after it was confirmed, by the scheduled token purge (NFR-19) | High |
 
 Every write is audited (NFR-09): confirm, leave and remove with the entry as target, and a join without
 one, since which entry it touches is decided after the response (FR-WL-02), as UC-47's is. No address
@@ -845,7 +845,7 @@ by conditional writes that require it to be open, never by a whole-row save (NFR
 | ConfirmationTokenHash | String | Required, unique, 64 lowercase hexadecimal characters: the SHA-256 digest of the mailed token. Replaced when a new email is sent (FR-WL-03) |
 | CreatedAt | DateTime | Auto-set on creation |
 | ConfirmedAt | DateTime | Null until the first confirmation (FR-WL-04) |
-| LastEmailSentAt | DateTime | Required; when the last confirmation email was sent; written only by its conditional write (FR-WL-03) |
+| LastEmailSentAt | DateTime | Required; when the last email was sent; written only by its conditional write (FR-WL-03); an unconfirmed entry is purged seven days after it (FR-WL-08) |
 | PrivacyNoticeVersion | String | Required; the version of the privacy notice in force when the address joined |
 
 ---

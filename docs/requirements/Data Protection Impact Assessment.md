@@ -283,12 +283,13 @@ Controls:
 
 - **Double opt-in.** An unconfirmed address is never invited and never listed by default (FR-WL-06); it
   gets only the confirmation email, which says it can be ignored and carries a link to leave.
-- **One email an hour.** A repeat for an unconfirmed address sends nothing until an hour has passed,
+- **One email an hour.** A repeat for a listed address sends nothing until an hour has passed,
   by one conditional write (FR-WL-03, NFR-27), and the endpoint is under the anonymous rate limit.
 - **One answer.** Every valid join answers the same, before anything is looked up (FR-WL-02), so the form
   cannot be used to learn whether someone is on the list.
-- **A short life.** An unconfirmed entry is purged after seven days, and a confirmed one after twelve
-  months (FR-WL-08); leaving deletes it at once.
+- **A short life.** An unconfirmed entry is purged seven days after its last email, and a confirmed one
+  twelve months after its confirmation (FR-WL-08); leaving deletes it at once, and a member who lost the
+  first email can ask for a new leave link by joining again (FR-WL-03).
 
 *Residual.* A stranger's address can still receive one confirmation email an hour for as long as someone
 keeps typing it in. A daily cap per address, as FR-SR-14 gives registration-attempt notices, would bound

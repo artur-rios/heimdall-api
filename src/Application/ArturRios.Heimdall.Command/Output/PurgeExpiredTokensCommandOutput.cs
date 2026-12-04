@@ -41,10 +41,11 @@ public class PurgeExpiredTokensCommandOutput : CommandOutput
     /// <summary>Registration invitations that ended or expired more than 30 days ago, removed (FR-RI-24).</summary>
     public int RegistrationInvitationsPurged { get; init; }
 
+    /// <summary>Waiting-list entries past their retention, unconfirmed or confirmed, removed (FR-WL-08).</summary>
     public int WaitingListEntriesPurged { get; init; }
 
     /// <summary>
-    ///     Rows across all nine tables still due once the run ended (#206): left because a table reached
+    ///     Rows across all ten tables still due once the run ended (#206): left because a table reached
     ///     <c>MaxBatchesPerTick</c> full batches. Zero when every table drained.
     /// </summary>
     /// <remarks>
@@ -54,7 +55,7 @@ public class PurgeExpiredTokensCommandOutput : CommandOutput
     /// </remarks>
     public int Backlog { get; init; }
 
-    /// <summary>Rows removed across all nine tables.</summary>
+    /// <summary>Rows removed across all ten tables.</summary>
     public int TotalPurged =>
         PasswordResetTokensPurged + EmailVerificationTokensPurged + TwoFactorEmailCodesPurged +
         PendingRegistrationsPurged + ApplicationCredentialsPurged + AttemptNoticeBudgetsPurged +

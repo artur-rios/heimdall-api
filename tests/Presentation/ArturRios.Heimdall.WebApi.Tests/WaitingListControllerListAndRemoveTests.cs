@@ -173,4 +173,19 @@ public class WaitingListControllerListAndRemoveTests(PostgresFixture db) : WebAp
         // Then
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
+
+    [FunctionalFact]
+    public async Task GivenNoToken_WhenRemoving_Then401AndTheEntryStays()
+    {
+        // Given
+        var entry = await SeedAsync(DateTime.UtcNow.AddDays(-1), null);
+
+        // When
+        var response = await RemoveAsync(entry.PublicId);
+
+        // Then
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await using var context = db.CreateContext();
+        Assert.True(await context.WaitingListEntries.AnyAsync(x => x.PublicId == entry.PublicId));
+    }
 }

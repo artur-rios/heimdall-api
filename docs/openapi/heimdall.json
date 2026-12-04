@@ -16680,12 +16680,12 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WaitingListEntryCommandOutputDataOutput"
+                  "$ref": "#/components/schemas/WaitingListLinkCommandOutputDataOutput"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WaitingListEntryCommandOutputDataOutput"
+                  "$ref": "#/components/schemas/WaitingListLinkCommandOutputDataOutput"
                 }
               }
             }
@@ -16828,12 +16828,12 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WaitingListEntryCommandOutputDataOutput"
+                  "$ref": "#/components/schemas/WaitingListLinkCommandOutputDataOutput"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WaitingListEntryCommandOutputDataOutput"
+                  "$ref": "#/components/schemas/WaitingListLinkCommandOutputDataOutput"
                 }
               }
             }
@@ -24272,6 +24272,52 @@
           "hasNextPage": {
             "type": "boolean",
             "readOnly": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "WaitingListLinkCommandOutput": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "WaitingListLinkCommandOutputDataOutput": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "errors": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "success": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaitingListLinkCommandOutput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false

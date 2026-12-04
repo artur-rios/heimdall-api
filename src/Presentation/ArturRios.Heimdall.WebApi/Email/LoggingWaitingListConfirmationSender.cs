@@ -13,7 +13,8 @@ public class LoggingWaitingListConfirmationSender(ILogger<LoggingWaitingListConf
     public Task SendAsync(WaitingListConfirmationEmail email)
     {
         logger.LogInformation(
-            "Waiting-list confirmation token issued for {EmailRef}: {Token}", LogSafeEmail.Reference(email.To), email.Token);
+            "Waiting-list {Purpose} token issued for {EmailRef}: {Token}",
+            email.Confirmed ? "leave" : "confirmation", LogSafeEmail.Reference(email.To), email.Token);
 
         return Task.CompletedTask;
     }

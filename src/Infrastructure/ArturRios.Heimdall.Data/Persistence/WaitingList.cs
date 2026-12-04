@@ -34,13 +34,23 @@ public sealed class WaitingList(AppDbContext context) : IWaitingList
         }
     }
 
-    public async Task<bool> TryRenewUnconfirmedAsync(string email, string newTokenHash, DateTime now, TimeSpan resendAfter)
+    public Task<bool> TryRenewUnconfirmedAsync(string email, string newTokenHash, DateTime now, TimeSpan resendAfter) =>
+        TryRenewAsync(email, confirmed: false, newTokenHash, now, resendAfter);
+
+    public Task<bool> TryRenewConfirmedAsync(string email, string newTokenHash, DateTime now, TimeSpan resendAfter) =>
+        TryRenewAsync(email, confirmed: true, newTokenHash, now, resendAfter);
+
+    // One conditional statement (NFR-27): of two overlapping renewals, the second re-reads the row the first wrote
+    // once its lock is released, and finds it mailed too recently.
+    private async Task<bool> TryRenewAsync(string email, bool confirmed, string newTokenHash, DateTime now,
+        TimeSpan resendAfter)
     {
         var address = email.ToLowerInvariant();
         var mailedBy = now - resendAfter;
 
         return await context.WaitingListEntries
-            .Where(x => x.Email.ToLower() == address && x.ConfirmedAt == null && x.LastEmailSentAt <= mailedBy)
+            .Where(x => x.Email.ToLower() == address && (x.ConfirmedAt != null) == confirmed &&
+                        x.LastEmailSentAt <= mailedBy)
             .ExecuteUpdateAsync(set => set
                 .SetProperty(x => x.ConfirmationTokenHash, newTokenHash)
                 .SetProperty(x => x.LastEmailSentAt, now)) == 1;

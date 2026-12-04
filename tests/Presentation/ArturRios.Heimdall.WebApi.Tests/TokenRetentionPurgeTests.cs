@@ -462,17 +462,18 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
             left.Order());
     }
 
-    // FR-WL-08: an unconfirmed entry is kept seven days from joining, a confirmed one 365 days from confirming.
+    // FR-WL-08: an unconfirmed entry is kept seven days from its last email, a confirmed one 365 days from confirming.
 
-    private static WaitingListEntry Entry(DateTime createdAt, DateTime? confirmedAt = null) => new()
-    {
-        Email = $"purge-{Guid.NewGuid():N}@functional.test",
-        ConfirmationTokenHash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
-        CreatedAt = createdAt,
-        LastEmailSentAt = createdAt,
-        ConfirmedAt = confirmedAt,
-        PrivacyNoticeVersion = "1.4"
-    };
+    private static WaitingListEntry Entry(DateTime createdAt, DateTime? confirmedAt = null, DateTime? mailedAt = null) =>
+        new()
+        {
+            Email = $"purge-{Guid.NewGuid():N}@functional.test",
+            ConfirmationTokenHash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
+            CreatedAt = createdAt,
+            LastEmailSentAt = mailedAt ?? createdAt,
+            ConfirmedAt = confirmedAt,
+            PrivacyNoticeVersion = "1.4"
+        };
 
     private async Task<List<Guid>> LeftOfAsync(params WaitingListEntry[] entries)
     {
@@ -500,6 +501,24 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
         Assert.True(output.Success);
         Assert.True(output.Data!.WaitingListEntriesPurged >= 1);
         Assert.Equal([sixDays.PublicId], await LeftOfAsync(eightDays, sixDays));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnUnconfirmedEntryJoinedEightDaysAgoAndMailedTwoDaysAgo_WhenPurged_ThenItIsKept()
+    {
+        // Given — its latest email promised seven days to confirm, and its link must work for all of them
+        await using var context = fixture.CreateContext();
+        var now = DateTime.UtcNow;
+        var resent = Entry(now.AddDays(-8), mailedAt: now.AddDays(-2));
+        context.WaitingListEntries.Add(resent);
+        await context.SaveChangesAsync();
+
+        // When
+        var output = await Handler(context).HandleAsync(new PurgeExpiredTokensCommand());
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Equal([resent.PublicId], await LeftOfAsync(resent));
     }
 
     [FunctionalFact]

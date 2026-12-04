@@ -51,8 +51,8 @@ public static class CommandServiceCollectionExtensions
         services.AddScoped<IValidator<JoinWaitingListCommand>, JoinWaitingListCommandValidator>();
         services.AddAuditedCommandHandler<JoinWaitingListCommand, JoinWaitingListCommandOutput, JoinWaitingListCommandHandler>();
         // UC-71 (FR-WL-04, FR-WL-05): no validator — a missing token is answered as an unknown one (AF-71a).
-        services.AddAuditedCommandHandler<ConfirmWaitingListEntryCommand, WaitingListEntryCommandOutput, ConfirmWaitingListEntryCommandHandler>();
-        services.AddAuditedCommandHandler<LeaveWaitingListCommand, WaitingListEntryCommandOutput, LeaveWaitingListCommandHandler>();
+        services.AddAuditedCommandHandler<ConfirmWaitingListEntryCommand, WaitingListLinkCommandOutput, ConfirmWaitingListEntryCommandHandler>();
+        services.AddAuditedCommandHandler<LeaveWaitingListCommand, WaitingListLinkCommandOutput, LeaveWaitingListCommandHandler>();
         // UC-73 (FR-WL-07): no validator — the route's entry id, already a GUID, is the whole of the input.
         services.AddAuditedCommandHandler<RemoveWaitingListEntryCommand, WaitingListEntryCommandOutput, RemoveWaitingListEntryCommandHandler>();
         services.AddScoped<IValidator<SetScopeEmailLinksCommand>, SetScopeEmailLinksCommandValidator>();

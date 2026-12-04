@@ -62,11 +62,11 @@ public class WaitingListController(CommandMediator commandMediator, QueryMediato
     [HttpPost("waiting-list/confirm")]
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitingConfiguration.AuthEndpointRateLimitPolicy)]
-    public async Task<ActionResult<DataOutput<WaitingListEntryCommandOutput?>>> Confirm(
+    public async Task<ActionResult<DataOutput<WaitingListLinkCommandOutput?>>> Confirm(
         [FromBody] ConfirmWaitingListEntryCommand command)
     {
         var result = await commandMediator
-            .ExecuteCommandAsync<ConfirmWaitingListEntryCommand, WaitingListEntryCommandOutput>(command);
+            .ExecuteCommandAsync<ConfirmWaitingListEntryCommand, WaitingListLinkCommandOutput>(command);
 
         return result.ToActionResult(statusMap: WaitingListMessageMap.StatusCodes);
     }
@@ -75,11 +75,11 @@ public class WaitingListController(CommandMediator commandMediator, QueryMediato
     [HttpPost("waiting-list/leave")]
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitingConfiguration.AuthEndpointRateLimitPolicy)]
-    public async Task<ActionResult<DataOutput<WaitingListEntryCommandOutput?>>> Leave(
+    public async Task<ActionResult<DataOutput<WaitingListLinkCommandOutput?>>> Leave(
         [FromBody] LeaveWaitingListCommand command)
     {
         var result = await commandMediator
-            .ExecuteCommandAsync<LeaveWaitingListCommand, WaitingListEntryCommandOutput>(command);
+            .ExecuteCommandAsync<LeaveWaitingListCommand, WaitingListLinkCommandOutput>(command);
 
         return result.ToActionResult(statusMap: WaitingListMessageMap.StatusCodes);
     }

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using ArturRios.Configuration.Enums;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
@@ -55,8 +56,8 @@ public class WaitingListControllerConfirmAndLeaveTests(PostgresFixture db) : Web
         return await context.AuditLogs.AsNoTracking().AnyAsync(x => x.Action == action && x.TargetId == target && x.Succeeded);
     }
 
-    private Task<HttpOutput<DataOutput<WaitingListEntryCommandOutput?>?>> PostAsync(string route, string? token) =>
-        Gateway.PostAsync<DataOutput<WaitingListEntryCommandOutput?>>(route, new { token });
+    private Task<HttpOutput<DataOutput<WaitingListLinkCommandOutput?>?>> PostAsync(string route, string? token) =>
+        Gateway.PostAsync<DataOutput<WaitingListLinkCommandOutput?>>(route, new { token });
 
     [FunctionalFact]
     public async Task GivenAnUnconfirmedEntry_WhenConfirmed_Then200AndConfirmedAtSetAndAudited()
@@ -72,6 +73,25 @@ public class WaitingListControllerConfirmAndLeaveTests(PostgresFixture db) : Web
         Assert.Equal([WaitingListMessages.Confirmed], response.Body!.Messages);
         Assert.NotNull((await StoredAsync(entry.PublicId))!.ConfirmedAt);
         Assert.True(await AuditedAsync(nameof(ConfirmWaitingListEntryCommand), entry.PublicId));
+    }
+
+    [FunctionalTheory]
+    [InlineData(ConfirmRoute)]
+    [InlineData(LeaveRoute)]
+    public async Task GivenAnEntry_WhenConfirmedOrLeft_ThenTheAnswerDoesNotNameIt(string route)
+    {
+        // Given — the caller is anonymous: the token is all they hold, and the entry's identifier is the System
+        // Admins' handle on it (UC-73), kept for the audit trail only
+        var (entry, token) = await SeedAsync();
+
+        // When
+        using var response = await Gateway.Client.PostAsJsonAsync(route, new { token });
+        var body = await response.Content.ReadAsStringAsync();
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.DoesNotContain(entry.PublicId.ToString(), body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"id\"", body, StringComparison.OrdinalIgnoreCase);
     }
 
     [FunctionalFact]
