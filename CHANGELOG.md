@@ -7,10 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-### Upgrading
+## [8.0.0] - 2026-12-04
 
-- **Release with heimdall-ui:** the customer screens and the invitation kind need both; an older heimdall-ui cannot
-  send a Heimdall-wide invitation any more (see below).
+### Upgrading from 7.x to 8.0
+
+- **Release with heimdall-ui 4.0.0:** the customer screens and the invitation kind need both; an older heimdall-ui
+  cannot send a Heimdall-wide invitation any more (see below).
 - **Scopes:** scope names become unique without regard to case within each paying account and among unbilled scopes.
   The migration refuses to run while two scopes' names collide that way, and its error names each as written: rename
   one of each pair, then deploy again.
@@ -65,7 +67,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   own (FR-BI-07); an unbilled scope they alone own still refuses it.
 - Waiting list: each entry shows `invitedAt`, and `invited=true|false` filters by whether a customer invitation was
   sent (UC-72).
-
 - Waiting list: a confirmed address that joins again, at most once an hour, is emailed a new link to leave the list
   (the earlier links stop working), so a member who lost the first email can still leave. Before, it was sent
   nothing.
@@ -1370,7 +1371,8 @@ First release.
 - Deployment with Docker Compose against a host PostgreSQL, applying pending EF Core migrations at container
   start-up.
 
-[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v7.1.0...HEAD
+[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v8.0.0...HEAD
+[8.0.0]: https://github.com/artur-rios/heimdall-api/compare/v7.1.0...v8.0.0
 [7.1.0]: https://github.com/artur-rios/heimdall-api/compare/v7.0.0...v7.1.0
 [7.0.0]: https://github.com/artur-rios/heimdall-api/compare/v6.0.0...v7.0.0
 [6.0.0]: https://github.com/artur-rios/heimdall-api/compare/v5.0.0...v6.0.0
