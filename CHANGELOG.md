@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **API clients:** a Heimdall-wide invitation (`POST /api/system/registration-invitations`) must say its
   `kind`, `systemAdmin` or `customer`, or it answers `400`; a scope's invitations take none.
 - **Operators:** set `HEIMDALL_CUSTOMER_INVITATION_URL` to heimdall-ui's customer sign-up page (for example
-  `https://heimdall.example.com/customer-sign-up`). Without it a customer invitation's email carries the code
+  `https://heimdall.example.com/customer-sign-up`); `docker-compose.yml` passes it through. Without it a customer invitation's email carries the code
   alone. A public host in it turns sensitive diagnostics off unless `HEIMDALL_ALLOW_SENSITIVE_DIAGNOSTICS` is `true`.
 - **Privacy notice:** moves to version 1.5 (customer accounts).
 
@@ -38,9 +38,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Deleting a customer (FR-BI-07): deleting or erasing a person takes with them the billed scopes they alone own —
   logically on deletion or an erasure request, permanently on hard deletion or once the erasure completes — and
   leaves their account without a plan, then deletes it, or keeps it holderless while a scope another owner still
-  has remains, frozen. `GET /api/persons/me/deletion-impact` (also for a restricted session) and
-  `GET /api/persons/{id}/deletion-impact` (System Admin) list what would be deleted, what would stay frozen and with
-  whom, and the unbilled scopes that still refuse the deletion. The holder of the account paying for a scope cannot be
+  has remains, frozen. Any other owner who isn't deleted keeps a billed scope, a restricted one or one awaiting
+  erasure included. `GET /api/persons/me/deletion-impact` (also for a restricted session) and
+  `GET /api/persons/{id}/deletion-impact` (System Admin) list what would be deleted, which of the person's own
+  account's scopes would stay frozen and with whom, and the unbilled scopes that still refuse the deletion. The holder of the account paying for a scope cannot be
   removed from its owners (`409`).
 - Customer accounts for the holder and System Admins (UC-75, UC-80, UC-81, UC-82): `GET /api/customer-account`
   shows a customer their plan, usage and status; System Admins list the accounts by status, oldest first
@@ -72,6 +73,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Waiting list: an unconfirmed entry is kept seven days from its last confirmation email rather than from joining,
   so a link sent again late in the week works for the seven days the email states.
+- Deployment: `docker-compose.yml` passes `HEIMDALL_WAITING_LIST_URL` to the container, and the `Environments/.env`
+  template lists it. Deployed with the compose file, the waiting list's emails had no link and the list read as
+  closed, whatever the env file said.
 
 ## [7.1.0] - 2026-12-03
 
