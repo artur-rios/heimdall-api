@@ -105,6 +105,12 @@ public static class AuthMessages
     /// <summary>UC-69 AF-69a (FR-RI-22): Heimdall's registration mode is <c>Closed</c>; the code is not looked at.</summary>
     public const string AdminRegistrationClosed = "Sign-up is closed.";
 
+    /// <summary>
+    ///     An anonymous sign-up into a billed scope whose account is not in force or is full (FR-BI-05): one answer, so
+    ///     the scope's users learn nothing about its owner's plan.
+    /// </summary>
+    public const string ScopeNotAcceptingAccounts = "This app isn't accepting new accounts right now.";
+
     /// <summary>UC-47 confirmation — a pending registration's link needs the password chosen at sign-up.</summary>
     public const string ConfirmationPasswordRequired =
         "Enter the password you chose when you signed up to finish creating your account.";

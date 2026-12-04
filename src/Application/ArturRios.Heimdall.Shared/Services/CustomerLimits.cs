@@ -1,0 +1,101 @@
+using ArturRios.Data.Relational.Core.Interfaces;
+using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Shared.Messages;
+using Microsoft.EntityFrameworkCore;
+
+namespace ArturRios.Heimdall.Shared.Services;
+
+/// <summary>
+///     Default <see cref="ICustomerLimits" />, one count query per question.
+/// </summary>
+/// <remarks>
+///     The counts are read, then the caller writes, without a lock between: requests creating users or scopes at the
+///     same moment may each see room for one more and pass the limit by a few. That is accepted by design (FR-BI-05):
+///     the limit bounds what a customer is billed for, not anyone's safety, and a lock on every sign-up into a busy
+///     scope would cost more than the overshoot.
+/// </remarks>
+public class CustomerLimits(
+    IAsyncReadOnlyRepository<CustomerAccount, long> accountReader,
+    IAsyncReadOnlyRepository<Scope, long> scopeReader,
+    IAsyncReadOnlyRepository<Person, long> personReader,
+    IAsyncReadOnlyRepository<GoogleUser, long> googleUserReader) : ICustomerLimits
+{
+    public async Task<LimitRefusal> CheckNewUserAsync(long scopeId, CancellationToken cancellationToken = default)
+    {
+        var accountId = await scopeReader.Query()
+            .Where(x => x.Id == scopeId)
+            .Select(x => x.CustomerAccountId)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (accountId is not { } billedTo)
+        {
+            return LimitRefusal.None;
+        }
+
+        var account = await AccountAsync(billedTo, cancellationToken);
+
+        if (account is null || !account.IsActiveAt(DateTime.UtcNow))
+        {
+            return LimitRefusal.NotActive;
+        }
+
+        var users = await CountUsersAsync(billedTo, cancellationToken);
+
+        return users >= account.Plan!.MaxUsers ? LimitRefusal.UserLimitReached : LimitRefusal.None;
+    }
+
+    public async Task<LimitRefusal> CheckNewScopeAsync(long customerAccountId,
+        CancellationToken cancellationToken = default)
+    {
+        var account = await AccountAsync(customerAccountId, cancellationToken);
+
+        if (account is null || !account.IsActiveAt(DateTime.UtcNow))
+        {
+            return LimitRefusal.NotActive;
+        }
+
+        var scopes = await CountScopesAsync(customerAccountId, cancellationToken);
+
+        return scopes >= account.Plan!.MaxScopes ? LimitRefusal.ScopeLimitReached : LimitRefusal.None;
+    }
+
+    public async Task<CustomerUsage> UsageAsync(long customerAccountId, CancellationToken cancellationToken = default) =>
+        new(await CountScopesAsync(customerAccountId, cancellationToken),
+            await CountUsersAsync(customerAccountId, cancellationToken));
+
+    /// <summary>The message a scope's owner or a System Admin is refused with; <c>null</c> for <c>None</c>.</summary>
+    public static string? OwnerMessage(LimitRefusal refusal) => refusal switch
+    {
+        LimitRefusal.NotActive => CustomerAccountMessages.AccountNotActive,
+        LimitRefusal.UserLimitReached => CustomerAccountMessages.UserLimitReached,
+        LimitRefusal.ScopeLimitReached => CustomerAccountMessages.ScopeLimitReached,
+        _ => null
+    };
+
+    private Task<CustomerAccount?> AccountAsync(long customerAccountId, CancellationToken cancellationToken) =>
+        accountReader.Query()
+            .AsNoTracking()
+            .Include(x => x.Plan)
+            .FirstOrDefaultAsync(x => x.Id == customerAccountId, cancellationToken);
+
+    private Task<int> CountScopesAsync(long customerAccountId, CancellationToken cancellationToken) =>
+        scopeReader.Query().CountAsync(x => x.CustomerAccountId == customerAccountId && !x.IsDeleted, cancellationToken);
+
+    // Live Users with a membership in one of the account's live billed scopes, and the live Google users in them
+    // (FR-BI-01). The holder and co-owners are ScopeAdmins with no membership, so they never count.
+    private async Task<int> CountUsersAsync(long customerAccountId, CancellationToken cancellationToken)
+    {
+        var persons = await personReader.Query()
+            .Where(Person.Active)
+            .CountAsync(x => x.RoleId == (long)Roles.User && x.ScopeMembership != null &&
+                             x.ScopeMembership.Scope.CustomerAccountId == customerAccountId &&
+                             !x.ScopeMembership.Scope.IsDeleted, cancellationToken);
+
+        var googleUsers = await googleUserReader.Query()
+            .CountAsync(x => !x.IsDeleted && x.Scope.CustomerAccountId == customerAccountId && !x.Scope.IsDeleted,
+                cancellationToken);
+
+        return persons + googleUsers;
+    }
+}
