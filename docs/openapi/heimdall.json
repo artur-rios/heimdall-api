@@ -17751,6 +17751,13 @@
             }
           },
           {
+            "name": "Invited",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "PageNumber",
             "in": "query",
             "schema": {
@@ -26407,6 +26414,13 @@
             "format": "date-time"
           },
           "confirmedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "invitedAt": {
             "type": [
               "null",
               "string"
