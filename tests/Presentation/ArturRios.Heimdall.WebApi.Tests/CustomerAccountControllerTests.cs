@@ -400,4 +400,48 @@ public class CustomerAccountControllerTests(PostgresFixture db) : WebApiTest<Pro
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal(CustomerAccountStatuses.NoPlan, (await ReloadAsync(account)).Status);
     }
+
+    [FunctionalFact]
+    public async Task GivenAHolderlessAccount_WhenGranted_Then409()
+    {
+        // Given — AF-80c: a grant would never bring it into force; its scopes move instead (UC-82)
+        var account = await CustomerSeeds.AccountAsync(db, planId: null, status: CustomerAccountStatuses.NoPlan);
+        await using (var context = db.CreateContext())
+        {
+            await context.Persons.Where(x => x.Id == account.PersonId).ExecuteDeleteAsync();
+        }
+
+        AsSystemAdmin();
+
+        // When
+        var response = await Gateway.PutAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            $"{Route}/{account.PublicId}/complimentary", new { plan = "scale" });
+
+        // Then
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.AccountHolderless], response.Body!.Errors);
+        Assert.Equal(CustomerAccountStatuses.NoPlan, (await ReloadAsync(account)).Status);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAHolderlessAccountWithAGrant_WhenEnded_Then409()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db, Plan.GrowthId);
+        await SetAsync(account, x => x.IsComplimentary = true);
+        await using (var context = db.CreateContext())
+        {
+            await context.Persons.Where(x => x.Id == account.PersonId).ExecuteDeleteAsync();
+        }
+
+        AsSystemAdmin();
+
+        // When
+        var response = await Gateway.DeleteAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            $"{Route}/{account.PublicId}/complimentary");
+
+        // Then
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.AccountHolderless], response.Body!.Errors);
+    }
 }

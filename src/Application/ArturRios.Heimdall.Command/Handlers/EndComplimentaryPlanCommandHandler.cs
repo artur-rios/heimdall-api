@@ -33,6 +33,12 @@ public class EndComplimentaryPlanCommandHandler(
             return output.WithError(CustomerAccountMessages.AccountNotFound);
         }
 
+        // AF-80c: an account without a holder is never in force; its scopes are moved instead (UC-82).
+        if (account.PersonId is null)
+        {
+            return output.WithError(CustomerAccountMessages.AccountHolderless);
+        }
+
         if (!account.IsComplimentary)
         {
             return output.WithError(CustomerAccountMessages.NoComplimentaryPlan);

@@ -17,9 +17,9 @@ public static class CustomerAccountMessages
     // UC-82: moving a frozen scope to another account.
     public const string ScopeMoved = "The scope is now billed to the chosen account.";
     public const string AccountRequired = "Choose the account to move the scope to.";
-    public const string ScopeNotBilled = "This scope isn't billed to any account.";
+    public const string ScopeNotBilled = "This scope isn't billed to a customer account.";
     public const string AccountNotFound = "Customer account not found.";
-    public const string HolderNotAnOwner = "The account's holder must be an owner of this scope.";
+    public const string HolderNotAnOwner = "The account's holder must own this scope.";
 
     // UC-75: the customer's own account.
     public const string NoCustomerAccount = "You don't have a customer account.";
@@ -33,6 +33,7 @@ public static class CustomerAccountMessages
     public const string PersonRequired = "Choose the person to open the account for.";
     public const string PlanUnknown = "Choose a plan: starter, growth or scale.";
     public const string UntilInPast = "The end date must be in the future.";
+    public const string AccountHolderless = "This account has no holder.";
     public const string NoComplimentaryPlan = "This account has no free plan to end.";
     public const string StatusUnknown = "Choose a status: noPlan, active, pastDue or suspended.";
 

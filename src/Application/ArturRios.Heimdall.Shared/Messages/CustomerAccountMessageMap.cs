@@ -26,6 +26,7 @@ public static class CustomerAccountMessageMap
             [CustomerAccountMessages.PlanUnknown] = HttpStatusCodes.BadRequest,
             [CustomerAccountMessages.UntilInPast] = HttpStatusCodes.BadRequest,
             [CustomerAccountMessages.NoComplimentaryPlan] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.AccountHolderless] = HttpStatusCodes.Conflict,
             [CustomerAccountMessages.StatusUnknown] = HttpStatusCodes.BadRequest,
             [PersonMessages.PersonNotFound] = HttpStatusCodes.NotFound,
             [PaginationMessages.InvalidPageNumber] = HttpStatusCodes.BadRequest,

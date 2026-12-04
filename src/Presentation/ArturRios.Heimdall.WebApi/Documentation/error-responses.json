@@ -475,6 +475,7 @@
       "CustomerAccountMessages.AccountNotFound"
     ],
     "409": [
+      "CustomerAccountMessages.AccountHolderless",
       "CustomerAccountMessages.NoComplimentaryPlan",
       "RelationalErrors.ConcurrencyMessage",
       "RelationalErrors.IntegrityViolationMessage",
@@ -509,6 +510,7 @@
       "CustomerAccountMessages.AccountNotFound"
     ],
     "409": [
+      "CustomerAccountMessages.AccountHolderless",
       "RelationalErrors.ConcurrencyMessage",
       "RelationalErrors.IntegrityViolationMessage",
       "RelationalErrors.UniqueViolationMessage"
