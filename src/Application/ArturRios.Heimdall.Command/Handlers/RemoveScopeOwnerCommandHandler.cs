@@ -85,6 +85,16 @@ public class RemoveScopeOwnerCommandHandler(
             return output.WithError(PersonMessages.PersonNotScopeOwner);
         }
 
+        // The live holder of the account that pays for the scope stays its owner while they hold it: removing them
+        // would leave the scope billed to somebody who cannot see it.
+        if (scope.CustomerAccountId is { } accountId &&
+            await personReader.Query().AnyAsync(x => x.Id == person.Id && !x.IsDeleted &&
+                                                     x.CustomerAccount != null && x.CustomerAccount.Id == accountId,
+                cancellationToken))
+        {
+            return output.WithError(CustomerAccountMessages.PayerCannotBeRemoved);
+        }
+
         // AF-22b (UC-22 step 3, NFR-12): somebody else must be left owning the scope. Only an active
         // co-owner counts (LastScopeOwnerGuard): one logically deleted, restricted or awaiting erasure
         // cannot administer the scope (#211), so without that exclusion an ownerless scope could be

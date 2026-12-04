@@ -1,0 +1,447 @@
+using System.Net;
+using ArturRios.Configuration.Enums;
+using ArturRios.Heimdall.Command.Input;
+using ArturRios.Heimdall.Command.Output;
+using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Query.Output;
+using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.WebApi.Tests.Support;
+using ArturRios.Output;
+using ArturRios.Util.Http;
+using ArturRios.Util.Test.Attributes;
+using ArturRios.Util.Test.Functional;
+using Microsoft.EntityFrameworkCore;
+
+namespace ArturRios.Heimdall.WebApi.Tests;
+
+// Functional tests for the customer account endpoints (UC-75, UC-80, UC-81): a customer reads their own account,
+// its plan, usage and status; a System Admin lists the accounts, opens one for a Scope Admin, and grants or ends a
+// free plan. Every write is audited with the account as its target.
+[Collection(nameof(FunctionalCollection))]
+public class CustomerAccountControllerTests(PostgresFixture db) : WebApiTest<Program>(EnvironmentType.Local)
+{
+    private const string Route = "/api/customer-accounts";
+
+    private void AsSystemAdmin() => Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+
+    private async Task<CustomerAccount> ReloadAsync(CustomerAccount account)
+    {
+        await using var context = db.CreateContext();
+        return await context.CustomerAccounts.AsNoTracking().SingleAsync(x => x.Id == account.Id);
+    }
+
+    private async Task SetAsync(CustomerAccount account, Action<CustomerAccount> change)
+    {
+        await using var context = db.CreateContext();
+        context.Attach(account);
+        change(account);
+        await context.SaveChangesAsync();
+    }
+
+    private async Task CreatedAsync(CustomerAccount account, DateTime at)
+    {
+        await using var context = db.CreateContext();
+        await context.CustomerAccounts.Where(x => x.Id == account.Id)
+            .ExecuteUpdateAsync(x => x.SetProperty(a => a.CreatedAt, at));
+    }
+
+    /// <summary>Every account the list holds for <paramref name="status" />, page by page, in its order.</summary>
+    private async Task<List<CustomerAccountOutput>> ListAllAsync(string? status = null)
+    {
+        AsSystemAdmin();
+        var all = new List<CustomerAccountOutput>();
+
+        for (var page = 1; ; page++)
+        {
+            var query = $"{Route}?pageNumber={page}&pageSize=100" + (status is null ? "" : $"&status={status}");
+            var response = await Gateway.GetAsync<PaginatedOutput<CustomerAccountOutput>>(query);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var items = response.Body!.Data!.ToList();
+            all.AddRange(items);
+
+            if (items.Count < 100)
+            {
+                return all;
+            }
+        }
+    }
+
+    private async Task<AuditLog?> AuditAsync(string action, Guid target)
+    {
+        await using var context = db.CreateContext();
+        return await context.AuditLogs.AsNoTracking().SingleOrDefaultAsync(a => a.Action == action && a.TargetId == target);
+    }
+
+    [FunctionalFact]
+    public async Task GivenACustomer_WhenReadingTheirAccount_ThenPlanUsageAndStatus()
+    {
+        // Given a growth account with one live scope and one User in it
+        var account = await CustomerSeeds.AccountAsync(db, Plan.GrowthId);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope });
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        Authorize(TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var response = await Gateway.GetAsync<DataOutput<CustomerAccountOutput?>>("/api/customer-account");
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var output = response.Body!.Data!;
+        Assert.Equal(account.PublicId, output.Id);
+        Assert.Equal(holder.PublicId, output.PersonId);
+        Assert.Equal(holder.Email, output.Email);
+        Assert.Equal("active", output.Status);
+        Assert.Equal("growth", output.Plan);
+        Assert.NotNull(output.PlanName);
+        Assert.NotNull(output.MaxScopes);
+        Assert.NotNull(output.MaxUsers);
+        Assert.Equal(1, output.Scopes);
+        Assert.Equal(1, output.Users);
+        Assert.False(output.Complimentary);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAScopeAdminWithoutAccount_WhenReading_Then404()
+    {
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin);
+        Authorize(TestTokens.For(person.PublicId, (int)Roles.ScopeAdmin));
+
+        var response = await Gateway.GetAsync<DataOutput<CustomerAccountOutput?>>("/api/customer-account");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.NoCustomerAccount], response.Body!.Errors);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAUser_WhenReading_Then403()
+    {
+        var person = await Seeds.PersonAsync(db, Roles.User);
+        Authorize(TestTokens.For(person.PublicId, (int)Roles.User));
+
+        var response = await Gateway.GetAsync<DataOutput<CustomerAccountOutput?>>("/api/customer-account");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASystemAdmin_WhenListingByStatusActive_ThenOnlyActiveOldestFirst()
+    {
+        // Given two active accounts, the first older, and one without a plan
+        var older = await CustomerSeeds.AccountAsync(db);
+        await CreatedAsync(older, DateTime.UtcNow.AddDays(-2));
+        var newer = await CustomerSeeds.AccountAsync(db);
+        await CreatedAsync(newer, DateTime.UtcNow.AddDays(-1));
+        var none = await CustomerSeeds.AccountAsync(db, planId: null, status: CustomerAccountStatuses.NoPlan);
+
+        // When
+        var listed = await ListAllAsync("active");
+
+        // Then
+        Assert.All(listed, x => Assert.Equal("active", x.Status));
+        var ids = listed.Select(x => x.Id).ToList();
+        Assert.True(ids.IndexOf(older.PublicId) >= 0 && ids.IndexOf(older.PublicId) < ids.IndexOf(newer.PublicId));
+        Assert.DoesNotContain(none.PublicId, ids);
+        Assert.Equal(listed.OrderBy(x => x.CreatedAt).Select(x => x.Id), ids);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnUnknownStatus_WhenListing_Then400()
+    {
+        AsSystemAdmin();
+
+        var response = await Gateway.GetAsync<PaginatedOutput<CustomerAccountOutput>>(
+            $"{Route}?pageNumber=1&pageSize=10&status=gold");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.StatusUnknown], response.Body!.Errors);
+    }
+
+    [FunctionalFact]
+    public async Task GivenALapsedGrant_WhenListed_ThenItShowsNoPlan()
+    {
+        // Given a free plan whose end date passed
+        var account = await CustomerSeeds.AccountAsync(db, Plan.ScaleId);
+        await SetAsync(account, x =>
+        {
+            x.IsComplimentary = true;
+            x.ComplimentaryUntil = DateTime.UtcNow.AddDays(-1);
+        });
+
+        // When
+        var listed = await ListAllAsync();
+        var activeOnly = await ListAllAsync("active");
+        var noPlanOnly = await ListAllAsync("noPlan");
+
+        // Then
+        var output = listed.Single(x => x.Id == account.PublicId);
+        Assert.Equal("noPlan", output.Status);
+        Assert.Null(output.Plan);
+        Assert.DoesNotContain(activeOnly, x => x.Id == account.PublicId);
+        Assert.Contains(noPlanOnly, x => x.Id == account.PublicId);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAHolderlessAccount_WhenListed_ThenItHasNoHolderAndNoPlan()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db);
+        await using (var context = db.CreateContext())
+        {
+            await context.Persons.Where(x => x.Id == account.PersonId).ExecuteDeleteAsync();
+        }
+
+        // When
+        var listed = await ListAllAsync();
+
+        // Then
+        var output = listed.Single(x => x.Id == account.PublicId);
+        Assert.Null(output.PersonId);
+        Assert.Null(output.Name);
+        Assert.Null(output.Email);
+        Assert.Equal("noPlan", output.Status);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAScopeAdmin_WhenOpeningAnAccountWithGrowth_Then201Active()
+    {
+        // Given
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin);
+        AsSystemAdmin();
+
+        // When
+        var response = await Gateway.PostAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            Route, new { personId = person.PublicId, plan = "growth" });
+
+        // Then
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Contains(CustomerAccountMessages.AccountOpened, response.Body!.Messages);
+        var output = response.Body.Data!;
+        Assert.Equal("active", output.Status);
+        Assert.Equal("growth", output.Plan);
+        Assert.True(output.Complimentary);
+        Assert.Equal(person.PublicId, output.PersonId);
+        await using var context = db.CreateContext();
+        var stored = await context.CustomerAccounts.AsNoTracking().SingleAsync(x => x.PublicId == output.Id);
+        Assert.Equal(person.Id, stored.PersonId);
+        Assert.Equal(Plan.GrowthId, stored.PlanId);
+        Assert.NotNull(await AuditAsync(nameof(OpenCustomerAccountCommand), output.Id));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAScopeAdmin_WhenOpeningAnAccountWithoutAPlan_Then201NoPlan()
+    {
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin);
+        AsSystemAdmin();
+
+        var response = await Gateway.PostAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            Route, new { personId = person.PublicId });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal("noPlan", response.Body!.Data!.Status);
+        Assert.False(response.Body.Data.Complimentary);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPersonWithAnAccount_WhenOpeningAnother_Then409()
+    {
+        var account = await CustomerSeeds.AccountAsync(db);
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        AsSystemAdmin();
+
+        var response = await Gateway.PostAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            Route, new { personId = holder.PublicId, plan = "starter" });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.AccountAlreadyExists], response.Body!.Errors);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAUserRolePerson_WhenOpeningAnAccount_Then400()
+    {
+        var person = await Seeds.PersonAsync(db, Roles.User);
+        AsSystemAdmin();
+
+        var response = await Gateway.PostAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            Route, new { personId = person.PublicId, plan = "starter" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.PersonNotScopeAdmin], response.Body!.Errors);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnUnknownPerson_WhenOpeningAnAccount_Then404()
+    {
+        AsSystemAdmin();
+
+        var response = await Gateway.PostAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            Route, new { personId = Guid.NewGuid(), plan = "starter" });
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal([PersonMessages.PersonNotFound], response.Body!.Errors);
+    }
+
+    [FunctionalFact]
+    public async Task GivenANoPlanAccount_WhenGrantedScaleUntilNextMonth_ThenActiveAndAudited()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db, planId: null, status: CustomerAccountStatuses.NoPlan);
+        var until = DateTime.UtcNow.AddMonths(1);
+        AsSystemAdmin();
+
+        // When
+        var response = await Gateway.PutAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            $"{Route}/{account.PublicId}/complimentary", new { plan = "scale", until });
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains(CustomerAccountMessages.ComplimentaryGranted, response.Body!.Messages);
+        Assert.Equal("active", response.Body.Data!.Status);
+        Assert.Equal("scale", response.Body.Data.Plan);
+        var stored = await ReloadAsync(account);
+        Assert.Equal(CustomerAccountStatuses.Active, stored.Status);
+        Assert.Equal(Plan.ScaleId, stored.PlanId);
+        Assert.True(stored.IsComplimentary);
+        Assert.NotNull(stored.ComplimentaryUntil);
+        Assert.True(Math.Abs((stored.ComplimentaryUntil!.Value - until).TotalSeconds) < 1);
+        var audit = await AuditAsync(nameof(GrantComplimentaryPlanCommand), account.PublicId);
+        Assert.NotNull(audit);
+        Assert.True(audit.Succeeded);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAGrant_WhenEnded_ThenNoPlan()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db, Plan.GrowthId);
+        await SetAsync(account, x => x.IsComplimentary = true);
+        AsSystemAdmin();
+
+        // When
+        var response = await Gateway.DeleteAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            $"{Route}/{account.PublicId}/complimentary");
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains(CustomerAccountMessages.ComplimentaryEnded, response.Body!.Messages);
+        Assert.Equal("noPlan", response.Body.Data!.Status);
+        var stored = await ReloadAsync(account);
+        Assert.Equal(CustomerAccountStatuses.NoPlan, stored.Status);
+        Assert.Null(stored.PlanId);
+        Assert.False(stored.IsComplimentary);
+        Assert.Null(stored.ComplimentaryUntil);
+        Assert.NotNull(await AuditAsync(nameof(EndComplimentaryPlanCommand), account.PublicId));
+    }
+
+    [FunctionalFact]
+    public async Task GivenNoGrant_WhenEnded_Then409()
+    {
+        var account = await CustomerSeeds.AccountAsync(db);
+        AsSystemAdmin();
+
+        var response = await Gateway.DeleteAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            $"{Route}/{account.PublicId}/complimentary");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.NoComplimentaryPlan], response.Body!.Errors);
+        Assert.Equal(CustomerAccountStatuses.Active, (await ReloadAsync(account)).Status);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnUnknownAccount_WhenGranted_Then404()
+    {
+        AsSystemAdmin();
+
+        var response = await Gateway.PutAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            $"{Route}/{Guid.NewGuid()}/complimentary", new { plan = "scale" });
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.AccountNotFound], response.Body!.Errors);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPastUntil_WhenGranted_Then400()
+    {
+        var account = await CustomerSeeds.AccountAsync(db, planId: null, status: CustomerAccountStatuses.NoPlan);
+        AsSystemAdmin();
+
+        var response = await Gateway.PutAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            $"{Route}/{account.PublicId}/complimentary", new { plan = "scale", until = DateTime.UtcNow.AddDays(-1) });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.UntilInPast], response.Body!.Errors);
+        Assert.Equal(CustomerAccountStatuses.NoPlan, (await ReloadAsync(account)).Status);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnUnknownPlan_WhenGranted_Then400()
+    {
+        var account = await CustomerSeeds.AccountAsync(db, planId: null, status: CustomerAccountStatuses.NoPlan);
+        AsSystemAdmin();
+
+        var response = await Gateway.PutAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            $"{Route}/{account.PublicId}/complimentary", new { plan = "platinum" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.PlanUnknown], response.Body!.Errors);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAScopeAdmin_WhenGranting_Then403()
+    {
+        var account = await CustomerSeeds.AccountAsync(db, planId: null, status: CustomerAccountStatuses.NoPlan);
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        Authorize(TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin));
+
+        var response = await Gateway.PutAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            $"{Route}/{account.PublicId}/complimentary", new { plan = "scale" });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(CustomerAccountStatuses.NoPlan, (await ReloadAsync(account)).Status);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAHolderlessAccount_WhenGranted_Then409()
+    {
+        // Given — AF-80c: a grant would never bring it into force; its scopes move instead (UC-82)
+        var account = await CustomerSeeds.AccountAsync(db, planId: null, status: CustomerAccountStatuses.NoPlan);
+        await using (var context = db.CreateContext())
+        {
+            await context.Persons.Where(x => x.Id == account.PersonId).ExecuteDeleteAsync();
+        }
+
+        AsSystemAdmin();
+
+        // When
+        var response = await Gateway.PutAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            $"{Route}/{account.PublicId}/complimentary", new { plan = "scale" });
+
+        // Then
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.AccountHolderless], response.Body!.Errors);
+        Assert.Equal(CustomerAccountStatuses.NoPlan, (await ReloadAsync(account)).Status);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAHolderlessAccountWithAGrant_WhenEnded_Then409()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db, Plan.GrowthId);
+        await SetAsync(account, x => x.IsComplimentary = true);
+        await using (var context = db.CreateContext())
+        {
+            await context.Persons.Where(x => x.Id == account.PersonId).ExecuteDeleteAsync();
+        }
+
+        AsSystemAdmin();
+
+        // When
+        var response = await Gateway.DeleteAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            $"{Route}/{account.PublicId}/complimentary");
+
+        // Then
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.AccountHolderless], response.Body!.Errors);
+    }
+}

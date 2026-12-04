@@ -6,4 +6,10 @@ namespace ArturRios.Heimdall.Query.Input;
 public class ListWaitingListQuery : BaseQuery
 {
     public bool? Confirmed { get; set; }
+
+    /// <summary>
+    ///     With <c>false</c>, only the entries not yet invited to become a customer; with <c>true</c>, only those
+    ///     invited (UC-72). Every entry when absent.
+    /// </summary>
+    public bool? Invited { get; set; }
 }

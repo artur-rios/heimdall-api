@@ -24,6 +24,7 @@ The Heimdall API will serve as a single source of truth for person management, a
 | **Scope** | A logical tenant boundary that isolates owners, users, and applications belonging to different client systems |
 | **Person** | A registered identity whose relationship to scopes depends on its role: a User belongs to exactly one scope, a Scope Admin owns one or more scopes, and a System Admin belongs to no scope |
 | **Application** | A non-human registered identity within exactly one scope, representing another system rather than a person, and owned by exactly one Scope Admin who owns that scope |
+| **Customer Account** | A plan held by one Scope Admin, the customer, that pays for the scopes they create and limits how many scopes and users those scopes may have |
 | **Scope Owner** | A Scope Admin who owns a scope; a scope may have multiple owners and a Scope Admin may own multiple scopes |
 | **Scope User** | A User belonging to exactly one scope |
 | **Role** | A permission level assigned to a person (User, Scope Admin, System Admin), stored as a reference to a dedicated Role table |
@@ -61,6 +62,7 @@ Organizations integrating multiple systems face a recurring challenge: each syst
 | ------------- | ------ | --------- |
 | System Admin | Global administrator, belongs to no scope | Full control over all scopes, persons, and applications |
 | Scope Admin | Owner of one or more scopes | Management of the users and applications within the scopes they own |
+| Customer | A Scope Admin holding a customer account; may hold no scope yet, and signs in without one | Creating and running their own scopes within their plan's limits, and knowing what their account allows |
 | End User | Consumer of client systems, belongs to exactly one scope | Seamless authentication, password recovery, and email verification |
 | Client Systems | External applications | Reliable API for authentication and person data retrieval |
 

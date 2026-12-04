@@ -71,6 +71,18 @@ public static class ScopeMessageMap
             // AF-03e/f/g (NFR-23) — the tenant's declared basis or notice URI is not usable.
             [ScopeMessages.ConsentBasisNotSupported] = HttpStatusCodes.BadRequest,
             [ScopeMessages.PrivacyNoticeUriInvalid] = HttpStatusCodes.BadRequest,
-            [ScopeMessages.LegalBasisUnknown] = HttpStatusCodes.BadRequest
+            [ScopeMessages.LegalBasisUnknown] = HttpStatusCodes.BadRequest,
+            // A customer's scope writes (FR-BI-04, FR-BI-06), as CustomerAccountMessageMap maps them.
+            [CustomerAccountMessages.NotAccountHolder] = HttpStatusCodes.Forbidden,
+            [CustomerAccountMessages.AccountNotActive] = HttpStatusCodes.Forbidden,
+            [CustomerAccountMessages.ScopeLimitReached] = HttpStatusCodes.Forbidden,
+            [CustomerAccountMessages.OwnersNotAllowedForCustomer] = HttpStatusCodes.BadRequest,
+            // UC-82: moving a frozen scope to another account. AF reuses ScopeNotFound (404), NameAlreadyExists
+            // (409) and ScopeLimitReached / AccountNotActive (403).
+            [CustomerAccountMessages.ScopeMoved] = HttpStatusCodes.Ok,
+            [CustomerAccountMessages.AccountRequired] = HttpStatusCodes.BadRequest,
+            [CustomerAccountMessages.ScopeNotBilled] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.AccountNotFound] = HttpStatusCodes.NotFound,
+            [CustomerAccountMessages.HolderNotAnOwner] = HttpStatusCodes.Conflict
         });
 }

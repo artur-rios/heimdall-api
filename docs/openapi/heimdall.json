@@ -3012,6 +3012,218 @@
         "security": [ ]
       }
     },
+    "/api/auth/customer-registration": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Registers a customer — a `ScopeAdmin` holding a customer account — with a customer invitation code a\nSystem Admin sent to the address (UC-74, FR-BI-03). Open to anonymous callers — the code is the caller's\nwhole authority — and rate-limited with the other anonymous authentication endpoints.",
+        "description": "201 \"Your account is ready. You can sign in now.\" with the new person's `personId`: a verified\n`ScopeAdmin` with no scope and their customer account — `Active` on the invitation's free plan when\nit carries one, `NoPlan` otherwise — exist, the code is spent and the address's waiting-list entry is\ndeleted, in one transaction. While Heimdall's registration mode is `Closed` it answers 403 \"Sign-up is\nclosed.\" and the code is not looked at (AF-74a). A missing code, and every failure of one — including a\nSystem Admin's or a scope's code — answers 400 \"This invitation code is not valid.\" (AF-74b). An address a\nlive `ScopeAdmin` or `SystemAdmin` holds answers 409 \"This address already has an account. Sign\nin instead.\" and the code is not spent (AF-74c). A malformed name, email or password answers 400 with UC-06\npath b's message (AF-74d).\n\n**Anonymous** — no bearer token required.",
+        "operationId": "Auth_RegisterCustomer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterCustomerCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterCustomerCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterCustomerCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterCustomerCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterCustomerCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. The request could not be bound: its body or a query value is malformed or missing. The handler refused the request with a message the operation's status map answers with this status. Kestrel refused the request body as the action read it: it was cut short of its Content-Length, or badly chunked. The body's `data` is an empty string. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterCustomerCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterCustomerCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout. Kestrel refused the request body as the action read it: it arrived slower than the minimum data rate (240 bytes a second by default). The body's `data` is an empty string. Kestrel refused the request before the API saw it: its headers arrived too slowly. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterCustomerCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterCustomerCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large. Kestrel refused the request body as the action read it: it is larger than the maximum request body size (30,000,000 bytes by default). The body's `data` is an empty string.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "URI Too Long. Kestrel refused the request before the API saw it: its request line is longer than the limit (8 KB by default). No body."
+          },
+          "415": {
+            "description": "Unsupported Media Type. The body's `Content-Type` is missing or is one no input formatter reads: only JSON is (`application/json`, `text/json` and `application/*+json`). MVC answers with no body."
+          },
+          "429": {
+            "description": "Too Many Requests. The caller's budget for this operation is spent until the window ends. Traefik's limit on the credential routes in production, 10 a minute per source with a burst of 10, refused the request before it reached the API: the `text/plain` status text, with `Retry-After` and `X-Retry-In`, or `No bursty traffic allowed` without them.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-Retry-In": {
+                "description": "Traefik's exact wait, as a Go duration such as `5.9s`, on its own 429.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "431": {
+            "description": "Request Header Fields Too Large. Kestrel refused the request before the API saw it: its headers are larger than the limit (32 KB, or 100 headers, by default). No body."
+          },
+          "500": {
+            "description": "Internal Server Error. An unexpected failure: the body's `data` is an empty string. If a failure escapes the exception middleware before an answer has started, in the middleware ahead of it or while it writes its own, Kestrel answers instead, with no body. Traefik, in front of the API in production, failed to relay the request for another reason: the `text/plain` status text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway. Traefik, in front of the API in production, could not reach an instance, or the connection to it broke: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterCustomerCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterCustomerCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "505": {
+            "description": "HTTP Version Not Supported. Kestrel refused the request before the API saw it: it names an HTTP version Kestrel does not speak. No body."
+          }
+        },
+        "security": [ ]
+      }
+    },
     "/api/auth/password-reset": {
       "post": {
         "tags": [
@@ -6817,6 +7029,875 @@
         "security": [ ]
       }
     },
+    "/api/customer-account": {
+      "get": {
+        "tags": [
+          "CustomerAccount"
+        ],
+        "summary": "The caller's own customer account (UC-75): its plan and limits, what it uses of them, and its effective\nstatus. 404 for a Scope Admin who holds none.",
+        "description": "**Requires role:** Scope Admin.",
+        "operationId": "CustomerAccount_GetMine",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountOutputDataOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body."
+          },
+          "401": {
+            "description": "Unauthorized. The token is missing, malformed, expired or revoked, is a 2FA challenge token, or names an identity that no longer exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountOutputDataOutput"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountOutputDataOutput"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout. Kestrel refused the request before the API saw it: its headers arrived too slowly. No body."
+          },
+          "414": {
+            "description": "URI Too Long. Kestrel refused the request before the API saw it: its request line is longer than the limit (8 KB by default). No body."
+          },
+          "431": {
+            "description": "Request Header Fields Too Large. Kestrel refused the request before the API saw it: its headers are larger than the limit (32 KB, or 100 headers, by default). No body."
+          },
+          "500": {
+            "description": "Internal Server Error. An unexpected failure: the body's `data` is an empty string. If a failure escapes the exception middleware before an answer has started, in the middleware ahead of it or while it writes its own, Kestrel answers instead, with no body. Traefik, in front of the API in production, failed to relay the request for another reason: the `text/plain` status text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway. Traefik, in front of the API in production, could not reach an instance, or the connection to it broke: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "505": {
+            "description": "HTTP Version Not Supported. Kestrel refused the request before the API saw it: it names an HTTP version Kestrel does not speak. No body."
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/customer-accounts": {
+      "get": {
+        "tags": [
+          "CustomerAccount"
+        ],
+        "summary": "The customer accounts, oldest first, all or those whose effective status is `status`: a lapsed free\nplan or a holderless account is `noPlan`. System Admin only.",
+        "description": "**Requires role:** System Admin.",
+        "operationId": "CustomerAccount_List",
+        "parameters": [
+          {
+            "name": "Status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "PageNumber",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountOutputPaginatedOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountOutputPaginatedOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. The request could not be bound: its body or a query value is malformed or missing. The handler refused the request with a message the operation's status map answers with this status. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountOutputPaginatedOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountOutputPaginatedOutput"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. The token is missing, malformed, expired or revoked, is a 2FA challenge token, or names an identity that no longer exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountOutputPaginatedOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountOutputPaginatedOutput"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout. Kestrel refused the request before the API saw it: its headers arrived too slowly. No body."
+          },
+          "414": {
+            "description": "URI Too Long. Kestrel refused the request before the API saw it: its request line is longer than the limit (8 KB by default). No body."
+          },
+          "431": {
+            "description": "Request Header Fields Too Large. Kestrel refused the request before the API saw it: its headers are larger than the limit (32 KB, or 100 headers, by default). No body."
+          },
+          "500": {
+            "description": "Internal Server Error. An unexpected failure: the body's `data` is an empty string. If a failure escapes the exception middleware before an answer has started, in the middleware ahead of it or while it writes its own, Kestrel answers instead, with no body. Traefik, in front of the API in production, failed to relay the request for another reason: the `text/plain` status text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway. Traefik, in front of the API in production, could not reach an instance, or the connection to it broke: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "505": {
+            "description": "HTTP Version Not Supported. Kestrel refused the request before the API saw it: it names an HTTP version Kestrel does not speak. No body."
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "CustomerAccount"
+        ],
+        "summary": "Opens a customer account for a live Scope Admin who has none (UC-80): on a free plan when `plan` is\ngiven, until `until` or with no end; without a plan otherwise. System Admin only.",
+        "description": "**Requires role:** System Admin.",
+        "operationId": "CustomerAccount_Open",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenCustomerAccountCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenCustomerAccountCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenCustomerAccountCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. The request could not be bound: its body or a query value is malformed or missing. The handler refused the request with a message the operation's status map answers with this status. Kestrel refused the request body as the action read it: it was cut short of its Content-Length, or badly chunked. The body's `data` is an empty string. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. The token is missing, malformed, expired or revoked, is a 2FA challenge token, or names an identity that no longer exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout. Kestrel refused the request body as the action read it: it arrived slower than the minimum data rate (240 bytes a second by default). The body's `data` is an empty string. Kestrel refused the request before the API saw it: its headers arrived too slowly. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large. Kestrel refused the request body as the action read it: it is larger than the maximum request body size (30,000,000 bytes by default). The body's `data` is an empty string.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "URI Too Long. Kestrel refused the request before the API saw it: its request line is longer than the limit (8 KB by default). No body."
+          },
+          "415": {
+            "description": "Unsupported Media Type. The body's `Content-Type` is missing or is one no input formatter reads: only JSON is (`application/json`, `text/json` and `application/*+json`). MVC answers with no body."
+          },
+          "431": {
+            "description": "Request Header Fields Too Large. Kestrel refused the request before the API saw it: its headers are larger than the limit (32 KB, or 100 headers, by default). No body."
+          },
+          "500": {
+            "description": "Internal Server Error. An unexpected failure: the body's `data` is an empty string. If a failure escapes the exception middleware before an answer has started, in the middleware ahead of it or while it writes its own, Kestrel answers instead, with no body. Traefik, in front of the API in production, failed to relay the request for another reason: the `text/plain` status text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway. Traefik, in front of the API in production, could not reach an instance, or the connection to it broke: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "505": {
+            "description": "HTTP Version Not Supported. Kestrel refused the request before the API saw it: it names an HTTP version Kestrel does not speak. No body."
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/customer-accounts/{accountId}/complimentary": {
+      "put": {
+        "tags": [
+          "CustomerAccount"
+        ],
+        "summary": "Puts an account on a plan for free (UC-81), until `until` or with no end, whatever it had before.\nSystem Admin only.",
+        "description": "**Requires role:** System Admin.",
+        "operationId": "CustomerAccount_GrantComplimentary",
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantComplimentaryPlanCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantComplimentaryPlanCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantComplimentaryPlanCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. The request could not be bound: its body or a query value is malformed or missing. The handler refused the request with a message the operation's status map answers with this status. Kestrel refused the request body as the action read it: it was cut short of its Content-Length, or badly chunked. The body's `data` is an empty string. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. The token is missing, malformed, expired or revoked, is a 2FA challenge token, or names an identity that no longer exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout. Kestrel refused the request body as the action read it: it arrived slower than the minimum data rate (240 bytes a second by default). The body's `data` is an empty string. Kestrel refused the request before the API saw it: its headers arrived too slowly. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large. Kestrel refused the request body as the action read it: it is larger than the maximum request body size (30,000,000 bytes by default). The body's `data` is an empty string.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "URI Too Long. Kestrel refused the request before the API saw it: its request line is longer than the limit (8 KB by default). No body."
+          },
+          "415": {
+            "description": "Unsupported Media Type. The body's `Content-Type` is missing or is one no input formatter reads: only JSON is (`application/json`, `text/json` and `application/*+json`). MVC answers with no body."
+          },
+          "431": {
+            "description": "Request Header Fields Too Large. Kestrel refused the request before the API saw it: its headers are larger than the limit (32 KB, or 100 headers, by default). No body."
+          },
+          "500": {
+            "description": "Internal Server Error. An unexpected failure: the body's `data` is an empty string. If a failure escapes the exception middleware before an answer has started, in the middleware ahead of it or while it writes its own, Kestrel answers instead, with no body. Traefik, in front of the API in production, failed to relay the request for another reason: the `text/plain` status text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway. Traefik, in front of the API in production, could not reach an instance, or the connection to it broke: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "505": {
+            "description": "HTTP Version Not Supported. Kestrel refused the request before the API saw it: it names an HTTP version Kestrel does not speak. No body."
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "CustomerAccount"
+        ],
+        "summary": "Ends an account's free plan now (UC-81), which leaves it without a plan. 409 for an account with no free\nplan. System Admin only.",
+        "description": "**Requires role:** System Admin.",
+        "operationId": "CustomerAccount_EndComplimentary",
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body."
+          },
+          "401": {
+            "description": "Unauthorized. The token is missing, malformed, expired or revoked, is a 2FA challenge token, or names an identity that no longer exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout. Kestrel refused the request before the API saw it: its headers arrived too slowly. No body."
+          },
+          "409": {
+            "description": "Conflict. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "URI Too Long. Kestrel refused the request before the API saw it: its request line is longer than the limit (8 KB by default). No body."
+          },
+          "431": {
+            "description": "Request Header Fields Too Large. Kestrel refused the request before the API saw it: its headers are larger than the limit (32 KB, or 100 headers, by default). No body."
+          },
+          "500": {
+            "description": "Internal Server Error. An unexpected failure: the body's `data` is an empty string. If a failure escapes the exception middleware before an answer has started, in the middleware ahead of it or while it writes its own, Kestrel answers instead, with no body. Traefik, in front of the API in production, failed to relay the request for another reason: the `text/plain` status text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway. Traefik, in front of the API in production, could not reach an instance, or the connection to it broke: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "505": {
+            "description": "HTTP Version Not Supported. Kestrel refused the request before the API saw it: it names an HTTP version Kestrel does not speak. No body."
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/scopes/{scopeId}/google-users": {
       "get": {
         "tags": [
@@ -10013,6 +11094,256 @@
         ]
       }
     },
+    "/api/persons/me/deletion-impact": {
+      "get": {
+        "tags": [
+          "Person"
+        ],
+        "summary": "What deleting or erasing the caller's own account would take with it: the billed scopes nobody else\nowns (deleted with it), the billed scopes somebody else owns (kept, frozen until someone pays), and the\nunbilled scopes nobody else owns (which refuse the deletion, NFR-12). Shown before they deactivate or\nerase it, so reachable by a restricted session.",
+        "description": "**Any authenticated caller** — the handler decides who may act, so no role is required at the door.",
+        "operationId": "Person_GetMyDeletionImpact",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionImpactOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionImpactOutputDataOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body."
+          },
+          "401": {
+            "description": "Unauthorized. The token is missing, malformed, expired or revoked, is a 2FA challenge token, or names an identity that no longer exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionImpactOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionImpactOutputDataOutput"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout. Kestrel refused the request before the API saw it: its headers arrived too slowly. No body."
+          },
+          "414": {
+            "description": "URI Too Long. Kestrel refused the request before the API saw it: its request line is longer than the limit (8 KB by default). No body."
+          },
+          "431": {
+            "description": "Request Header Fields Too Large. Kestrel refused the request before the API saw it: its headers are larger than the limit (32 KB, or 100 headers, by default). No body."
+          },
+          "500": {
+            "description": "Internal Server Error. An unexpected failure: the body's `data` is an empty string. If a failure escapes the exception middleware before an answer has started, in the middleware ahead of it or while it writes its own, Kestrel answers instead, with no body. Traefik, in front of the API in production, failed to relay the request for another reason: the `text/plain` status text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway. Traefik, in front of the API in production, could not reach an instance, or the connection to it broke: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "505": {
+            "description": "HTTP Version Not Supported. Kestrel refused the request before the API saw it: it names an HTTP version Kestrel does not speak. No body."
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/persons/{id}/deletion-impact": {
+      "get": {
+        "tags": [
+          "Person"
+        ],
+        "summary": "What deleting a person (UC-09, UC-10) would take with them, as\n`GET /api/persons/me/deletion-impact` answers it for the caller. System Admin only.",
+        "description": "**Requires role:** System Admin.",
+        "operationId": "Person_GetDeletionImpact",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionImpactOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionImpactOutputDataOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body."
+          },
+          "401": {
+            "description": "Unauthorized. The token is missing, malformed, expired or revoked, is a 2FA challenge token, or names an identity that no longer exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionImpactOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionImpactOutputDataOutput"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout. Kestrel refused the request before the API saw it: its headers arrived too slowly. No body."
+          },
+          "414": {
+            "description": "URI Too Long. Kestrel refused the request before the API saw it: its request line is longer than the limit (8 KB by default). No body."
+          },
+          "431": {
+            "description": "Request Header Fields Too Large. Kestrel refused the request before the API saw it: its headers are larger than the limit (32 KB, or 100 headers, by default). No body."
+          },
+          "500": {
+            "description": "Internal Server Error. An unexpected failure: the body's `data` is an empty string. If a failure escapes the exception middleware before an answer has started, in the middleware ahead of it or while it writes its own, Kestrel answers instead, with no body. Traefik, in front of the API in production, failed to relay the request for another reason: the `text/plain` status text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway. Traefik, in front of the API in production, could not reach an instance, or the connection to it broke: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "505": {
+            "description": "HTTP Version Not Supported. Kestrel refused the request before the API saw it: it names an HTTP version Kestrel does not speak. No body."
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/persons/scope-admins": {
       "get": {
         "tags": [
@@ -11784,8 +13115,8 @@
         "tags": [
           "Scope"
         ],
-        "summary": "Creates a new scope with one or more initial owners (UC-01). Restricted to System Admins.",
-        "description": "**Requires role:** System Admin.",
+        "summary": "Creates a new scope (UC-01). A System Admin names one or more initial owners and the scope is unbilled; a\ncustomer — a Scope Admin holding a customer account — names none, and the scope is billed to their account\nand owned by them, within their plan's scope limit, its name unique within the account (FR-BI-04, FR-BI-06).",
+        "description": "**Requires role:** System Admin or Scope Admin.",
         "operationId": "Scope_Create",
         "requestBody": {
           "content": {
@@ -11854,16 +13185,16 @@
             }
           },
           "403": {
-            "description": "Forbidden. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
+            "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/CreateScopeCommandOutputDataOutput"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/CreateScopeCommandOutputDataOutput"
                 }
               }
             }
@@ -12132,8 +13463,8 @@
         "tags": [
           "Scope"
         ],
-        "summary": "Updates an existing scope's name and description (UC-03). Restricted to System Admins.",
-        "description": "**Requires role:** System Admin.",
+        "summary": "Updates an existing scope's name and description (UC-03). A System Admin, or the holder of the customer\naccount the scope is billed to (FR-BI-04).",
+        "description": "**Requires role:** System Admin or Scope Admin.",
         "operationId": "Scope_Update",
         "parameters": [
           {
@@ -12213,16 +13544,16 @@
             }
           },
           "403": {
-            "description": "Forbidden. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
+            "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/UpdateScopeCommandOutputDataOutput"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/UpdateScopeCommandOutputDataOutput"
                 }
               }
             }
@@ -12335,8 +13666,8 @@
         "tags": [
           "Scope"
         ],
-        "summary": "Logically deletes a scope, cascading to its Users, Google Users, and applications (UC-04).\nRestricted to System Admins.",
-        "description": "**Requires role:** System Admin.",
+        "summary": "Logically deletes a scope, cascading to its Users, Google Users, and applications (UC-04). A System Admin,\nor the holder of the customer account the scope is billed to (FR-BI-04).",
+        "description": "**Requires role:** System Admin or Scope Admin.",
         "operationId": "Scope_Delete",
         "parameters": [
           {
@@ -12384,16 +13715,16 @@
             }
           },
           "403": {
-            "description": "Forbidden. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
+            "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/DeleteScopeCommandOutputDataOutput"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/DeleteScopeCommandOutputDataOutput"
                 }
               }
             }
@@ -12767,6 +14098,211 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HardDeleteScopeCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "505": {
+            "description": "HTTP Version Not Supported. Kestrel refused the request before the API saw it: it names an HTTP version Kestrel does not speak. No body."
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/scopes/{scopeId}/customer-account": {
+      "put": {
+        "tags": [
+          "Scope"
+        ],
+        "summary": "Bills a frozen scope to the account of one of its live owners (UC-82): the scope's account lost its holder\nor its plan, and somebody else now pays for it. A holderless account left with no scope is deleted.\nSystem Admin only.",
+        "description": "**Requires role:** System Admin.",
+        "operationId": "Scope_MoveToCustomerAccount",
+        "parameters": [
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveScopeToCustomerAccountCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveScopeToCustomerAccountCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveScopeToCustomerAccountCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveScopeToCustomerAccountCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveScopeToCustomerAccountCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. The request could not be bound: its body or a query value is malformed or missing. The handler refused the request with a message the operation's status map answers with this status. Kestrel refused the request body as the action read it: it was cut short of its Content-Length, or badly chunked. The body's `data` is an empty string. Kestrel refused the request before the API saw it: a malformed request line or header, a missing or invalid Host, or an invalid Content-Length or transfer coding. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. The token is missing, malformed, expired or revoked, is a 2FA challenge token, or names an identity that no longer exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveScopeToCustomerAccountCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveScopeToCustomerAccountCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveScopeToCustomerAccountCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveScopeToCustomerAccountCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout. Kestrel refused the request body as the action read it: it arrived slower than the minimum data rate (240 bytes a second by default). The body's `data` is an empty string. Kestrel refused the request before the API saw it: its headers arrived too slowly. No body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveScopeToCustomerAccountCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveScopeToCustomerAccountCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large. Kestrel refused the request body as the action read it: it is larger than the maximum request body size (30,000,000 bytes by default). The body's `data` is an empty string.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "URI Too Long. Kestrel refused the request before the API saw it: its request line is longer than the limit (8 KB by default). No body."
+          },
+          "415": {
+            "description": "Unsupported Media Type. The body's `Content-Type` is missing or is one no input formatter reads: only JSON is (`application/json`, `text/json` and `application/*+json`). MVC answers with no body."
+          },
+          "431": {
+            "description": "Request Header Fields Too Large. Kestrel refused the request before the API saw it: its headers are larger than the limit (32 KB, or 100 headers, by default). No body."
+          },
+          "500": {
+            "description": "Internal Server Error. An unexpected failure: the body's `data` is an empty string. If a failure escapes the exception middleware before an answer has started, in the middleware ahead of it or while it writes its own, Kestrel answers instead, with no body. Traefik, in front of the API in production, failed to relay the request for another reason: the `text/plain` status text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringDataOutput"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway. Traefik, in front of the API in production, could not reach an instance, or the connection to it broke: the `text/plain` status text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -16215,6 +17751,13 @@
             }
           },
           {
+            "name": "Invited",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "PageNumber",
             "in": "query",
             "schema": {
@@ -17536,6 +19079,13 @@
             ],
             "description": "The scope's public id; none checks a Heimdall invitation.",
             "format": "uuid"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The kind the code must have: `systemAdmin` (the default for Heimdall) or `customer`; a scope's codes\nare `scopeUser`."
           }
         },
         "additionalProperties": false
@@ -18100,6 +19650,324 @@
               "null",
               "string"
             ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "CustomerAccountCommandOutput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "personId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plan": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "planName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "maxScopes": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "maxUsers": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "scopes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "users": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "complimentary": {
+            "type": "boolean"
+          },
+          "complimentaryUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CustomerAccountCommandOutputDataOutput": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "errors": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "success": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CustomerAccountCommandOutput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "CustomerAccountOutput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "personId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plan": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "planName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "maxScopes": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "maxUsers": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "scopes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "users": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "complimentary": {
+            "type": "boolean"
+          },
+          "complimentaryUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CustomerAccountOutputDataOutput": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "errors": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "success": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CustomerAccountOutput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "CustomerAccountOutputPaginatedOutput": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "errors": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "success": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "data": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CustomerAccountOutput"
+            }
+          },
+          "pageNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalItems": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int32",
+            "readOnly": true
+          },
+          "nextPageToken": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hasNextPage": {
+            "type": "boolean",
+            "readOnly": true
           }
         },
         "additionalProperties": false
@@ -18966,6 +20834,81 @@
         },
         "additionalProperties": false
       },
+      "DeletionImpactOutput": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ScopeImpactOutput"
+            }
+          },
+          "frozen": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ScopeImpactOutput"
+            }
+          },
+          "blocking": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ScopeImpactOutput"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "DeletionImpactOutputDataOutput": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "errors": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "success": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeletionImpactOutput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "DisableTwoFactorAuthCommand": {
         "type": "object",
         "properties": {
@@ -19568,6 +21511,25 @@
           "hasNextPage": {
             "type": "boolean",
             "readOnly": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "GrantComplimentaryPlanCommand": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "until": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         },
         "additionalProperties": false
@@ -20499,6 +22461,78 @@
         },
         "additionalProperties": false
       },
+      "MoveScopeToCustomerAccountCommand": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "MoveScopeToCustomerAccountCommandOutput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "customerAccountId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "MoveScopeToCustomerAccountCommandOutputDataOutput": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "errors": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "success": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoveScopeToCustomerAccountCommandOutput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "MyScopeInvitationOutput": {
         "type": "object",
         "properties": {
@@ -20631,6 +22665,29 @@
             "readOnly": true
           },
           "data": { }
+        },
+        "additionalProperties": false
+      },
+      "OpenCustomerAccountCommand": {
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "plan": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "until": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
         },
         "additionalProperties": false
       },
@@ -21520,12 +23577,118 @@
         },
         "additionalProperties": false
       },
+      "RegisterCustomerCommand": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "password": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "invitationCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegisterCustomerCommandOutput": {
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegisterCustomerCommandOutputDataOutput": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "errors": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "success": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegisterCustomerCommandOutput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegistrationInvitationKinds": {
+        "enum": [
+          "SystemAdmin",
+          "Customer",
+          "ScopeUser"
+        ],
+        "type": "string"
+      },
       "RegistrationInvitationOutput": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RegistrationInvitationKinds"
+          },
+          "complimentaryPlan": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "complimentaryUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           },
           "email": {
             "type": [
@@ -22204,6 +24367,39 @@
         },
         "additionalProperties": false
       },
+      "ScopeImpactOutput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "users": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "applications": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "otherOwners": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "ScopeOutput": {
         "type": "object",
         "properties": {
@@ -22276,6 +24472,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          "customerAccountId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "customerAccountHolderless": {
+            "type": "boolean"
           },
           "createdAt": {
             "type": "string",
@@ -22763,6 +24969,25 @@
       "SendRegistrationInvitationsCommand": {
         "type": "object",
         "properties": {
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "complimentaryPlan": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "complimentaryUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
           "emails": {
             "type": [
               "null",
@@ -24204,6 +26429,13 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "invitedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         },
         "additionalProperties": false
@@ -24355,6 +26587,9 @@
     },
     {
       "name": "Auth"
+    },
+    {
+      "name": "CustomerAccount"
     },
     {
       "name": "GoogleUser"

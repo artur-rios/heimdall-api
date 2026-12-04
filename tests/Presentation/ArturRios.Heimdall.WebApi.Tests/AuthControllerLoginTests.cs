@@ -593,4 +593,42 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.False(string.IsNullOrWhiteSpace(response.Body!.Data!.Token));
     }
+
+    // AF-11e's exception (FR-BI-03, FR-BI-12): a customer signs in before their first scope exists.
+
+    [FunctionalFact]
+    public async Task GivenAScopeAdminWithACustomerAccountAndNoScope_WhenSigningIn_ThenATokenIsIssued()
+    {
+        // Given
+        var email = UniqueEmail("customer");
+        var holder = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email });
+        await using (var context = db.CreateContext())
+        {
+            context.CustomerAccounts.Add(new CustomerAccount { PersonId = holder.Id });
+            await context.SaveChangesAsync();
+        }
+
+        // When
+        var response = await LoginAsync(email);
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var claims = ClaimsOf(response.Body!.Data!.Token!);
+        Assert.True(claims.HoldsCustomerAccount);
+        Assert.Empty(claims.OwnedScopeIds);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAScopeAdminWithoutAccountOrScope_WhenSigningIn_ThenInvalidCredentials()
+    {
+        // Given
+        var email = UniqueEmail("scopeless");
+        await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email });
+
+        // When
+        var response = await LoginAsync(email);
+
+        // Then
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
 }

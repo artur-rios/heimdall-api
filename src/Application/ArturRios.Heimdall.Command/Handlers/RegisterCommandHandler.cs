@@ -6,6 +6,7 @@ using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Mediator.Command.Interfaces;
 using ArturRios.Output;
 using FluentValidation;
@@ -46,7 +47,8 @@ public class RegisterCommandHandler(
     IAsyncReadOnlyRepository<Person, long> personReader,
     IAsyncReadOnlyRepository<GoogleUser, long> googleUserReader,
     IAsyncRepository<Person, long> personWriter,
-    IInvitationRedemption redemption)
+    IInvitationRedemption redemption,
+    ICustomerLimits limits)
     : ICommandHandlerAsync<RegisterCommand, RegisterCommandOutput>
 {
     public async Task<DataOutput<RegisterCommandOutput?>> HandleAsync(
@@ -77,7 +79,7 @@ public class RegisterCommandHandler(
         {
             // AF-47n: an invite-only scope asks for a code.
             return scope.RegistrationMode.OpensSelfRegistration()
-                ? await QueueAsync(command, output)
+                ? await QueueAsync(command, scope, output, cancellationToken)
                 : output.WithError(AuthMessages.RegistrationByInvitationOnly);
         }
 
@@ -93,8 +95,15 @@ public class RegisterCommandHandler(
 
     /// <summary>UC-47 steps 4 onward, deferred.</summary>
     private async Task<DataOutput<RegisterCommandOutput?>> QueueAsync(
-        RegisterCommand command, DataOutput<RegisterCommandOutput?> output)
+        RegisterCommand command, Scope scope, DataOutput<RegisterCommandOutput?> output,
+        CancellationToken cancellationToken)
     {
+        // FR-BI-05: a billed scope whose account has no room takes no request; confirmation checks again.
+        if (await limits.CheckNewUserAsync(scope.Id, cancellationToken) != LimitRefusal.None)
+        {
+            return output.WithError(AuthMessages.ScopeNotAcceptingAccounts);
+        }
+
         var (passwordHash, salt) = await PasswordHashGate.Shared.EncodeWithRandomSaltAsync(command.Password);
 
         // The result is deliberately ignored: a dropped request must answer exactly as a queued one does.
@@ -114,7 +123,8 @@ public class RegisterCommandHandler(
         var now = DateTime.UtcNow;
         var address = command.Email.Trim();
 
-        var (invitation, refused) = await redemption.ClaimAsync(command.InvitationCode, scope.Id, address, now);
+        var (invitation, refused) = await redemption.ClaimAsync(
+            command.InvitationCode, scope.Id, address, now, RegistrationInvitationKinds.ScopeUser);
 
         if (invitation is null)
         {
@@ -141,12 +151,21 @@ public class RegisterCommandHandler(
         // A store failure other than the unique index is answered as the repository reports it, as UC-06's creates
         // answer theirs; the transaction is rolled back all the same.
         DataOutput<long>? failedCreation = null;
+        var limitReached = false;
 
         var failure = await redemption.RedeemAsync(invitation, address, async _ =>
         {
             // AF-68c, checked inside the transaction; the per-scope unique index is the guard under concurrency.
             if (await AddressTakenAsync(address.ToLowerInvariant(), scope.Id, cancellationToken))
             {
+                return (false, null, null);
+            }
+
+            // FR-BI-05: refused, the code is not spent.
+            if (await limits.CheckNewUserAsync(scope.Id, cancellationToken) != LimitRefusal.None)
+            {
+                limitReached = true;
+
                 return (false, null, null);
             }
 
@@ -168,6 +187,11 @@ public class RegisterCommandHandler(
         if (failedCreation is not null)
         {
             return output.WithErrors(failedCreation.Errors);
+        }
+
+        if (limitReached)
+        {
+            return output.WithError(AuthMessages.ScopeNotAcceptingAccounts);
         }
 
         return failure is { } refusal

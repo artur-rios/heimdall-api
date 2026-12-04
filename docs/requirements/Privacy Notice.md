@@ -7,7 +7,7 @@ description: "What Heimdall does with personal data, told to the people it belon
 
 # Privacy Notice — Heimdall API
 
-**Version 1.4 — 3 December 2026**
+**Version 1.5 — 4 December 2026**
 
 ## 1. What this is
 
@@ -48,6 +48,7 @@ raise anything with the address above, and it will be answered or passed to them
 | **Your Google account identifier, name, address and profile picture** | Only if you sign in with Google, and only what Google gives us |
 | **Failed sign-in attempts and lockout state** | To stop somebody guessing your password |
 | **A record of actions taken on your account** | To be able to say what happened, and when, if it is ever disputed |
+| **If you are a Heimdall customer: your plan, any free plan and when it ends, and the scopes your account pays for** | To apply your plan's limits and show you your account. Paying for it comes later and will be described here first |
 | **If you were invited to register: your email address, who invited you, and when** | To send you the invitation code, and to let you — and only you, at that address — register with it. Kept even if you never register, until the invitation is purged (§6). The code itself is not kept, only a fingerprint that recognises it |
 
 **If you joined the waiting list: your email address, when you joined, and whether you confirmed it.**
@@ -115,7 +116,8 @@ short version:
 | **If an administrator deletes your account** | Anonymised after **90 days**, so a mistake can be undone |
 | **Password reset and verification links** | A week after they expire |
 | **An invitation to register** | 30 days after it ends: when it is used, withdrawn, or expires |
-| **The waiting list** | Unconfirmed: 7 days. Confirmed: 12 months, or until you leave or are invited |
+| **The waiting list** | Unconfirmed: 7 days. Confirmed: 12 months, or until you leave or sign up as a customer |
+| **Your customer account** | While your account exists. If you delete your account or ask to be erased, the apps only you own on Heimdall are deleted with it; one someone else also owns is kept for them, without anything identifying you |
 | **Records of actions on your account** | 18 months, then stripped of anything identifying you |
 | **Logs of your requests, including your IP address** | 12 months, then deleted |
 
@@ -151,6 +153,7 @@ recorded against your account.
 
 | Version | Date | Change |
 | --- | --- | --- |
+| 1.5 | 4 December 2026 | Customer accounts: which plan you are on, any free plan and when it ends, and the apps (scopes) it pays for; what deleting a customer takes with it |
 | 1.4 | 3 December 2026 | The waiting list: the address, when it joined and whether it was confirmed, kept 7 days unconfirmed or 12 months confirmed |
 | 1.3 | 2 December 2026 | Invitations to register: the invited address, who sent it and when, kept until 30 days after the invitation ends |
 | 1.2 | 5 October 2026 | Your IP address is now recorded in the request logs, kept for 12 months |

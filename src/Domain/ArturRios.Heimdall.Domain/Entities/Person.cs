@@ -289,6 +289,12 @@ public class Person : Entity<long>
     /// </summary>
     public ScopeUser? ScopeMembership { get; set; }
 
+    /// <summary>
+    ///     The customer account this person holds, if any (FR-BI-02): a <c>ScopeAdmin</c> holding one may sign in
+    ///     before owning a live scope (AF-11e).
+    /// </summary>
+    public CustomerAccount? CustomerAccount { get; set; }
+
     /// <summary>Applications owned by this person.</summary>
     public ICollection<Application> OwnedApplications { get; init; } = [];
 

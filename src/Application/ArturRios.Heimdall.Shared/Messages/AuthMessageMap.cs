@@ -78,6 +78,7 @@ public static class AuthMessageMap
             [AuthMessages.AccountCreated] = HttpStatusCodes.Created,
             // AF-69a — Heimdall is Closed.
             [AuthMessages.AdminRegistrationClosed] = HttpStatusCodes.Forbidden,
+            [AuthMessages.ScopeNotAcceptingAccounts] = HttpStatusCodes.Forbidden,
             // UC-47 confirmation — the link is followed without the sign-up password; nothing was consumed.
             [AuthMessages.ConfirmationPasswordRequired] = HttpStatusCodes.UnprocessableEntity,
             // UC-47 confirmation — the password is not the one chosen at sign-up; nothing was consumed.

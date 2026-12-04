@@ -34,6 +34,17 @@ public static class CommandServiceCollectionExtensions
         // UC-24 does have a validator despite carrying a single field: Enabled is nullable so an
         // omitted value is refused (NFR-10) rather than binding to false and disabling the setting.
         services.AddScoped<IValidator<SetGoogleSignInCommand>, SetGoogleSignInCommandValidator>();
+        services.AddScoped<IValidator<MoveScopeToCustomerAccountCommand>, MoveScopeToCustomerAccountCommandValidator>();
+        services.AddScoped<IValidator<OpenCustomerAccountCommand>, OpenCustomerAccountCommandValidator>();
+        services.AddAuditedCommandHandler<OpenCustomerAccountCommand, CustomerAccountCommandOutput,
+            OpenCustomerAccountCommandHandler>();
+        services.AddScoped<IValidator<GrantComplimentaryPlanCommand>, GrantComplimentaryPlanCommandValidator>();
+        services.AddAuditedCommandHandler<GrantComplimentaryPlanCommand, CustomerAccountCommandOutput,
+            GrantComplimentaryPlanCommandHandler>();
+        services.AddAuditedCommandHandler<EndComplimentaryPlanCommand, CustomerAccountCommandOutput,
+            EndComplimentaryPlanCommandHandler>();
+        services.AddAuditedCommandHandler<MoveScopeToCustomerAccountCommand, MoveScopeToCustomerAccountCommandOutput,
+            MoveScopeToCustomerAccountCommandHandler>();
         services.AddAuditedCommandHandler<SetGoogleSignInCommand, SetGoogleSignInCommandOutput, SetGoogleSignInCommandHandler>();
         services.AddScoped<IValidator<SetSelfRegistrationCommand>, SetSelfRegistrationCommandValidator>();
         services.AddAuditedCommandHandler<SetSelfRegistrationCommand, SetSelfRegistrationCommandOutput, SetSelfRegistrationCommandHandler>();
@@ -93,6 +104,8 @@ public static class CommandServiceCollectionExtensions
         services.AddAuditedCommandHandler<RegisterCommand, RegisterCommandOutput, RegisterCommandHandler>();
         services.AddScoped<IValidator<RegisterAdminCommand>, RegisterAdminCommandValidator>();
         services.AddAuditedCommandHandler<RegisterAdminCommand, RegisterAdminCommandOutput, RegisterAdminCommandHandler>();
+        services.AddScoped<IValidator<RegisterCustomerCommand>, RegisterCustomerCommandValidator>();
+        services.AddAuditedCommandHandler<RegisterCustomerCommand, RegisterCustomerCommandOutput, RegisterCustomerCommandHandler>();
         services.AddScoped<IValidator<ResetPasswordCommand>, ResetPasswordCommandValidator>();
         services.AddAuditedCommandHandler<ResetPasswordCommand, ResetPasswordCommandOutput, ResetPasswordCommandHandler>();
         services.AddScoped<IValidator<VerifyEmailCommand>, VerifyEmailCommandValidator>();

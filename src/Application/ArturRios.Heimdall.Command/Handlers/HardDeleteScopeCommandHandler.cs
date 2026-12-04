@@ -1,6 +1,7 @@
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
+using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
@@ -61,7 +62,8 @@ public class HardDeleteScopeCommandHandler(
     IErasedSubjects erasedSubjects,
     IScopeCascades scopeCascades,
     IWriteTransactions transactions,
-    IInvariantLocks locks)
+    IInvariantLocks locks,
+    ICustomerScopeCascade customerCascade)
     : ICommandHandlerAsync<HardDeleteScopeCommand, HardDeleteScopeCommandOutput>
 {
     public async Task<DataOutput<HardDeleteScopeCommandOutput?>> HandleAsync(HardDeleteScopeCommand command, CancellationToken cancellationToken = default)
@@ -88,62 +90,21 @@ public class HardDeleteScopeCommandHandler(
             return output.WithError(ScopeMessages.ScopeNotFound);
         }
 
-        // The scope's members, regardless of individual deletion state: the rows steps 3 and 4 act on,
-        // and the totals step 7 reports. Only the ids are read (#204).
-        var users = await personReader.Query()
-            .Where(p => p.ScopeMembership != null && p.ScopeMembership.ScopeId == scope.Id)
-            .Select(p => new { p.Id, p.PublicId })
-            .ToListAsync(cancellationToken);
-        var googleUsers = await googleUserReader.Query()
-            .Where(g => g.ScopeId == scope.Id)
-            .Select(g => new { g.Id, g.PublicId })
-            .ToListAsync(cancellationToken);
-        var applicationIds = await applicationReader.Query()
-            .Where(a => a.ScopeId == scope.Id)
-            .Select(a => a.Id)
-            .ToListAsync(cancellationToken);
         var scopePermissionCount = await scopePermissionReader.Query()
             .CountAsync(p => p.ScopeId == scope.Id, cancellationToken);
 
-        // Step 3 (NFR-21, #195): tombstone exactly the persons and Google Users step 4 removes,
-        // before any of it happens. Owners are not members and are not removed, so they are not
-        // tombstoned.
-        var erased = users
-            .Select(user => new ErasedSubject
-            {
-                Id = user.PublicId,
-                Kind = (int)ErasedSubjectKinds.Person,
-                CreatedAt = DateTime.UtcNow
-            })
-            .Concat(googleUsers.Select(googleUser => new ErasedSubject
-            {
-                Id = googleUser.PublicId,
-                Kind = (int)ErasedSubjectKinds.GoogleUser,
-                CreatedAt = DateTime.UtcNow
-            }))
-            .ToList();
+        // Steps 3-6: the members tombstoned and deleted, then the scope (ScopePurge).
+        var purge = await ScopePurge.PurgeAsync(
+            scope, scopeWriter, personReader, googleUserReader, applicationReader, erasedSubjects, scopeCascades,
+            cancellationToken);
 
-        if (erased.Count > 0)
+        if (purge.Errors.Count > 0)
         {
-            await erasedSubjects.RecordAsync(erased);
+            return output.WithErrors(purge.Errors);
         }
 
-        // Step 4: delete the members explicitly, in an order that never violates a foreign key
-        // (applications reference their owning person, so they go first), in batches.
-        await scopeCascades.DeleteMembersAsync(new ScopeMemberIds(
-            applicationIds,
-            [.. googleUsers.Select(googleUser => googleUser.Id)],
-            [.. users.Select(user => user.Id)]));
-
-        // Steps 5-6: delete the scope; its ON DELETE CASCADE foreign keys clear the SCOPE_OWNER and any
-        // remaining SCOPE_USER join rows, as well as any remaining scope permissions. Owner person
-        // records are untouched.
-        var scopeDelete = await scopeWriter.DeleteAsync(scope, cancellationToken);
-
-        if (!scopeDelete.Success)
-        {
-            return output.WithErrors(scopeDelete.Errors);
-        }
+        // A holderless account this was the last scope of goes with it (UC-82).
+        await customerCascade.DeleteIfOrphanedAsync(scope.CustomerAccountId);
 
         await transaction.CommitAsync();
 
@@ -152,9 +113,9 @@ public class HardDeleteScopeCommandHandler(
             .WithData(new HardDeleteScopeCommandOutput
             {
                 Id = scope.PublicId,
-                UserCount = users.Count,
-                GoogleUserCount = googleUsers.Count,
-                ApplicationCount = applicationIds.Count,
+                UserCount = purge.UserCount,
+                GoogleUserCount = purge.GoogleUserCount,
+                ApplicationCount = purge.ApplicationCount,
                 ScopePermissionCount = scopePermissionCount
             })
             .WithMessage(ScopeMessages.ScopeHardDeletedSuccessfully);

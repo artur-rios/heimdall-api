@@ -28,7 +28,8 @@ public class CreateUserCommandHandler(
     IAsyncReadOnlyRepository<GoogleUser, long> googleUserReader,
     IAsyncRepository<Person, long> personWriter,
     IScopeOwnershipChecker scopeOwnership,
-    IEmailVerificationService emailVerification)
+    IEmailVerificationService emailVerification,
+    ICustomerLimits limits)
     : ICommandHandlerAsync<CreateUserCommand, CreatePersonCommandOutput>
 {
     public async Task<DataOutput<CreatePersonCommandOutput?>> HandleAsync(CreateUserCommand command, CancellationToken cancellationToken = default)
@@ -84,6 +85,13 @@ public class CreateUserCommandHandler(
         if (takenByGoogleUser)
         {
             return output.WithError(PersonMessages.EmailAlreadyExists);
+        }
+
+        // FR-BI-05: a billed scope's account must have room for one more user. Two requests at once may both pass:
+        // the overshoot is accepted (TH-58).
+        if (CustomerLimits.OwnerMessage(await limits.CheckNewUserAsync(scope.Id, cancellationToken)) is { } refusal)
+        {
+            return output.WithError(refusal);
         }
 
         // Create the User with its SCOPE_USER membership row.

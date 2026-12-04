@@ -110,7 +110,7 @@ public class OpenApiContractTests
         Assert.Equal(["scopeId"], ParameterNames(modeLookup, "query"));
         Assert.Empty(RequestBodyPropertyNames(document, modeLookup));
         Assert.Empty(ParameterNames(codeCheck, "query"));
-        Assert.Equal(["code", "scopeId"], RequestBodyPropertyNames(document, codeCheck).Order());
+        Assert.Equal(["code", "kind", "scopeId"], RequestBodyPropertyNames(document, codeCheck).Order());
     }
 
     // Both invitation send routes are under the account-creation limit (Threat Model TH-51); a generated

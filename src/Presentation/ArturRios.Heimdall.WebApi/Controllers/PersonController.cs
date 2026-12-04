@@ -281,6 +281,42 @@ public class PersonController(CommandMediator commandMediator, QueryMediator que
     }
 
     /// <summary>
+    ///     What deleting or erasing the caller's own account would take with it: the billed scopes nobody else
+    ///     owns (deleted with it), the billed scopes somebody else owns (kept, frozen until someone pays), and the
+    ///     unbilled scopes nobody else owns (which refuse the deletion, NFR-12). Shown before they deactivate or
+    ///     erase it, so reachable by a restricted session.
+    /// </summary>
+    [HttpGet("persons/me/deletion-impact")]
+    [DataSubjectRight]
+    public async Task<ActionResult<DataOutput<DeletionImpactOutput?>>> GetMyDeletionImpact()
+    {
+        var query = new GetDeletionImpactQuery();
+        HttpContext.ApplyActor(query);
+
+        var result = await queryMediator.ExecuteQueryAsync<GetDeletionImpactQuery, DeletionImpactOutput>(
+            query, HttpContext.RequestAborted);
+
+        return result.ToActionResult(statusMap: PersonMessageMap.StatusCodes);
+    }
+
+    /// <summary>
+    ///     What deleting a person (UC-09, UC-10) would take with them, as
+    ///     <c>GET /api/persons/me/deletion-impact</c> answers it for the caller. System Admin only.
+    /// </summary>
+    [HttpGet("persons/{id:guid}/deletion-impact")]
+    [RoleRequirement((int)Roles.SystemAdmin)]
+    public async Task<ActionResult<DataOutput<DeletionImpactOutput?>>> GetDeletionImpact(Guid id)
+    {
+        var query = new GetDeletionImpactQuery { PersonId = id };
+        HttpContext.ApplyActor(query);
+
+        var result = await queryMediator.ExecuteQueryAsync<GetDeletionImpactQuery, DeletionImpactOutput>(
+            query, HttpContext.RequestAborted);
+
+        return result.ToActionResult(statusMap: PersonMessageMap.StatusCodes);
+    }
+
+    /// <summary>
     ///     Lists the <c>User</c> persons of a scope (UC-07, FR-PE-04). A System Admin or an owner of
     ///     the scope may call it; the ownership check (AF-07b) is enforced by the handler from the
     ///     acting user. <c>ownedScopeIds</c> is trimmed for a Scope Admin as on

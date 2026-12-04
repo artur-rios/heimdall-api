@@ -953,4 +953,21 @@ public class VerifyTwoFactorAuthCommandHandlerTests
         Assert.Equal(0, fixture.Person.FailedLoginAttempts);
         Assert.Null(fixture.Person.LockedOutUntil);
     }
+
+    [UnitFact]
+    public async Task GivenTwoFactorPending_WhenVerified_ThenTheAccountHolderWithNoScopeIsStillEligible()
+    {
+        // Given — a customer with no scope yet (AF-11e's exception, FR-BI-03)
+        var fixture = await FixtureAsync();
+        fixture.Person.RoleId = (long)Roles.ScopeAdmin;
+        fixture.Person.CustomerAccount = new CustomerAccount { PersonId = fixture.Person.Id };
+        await SeedActiveAsync(fixture, appEnabled: true, emailEnabled: false);
+
+        // When
+        var output = await fixture.Handler(null).HandleAsync(fixture.Command(CurrentTotpCode()));
+
+        // Then
+        Assert.True(output.Success);
+        Assert.True(fixture.TokenIssuer.Subject!.HoldsCustomerAccount);
+    }
 }

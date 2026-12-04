@@ -83,6 +83,7 @@ public class PasswordRecoveryProcessor(
             .ThenInclude(membership => membership!.Scope)
             .Include(person => person.ScopeOwnerships)
             .ThenInclude(ownership => ownership.Scope)
+            .Include(person => person.CustomerAccount)
             // Live persons first. Email uniqueness (FR-PE-09) holds among live persons only, so a
             // logically deleted person awaiting anonymisation can share an address with the live
             // person who replaced them. Without an order the database chose between the two, and

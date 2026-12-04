@@ -16,10 +16,10 @@ public class PersonAuthTokenService(IAuthTokenIssuer tokenIssuer)
 {
     /// <summary>
     ///     AF-11d/AF-11e: a <c>User</c> whose scope is logically deleted, or a <c>ScopeAdmin</c> with
-    ///     no live owned scope, is not eligible for a token — <paramref name="subject" /> is
+    ///     no live owned scope and no customer account (FR-BI-03), is not eligible for a token — <paramref name="subject" /> is
     ///     <c>null</c> and this returns <see langword="false" /> in that case. Requires
-    ///     <paramref name="person" />'s <c>ScopeMembership.Scope</c> and <c>ScopeOwnerships.Scope</c>
-    ///     navigations to already be loaded.
+    ///     <paramref name="person" />'s <c>ScopeMembership.Scope</c>, <c>ScopeOwnerships.Scope</c> and
+    ///     <c>CustomerAccount</c> navigations to already be loaded.
     /// </summary>
     public bool TryBuildSubject(Person person, out AuthTokenSubject? subject)
     {
@@ -34,7 +34,10 @@ public class PersonAuthTokenService(IAuthTokenIssuer tokenIssuer)
             return false;
         }
 
-        if (person.RoleId == (long)Roles.ScopeAdmin && liveOwnedScopeIds.Count == 0)
+        // FR-BI-03: a customer may sign in before their first scope exists.
+        var holdsCustomerAccount = person.RoleId == (long)Roles.ScopeAdmin && person.CustomerAccount is not null;
+
+        if (person.RoleId == (long)Roles.ScopeAdmin && liveOwnedScopeIds.Count == 0 && !holdsCustomerAccount)
         {
             subject = null;
             return false;
@@ -46,7 +49,8 @@ public class PersonAuthTokenService(IAuthTokenIssuer tokenIssuer)
             (int)person.RoleId,
             person.RoleId == (long)Roles.User ? person.ScopeMembership!.Scope.PublicId : null,
             liveOwnedScopeIds,
-            person.SecurityStamp);
+            person.SecurityStamp,
+            holdsCustomerAccount);
 
         return true;
     }

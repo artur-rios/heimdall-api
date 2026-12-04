@@ -1,4 +1,5 @@
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
 
 namespace ArturRios.Heimdall.Domain.Persistence;
 
@@ -20,8 +21,12 @@ public interface IRegistrationInvitations
     /// </summary>
     /// <param name="email">The address, trimmed; stored as given.</param>
     /// <param name="codeHash">The digest of the code (FR-RI-09); the code itself is never stored.</param>
+    /// <param name="kind">What the code registers (FR-RI-25): <c>ScopeUser</c> exactly when a scope is the target.</param>
+    /// <param name="complimentaryPlanId">A <c>Customer</c> invitation's free plan, or <c>null</c>.</param>
+    /// <param name="complimentaryUntil">When that free plan ends, or <c>null</c>.</param>
     Task<RegistrationInvitation> OpenAsync(
-        long? scopeId, string email, string codeHash, long? invitedByPersonId, DateTime now, DateTime expiresAt);
+        long? scopeId, string email, string codeHash, long? invitedByPersonId, DateTime now, DateTime expiresAt,
+        RegistrationInvitationKinds kind, long? complimentaryPlanId = null, DateTime? complimentaryUntil = null);
 
     /// <summary>The invitation stored under <paramref name="codeHash" />, open or not; <c>null</c> when none is.</summary>
     Task<RegistrationInvitation?> FindByHashAsync(string codeHash);

@@ -404,8 +404,8 @@ public class EntityPublicIdTests(PostgresFixture fixture)
                                      """,
         "registration_invitation" => $"""
                                       INSERT INTO heimdall.registration_invitation
-                                          (public_id, scope_id, email, code_hash, expires_at)
-                                      VALUES ('{publicId}', {with.ScopeId}, '{Unique("entity-public-id")}@functional.test',
+                                          (public_id, scope_id, kind, email, code_hash, expires_at)
+                                      VALUES ('{publicId}', {with.ScopeId}, 2, '{Unique("entity-public-id")}@functional.test',
                                               '{Guid.NewGuid():N}{Guid.NewGuid():N}', now() + interval '7 days')
                                       """,
         _ => throw new ArgumentOutOfRangeException(nameof(table), table, null)

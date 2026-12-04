@@ -76,7 +76,8 @@ public class DeletePersonCommandHandlerTests
         AsyncFakeRepository<Person, long> persons, bool ownershipAllowed = true, IAtomicWrites? atomicWrites = null,
         InMemoryWriteTransactions? transactions = null, InMemoryInvariantLocks? locks = null) =>
         new(persons, Ownership(ownershipAllowed), atomicWrites ?? InMemoryAtomicWrites.Instance,
-            transactions ?? InMemoryWriteTransactions.Instance, locks ?? InMemoryInvariantLocks.Instance);
+            transactions ?? InMemoryWriteTransactions.Instance, locks ?? InMemoryInvariantLocks.Instance,
+            NoCustomerScopeCascade.Instance);
 
     private static DeletePersonCommand CommandFor(Person target, int actingRole, Guid actingPersonId) => new()
     {

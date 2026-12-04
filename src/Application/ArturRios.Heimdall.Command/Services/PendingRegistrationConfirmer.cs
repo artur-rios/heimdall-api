@@ -3,6 +3,7 @@ using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
+using ArturRios.Heimdall.Shared.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -79,7 +80,8 @@ public class PendingRegistrationConfirmer(
     IAsyncRepository<Person, long> personWriter,
     IAtomicWrites atomicWrites,
     IWriteTransactions transactions,
-    ILogger<PendingRegistrationConfirmer> logger)
+    ILogger<PendingRegistrationConfirmer> logger,
+    ICustomerLimits limits)
     : IPendingRegistrationConfirmer
 {
     public async Task<PendingRegistrationConfirmation> ConfirmAsync(
@@ -180,7 +182,9 @@ public class PendingRegistrationConfirmer(
 
         var scope = pending.Scope;
 
-        if (scope.IsDeleted || !scope.RegistrationMode.OpensSelfRegistration() || await AddressTakenAsync(pending))
+        // FR-BI-05: a limit reached since the request was accepted refuses it like any other change of the scope's.
+        if (scope.IsDeleted || !scope.RegistrationMode.OpensSelfRegistration() || await AddressTakenAsync(pending) ||
+            await limits.CheckNewUserAsync(scope.Id) != LimitRefusal.None)
         {
             return PendingRegistrationConfirmation.Of(PendingRegistrationOutcome.Refused);
         }

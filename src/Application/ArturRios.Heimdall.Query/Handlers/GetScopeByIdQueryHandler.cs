@@ -56,6 +56,8 @@ public class GetScopeByIdQueryHandler(IAsyncReadOnlyRepository<Scope, long> scop
                     RegistrationInvitationUrl = x.RegistrationInvitationUrl,
                     IsDeleted = x.IsDeleted,
                     OwnerIds = x.Owners.Select(owner => owner.Person.PublicId).ToList(),
+                    CustomerAccountId = x.CustomerAccount == null ? null : x.CustomerAccount.PublicId,
+                    CustomerAccountHolderless = x.CustomerAccount != null && x.CustomerAccount.PersonId == null,
                     CreatedAt = x.CreatedAt,
                     UpdatedAt = x.UpdatedAt
                 }

@@ -25,6 +25,9 @@ public class WaitingListEntry : Entity<long>
 
     public DateTime LastEmailSentAt { get; set; }
 
+    /// <summary>When a customer invitation was last sent to the address (UC-64); <c>null</c> until then.</summary>
+    public DateTime? InvitedAt { get; set; }
+
     [MaxLength(50)]
     public string PrivacyNoticeVersion { get; init; } = string.Empty;
 }

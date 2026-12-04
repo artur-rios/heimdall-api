@@ -1,0 +1,44 @@
+using ArturRios.Heimdall.WebApi.Security;
+using ArturRios.Heimdall.WebApi.Tests.Support;
+using ArturRios.Util.Test.Attributes;
+
+namespace ArturRios.Heimdall.WebApi.Tests;
+
+// Unit tests for the deployment's variables: yggdrasil's deploy runs `docker compose --env-file`, so a variable
+// reaches the container only when docker-compose.yml lists it under the service's environment, and an operator
+// learns of it from the tracked Environments/.env template. Every link the API e-mails is checked here.
+public class DeploymentVariablesTests
+{
+    public static TheoryData<string> LinkVariables =>
+    [
+        PublicHostSettings.VerificationUrlVariable,
+        PublicHostSettings.PasswordResetUrlVariable,
+        PublicHostSettings.RegistrationInvitationUrlVariable,
+        PublicHostSettings.AdminInvitationUrlVariable,
+        PublicHostSettings.CustomerInvitationUrlVariable,
+        PublicHostSettings.WaitingListUrlVariable
+    ];
+
+    [UnitTheory]
+    [MemberData(nameof(LinkVariables))]
+    public void GivenALinkVariable_WhenDeployedWithCompose_ThenTheComposeFilePassesItThrough(string variable)
+    {
+        // Given
+        var compose = File.ReadAllLines(Repository.PathTo("docker-compose.yml"));
+
+        // Then
+        Assert.Contains(compose, line => line.Trim().StartsWith($"{variable}: ${{{variable}:-", StringComparison.Ordinal));
+    }
+
+    [UnitTheory]
+    [MemberData(nameof(LinkVariables))]
+    public void GivenALinkVariable_WhenReadingTheEnvTemplate_ThenItIsListed(string variable)
+    {
+        // Given
+        var template = File.ReadAllLines(
+            Repository.PathTo("src", "Presentation", "ArturRios.Heimdall.WebApi", "Environments", ".env"));
+
+        // Then
+        Assert.Contains(template, line => line.StartsWith($"{variable}=", StringComparison.Ordinal));
+    }
+}

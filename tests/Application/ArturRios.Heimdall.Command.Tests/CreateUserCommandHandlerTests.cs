@@ -1,6 +1,7 @@
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
@@ -78,7 +79,7 @@ public class CreateUserCommandHandlerTests
 
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(),
-            email.Object);
+            email.Object, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(command);
@@ -114,7 +115,7 @@ public class CreateUserCommandHandlerTests
 
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(),
-            email.Object);
+            email.Object, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(command);
@@ -134,7 +135,7 @@ public class CreateUserCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(),
-            email.Object);
+            email.Object, NoCustomerLimits.Instance);
         var command = Command(scope.PublicId, (int)Roles.SystemAdmin, actingPersonId: Guid.NewGuid());
 
         // When
@@ -164,7 +165,7 @@ public class CreateUserCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(allowed: true),
-            email.Object);
+            email.Object, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId, (int)Roles.ScopeAdmin, actingPersonId: Guid.NewGuid()));
@@ -184,7 +185,7 @@ public class CreateUserCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(allowed: false),
-            email.Object);
+            email.Object, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId, (int)Roles.ScopeAdmin, actingPersonId: Guid.NewGuid()));
@@ -205,7 +206,7 @@ public class CreateUserCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(),
-            email.Object);
+            email.Object, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(Guid.NewGuid(), (int)Roles.SystemAdmin, Guid.NewGuid()));
@@ -234,7 +235,7 @@ public class CreateUserCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(),
-            email.Object);
+            email.Object, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(command);
@@ -264,7 +265,7 @@ public class CreateUserCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(),
-            email.Object);
+            email.Object, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(command);
@@ -283,7 +284,7 @@ public class CreateUserCommandHandlerTests
         var email = new Mock<IEmailVerificationService>();
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, new AsyncFakeRepository<GoogleUser, long>(), persons,
-            OwnershipChecker(), email.Object);
+            OwnershipChecker(), email.Object, NoCustomerLimits.Instance);
         var command = Command(scope.PublicId, (int)Roles.SystemAdmin, actingPersonId: Guid.NewGuid());
         var address = command.Email;
         command.Email = $"  {address} ";

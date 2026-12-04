@@ -1,0 +1,19 @@
+using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Shared.Services;
+
+namespace ArturRios.Heimdall.Command.Tests.Support;
+
+/// <summary>An <see cref="ICustomerScopeCascade" /> with nothing to cascade: no billed scope, no account.</summary>
+public sealed class NoCustomerScopeCascade : ICustomerScopeCascade
+{
+    public static NoCustomerScopeCascade Instance { get; } = new();
+
+    public Task<DeletionImpact> ImpactAsync(long personId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new DeletionImpact([], [], []));
+
+    public Task SuspendAsync(long personId, DateTime now) => Task.CompletedTask;
+
+    public Task FinishAsync(long personId, DateTime now) => Task.CompletedTask;
+
+    public Task DeleteIfOrphanedAsync(long? customerAccountId) => Task.CompletedTask;
+}

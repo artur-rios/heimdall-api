@@ -78,7 +78,8 @@ public class AnonymiseExpiredDeletionsCommandHandler(
     IAuditLogWriter auditLog,
     ILogger<AnonymiseExpiredDeletionsCommandHandler> logger,
     IWriteTransactions transactions,
-    IInvariantLocks locks)
+    IInvariantLocks locks,
+    ICustomerScopeCascade customerCascade)
     : ICommandHandlerAsync<AnonymiseExpiredDeletionsCommand, AnonymiseExpiredDeletionsCommandOutput>
 {
     /// <summary>
@@ -166,9 +167,13 @@ public class AnonymiseExpiredDeletionsCommandHandler(
                 // (NFR-24), and is not counted.
                 var anonymisedPersons = new List<Person>();
 
+                // The scopes each person owns, read once before anything is written: their locks are taken
+                // person by person below, while that person's scopes are cascaded.
+                var ownedScopeIds = await OwnedScopeIdsAsync(persons);
+
                 foreach (var person in persons)
                 {
-                    if (await IdentityAnonymiser.AnonymiseAsync(atomicWrites, person, now))
+                    if (await AnonymiseWithScopesAsync(person, [.. ownedScopeIds[person.Id]], now))
                     {
                         // Counted and named as soon as it is written, so a failure on the next one cannot
                         // drop it from the ledger.
@@ -379,6 +384,39 @@ public class AnonymiseExpiredDeletionsCommandHandler(
     ///     </para>
     /// </remarks>
     /// <returns>The errors to report: empty when every attempted retry went through.</returns>
+    /// <summary>
+    ///     Anonymises one person and, with it, deletes the billed scopes they alone own and ends their account
+    ///     (<see cref="ICustomerScopeCascade.FinishAsync" />), together, under the locks of their scopes. A record
+    ///     restricted since it was selected is not anonymised, and keeps its scopes.
+    /// </summary>
+    private async Task<bool> AnonymiseWithScopesAsync(Person person, IReadOnlyCollection<long> ownedScopeIds, DateTime now)
+    {
+        await using var transaction = await transactions.BeginAsync();
+        await locks.LockAsync(ownedScopeIds);
+
+        if (!await IdentityAnonymiser.AnonymiseAsync(atomicWrites, person, now))
+        {
+            return false;
+        }
+
+        await customerCascade.FinishAsync(person.Id, now);
+        await transaction.CommitAsync();
+
+        return true;
+    }
+
+    private async Task<ILookup<long, long>> OwnedScopeIdsAsync(IReadOnlyCollection<Person> persons)
+    {
+        var ids = persons.Select(person => person.Id).ToList();
+
+        var ownerships = await personReader.Query()
+            .Where(person => ids.Contains(person.Id))
+            .SelectMany(person => person.ScopeOwnerships.Select(ownership => new { person.Id, ownership.ScopeId }))
+            .ToListAsync();
+
+        return ownerships.ToLookup(ownership => ownership.Id, ownership => ownership.ScopeId);
+    }
+
     private async Task<IReadOnlyCollection<string>> RetryBlockedRequestsAsync(DateTime now)
     {
         var failures = 0;
@@ -422,14 +460,15 @@ public class AnonymiseExpiredDeletionsCommandHandler(
                         // A targeted write (#237), made only while the request is still blocked and the record
                         // live and unrestricted, so a restriction or deletion that landed since stands.
                         var stillBlocked = locked is null ||
-                            await LastScopeOwnerGuard.WouldStripLastOwnerAsync(
+                            await LastScopeOwnerGuard.WouldStripLastUnbilledOwnerAsync(
                                 person.Id, locked.OwnedScopeIds, personReader) ||
                             (locked.IsLiveSystemAdmin &&
                              await LastSystemAdminGuard.WouldLeaveNoneAsync(person.Id, personReader));
 
-                        if (!stillBlocked)
+                        // Suspended now, so the billed scopes they alone own go with them, as in UC-42.
+                        if (!stillBlocked && await atomicWrites.TrySuspendBlockedErasureAsync(person, now))
                         {
-                            await atomicWrites.TrySuspendBlockedErasureAsync(person, now);
+                            await customerCascade.SuspendAsync(person.Id, now);
                         }
 
                         await transaction.CommitAsync();

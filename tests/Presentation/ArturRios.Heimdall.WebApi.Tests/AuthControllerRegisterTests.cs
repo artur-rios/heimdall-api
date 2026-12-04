@@ -288,4 +288,23 @@ public class AuthControllerRegisterTests(PostgresFixture db) : WebApiTest<Progra
         Assert.Equal(AttemptNoticeBudget.MaxNotices, budget.NoticesSent);
         Assert.False(await context.AttemptNoticeBudgets.AnyAsync(x => x.AddressHash.Contains("@")));
     }
+
+    [FunctionalFact]
+    public async Task GivenANoPlanAccount_WhenAUserSelfRegisters_Then403NotAcceptingAccounts()
+    {
+        // Given — FR-BI-05: an account without an active plan takes no new users
+        var account = await CustomerSeeds.AccountAsync(db, planId: null, status: CustomerAccountStatuses.NoPlan);
+        var scope = await CustomerSeeds.BilledScopeAsync(
+            db, account, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites });
+        var email = UniqueEmail("unbillable");
+
+        // When
+        var response = await RegisterAsync(email, scope.PublicId);
+
+        // Then
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Contains(AuthMessages.ScopeNotAcceptingAccounts, response.Body!.Errors);
+        await SettleAsync();
+        Assert.Empty(await PendingForAsync(scope, email));
+    }
 }

@@ -20,13 +20,17 @@ namespace ArturRios.Heimdall.Command.Services;
 ///     default, so an issuer cannot build a person's subject and forget it: a Google User's caller
 ///     passes <c>null</c> on purpose.
 /// </param>
+/// <param name="HoldsCustomerAccount">
+///     Whether the person, a <c>ScopeAdmin</c>, holds a customer account (FR-BI-12); the token says so.
+/// </param>
 public record AuthTokenSubject(
     Guid PersonId,
     string DisplayName,
     int RoleId,
     Guid? ScopeId,
     IReadOnlyCollection<Guid> OwnedScopeIds,
-    Guid? SecurityStamp);
+    Guid? SecurityStamp,
+    bool HoldsCustomerAccount = false);
 
 /// <summary>An issued authentication token and the moment it stops being valid.</summary>
 /// <param name="Token">The signed token.</param>

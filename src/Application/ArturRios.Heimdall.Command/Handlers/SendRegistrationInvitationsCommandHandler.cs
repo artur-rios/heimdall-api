@@ -39,6 +39,7 @@ public class SendRegistrationInvitationsCommandHandler(
     IScopeOwnershipChecker scopeOwnership,
     IRegistrationInvitations invitations,
     IRegistrationInvitationSender sender,
+    IWaitingList waitingList,
     AdminEmailOptions adminEmail)
     : ICommandHandlerAsync<SendRegistrationInvitationsCommand, SendRegistrationInvitationsCommandOutput>
 {
@@ -97,6 +98,11 @@ public class SendRegistrationInvitationsCommandHandler(
             return output.WithError(RegistrationInvitationMessages.InvitationsNotAccepted);
         }
 
+        // FR-RI-25: validation has made sure there is a kind, and a free plan only on a customer's invitation.
+        var terms = new InvitationTerms(
+            command.TargetKind()!.Value,
+            command.ComplimentaryPlan is { } plan ? Plan.SeededIds[plan.Trim()] : null,
+            command.ComplimentaryUntil);
         var inviter = await personReader.Query()
             .FirstOrDefaultAsync(x => x.PublicId == command.ActingPersonId, cancellationToken);
         var now = DateTime.UtcNow;
@@ -112,7 +118,7 @@ public class SendRegistrationInvitationsCommandHandler(
         // document says so.
         foreach (var email in command.DistinctEmails())
         {
-            results.Add(await SendOneAsync(email, scope, inviter, now, lifetime, cancellationToken));
+            results.Add(await SendOneAsync(email, scope, terms, inviter, now, lifetime, cancellationToken));
         }
 
         return output
@@ -122,7 +128,7 @@ public class SendRegistrationInvitationsCommandHandler(
 
     /// <summary>UC-64 step 5 and 6 for one address (FR-RI-13): only a <c>Sent</c> one changes anything.</summary>
     private async Task<InvitationSendResult> SendOneAsync(
-        string email, Scope? scope, Person? inviter, DateTime now, TimeSpan lifetime,
+        string email, Scope? scope, InvitationTerms terms, Person? inviter, DateTime now, TimeSpan lifetime,
         CancellationToken cancellationToken)
     {
         if (!PersonFieldRules.IsPersonEmail(email))
@@ -151,12 +157,19 @@ public class SendRegistrationInvitationsCommandHandler(
 
         // FR-RI-09: the code exists only in the email; the invitation holds its digest.
         var code = InvitationCode.New();
-        var invitation = await invitations.OpenAsync(scopeId, email, code.Hash, inviter?.Id, now, now + lifetime);
+        var invitation = await invitations.OpenAsync(scopeId, email, code.Hash, inviter?.Id, now, now + lifetime,
+            terms.Kind, terms.ComplimentaryPlanId, terms.ComplimentaryUntil);
 
         // AF-64j: the sender logs a failed delivery and never throws, so the invitation stands as Sent.
         await sender.SendAsync(new RegistrationInvitationEmail(
             email, code.Display, scope?.Name ?? HeimdallName, inviter?.Name ?? UnnamedInviter, invitation.ExpiresAt,
-            scope?.PublicId, scope?.RegistrationInvitationUrl));
+            scope?.PublicId, scope?.RegistrationInvitationUrl, terms.Kind));
+
+        // FR-RI-25: the waiting list shows who has been invited to become a customer, so nobody is invited twice.
+        if (terms.Kind == RegistrationInvitationKinds.Customer)
+        {
+            await waitingList.MarkInvitedAsync(email, now);
+        }
 
         return new InvitationSendResult(email, InvitationSendOutcomes.Sent, invitation.PublicId, invitation.ExpiresAt);
 
@@ -188,4 +201,8 @@ public class SendRegistrationInvitationsCommandHandler(
                || await googleUserReader.Query().AnyAsync(googleUser =>
                    googleUser.ScopeId == scope.Id && googleUser.Email.ToLower() == address, cancellationToken);
     }
+
+    /// <summary>What every invitation of one request is (FR-RI-25).</summary>
+    private sealed record InvitationTerms(
+        RegistrationInvitationKinds Kind, long? ComplimentaryPlanId, DateTime? ComplimentaryUntil);
 }

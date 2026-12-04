@@ -72,6 +72,22 @@ public sealed class WaitingList(AppDbContext context) : IWaitingList
     public async Task<bool> DeleteAsync(Guid publicId) =>
         await context.WaitingListEntries.Where(x => x.PublicId == publicId).ExecuteDeleteAsync() == 1;
 
+    public async Task DeleteByEmailAsync(string email)
+    {
+        var address = email.Trim().ToLowerInvariant();
+
+        await context.WaitingListEntries.Where(x => x.Email.ToLower() == address).ExecuteDeleteAsync();
+    }
+
+    public async Task MarkInvitedAsync(string email, DateTime now)
+    {
+        var address = email.Trim().ToLowerInvariant();
+
+        await context.WaitingListEntries
+            .Where(x => x.Email.ToLower() == address)
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.InvitedAt, now));
+    }
+
     private static bool IsUniqueViolation(DbUpdateException exception) =>
         exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
 }

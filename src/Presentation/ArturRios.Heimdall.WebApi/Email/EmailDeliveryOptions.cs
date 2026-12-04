@@ -15,6 +15,7 @@ public class EmailDeliveryOptions
     private const string PasswordResetUrlVariable = "HEIMDALL_PASSWORD_RESET_URL";
     private const string RegistrationInvitationUrlVariable = "HEIMDALL_REGISTRATION_INVITATION_URL";
     private const string AdminInvitationUrlVariable = "HEIMDALL_ADMIN_INVITATION_URL";
+    private const string CustomerInvitationUrlVariable = "HEIMDALL_CUSTOMER_INVITATION_URL";
     private const string WaitingListUrlVariable = "HEIMDALL_WAITING_LIST_URL";
 
     public const string HermesBaseUrlVariable = "HERMES_BASE_URL";
@@ -33,10 +34,16 @@ public class EmailDeliveryOptions
     public string RegistrationInvitationUrl { get; init; } = string.Empty;
 
     /// <summary>
-    ///     Base link a Heimdall invitation's code is appended to (FR-RI-14). Optional: without one the email
+    ///     Base link a System Admin invitation's code is appended to (FR-RI-14). Optional: without one the email
     ///     carries the code alone.
     /// </summary>
     public string AdminInvitationUrl { get; init; } = string.Empty;
+
+    /// <summary>
+    ///     Base link a customer invitation's code is appended to (FR-RI-25): heimdall-ui's customer sign-up page.
+    ///     Optional: without one the email carries the code alone.
+    /// </summary>
+    public string CustomerInvitationUrl { get; init; } = string.Empty;
 
     /// <summary>
     ///     heimdall-ui's waiting-list base (UC-70): the confirmation email links <c>&lt;base&gt;/confirm</c> and
@@ -68,6 +75,7 @@ public class EmailDeliveryOptions
         PasswordResetUrl = read(PasswordResetUrlVariable) ?? string.Empty,
         RegistrationInvitationUrl = read(RegistrationInvitationUrlVariable) ?? string.Empty,
         AdminInvitationUrl = read(AdminInvitationUrlVariable) ?? string.Empty,
+        CustomerInvitationUrl = read(CustomerInvitationUrlVariable) ?? string.Empty,
         WaitingListUrl = read(WaitingListUrlVariable) ?? string.Empty,
         HermesBaseUrl = read(HermesBaseUrlVariable) ?? string.Empty,
         HermesApiKey = read(HermesApiKeyVariable) ?? string.Empty

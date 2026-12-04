@@ -233,7 +233,8 @@
     "403": [
       "AuthMessages.GoogleEmailNotVerified",
       "AuthMessages.GoogleSignInUnavailable",
-      "AuthMessages.RegistrationByInvitationOnly"
+      "AuthMessages.RegistrationByInvitationOnly",
+      "AuthMessages.ScopeNotAcceptingAccounts"
     ],
     "409": [
       "AuthMessages.EmailAlreadyExists",
@@ -317,7 +318,8 @@
     ],
     "403": [
       "AuthMessages.RegistrationByInvitationOnly",
-      "AuthMessages.RegistrationUnavailable"
+      "AuthMessages.RegistrationUnavailable",
+      "AuthMessages.ScopeNotAcceptingAccounts"
     ],
     "409": [
       "AuthMessages.AddressAlreadyRegistered",
@@ -331,6 +333,25 @@
     ]
   },
   "Auth_RegisterAdmin": {
+    "400": [
+      "AuthMessages.InvitationCodeInvalid",
+      "IValidator"
+    ],
+    "403": [
+      "AuthMessages.AdminRegistrationClosed"
+    ],
+    "409": [
+      "AuthMessages.AddressAlreadyRegistered",
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage"
+    ],
+    "503": [
+      "PasswordHashGate",
+      "RelationalErrors.TransientMessage"
+    ]
+  },
+  "Auth_RegisterCustomer": {
     "400": [
       "AuthMessages.InvitationCodeInvalid",
       "IValidator"
@@ -444,6 +465,96 @@
       "PasswordHashGate"
     ]
   },
+  "CustomerAccount_EndComplimentary": {
+    "403": [
+      "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.ScopeLimitReached",
+      "CustomerAccountMessages.UserLimitReached"
+    ],
+    "404": [
+      "CustomerAccountMessages.AccountNotFound"
+    ],
+    "409": [
+      "CustomerAccountMessages.AccountHolderless",
+      "CustomerAccountMessages.NoComplimentaryPlan",
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage"
+    ],
+    "503": [
+      "RelationalErrors.TransientMessage"
+    ]
+  },
+  "CustomerAccount_GetMine": {
+    "403": [
+      "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.ScopeLimitReached",
+      "CustomerAccountMessages.UserLimitReached"
+    ],
+    "404": [
+      "CustomerAccountMessages.NoCustomerAccount"
+    ]
+  },
+  "CustomerAccount_GrantComplimentary": {
+    "400": [
+      "CustomerAccountMessages.PlanUnknown",
+      "CustomerAccountMessages.UntilInPast",
+      "IValidator"
+    ],
+    "403": [
+      "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.ScopeLimitReached",
+      "CustomerAccountMessages.UserLimitReached"
+    ],
+    "404": [
+      "CustomerAccountMessages.AccountNotFound"
+    ],
+    "409": [
+      "CustomerAccountMessages.AccountHolderless",
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage"
+    ],
+    "503": [
+      "RelationalErrors.TransientMessage"
+    ]
+  },
+  "CustomerAccount_List": {
+    "400": [
+      "IValidator"
+    ],
+    "403": [
+      "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.ScopeLimitReached",
+      "CustomerAccountMessages.UserLimitReached"
+    ]
+  },
+  "CustomerAccount_Open": {
+    "400": [
+      "CustomerAccountMessages.PersonNotScopeAdmin",
+      "CustomerAccountMessages.PersonRequired",
+      "CustomerAccountMessages.PlanUnknown",
+      "CustomerAccountMessages.UntilInPast",
+      "IValidator"
+    ],
+    "403": [
+      "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.ScopeLimitReached",
+      "CustomerAccountMessages.UserLimitReached"
+    ],
+    "404": [
+      "PersonMessages.PersonNotFound"
+    ],
+    "409": [
+      "CustomerAccountMessages.AccountAlreadyExists",
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage"
+    ],
+    "503": [
+      "RelationalErrors.TransientMessage"
+    ]
+  },
   "GoogleUser_Delete": {
     "403": [
       "GoogleUserMessages.NotAuthorizedToDeleteGoogleUser"
@@ -542,6 +653,8 @@
       "IValidator"
     ],
     "403": [
+      "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.UserLimitReached",
       "PersonMessages.NotScopeOwner"
     ],
     "404": [
@@ -575,6 +688,16 @@
     "403": [
       "PersonMessages.NotAuthorizedToViewPerson"
     ],
+    "404": [
+      "PersonMessages.PersonNotFound"
+    ]
+  },
+  "Person_GetDeletionImpact": {
+    "404": [
+      "PersonMessages.PersonNotFound"
+    ]
+  },
+  "Person_GetMyDeletionImpact": {
     "404": [
       "PersonMessages.PersonNotFound"
     ]
@@ -661,6 +784,7 @@
       "PersonMessages.ScopeNotFound"
     ],
     "409": [
+      "CustomerAccountMessages.PayerCannotBeRemoved",
       "PersonMessages.ScopeWouldLoseLastOwner"
     ]
   },
@@ -784,8 +908,13 @@
   "RegistrationInvitation_SendForHeimdall": {
     "400": [
       "IValidator",
+      "RegistrationInvitationMessages.ComplimentaryNotAllowed",
+      "RegistrationInvitationMessages.ComplimentaryUntilInPast",
       "RegistrationInvitationMessages.EmailsRequired",
+      "RegistrationInvitationMessages.KindNotAllowed",
+      "RegistrationInvitationMessages.KindRequired",
       "RegistrationInvitationMessages.LifetimeOutOfRange",
+      "RegistrationInvitationMessages.PlanUnknown",
       "RegistrationInvitationMessages.TooManyEmails"
     ],
     "403": [
@@ -801,8 +930,13 @@
   "RegistrationInvitation_SendForScope": {
     "400": [
       "IValidator",
+      "RegistrationInvitationMessages.ComplimentaryNotAllowed",
+      "RegistrationInvitationMessages.ComplimentaryUntilInPast",
       "RegistrationInvitationMessages.EmailsRequired",
+      "RegistrationInvitationMessages.KindNotAllowed",
+      "RegistrationInvitationMessages.KindRequired",
       "RegistrationInvitationMessages.LifetimeOutOfRange",
+      "RegistrationInvitationMessages.PlanUnknown",
       "RegistrationInvitationMessages.TooManyEmails"
     ],
     "403": [
@@ -944,10 +1078,16 @@
   },
   "Scope_Create": {
     "400": [
+      "CustomerAccountMessages.OwnersNotAllowedForCustomer",
       "IValidator",
       "ScopeMessages.AtLeastOneOwnerRequired",
       "ScopeMessages.NameRequired",
       "ScopeMessages.OwnerNotValidScopeAdmin"
+    ],
+    "403": [
+      "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.NotAccountHolder",
+      "CustomerAccountMessages.ScopeLimitReached"
     ],
     "409": [
       "RelationalErrors.ConcurrencyMessage",
@@ -960,6 +1100,9 @@
     ]
   },
   "Scope_Delete": {
+    "403": [
+      "CustomerAccountMessages.NotAccountHolder"
+    ],
     "404": [
       "ScopeMessages.ScopeNotFound"
     ]
@@ -1019,6 +1162,25 @@
     ],
     "404": [
       "ScopeMessages.ScopeNotFound"
+    ]
+  },
+  "Scope_MoveToCustomerAccount": {
+    "400": [
+      "CustomerAccountMessages.AccountRequired",
+      "IValidator"
+    ],
+    "403": [
+      "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.ScopeLimitReached"
+    ],
+    "404": [
+      "CustomerAccountMessages.AccountNotFound",
+      "ScopeMessages.ScopeNotFound"
+    ],
+    "409": [
+      "CustomerAccountMessages.HolderNotAnOwner",
+      "CustomerAccountMessages.ScopeNotBilled",
+      "ScopeMessages.NameAlreadyExists"
     ]
   },
   "Scope_SetEmailLinks": {
@@ -1085,6 +1247,9 @@
       "ScopeMessages.LegalBasisUnknown",
       "ScopeMessages.NameRequired",
       "ScopeMessages.PrivacyNoticeUriInvalid"
+    ],
+    "403": [
+      "CustomerAccountMessages.NotAccountHolder"
     ],
     "404": [
       "ScopeMessages.ScopeNotFound"

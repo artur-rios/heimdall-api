@@ -26,9 +26,11 @@ public class DeleteScopeCommandHandlerTests
         public InMemoryWriteTransactions Transactions { get; } = new();
         public InMemoryInvariantLocks Locks { get; } = new();
 
+        public AsyncFakeRepository<CustomerAccount, long> Accounts { get; } = new();
+
         public DeleteScopeCommandHandler Handler() => new(
             Scopes, InMemoryAtomicWrites.Instance, Persons, GoogleUsers, Applications,
-            new InMemoryScopeCascades(Persons, GoogleUsers, Applications), Transactions, Locks);
+            new InMemoryScopeCascades(Persons, GoogleUsers, Applications), Transactions, Locks, Accounts);
     }
 
     private static async Task<Fakes> EmptyFakes()
@@ -220,5 +222,29 @@ public class DeleteScopeCommandHandlerTests
         // Then
         Assert.True(output.Success);
         Assert.Equal([scope.Id], Assert.Single(fakes.Locks.ScopeLocks));
+    }
+
+    [UnitFact]
+    public async Task GivenACoOwnerOfABilledScope_WhenDeleting_ThenNotAccountHolderAndNothingChanges()
+    {
+        // Given — the account's holder is someone else (FR-BI-04)
+        var fakes = await EmptyFakes();
+        var holder = new Person { Id = 1, PublicId = Guid.NewGuid(), RoleId = (long)Roles.ScopeAdmin };
+        var account = new CustomerAccount { PersonId = holder.Id, Person = holder };
+        await fakes.Accounts.CreateAsync(account);
+        var scope = new Scope { PublicId = Guid.NewGuid(), Name = "Shop", CustomerAccountId = account.Id };
+        await fakes.Scopes.CreateAsync(scope);
+
+        // When
+        var output = await fakes.Handler().HandleAsync(new DeleteScopeCommand
+        {
+            Id = scope.PublicId,
+            ActingPersonId = Guid.NewGuid(),
+            ActingRole = (int)Roles.ScopeAdmin
+        });
+
+        // Then
+        Assert.Equal([CustomerAccountMessages.NotAccountHolder], output.Errors);
+        Assert.False(scope.IsDeleted);
     }
 }

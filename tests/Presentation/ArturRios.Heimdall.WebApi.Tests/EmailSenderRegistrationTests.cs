@@ -155,7 +155,8 @@ public class EmailSenderRegistrationTests
         var variables = new Dictionary<string, string?>
         {
             ["HEIMDALL_REGISTRATION_INVITATION_URL"] = "https://app.example/join",
-            ["HEIMDALL_ADMIN_INVITATION_URL"] = "https://admin.example/join"
+            ["HEIMDALL_ADMIN_INVITATION_URL"] = "https://admin.example/join",
+            ["HEIMDALL_CUSTOMER_INVITATION_URL"] = "https://ui.example/customer-sign-up"
         };
 
         // When
@@ -164,6 +165,7 @@ public class EmailSenderRegistrationTests
         // Then
         Assert.Equal("https://app.example/join", options.RegistrationInvitationUrl);
         Assert.Equal("https://admin.example/join", options.AdminInvitationUrl);
+        Assert.Equal("https://ui.example/customer-sign-up", options.CustomerInvitationUrl);
     }
 
     [UnitFact]

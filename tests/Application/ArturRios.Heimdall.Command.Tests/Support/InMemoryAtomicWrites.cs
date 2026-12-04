@@ -656,6 +656,21 @@ public sealed class InMemoryAtomicWrites : IAtomicWrites
         googleUser.UpdatedAt = at;
     }
 
+    public Task<bool> TryMoveScopeToAccountAsync(Scope scope, long fromAccountId, long toAccountId, DateTime at)
+    {
+        BeforeScopeWrite?.Invoke(scope);
+
+        if (scope.IsDeleted || scope.CustomerAccountId != fromAccountId)
+        {
+            return Task.FromResult(false);
+        }
+
+        scope.CustomerAccountId = toAccountId;
+        scope.UpdatedAt = at;
+
+        return Task.FromResult(true);
+    }
+
     public Task<bool> TryMarkScopeDeletedAsync(Scope scope, DateTime at)
     {
         BeforeScopeWrite?.Invoke(scope);

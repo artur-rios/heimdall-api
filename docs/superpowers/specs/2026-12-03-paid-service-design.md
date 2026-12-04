@@ -390,3 +390,25 @@ uses live.
 - The page's visual design within heimdall-ui's theme; copy beyond the sentences quoted here.
 - The Paddle HTTP client's shape, retries and the price cache.
 - How the user count is computed (a query per check is fine at these sizes).
+
+## 10. Delivering project 2 in stages
+
+Approved by the owner on 2026-12-04. Project 2 is about three times project 1, so it ships as three stages,
+each with its own plan, final review and release, in this order.
+
+| Stage | Contains | Needs from the owner |
+| --- | --- | --- |
+| **2a. Customer accounts without Paddle** | The `Plan` table with limits only; `CustomerAccount`; `Scope.CustomerAccountId` and the per-account name uniqueness; customer invitations (UC-64's kind and grant) and sign-up (UC-74, UI-47); the AF-11e change; customers creating, updating and soft-deleting their scopes (UC-01, UC-03, UC-04); the user and scope limits (§6.4); the payer guards (UC-22, UC-09, UC-10, UC-42); complimentary grants and the accounts list (UC-80, UC-81, UI-50); inviting from the waiting list (`InvitedAt`, UI-46's **Invite**); a read-only account view (UC-75 without billing actions). | Nothing |
+| **2b. Paying through Paddle** | Paddle ids in configuration; `GET /api/plans` with Paddle's prices; checkout (UC-76, UI-49), plan change (UC-77), portal (UC-78), webhooks (UC-79, `BillingEvent`) and the transitions they drive; UI-48 Billing; the public page reading `GET /api/plans`. | A Paddle sandbox account, products, prices and webhook destination (§8) |
+| **2c. Missed payments** | `CustomerBillingService`, `CustomerNotice`, grace, reminders, suspension (with Heimdall cancelling in Paddle), the 90-day deletion, the end of a complimentary grant, the `402` refusals and the suspended account holder's read, export and delete; the banners. | Paddle's retry period set to 14 days or more |
+
+**Why this order.** 2a needs nothing outside Heimdall and is useful alone: the owner can give real customers
+free accounts as soon as it ships. 2b adds money on top of accounts that already work. 2c only matters once
+someone can stop paying.
+
+**What 2a does about status.** Without Paddle an account is `NoPlan` or `Active` (complimentary), so
+`PastDue` and `Suspended` are defined in the enum but nothing sets them until 2b and 2c. The limits check
+"`Active` and below the limit", which is already the final rule.
+
+**Each stage's documents.** Each stage updates the requirements, the data-protection documents and
+heimdall-docs for what it ships, not for later stages.

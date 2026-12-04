@@ -55,6 +55,11 @@ public static class WebApiServiceCollectionExtensions
     public static IServiceCollection AddTokenIssuing(this IServiceCollection services)
     {
         services.AddScoped<IScopeOwnershipChecker, ScopeOwnershipChecker>();
+        // FR-BI-05, FR-BI-06: what a customer account may still add.
+        services.AddScoped<ICustomerLimits, CustomerLimits>();
+        services.AddScoped<DeletionImpactReader>();
+        services.AddScoped<CustomerAccountViews>();
+        services.AddScoped<ICustomerScopeCascade, CustomerScopeCascade>();
 
         // UC-11 issues tokens through the same claims mapper the middleware validates them with,
         // registered by AddTokenAuthentication in TokenSecurityRegistrationExtensions.AddTokenSecurity.

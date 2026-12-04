@@ -49,6 +49,7 @@ public class SendPersonPasswordResetCommandHandler(
             .ThenInclude(membership => membership!.Scope)
             .Include(x => x.ScopeOwnerships)
             .ThenInclude(ownership => ownership.Scope)
+            .Include(x => x.CustomerAccount)
             .FirstOrDefaultAsync(x => x.PublicId == command.Id, cancellationToken);
 
         if (person is null)

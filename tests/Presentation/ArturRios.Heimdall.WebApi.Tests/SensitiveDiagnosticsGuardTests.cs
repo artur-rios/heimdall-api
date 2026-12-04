@@ -15,9 +15,26 @@ public class SensitiveDiagnosticsGuardTests
     private static PublicHostSettings Hosts(
         string? publicHost = null, string? uiHost = null, string? verificationUrl = null,
         string? resetUrl = null, string? corsOrigins = null, string? registrationInvitationUrl = null,
-        string? adminInvitationUrl = null, string? waitingListUrl = null) =>
+        string? adminInvitationUrl = null, string? waitingListUrl = null, string? customerInvitationUrl = null) =>
         new(publicHost, uiHost, verificationUrl, resetUrl, corsOrigins, registrationInvitationUrl, adminInvitationUrl,
-            waitingListUrl);
+            waitingListUrl, customerInvitationUrl);
+
+    [UnitTheory]
+    [InlineData("https://heimdall-dev.example.com/customer-sign-up")]
+    [InlineData("heimdall-dev.example.com/customer-sign-up")]
+    public void GivenOnlyTheCustomerInvitationLinkNamesAPublicHost_WhenEvaluating_ThenDiagnosticsAreOff(
+        string customerInvitationUrl)
+    {
+        // Given no other setting — the logging sender writes invitation codes, customers' included (FR-RI-25)
+        var hosts = Hosts(customerInvitationUrl: customerInvitationUrl);
+
+        // When
+        var diagnostics = SensitiveDiagnosticsGuard.Evaluate(true, true, hosts, null);
+
+        // Then
+        Assert.Equal(SensitiveDiagnosticsDecision.Suppressed, diagnostics.Decision);
+        Assert.Equal([$"{PublicHostSettings.CustomerInvitationUrlVariable}={UiHost}"], diagnostics.PublicHosts);
+    }
 
     [UnitTheory]
     [InlineData("https://heimdall-dev.example.com/waiting-list")]

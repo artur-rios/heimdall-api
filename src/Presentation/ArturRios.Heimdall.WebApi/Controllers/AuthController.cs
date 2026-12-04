@@ -135,6 +135,35 @@ public class AuthController(CommandMediator commandMediator, QueryMediator query
     }
 
     /// <summary>
+    ///     Registers a customer — a <c>ScopeAdmin</c> holding a customer account — with a customer invitation code a
+    ///     System Admin sent to the address (UC-74, FR-BI-03). Open to anonymous callers — the code is the caller's
+    ///     whole authority — and rate-limited with the other anonymous authentication endpoints.
+    /// </summary>
+    /// <remarks>
+    ///     201 "Your account is ready. You can sign in now." with the new person's <c>personId</c>: a verified
+    ///     <c>ScopeAdmin</c> with no scope and their customer account — <c>Active</c> on the invitation's free plan when
+    ///     it carries one, <c>NoPlan</c> otherwise — exist, the code is spent and the address's waiting-list entry is
+    ///     deleted, in one transaction. While Heimdall's registration mode is <c>Closed</c> it answers 403 "Sign-up is
+    ///     closed." and the code is not looked at (AF-74a). A missing code, and every failure of one — including a
+    ///     System Admin's or a scope's code — answers 400 "This invitation code is not valid." (AF-74b). An address a
+    ///     live <c>ScopeAdmin</c> or <c>SystemAdmin</c> holds answers 409 "This address already has an account. Sign
+    ///     in instead." and the code is not spent (AF-74c). A malformed name, email or password answers 400 with UC-06
+    ///     path b's message (AF-74d).
+    /// </remarks>
+    [HttpPost("customer-registration")]
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitingConfiguration.AuthEndpointRateLimitPolicy)]
+    [ProducesResponseType<DataOutput<RegisterCustomerCommandOutput>>(StatusCodes.Status201Created)]
+    public async Task<ActionResult<DataOutput<RegisterCustomerCommandOutput?>>> RegisterCustomer(
+        [FromBody] RegisterCustomerCommand command)
+    {
+        var result = await commandMediator
+            .ExecuteCommandAsync<RegisterCustomerCommand, RegisterCustomerCommandOutput>(command);
+
+        return result.ToActionResult(statusMap: AuthMessageMap.StatusCodes);
+    }
+
+    /// <summary>
     ///     Sets a new password from the reset token mailed by UC-12 (UC-13, FR-PR-03/04). Open to
     ///     anonymous callers for the same reason: the token is the only credential someone who has
     ///     lost their password can present.
@@ -730,7 +759,7 @@ public class AuthController(CommandMediator commandMediator, QueryMediator query
         [FromBody] CheckInvitationCodeRequest request)
     {
         // Mapped rather than bound as the query, so BaseQuery's paging fields stay out of the contract.
-        var query = new CheckInvitationCodeQuery { Code = request.Code, ScopeId = request.ScopeId };
+        var query = new CheckInvitationCodeQuery { Code = request.Code, ScopeId = request.ScopeId, Kind = request.Kind };
 
         var result = await queryMediator
             .ExecuteQueryAsync<CheckInvitationCodeQuery, InvitationCodeCheckOutput>(query, HttpContext.RequestAborted);

@@ -11,7 +11,7 @@ description: "The actor-facing use cases, each with its main flow and numbered a
 
 ### 1.1 Purpose
 
-This document specifies the actor-facing use cases for the **Heimdall API** — UC-01 through UC-29 and UC-31 through UC-73. Each describes actor interactions, preconditions, postconditions, main flows, and alternative/exception flows.
+This document specifies the actor-facing use cases for the **Heimdall API** — UC-01 through UC-29, UC-31 through UC-75 and UC-80 through UC-82 (UC-76 to UC-79 are kept for billing through Paddle). Each describes actor interactions, preconditions, postconditions, main flows, and alternative/exception flows.
 
 UC-30 (Check API Health) is specified in the [Operations & Infrastructure Document](Operations%20%26%20Infrastructure%20Document.md), §3.5, alongside the FR-HC requirements it realises: it describes how the system is operated rather than what it does for an actor, and keeping it with the monitoring requirements keeps the two together.
 
@@ -124,6 +124,13 @@ graph LR
         UC72[UC-72: List the Waiting List]
         UC73[UC-73: Remove a Waiting-List Entry]
     end
+    subgraph "Customer Accounts"
+        UC74[UC-74: Register as a Customer by Invitation]
+        UC75[UC-75: View My Customer Account]
+        UC80[UC-80: Grant a Complimentary Plan]
+        UC81[UC-81: List Customer Accounts]
+        UC82[UC-82: Move a Scope to Another Customer Account]
+    end
 
     SA --> UC01 & UC02 & UC03 & UC04 & UC05
     SA --> UC21 & UC22 & UC23
@@ -162,6 +169,9 @@ graph LR
     AN --> UC70 & UC71
     UC70 --> ES
     SA --> UC72 & UC73
+    AN --> UC74
+    SCA --> UC75
+    SA --> UC80 & UC81 & UC82
 ```
 
 ---
@@ -212,10 +222,12 @@ sequenceDiagram
 
 | ID | Condition | Outcome |
 | ---- | ----------- | --------- |
-| AF-01a | Scope name already exists | Return `409 Conflict` |
+| AF-01a | Scope name already exists, without regard to case, in the same group: the paying account's scopes for a billed scope, the unbilled scopes for a System Admin's (FR-BI-04) | Return `409 Conflict` |
 | AF-01b | Invalid input data, or no owner specified | Return `400 Bad Request` with validation errors |
-| AF-01c | Actor is not System Admin | Return `403 Forbidden` |
+| AF-01c | Actor is neither a System Admin nor a Scope Admin holding a customer account | Return `403 Forbidden` |
 | AF-01d | An owner ID does not reference an existing, non-logically-deleted `ScopeAdmin` or `SystemAdmin` | Return `400 Bad Request` |
+| AF-01e | The actor is a Scope Admin holding a customer account (FR-BI-04) | The scope is billed to their account and owned by them alone. A non-empty `ownerIds` is refused with `400 Bad Request` — "A customer's new scope is owned by the customer; invite co-owners afterwards." The name must be unused, without regard to case, among the account's scopes (AF-01a) |
+| AF-01f | The customer's account is not in force, or already holds its plan's number of live scopes (FR-BI-06) | `403 Forbidden` — "Your account has no active plan." or "Your plan's scope limit is reached." Nothing is created |
 
 ---
 
@@ -293,7 +305,8 @@ sequenceDiagram
 | ID | Condition | Outcome |
 | ---- | ----------- | --------- |
 | AF-03a | Scope not found or logically deleted | Return `404 Not Found` |
-| AF-03b | Name conflicts with another scope | Return `409 Conflict` |
+| AF-03b | Name conflicts with another scope of the same group (FR-BI-04) | Return `409 Conflict` |
+| AF-03c | The actor is a Scope Admin who does not hold the account paying for the scope — a co-owner, or the scope is unbilled | Return `403 Forbidden` |
 
 ---
 
@@ -341,6 +354,7 @@ Steps 3 and 4 are one transaction (#204): if either fails, the scope and every m
 | ---- | ----------- | --------- |
 | AF-04a | Scope not found | Return `404 Not Found` |
 | AF-04b | Scope already logically deleted | Return `200 OK` (idempotent); the scope is left unchanged, and step 4 runs again, so any of its Users/Google Users/applications not yet deleted — left live by an earlier attempt that did not finish — are deleted, and those already deleted are left unchanged. The response still reports the scope's identifier and its User/Google User/application totals |
+| AF-04c | The actor is a Scope Admin who does not hold the account paying for the scope (FR-BI-04) | Return `403 Forbidden`. The holder may logically delete their billed scope; hard deletion (UC-05) stays a System Admin's |
 
 ---
 
@@ -490,6 +504,7 @@ sequenceDiagram
 | AF-06c | Actor other than System Admin attempts path (b) | Return `403 Forbidden` |
 | AF-06d | Invalid input | Return `400 Bad Request` |
 | AF-06e | Scope Admin attempts path (a) or (c) on a scope they do not own | Return `403 Forbidden` |
+| AF-06f | Path (a) in a billed scope whose paying account is not in force, or whose users are at or past the plan's limit (FR-BI-05); a System Admin is limited too | `403 Forbidden` — "Your account has no active plan." or "Your plan's user limit is reached." Nothing is created |
 
 ---
 
@@ -702,8 +717,9 @@ sequenceDiagram
 | AF-09b | Already logically deleted | Return `200 OK` (idempotent) |
 | AF-09c | Actor not authorized to delete the person (a Scope Admin targeting a person who is not a `User` of a scope they own) | Return `403 Forbidden` |
 | AF-09d | Actor is the person being deleted | Return `403 Forbidden` |
-| AF-09e | Person is the only active owner of one or more scopes, whatever their role: no other owner is live, unrestricted and without an erasure request (NFR-12) | Return `409 Conflict` — "This change would leave a scope without an owner. Add another owner first." |
+| AF-09e | Person is the only active owner of one or more **unbilled** scopes, whatever their role: no other owner is live, unrestricted and without an erasure request (NFR-12). Billed scopes never refuse it (AF-09g) | Return `409 Conflict` — "This change would leave a scope without an owner. Add another owner first." |
 | AF-09f | Person is the last active System Admin: no other System Admin is live, unrestricted and without an erasure request (NFR-32) | Return `409 Conflict` — "This change would leave the system without an active System Admin. Add another System Admin first." Nothing is written |
+| AF-09g | Person holds a customer account (FR-BI-07) | In the same transaction, every live billed scope the person alone owns — their account's, or another account's they are the last owner of who isn't deleted — is logically deleted as UC-04 does, with its Users, Google Users and applications, and the account becomes `NoPlan` with any free grant cleared. A billed scope with another owner who isn't deleted (restricted or awaiting erasure included) stays, frozen if their own account pays for it, untouched otherwise: its users keep working, and new users and scopes are refused until a System Admin moves it (UC-82). The actor reads what will happen first from `GET /api/persons/{id}/deletion-impact` |
 
 > **On AF-09e.** NFR-12 names only *removing* an owner (UC-22) and *hard*-deleting the last owning
 > person (UC-10). It is applied to a logical deletion too because a soft-deleted `ScopeAdmin` can no
@@ -759,9 +775,10 @@ application and token, and no tombstone is left for a person who still exists.
 | ID | Condition | Outcome |
 | ---- | ----------- | --------- |
 | AF-10a | Person not found | Return `404 Not Found` |
-| AF-10b | Person is the only active owner of one or more scopes: no other owner is live, unrestricted and without an erasure request (NFR-12) | Return `409 Conflict` — "This change would leave a scope without an owner. Add another owner first." |
+| AF-10b | Person is the only active owner of one or more **unbilled** scopes: no other owner is live, unrestricted and without an erasure request (NFR-12). Billed scopes never refuse it (AF-10e) | Return `409 Conflict` — "This change would leave a scope without an owner. Add another owner first." |
 | AF-10c | Actor is the person being deleted | Return `403 Forbidden` |
 | AF-10d | Person is a live System Admin and the last active one: no other System Admin is live, unrestricted and without an erasure request (NFR-32) | Return `409 Conflict` — "This change would leave the system without an active System Admin. Add another System Admin first." Nothing is removed. A logically deleted System Admin is no longer one of the set, so hard-deleting them is not refused |
+| AF-10e | Person holds a customer account (FR-BI-07) | Before the person row goes, in the same transaction, the billed scopes the person alone owns, live or logically deleted, are hard-deleted as UC-05 does. If no billed scope remains, the account is deleted; otherwise it stays holderless (`PersonId` null) and its scopes frozen. The actor reads what will happen first from `GET /api/persons/{id}/deletion-impact` |
 
 > **On AF-10c.** UC-10 grants a System Admin the right to remove a person, which would literally include
 > themselves. Self-deletion is refused so a single, irreversible call cannot destroy the caller's own
@@ -846,7 +863,7 @@ sequenceDiagram
 | AF-11b | Password mismatch | Return `401 Unauthorized` |
 | AF-11c | Person is logically deleted | Return `401 Unauthorized` |
 | AF-11d | User's scope is logically deleted | Return `401 Unauthorized` |
-| AF-11e | Scope Admin's owned scopes are all logically deleted | Return `401 Unauthorized` |
+| AF-11e | Scope Admin's owned scopes are all logically deleted, and they hold no customer account | Return `401 Unauthorized`. A Scope Admin holding a customer account signs in with no live scope (FR-BI-12), as a new customer does |
 | AF-11f | Email missing or malformed, or password missing | Return `400 Bad Request` |
 | AF-11g | Person has active two-factor authentication (FR-2F-07) | Return `200 OK` with a short-lived challenge token and the available second-factor methods, instead of the full authentication token; if the Email method is enabled, also send a fresh email code (FR-2F-08). See UC-38 for how the login is completed |
 | AF-11h | The person's account is locked out after ten consecutive failed password attempts (FR-AU-09); the tenth attempt locks the account when it is counted, and a correct password on that tenth attempt still signs in and clears the lock | Return `401 Unauthorized`, the same answer and the same message as AF-11a through AF-11e |
@@ -1316,6 +1333,7 @@ sequenceDiagram
 | AF-22a | Scope not found, or person is not an owner of it | Return `404 Not Found` |
 | AF-22b | No other active owner of the scope remains: every other owner, if any, is logically deleted, restricted or has requested erasure (NFR-12) | Return `409 Conflict` — "This change would leave a scope without an owner. Add another owner first." |
 | AF-22c | Actor not authorized (not System Admin nor an existing owner) | Return `403 Forbidden` |
+| AF-22d | The person removed is the live holder of the account paying for the scope (FR-BI-08) | `409 Conflict` — "The account paying for this scope can't be removed." Co-owners may be removed as before |
 
 > **On AF-22b under concurrency.** The check and the removal hold the scope's row (NFR-12, #202), as
 > does every other request that can take an owner out of the scope — a deletion of an owner (UC-09,
@@ -1509,6 +1527,7 @@ sequenceDiagram
 | AF-25g | The request carries a `nonce` and the token's `nonce` claim is absent or differs (FR-GO-20); checked with AF-25a, before the scope is read | As AF-25a: `401 Unauthorized` — "Google authentication failed." |
 | AF-25h | No Google User exists yet, the scope is `InviteOnly`, and no invitation code is given (FR-RI-23); checked after AF-25f | Return `403 Forbidden` — "This scope accepts registrations by invitation only." Nothing is created |
 | AF-25i | No Google User exists yet and the code given is not valid — malformed, unknown, used, revoked, expired, exhausted, another target's, for another address (which is charged, FR-RI-11), or spent by a concurrent registration — or the scope is `OpenWithoutInvites` and a code is given; checked after AF-25h and before AF-25c | Return `400 Bad Request` — "This invitation code is not valid." One message for every cause. Nothing is created |
+| AF-25j | No Google User exists yet and the scope is billed to an account that is not in force or at its user limit (FR-BI-05); a returning Google User is never refused by it | `403 Forbidden` — "This app isn't accepting new accounts right now." Nothing is created and a code given is not spent |
 
 ---
 
@@ -2172,6 +2191,7 @@ sequenceDiagram
 | AF-47l | The address is held (AF-47b), and three attempt notices have gone to it within the current day, whichever scopes they were for (FR-SR-14) | `202 Accepted`, identical to the main flow. Nothing is created and no notice is sent |
 | AF-47m | The address is free, but the scope already holds `HEIMDALL_REGISTRATION_MAX_PENDING_PER_SCOPE` (1000 by default) live pending registrations, whatever their addresses (FR-SR-15) | `202 Accepted`, identical to the main flow. Nothing is stored or mailed; a Warning with the marker `REGISTRATION_CAP_REACHED` and the scope's id is logged, never the address |
 | AF-47n | The scope is `InviteOnly` and the request carries no invitation code (FR-RI-20) | `403 Forbidden` — "This scope accepts registrations by invitation only.", so a client knows to ask for a code; the scope is addressed by an unguessable identifier, so this discloses nothing about any person. Nothing is queued. With a code, see UC-68 |
+| AF-47o | When the link is followed, the scope is billed to an account that is not in force or at its user limit (FR-BI-05) | `403 Forbidden` — "This app isn't accepting new accounts right now." No `User` is created; the registration is kept until it expires, so the link works again once there is room |
 
 > **On the single answer.** As UC-12 and UC-46 do, this anonymous route answers a free and a taken address alike, in content and in time (FR-SR-06). Everything whose cost depends on the answer runs after the response. The scope check stays on the request path because it says nothing about any address.
 
@@ -2251,8 +2271,9 @@ sequenceDiagram
 | AF-42a | The credential is absent, wrong, unverifiable, a Google ID token already used (FR-GO-21), or names a different Google account — or, for a person, their re-authentication budget is paused (FR-AU-13) | 401. A person's password is refused with "The password or code is incorrect.", the answer every re-authentication shares; a Google User's ID token with `CredentialNotAccepted`. Nothing is recorded. A bearer token alone must not be able to trigger an irreversible operation. |
 | AF-42b | The token names no live person and no live Google User | `NotEligible` (403), answered alike for every such condition. |
 | AF-42c | An erasure has already been requested | `ErasureAlreadyRequested` (409). Checked before the credential, so a repeat costs no password derivation — and before AF-42b, so a subject whose first request suspended them is told it exists rather than that they are not eligible. |
-| AF-42d | The caller is the only active owner of a scope: no other owner is live, unrestricted and without an erasure request (NFR-12) | `ErasureRequestedButBlocked` (200). The request is recorded and the deadline runs; the identity is **not** suspended, and the reason is stored for UC-43. A restriction is still lifted (step 5). The anonymisation pass retries it once an owner has been transferred (UC-21). |
+| AF-42d | The caller is the only active owner of an **unbilled** scope: no other owner is live, unrestricted and without an erasure request (NFR-12). Billed scopes never block it (AF-42f) | `ErasureRequestedButBlocked` (200). The request is recorded and the deadline runs; the identity is **not** suspended, and the reason is stored for UC-43. A restriction is still lifted (step 5). The anonymisation pass retries it once an owner has been transferred (UC-21). |
 | AF-42e | The caller is the last active System Admin: no other System Admin is live, unrestricted and without an erasure request (NFR-32) | As AF-42d, with the reason "The account is the last active System Admin; another System Admin must be added first." The anonymisation pass retries it once another active System Admin exists (UC-08 promotes one, UC-06 creates one). AF-42d's reason is recorded when both apply; the retry checks both |
+| AF-42f | The caller holds a customer account (FR-BI-07) | When the identity is suspended, the live billed scopes the caller alone owns are logically deleted with it, as UC-09's AF-09g, and the account becomes `NoPlan`. The anonymisation pass that completes the erasure hard-deletes them, as UC-10's AF-10e. The caller reads what will happen first from `GET /api/persons/me/deletion-impact`, which a restricted session may call |
 
 **Notes**
 
@@ -3085,7 +3106,7 @@ sequenceDiagram
 | **ID** | UC-64 |
 | **Name** | Send Registration Invitations |
 | **Actors** | System Admin, Scope Admin (existing owner) for a scope; System Admin for Heimdall; Email Service |
-| **Description** | Invite up to 50 addresses at once to register — in a scope, as `User`s, via `POST /api/scopes/{id}/registration-invitations`, or in Heimdall, as `SystemAdmin`s, via `POST /api/system/registration-invitations` — with `{ emails, lifetimeInSeconds? }`. Each invited address is emailed its own single-use code |
+| **Description** | Invite up to 50 addresses at once to register — in a scope, as `User`s, via `POST /api/scopes/{id}/registration-invitations`, or in Heimdall, as `SystemAdmin`s or customers, via `POST /api/system/registration-invitations` — with `{ emails, lifetimeInSeconds? }`, and for Heimdall a required `kind` (`systemAdmin` or `customer`) and, for a customer, an optional free plan `{ complimentaryPlan, complimentaryUntil? }` (FR-RI-25). A scope's invitations are of kind `ScopeUser`. Each invited address is emailed its own single-use code; a `Sent` customer invitation marks the address's waiting-list entry invited (`InvitedAt`) |
 | **Preconditions** | Actor is authenticated and may manage the target (for a scope, a System Admin or an owner; for Heimdall, a System Admin); a scope target exists and is not logically deleted; the target's mode accepts invitations (FR-RI-02) |
 | **Postconditions** | Each `Sent` address has one open invitation, bound to it and the target, whose code was emailed and is stored only as its digest; an earlier unused, unrevoked invitation of that address to the target is revoked; each new invitation is audited with the invitation as target. Nothing changes for any other address |
 
@@ -3139,6 +3160,11 @@ sequenceDiagram
 | AF-64i | The target sent the address an invitation within the cooldown — any invitation created in the window counts, one revoked or ended since included | That address's result is `CoolingDown`; it gets no new email, and its earlier code keeps working unless it was revoked or has ended; a revoked address can be invited again after the cooldown |
 | AF-64j | The email cannot be delivered | Logged and swallowed, as for every email this API sends; the result is still `Sent`, and the owner can send again once the cooldown passes |
 | AF-64k | More than thirty requests a minute by the actor, or from their address, to the account-creation endpoints, these two routes included (System Admin included) | `429 Too Many Requests` — "Too many requests." with `Retry-After`. Nothing is sent |
+| AF-64l | Heimdall is the target and no `kind` is given, or one other than `systemAdmin` or `customer` (FR-RI-25) | `400 Bad Request` — "Choose the invitation's kind: systemAdmin or customer." Nothing is sent |
+| AF-64m | A scope is the target and a `kind` is given | `400 Bad Request` — "A scope's invitations have no kind to choose." Nothing is sent |
+| AF-64n | A free plan is given with a kind other than `customer`, or a free-plan end without a plan | `400 Bad Request` — "Only a customer invitation can carry a free plan." Nothing is sent |
+| AF-64o | The free plan is not one of `starter`, `growth` or `scale` | `400 Bad Request` — "Unknown plan." Nothing is sent |
+| AF-64p | The free plan's end is not in the future | `400 Bad Request` — "The free plan must end in the future." Nothing is sent |
 
 > **On the mail an address can be sent.** The 50-address cap bounds one request, and the per-address
 > cooldown bounds how often one target can mail one address, so an owner's session cannot be used to
@@ -3275,6 +3301,7 @@ sequenceDiagram
 | AF-67a | The code is missing, malformed or unknown; the invitation is used, revoked, expired or exhausted; it is for another scope or for Heimdall (or a Heimdall code checked against a scope); or the target is deleted or its mode does not accept invitations now | `200 OK` with `valid: false` and nothing else. One answer for every cause |
 | AF-67b | The body does not parse | `400 Bad Request` — "The request is malformed." |
 | AF-67c | More requests from the caller's address than the anonymous authentication endpoints' rate limit allows | `429 Too Many Requests` — "Too many requests." with `Retry-After` |
+| AF-67d | The code's kind is not the one checked: `kind` is optional and defaults to `systemAdmin` for a Heimdall check; a scope's code is always `scopeUser` (FR-RI-25) | `200 OK` — `{ "valid": false }`, as AF-67a |
 
 > **On disclosure.** The answer never carries the address the invitation was sent to, its sender, or
 > anything else about it: only whether the code would work, and until when. It is a `POST` so the code
@@ -3335,6 +3362,7 @@ sequenceDiagram
 | AF-68d | The request is malformed | As AF-47c: `400 Bad Request` with the field's message. Nothing is created |
 | AF-68e | The scope is `InviteOnly` and no code is given | As AF-47n: `403 Forbidden` — "This scope accepts registrations by invitation only." |
 | AF-68f | More requests from the caller's address than the anonymous authentication endpoints' rate limit allows | `429 Too Many Requests` — "Too many requests." with `Retry-After` |
+| AF-68g | The scope is billed to an account that is not in force or at its user limit (FR-BI-05) | `403 Forbidden` — "This app isn't accepting new accounts right now." Nothing is created and the code is not spent |
 
 > **Why not UC-47's queue.** UC-47 answers every request alike and decides afterwards, because its
 > caller has proven nothing about the address. A registrant here presents a code that was mailed to
@@ -3505,7 +3533,7 @@ whether or not the entry was confirmed, until the entry is gone.
 | **ID** | UC-72 |
 | **Name** | List the Waiting List |
 | **Actors** | System Admin |
-| **Description** | Page through the waiting list, via `GET /api/waiting-list?pageNumber=&pageSize=&confirmed=`, oldest first |
+| **Description** | Page through the waiting list, via `GET /api/waiting-list?pageNumber=&pageSize=&confirmed=&invited=`, oldest first |
 | **Preconditions** | Actor is an authenticated System Admin |
 | **Postconditions** | None |
 
@@ -3522,8 +3550,8 @@ sequenceDiagram
     API-->>A: 200 OK — the page of entries
 ```
 
-1. The System Admin asks for a page of the list; `confirmed` defaults to `true`, and `false` lists the unconfirmed entries instead.
-2. The system answers `200 OK` with the page: each entry's identifier, address, `joinedAt` and `confirmedAt`, oldest first (FR-WL-06). No token or digest is on the wire.
+1. The System Admin asks for a page of the list; `confirmed` defaults to `true`, and `false` lists the unconfirmed entries instead; `invited`, when given, keeps only the entries sent a customer invitation (`true`) or the others (`false`).
+2. The system answers `200 OK` with the page: each entry's identifier, address, `joinedAt`, `confirmedAt` and `invitedAt`, oldest first (FR-WL-06). No token or digest is on the wire.
 
 **Alternative Flows:**
 
@@ -3532,6 +3560,7 @@ sequenceDiagram
 | AF-72a | The caller is not authenticated | `401 Unauthorized` |
 | AF-72b | The caller is not a System Admin | `403 Forbidden` |
 | AF-72c | The paging values are out of range | `400 Bad Request` with the pagination message, as the other lists |
+| AF-72d | `invited` is given and is not `true` or `false` | `400 Bad Request` — "The request is malformed." |
 
 ---
 
@@ -3572,21 +3601,232 @@ sequenceDiagram
 
 ---
 
+### UC-74: Register as a Customer by Invitation
+
+| Field | Value |
+| ------- | ------- |
+| **ID** | UC-74 |
+| **Name** | Register as a Customer by Invitation |
+| **Actors** | Anonymous |
+| **Description** | Create a `ScopeAdmin` holding a customer account with a `Customer` invitation code a System Admin sent to the registrant's address (UC-64), via `POST /api/auth/customer-registration` `{ name, email, password, invitationCode }` |
+| **Preconditions** | Heimdall's registration mode is `InviteOnly` (UC-63); the caller holds an open `Customer` code sent to the address they register |
+| **Postconditions** | A verified `ScopeAdmin` with no scope exists with its legal basis recorded; a customer account belongs to it, `NoPlan` or `Active` on the invitation's free plan; the code is spent; the address's waiting-list entry is gone — all or nothing |
+
+**Main Flow:**
+
+```mermaid
+sequenceDiagram
+    actor U as Anonymous
+    participant API as Heimdall API
+    participant DB as Database
+
+    U->>API: POST /api/auth/customer-registration { name, email, password, invitationCode }
+    API->>API: Validate the request
+    API->>DB: Read Heimdall's registration mode
+    API->>DB: Find the open Customer code, charge it first if for another address
+    API->>API: Hash the password
+    API->>DB: BEGIN — insert the ScopeAdmin, verified, and its customer account; spend the code while open; delete the waiting-list entry — COMMIT
+    API-->>U: 201 Created { personId } — "Your account is ready. You can sign in now."
+```
+
+1. The caller sends a name, an email address, a password and the invitation code.
+2. The system validates the request with the rules UC-06 path b applies.
+3. The system reads Heimdall's registration mode, and refuses while it is `Closed` (AF-74a).
+4. The system finds an open Heimdall invitation of kind `Customer` by the code's digest (FR-RI-25); a `SystemAdmin` or scope code does not qualify, and is not charged.
+5. The system compares the invitation's address with the one given, case-insensitively, charging a wrong-address attempt first when they differ (FR-RI-11).
+6. The system hashes the password, then, in one transaction: creates the person with `RoleId = ScopeAdmin`, `EmailVerified = true`, no scope and its legal basis recorded (NFR-23), unless the address is held by any `ScopeAdmin` or `SystemAdmin` (AF-74c); creates their customer account, `Active` on the invitation's free plan until its end when it carries one, `NoPlan` otherwise (FR-BI-03); spends the code by a conditional write that takes only while it is open; and deletes the waiting-list entry for the address, if any.
+7. The system answers `201 Created` — "Your account is ready. You can sign in now." with the new person's public identifier, and audits the registration with the new person as target, without an actor (NFR-09). Signing in, the customer's token carries `customerAccount: "true"` (FR-BI-12).
+
+**Alternative Flows:**
+
+| ID | Condition | Outcome |
+| ---- | ----------- | --------- |
+| AF-74a | Heimdall's registration mode is `Closed` | `403 Forbidden` — "Sign-up is closed." The code is not looked at |
+| AF-74b | The code is missing or not valid: malformed, unknown, used, revoked, expired or exhausted; of another kind; for another address (charged first); or spent by a concurrent registration | `400 Bad Request` — "This invitation code is not valid." Nothing is created |
+| AF-74c | The address is already held by a `ScopeAdmin` or `SystemAdmin` | `409 Conflict` — "This address already has an account. Sign in instead." The code is not spent |
+| AF-74d | The request is malformed | `400 Bad Request` with the field's message, as AF-06d |
+| AF-74e | More requests from the caller's address than the anonymous authentication endpoints' rate limit allows | `429 Too Many Requests` — "Too many requests." with `Retry-After` |
+
+---
+
+### UC-75: View My Customer Account
+
+| Field | Value |
+| ------- | ------- |
+| **ID** | UC-75 |
+| **Name** | View My Customer Account |
+| **Actors** | Scope Admin holding a customer account |
+| **Description** | Read one's own customer account, via `GET /api/customer-account` |
+| **Preconditions** | The caller is authenticated and holds a customer account |
+| **Postconditions** | None; nothing is written |
+
+**Main Flow:**
+
+```mermaid
+sequenceDiagram
+    actor C as Customer
+    participant API as Heimdall API
+    participant DB as Database
+
+    C->>API: GET /api/customer-account
+    API->>DB: Read the caller's account, its plan and its usage
+    API-->>C: 200 OK { id, status, plan, complimentary, complimentaryUntil, scopes, maxScopes, users, maxUsers }
+```
+
+1. The customer asks for their account.
+2. The system reads it, with its effective status (FR-BI-02: a lapsed free grant reads as `NoPlan`), its plan's code and name, whether the plan is a free grant and until when, and the live billed scopes and users counted as FR-BI-01 counts them against the plan's limits.
+3. The system answers `200 OK` with them (FR-BI-10).
+
+**Alternative Flows:**
+
+| ID | Condition | Outcome |
+| ---- | ----------- | --------- |
+| AF-75a | The caller holds no customer account | `404 Not Found` — "You don't have a customer account." |
+| AF-75b | The caller is not authenticated | `401 Unauthorized` |
+
+---
+
+### UC-80: Grant a Complimentary Plan
+
+| Field | Value |
+| ------- | ------- |
+| **ID** | UC-80 |
+| **Name** | Grant a Complimentary Plan |
+| **Actors** | System Admin |
+| **Description** | Open a customer account for an existing Scope Admin (`POST /api/customer-accounts` `{ personId, plan?, until? }`), grant an account a free plan (`PUT /api/customer-accounts/{accountId}/complimentary` `{ plan, until? }`), or end a grant (`DELETE /api/customer-accounts/{accountId}/complimentary`) |
+| **Preconditions** | Actor is an authenticated System Admin |
+| **Postconditions** | The account exists, `Active` on the free plan until its end, or `NoPlan` after a grant ends; each write is audited with the account as target |
+
+**Main Flow:**
+
+```mermaid
+sequenceDiagram
+    actor A as System Admin
+    participant API as Heimdall API
+    participant DB as Database
+
+    A->>API: PUT /api/customer-accounts/{accountId}/complimentary { plan, until? }
+    API->>API: Validate the plan code and the end
+    API->>DB: Set the plan, Active, complimentary until the end
+    API-->>A: 200 OK { account }
+```
+
+1. To open an account, the System Admin names a live `ScopeAdmin` with no account, and optionally a plan and its end; the account is created `Active` on that plan as a free grant, or `NoPlan` without one.
+2. To grant, the System Admin names a plan code and, optionally, an end in the future; the account becomes `Active` on that plan, complimentary, until the end or with none.
+3. To end a grant, the account becomes `NoPlan`, with no plan and the grant cleared (FR-BI-09).
+4. The system answers `200 OK` (`201 Created` on opening) with the account as UC-81 lists it, and audits the write with the account as target.
+
+The holder's token learns of a newly opened account at their next sign-in (FR-BI-12).
+
+**Alternative Flows:**
+
+| ID | Condition | Outcome |
+| ---- | ----------- | --------- |
+| AF-80a | The person is not found, is logically deleted, or is not a `ScopeAdmin` | `404 Not Found` — "Person not found." / `400 Bad Request` — "A customer account is for a Scope Admin." |
+| AF-80b | The person already holds an account | `409 Conflict` — "This person already has a customer account." |
+| AF-80c | The account is not found, or is holderless | `404 Not Found` — "Customer account not found." / `409 Conflict` — "This account has no holder." |
+| AF-80d | No person is named, the plan is unknown (or an end is given without one), or the end is not in the future | `400 Bad Request` — "Choose the person to open the account for." / "Choose a plan: starter, growth or scale." / "The end date must be in the future." |
+| AF-80e | Ending a grant on an account that has none | `409 Conflict` — "This account has no free plan to end." |
+| AF-80f | The caller is not a System Admin | `403 Forbidden` |
+
+---
+
+### UC-81: List Customer Accounts
+
+| Field | Value |
+| ------- | ------- |
+| **ID** | UC-81 |
+| **Name** | List Customer Accounts |
+| **Actors** | System Admin |
+| **Description** | List customer accounts, oldest first, paginated, optionally by `status`, via `GET /api/customer-accounts` |
+| **Preconditions** | Actor is an authenticated System Admin |
+| **Postconditions** | None; nothing is written |
+
+**Main Flow:**
+
+```mermaid
+sequenceDiagram
+    actor A as System Admin
+    participant API as Heimdall API
+    participant DB as Database
+
+    A->>API: GET /api/customer-accounts?status=&pageNumber=&pageSize=
+    API->>DB: Read a page of accounts with their holders, plans and usage
+    API-->>A: 200 OK — the page of accounts
+```
+
+1. The System Admin asks for a page, optionally by effective status.
+2. The system answers each account's identifier, holder (identifier, name and address, or none for a holderless account), effective status, plan, free-grant end, and scope and user counts against the plan's limits (FR-BI-10).
+
+**Alternative Flows:**
+
+| ID | Condition | Outcome |
+| ---- | ----------- | --------- |
+| AF-81a | The status is not `noPlan`, `active`, `pastDue` or `suspended` | `400 Bad Request` — "Choose a status: noPlan, active, pastDue or suspended." |
+| AF-81b | The paging values are out of range | `400 Bad Request` with the pagination message, as the other lists |
+| AF-81c | The caller is not a System Admin | `403 Forbidden` |
+
+---
+
+### UC-82: Move a Scope to Another Customer Account
+
+| Field | Value |
+| ------- | ------- |
+| **ID** | UC-82 |
+| **Name** | Move a Scope to Another Customer Account |
+| **Actors** | System Admin |
+| **Description** | Bill a frozen scope — one whose paying account lost its holder (FR-BI-07) — to the account of one of its remaining owners, via `PUT /api/scopes/{scopeId}/customer-account` `{ accountId }`. A scope's view (UC-02) and listing carry `customerAccountId` and `customerAccountHolderless`, so a client tells a frozen scope apart |
+| **Preconditions** | Actor is an authenticated System Admin; the scope is live and billed |
+| **Postconditions** | The scope is billed to the target account; a holderless source account left with no scope is deleted; the move is audited with the scope as target |
+
+**Main Flow:**
+
+```mermaid
+sequenceDiagram
+    actor A as System Admin
+    participant API as Heimdall API
+    participant DB as Database
+
+    A->>API: PUT /api/scopes/{scopeId}/customer-account { accountId }
+    API->>DB: BEGIN — lock the scope; check the target's holder owns it, the target's plan has room, the name is free there
+    API->>DB: Set CustomerAccountId; delete the source if holderless and empty — COMMIT
+    API-->>A: 200 OK { scope }
+```
+
+1. The System Admin names the scope and the target account.
+2. The system checks that the target's holder is a live owner of the scope, that the target is in force and below its scope limit (FR-BI-06), and that the scope's name is free, without regard to case, among the target's scopes.
+3. The system bills the scope to the target and, in the same transaction, deletes the source account if it is holderless and pays for no other scope (FR-BI-11).
+4. The system answers `200 OK` with the scope, and audits the move with the scope as target.
+
+**Alternative Flows:**
+
+| ID | Condition | Outcome |
+| ---- | ----------- | --------- |
+| AF-82a | The scope is not found or is logically deleted | `404 Not Found` — "Scope not found." |
+| AF-82b | The scope is unbilled | `409 Conflict` — "This scope isn't billed to a customer account." |
+| AF-82c | The target account is not found | `404 Not Found` — "Customer account not found." |
+| AF-82d | The target's holder is not a live owner of the scope | `409 Conflict` — "The account's holder must own this scope." |
+| AF-82e | The target is not in force or at its scope limit | `403 Forbidden` — "Your account has no active plan." or "Your plan's scope limit is reached." |
+| AF-82f | The name is taken among the target's scopes | `409 Conflict`, as AF-01a |
+| AF-82g | The caller is not a System Admin | `403 Forbidden` |
+
+---
+
 ## 3. Use Case — Requirements Traceability
 
 | Use Case | Requirements Covered |
 | ---------- | --------------------- |
-| UC-01: Create Scope | FR-SC-01, FR-SC-08 |
+| UC-01: Create Scope | FR-SC-01, FR-SC-08, FR-BI-04, FR-BI-06 |
 | UC-02: View Scope | FR-SC-02, FR-SC-03, FR-SC-07 |
-| UC-03: Update Scope | FR-SC-04 |
-| UC-04: Logical Delete Scope | FR-SC-05, FR-SC-07 |
+| UC-03: Update Scope | FR-SC-04, FR-BI-04 |
+| UC-04: Logical Delete Scope | FR-SC-05, FR-SC-07, FR-BI-04 |
 | UC-05: Hard Delete Scope | FR-SC-06 |
-| UC-06: Create Person | FR-PE-01, FR-PE-02, FR-PE-09, FR-PE-10, FR-PE-11, FR-RO-01, FR-RO-02, FR-RO-03, FR-SC-12, FR-EV-01, FR-EV-02 |
+| UC-06: Create Person | FR-PE-01, FR-PE-02, FR-PE-09, FR-PE-10, FR-PE-11, FR-RO-01, FR-RO-02, FR-RO-03, FR-SC-12, FR-EV-01, FR-EV-02, FR-BI-05 |
 | UC-07: View Person | FR-PE-03, FR-PE-04, FR-PE-08, FR-PE-12, FR-PE-13, FR-PE-19 |
 | UC-08: Update Person | FR-PE-05, FR-PE-14, FR-PE-15, FR-PE-17, FR-PE-19, FR-AU-11, FR-AU-13, FR-RO-02, FR-RO-03, FR-RO-05 |
-| UC-09: Logical Delete Person | FR-PE-06, FR-PE-08 |
-| UC-10: Hard Delete Person | FR-PE-07 |
-| UC-11: Login | FR-AU-01, FR-AU-02, FR-AU-03, FR-AU-04, FR-AU-05, FR-AU-06, FR-AU-07, FR-AU-09, FR-AU-11, FR-2F-07, NFR-27 |
+| UC-09: Logical Delete Person | FR-PE-06, FR-PE-08, FR-BI-07 |
+| UC-10: Hard Delete Person | FR-PE-07, FR-BI-07 |
+| UC-11: Login | FR-AU-01, FR-AU-02, FR-AU-03, FR-AU-04, FR-AU-05, FR-AU-06, FR-AU-07, FR-AU-09, FR-AU-11, FR-2F-07, NFR-27, FR-BI-12 |
 | UC-12: Password Recovery | FR-PR-01, FR-PR-02 |
 | UC-13: Reset Password | FR-PR-03, FR-PR-04, FR-PR-08, FR-PE-17, FR-AU-11, NFR-24, NFR-27 |
 | UC-14: Email Verification | FR-EV-03, FR-EV-08, FR-PE-17, NFR-24, NFR-27 |
@@ -3597,10 +3837,10 @@ sequenceDiagram
 | UC-19: Logical Delete Application | FR-AP-07, FR-AP-09 |
 | UC-20: Hard Delete Application | FR-AP-08 |
 | UC-21: Add Scope Owner | FR-SC-08, FR-SC-09, FR-SC-14, FR-SC-18 |
-| UC-22: Remove Scope Owner | FR-SC-08, FR-SC-10 |
+| UC-22: Remove Scope Owner | FR-SC-08, FR-SC-10, FR-BI-08 |
 | UC-23: Promote User to Scope Owner | FR-SC-08, FR-SC-13, FR-RO-03 |
 | UC-24: Enable/Disable Google Sign-In | FR-GO-01, FR-GO-02, FR-RI-03 |
-| UC-25: Sign Up / Sign In via Google | FR-GO-03 through FR-GO-11, FR-GO-19, FR-GO-20, FR-RI-09 through FR-RI-11, FR-RI-23, NFR-27 |
+| UC-25: Sign Up / Sign In via Google | FR-GO-03 through FR-GO-11, FR-GO-19, FR-GO-20, FR-RI-09 through FR-RI-11, FR-RI-23, NFR-27, FR-BI-05 |
 | UC-26: Sign Out via Google | FR-GO-18 |
 | UC-27: View Google User | FR-GO-14, FR-GO-17 |
 | UC-28: Logical Delete Google User | FR-GO-15, FR-GO-17 |
@@ -3616,7 +3856,7 @@ sequenceDiagram
 | UC-39: Disable Two-Factor Authentication | FR-2F-11, FR-AU-11, FR-AU-13 |
 | UC-40: Regenerate Recovery Codes | FR-2F-12, FR-2F-20, FR-AU-11, FR-AU-13, NFR-27 |
 | UC-46: Resend Second-Factor Email Code | FR-2F-03, FR-2F-13, FR-2F-16, FR-AU-11, NFR-27 |
-| UC-47: Register a Password User | FR-SR-01 through FR-SR-10, FR-SR-13 through FR-SR-15, FR-RI-02, FR-RI-20, FR-EV-01, FR-EV-02, NFR-23, NFR-24 |
+| UC-47: Register a Password User | FR-SR-01 through FR-SR-10, FR-SR-13 through FR-SR-15, FR-RI-02, FR-RI-20, FR-EV-01, FR-EV-02, NFR-23, NFR-24, FR-BI-05 |
 | UC-48: List the Audit Trail | FR-AT-01, FR-AT-02, NFR-09, NFR-21 |
 | UC-49: List Pending Registrations | FR-SR-11 |
 | UC-50: Discard a Pending Registration | FR-SR-12, NFR-09 |
@@ -3633,16 +3873,21 @@ sequenceDiagram
 | UC-61: Decline a Scope Owner Invitation | FR-SC-17, NFR-09, NFR-24 |
 | UC-62: Set a Scope's Registration Mode | FR-SR-01, FR-SR-02, FR-RI-01 through FR-RI-05, NFR-09 |
 | UC-63: Set Heimdall's Registration Mode | FR-RI-05, FR-RI-06, NFR-09 |
-| UC-64: Send Registration Invitations | FR-RI-02, FR-RI-08, FR-RI-09, FR-RI-12 through FR-RI-15, FR-SR-10, NFR-09, NFR-22 |
+| UC-64: Send Registration Invitations | FR-RI-02, FR-RI-08, FR-RI-09, FR-RI-12 through FR-RI-15, FR-SR-10, NFR-09, NFR-22, FR-RI-25 |
 | UC-65: List Registration Invitations | FR-RI-16 |
 | UC-66: Revoke a Registration Invitation | FR-RI-17, NFR-09, NFR-27 |
-| UC-67: Check an Invitation Code | FR-RI-09, FR-RI-18, FR-RI-19 |
-| UC-68: Register by Invitation | FR-RI-09 through FR-RI-11, FR-RI-20, FR-RI-21, FR-SR-03, NFR-23, NFR-27 |
-| UC-69: Register as a System Admin by Invitation | FR-RI-06, FR-RI-09 through FR-RI-11, FR-RI-21, FR-RI-22, FR-PE-09, NFR-23, NFR-27 |
+| UC-67: Check an Invitation Code | FR-RI-09, FR-RI-18, FR-RI-19, FR-RI-25 |
+| UC-68: Register by Invitation | FR-RI-09 through FR-RI-11, FR-RI-20, FR-RI-21, FR-SR-03, NFR-23, NFR-27, FR-BI-05, FR-RI-25 |
+| UC-69: Register as a System Admin by Invitation | FR-RI-06, FR-RI-09 through FR-RI-11, FR-RI-21, FR-RI-22, FR-PE-09, NFR-23, NFR-27, FR-RI-25 |
 | UC-70: Join the Waiting List | FR-WL-01, FR-WL-02, FR-WL-03, NFR-09, NFR-27 |
 | UC-71: Confirm a Waiting-List Address / Leave the List | FR-WL-04, FR-WL-05, NFR-09 |
 | UC-72: List the Waiting List | FR-WL-06 |
 | UC-73: Remove a Waiting-List Entry | FR-WL-07, NFR-09 |
+| UC-74: Register as a Customer by Invitation | FR-BI-03, FR-RI-09 through FR-RI-11, FR-RI-25, NFR-23, NFR-27 |
+| UC-75: View My Customer Account | FR-BI-01, FR-BI-02, FR-BI-10 |
+| UC-80: Grant a Complimentary Plan | FR-BI-09, NFR-09 |
+| UC-81: List Customer Accounts | FR-BI-10 |
+| UC-82: Move a Scope to Another Customer Account | FR-BI-11, NFR-09 |
 
 ---
 
