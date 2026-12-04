@@ -719,7 +719,7 @@ sequenceDiagram
 | AF-09d | Actor is the person being deleted | Return `403 Forbidden` |
 | AF-09e | Person is the only active owner of one or more **unbilled** scopes, whatever their role: no other owner is live, unrestricted and without an erasure request (NFR-12). Billed scopes never refuse it (AF-09g) | Return `409 Conflict` — "This change would leave a scope without an owner. Add another owner first." |
 | AF-09f | Person is the last active System Admin: no other System Admin is live, unrestricted and without an erasure request (NFR-32) | Return `409 Conflict` — "This change would leave the system without an active System Admin. Add another System Admin first." Nothing is written |
-| AF-09g | Person holds a customer account (FR-BI-07) | In the same transaction, every live billed scope of the account with no other active owner is logically deleted as UC-04 does, with its Users, Google Users and applications, and the account becomes `NoPlan` with any free grant cleared. A billed scope with another active owner stays, frozen: its users keep working, and new users and scopes are refused until a System Admin moves it (UC-82). The actor reads what will happen first from `GET /api/persons/{id}/deletion-impact` |
+| AF-09g | Person holds a customer account (FR-BI-07) | In the same transaction, every live billed scope the person alone owns — their account's, or a holderless account's they are the last active owner of — is logically deleted as UC-04 does, with its Users, Google Users and applications, and the account becomes `NoPlan` with any free grant cleared. A billed scope with another active owner stays, frozen: its users keep working, and new users and scopes are refused until a System Admin moves it (UC-82). The actor reads what will happen first from `GET /api/persons/{id}/deletion-impact` |
 
 > **On AF-09e.** NFR-12 names only *removing* an owner (UC-22) and *hard*-deleting the last owning
 > person (UC-10). It is applied to a logical deletion too because a soft-deleted `ScopeAdmin` can no
@@ -778,7 +778,7 @@ application and token, and no tombstone is left for a person who still exists.
 | AF-10b | Person is the only active owner of one or more **unbilled** scopes: no other owner is live, unrestricted and without an erasure request (NFR-12). Billed scopes never refuse it (AF-10e) | Return `409 Conflict` — "This change would leave a scope without an owner. Add another owner first." |
 | AF-10c | Actor is the person being deleted | Return `403 Forbidden` |
 | AF-10d | Person is a live System Admin and the last active one: no other System Admin is live, unrestricted and without an erasure request (NFR-32) | Return `409 Conflict` — "This change would leave the system without an active System Admin. Add another System Admin first." Nothing is removed. A logically deleted System Admin is no longer one of the set, so hard-deleting them is not refused |
-| AF-10e | Person holds a customer account (FR-BI-07) | Before the person row goes, in the same transaction, the account's billed scopes with no other active owner, live or logically deleted, are hard-deleted as UC-05 does. If no billed scope remains, the account is deleted; otherwise it stays holderless (`PersonId` null) and its scopes frozen. The actor reads what will happen first from `GET /api/persons/{id}/deletion-impact` |
+| AF-10e | Person holds a customer account (FR-BI-07) | Before the person row goes, in the same transaction, the billed scopes the person alone owns, live or logically deleted, are hard-deleted as UC-05 does. If no billed scope remains, the account is deleted; otherwise it stays holderless (`PersonId` null) and its scopes frozen. The actor reads what will happen first from `GET /api/persons/{id}/deletion-impact` |
 
 > **On AF-10c.** UC-10 grants a System Admin the right to remove a person, which would literally include
 > themselves. Self-deletion is refused so a single, irreversible call cannot destroy the caller's own
@@ -2273,7 +2273,7 @@ sequenceDiagram
 | AF-42c | An erasure has already been requested | `ErasureAlreadyRequested` (409). Checked before the credential, so a repeat costs no password derivation — and before AF-42b, so a subject whose first request suspended them is told it exists rather than that they are not eligible. |
 | AF-42d | The caller is the only active owner of an **unbilled** scope: no other owner is live, unrestricted and without an erasure request (NFR-12). Billed scopes never block it (AF-42f) | `ErasureRequestedButBlocked` (200). The request is recorded and the deadline runs; the identity is **not** suspended, and the reason is stored for UC-43. A restriction is still lifted (step 5). The anonymisation pass retries it once an owner has been transferred (UC-21). |
 | AF-42e | The caller is the last active System Admin: no other System Admin is live, unrestricted and without an erasure request (NFR-32) | As AF-42d, with the reason "The account is the last active System Admin; another System Admin must be added first." The anonymisation pass retries it once another active System Admin exists (UC-08 promotes one, UC-06 creates one). AF-42d's reason is recorded when both apply; the retry checks both |
-| AF-42f | The caller holds a customer account (FR-BI-07) | When the identity is suspended, the account's live billed scopes with no other active owner are logically deleted with it, as UC-09's AF-09g, and the account becomes `NoPlan`. The anonymisation pass that completes the erasure hard-deletes them, as UC-10's AF-10e. The caller reads what will happen first from `GET /api/persons/me/deletion-impact`, which a restricted session may call |
+| AF-42f | The caller holds a customer account (FR-BI-07) | When the identity is suspended, the live billed scopes the caller alone owns are logically deleted with it, as UC-09's AF-09g, and the account becomes `NoPlan`. The anonymisation pass that completes the erasure hard-deletes them, as UC-10's AF-10e. The caller reads what will happen first from `GET /api/persons/me/deletion-impact`, which a restricted session may call |
 
 **Notes**
 
@@ -3681,7 +3681,7 @@ sequenceDiagram
 
 | ID | Condition | Outcome |
 | ---- | ----------- | --------- |
-| AF-75a | The caller holds no customer account | `404 Not Found` — "Customer account not found." |
+| AF-75a | The caller holds no customer account | `404 Not Found` — "You don't have a customer account." |
 | AF-75b | The caller is not authenticated | `401 Unauthorized` |
 
 ---
@@ -3722,11 +3722,11 @@ The holder's token learns of a newly opened account at their next sign-in (FR-BI
 
 | ID | Condition | Outcome |
 | ---- | ----------- | --------- |
-| AF-80a | The person is not found, is logically deleted, or is not a `ScopeAdmin` | `404 Not Found` — "Person not found." / `409 Conflict` — "Only a Scope Admin can hold a customer account." |
+| AF-80a | The person is not found, is logically deleted, or is not a `ScopeAdmin` | `404 Not Found` — "Person not found." / `400 Bad Request` — "A customer account is for a Scope Admin." |
 | AF-80b | The person already holds an account | `409 Conflict` — "This person already has a customer account." |
 | AF-80c | The account is not found, or is holderless | `404 Not Found` — "Customer account not found." / `409 Conflict` — "This account has no holder." |
-| AF-80d | The plan is unknown, or the end is not in the future | `400 Bad Request` — "Unknown plan." / "The free plan must end in the future." |
-| AF-80e | Ending a grant on an account that has none | `409 Conflict` — "This account has no free plan." |
+| AF-80d | No person is named, the plan is unknown (or an end is given without one), or the end is not in the future | `400 Bad Request` — "Choose the person to open the account for." / "Choose a plan: starter, growth or scale." / "The end date must be in the future." |
+| AF-80e | Ending a grant on an account that has none | `409 Conflict` — "This account has no free plan to end." |
 | AF-80f | The caller is not a System Admin | `403 Forbidden` |
 
 ---
@@ -3762,7 +3762,7 @@ sequenceDiagram
 
 | ID | Condition | Outcome |
 | ---- | ----------- | --------- |
-| AF-81a | The status is not `noPlan`, `active`, `pastDue` or `suspended` | `400 Bad Request` — "The request is malformed." |
+| AF-81a | The status is not `noPlan`, `active`, `pastDue` or `suspended` | `400 Bad Request` — "Choose a status: noPlan, active, pastDue or suspended." |
 | AF-81b | The paging values are out of range | `400 Bad Request` with the pagination message, as the other lists |
 | AF-81c | The caller is not a System Admin | `403 Forbidden` |
 
