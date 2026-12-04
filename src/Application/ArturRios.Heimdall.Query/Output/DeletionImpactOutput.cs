@@ -4,8 +4,10 @@ namespace ArturRios.Heimdall.Query.Output;
 
 /// <summary>
 ///     What deleting or erasing a person takes with them: the billed scopes nobody else owns, which are deleted;
-///     the billed scopes somebody else owns, which stay, frozen until someone pays; and the unbilled scopes nobody
-///     else owns, which refuse the deletion (NFR-12).
+///     the scopes their own account pays for that somebody else owns, which stay, frozen until someone pays; and
+///     the unbilled scopes nobody else actively owns, which refuse the deletion (NFR-12). A billed scope another
+///     account pays for and somebody else owns is left as it is, and not listed. Any owner not deleted counts for
+///     a billed scope, a restricted one or one awaiting erasure included.
 /// </summary>
 public class DeletionImpactOutput : QueryOutput
 {
@@ -29,6 +31,6 @@ public class ScopeImpactOutput
     /// <summary>The live applications in the scope.</summary>
     public int Applications { get; init; }
 
-    /// <summary>The names of the scope's other active owners; empty but for a frozen scope.</summary>
+    /// <summary>The names of the scope's other owners; empty but for a frozen scope.</summary>
     public IReadOnlyList<string> OtherOwners { get; init; } = [];
 }

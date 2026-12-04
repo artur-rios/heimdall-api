@@ -349,4 +349,27 @@ public class CustomerScopeCascadeTests(PostgresFixture db) : WebApiTest<Program>
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Null(await AccountAsync(customer.Account));
     }
+
+    // A restricted owner is still an owner (the restriction is theirs to lift): the scope they pay for stays when
+    // the co-owner is deleted.
+    [FunctionalFact]
+    public async Task GivenARestrictedHolder_WhenTheirCoOwnerIsDeleted_ThenTheScopeStays()
+    {
+        // Given
+        var customer = await CustomerAsync();
+        var coOwner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Owns = [customer.Sole] });
+        await using (var context = db.CreateContext())
+        {
+            await context.Persons.Where(x => x.Id == customer.Holder.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(p => p.ProcessingRestrictedAt, DateTime.UtcNow));
+        }
+
+        // When
+        var status = await DeleteAsync(coOwner);
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.False((await ScopeAsync(customer.Sole))!.IsDeleted);
+        Assert.False((await PersonAsync(customer.SoleMember))!.IsDeleted);
+    }
 }

@@ -126,4 +126,23 @@ public class PersonControllerDeletionImpactTests(PostgresFixture db) : WebApiTes
         // Then
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
+
+    // A co-owner's deletion leaves a scope another customer pays for as it is: it is neither deleted nor frozen.
+    [FunctionalFact]
+    public async Task GivenACoOwnerOfAnotherCustomersScope_WhenImpactIsRead_ThenItIsNotListed()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        await CustomerSeeds.HolderAsync(db, account);
+        var coOwner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Owns = [scope] });
+
+        // When
+        var impact = await MyImpactAsync(coOwner);
+
+        // Then
+        Assert.Empty(impact.Deleted);
+        Assert.Empty(impact.Frozen);
+        Assert.Empty(impact.Blocking);
+    }
 }
