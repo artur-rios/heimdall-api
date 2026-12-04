@@ -11996,8 +11996,8 @@
         "tags": [
           "Scope"
         ],
-        "summary": "Creates a new scope with one or more initial owners (UC-01). Restricted to System Admins.",
-        "description": "**Requires role:** System Admin.",
+        "summary": "Creates a new scope (UC-01). A System Admin names one or more initial owners and the scope is unbilled; a\ncustomer — a Scope Admin holding a customer account — names none, and the scope is billed to their account\nand owned by them, within their plan's scope limit, its name unique within the account (FR-BI-04, FR-BI-06).",
+        "description": "**Requires role:** System Admin or Scope Admin.",
         "operationId": "Scope_Create",
         "requestBody": {
           "content": {
@@ -12066,16 +12066,16 @@
             }
           },
           "403": {
-            "description": "Forbidden. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
+            "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/CreateScopeCommandOutputDataOutput"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/CreateScopeCommandOutputDataOutput"
                 }
               }
             }
@@ -12344,8 +12344,8 @@
         "tags": [
           "Scope"
         ],
-        "summary": "Updates an existing scope's name and description (UC-03). Restricted to System Admins.",
-        "description": "**Requires role:** System Admin.",
+        "summary": "Updates an existing scope's name and description (UC-03). A System Admin, or the holder of the customer\naccount the scope is billed to (FR-BI-04).",
+        "description": "**Requires role:** System Admin or Scope Admin.",
         "operationId": "Scope_Update",
         "parameters": [
           {
@@ -12425,16 +12425,16 @@
             }
           },
           "403": {
-            "description": "Forbidden. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
+            "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/UpdateScopeCommandOutputDataOutput"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/UpdateScopeCommandOutputDataOutput"
                 }
               }
             }
@@ -12547,8 +12547,8 @@
         "tags": [
           "Scope"
         ],
-        "summary": "Logically deletes a scope, cascading to its Users, Google Users, and applications (UC-04).\nRestricted to System Admins.",
-        "description": "**Requires role:** System Admin.",
+        "summary": "Logically deletes a scope, cascading to its Users, Google Users, and applications (UC-04). A System Admin,\nor the holder of the customer account the scope is billed to (FR-BI-04).",
+        "description": "**Requires role:** System Admin or Scope Admin.",
         "operationId": "Scope_Delete",
         "parameters": [
           {
@@ -12596,16 +12596,16 @@
             }
           },
           "403": {
-            "description": "Forbidden. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
+            "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/DeleteScopeCommandOutputDataOutput"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/DeleteScopeCommandOutputDataOutput"
                 }
               }
             }

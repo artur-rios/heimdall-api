@@ -1,6 +1,7 @@
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
+using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
@@ -28,7 +29,8 @@ namespace ArturRios.Heimdall.Command.Handlers;
 public class UpdateScopeCommandHandler(
     IValidator<UpdateScopeCommand> validator,
     IAsyncReadOnlyRepository<Scope, long> scopeReader,
-    IAtomicWrites atomicWrites)
+    IAtomicWrites atomicWrites,
+    IAsyncReadOnlyRepository<CustomerAccount, long> accountReader)
     : ICommandHandlerAsync<UpdateScopeCommand, UpdateScopeCommandOutput>
 {
     public async Task<DataOutput<UpdateScopeCommandOutput?>> HandleAsync(UpdateScopeCommand command, CancellationToken cancellationToken = default)
@@ -52,12 +54,22 @@ public class UpdateScopeCommandHandler(
             return output.WithError(ScopeMessages.ScopeNotFound);
         }
 
+        // AF-03c (FR-BI-04): a Scope Admin changes only a scope billed to the account they hold — a co-owner or a
+        // stranger gets nothing new.
+        if (command.ActingRole == (int)Roles.ScopeAdmin &&
+            !await accountReader.HoldsAsync(scope.CustomerAccountId, command.ActingPersonId, cancellationToken))
+        {
+            return output.WithError(CustomerAccountMessages.NotAccountHolder);
+        }
+
         // Step 4 (AF-03b): the new name must not collide with another scope, compared
         // case-insensitively (LOWER() in SQL) so the app layer authoritatively rejects case variants
         // that the case-sensitive DB unique index on Name would not catch. Checked against all scopes
         // (deleted included), excluding this scope so an unchanged name is not a false conflict.
+        // Within the scope's group: its customer account's scopes, or the unbilled ones (FR-BI-04).
         var nameTaken = await scopeReader.Query()
-            .AnyAsync(x => x.Name.ToLower() == command.Name.ToLower() && x.PublicId != command.Id, cancellationToken);
+            .AnyAsync(x => x.CustomerAccountId == scope.CustomerAccountId &&
+                           x.Name.ToLower() == command.Name.ToLower() && x.PublicId != command.Id, cancellationToken);
 
         if (nameTaken)
         {

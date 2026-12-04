@@ -1,7 +1,9 @@
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
+using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Mediator.Command.Interfaces;
@@ -59,7 +61,8 @@ public class DeleteScopeCommandHandler(
     IAsyncReadOnlyRepository<Application, long> applicationReader,
     IScopeCascades scopeCascades,
     IWriteTransactions transactions,
-    IInvariantLocks locks)
+    IInvariantLocks locks,
+    IAsyncReadOnlyRepository<CustomerAccount, long> accountReader)
     : ICommandHandlerAsync<DeleteScopeCommand, DeleteScopeCommandOutput>
 {
     public async Task<DataOutput<DeleteScopeCommandOutput?>> HandleAsync(DeleteScopeCommand command, CancellationToken cancellationToken = default)
@@ -73,6 +76,13 @@ public class DeleteScopeCommandHandler(
         if (scope is null)
         {
             return output.WithError(ScopeMessages.ScopeNotFound);
+        }
+
+        // AF-04c (FR-BI-04): a Scope Admin deletes only a scope billed to the account they hold.
+        if (command.ActingRole == (int)Roles.ScopeAdmin &&
+            !await accountReader.HoldsAsync(scope.CustomerAccountId, command.ActingPersonId, cancellationToken))
+        {
+            return output.WithError(CustomerAccountMessages.NotAccountHolder);
         }
 
         var now = DateTime.UtcNow;

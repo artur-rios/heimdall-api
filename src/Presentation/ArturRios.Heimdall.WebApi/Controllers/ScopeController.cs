@@ -18,13 +18,17 @@ namespace ArturRios.Heimdall.WebApi.Controllers;
 public class ScopeController(CommandMediator commandMediator, QueryMediator queryMediator) : Controller
 {
     /// <summary>
-    ///     Creates a new scope with one or more initial owners (UC-01). Restricted to System Admins.
+    ///     Creates a new scope (UC-01). A System Admin names one or more initial owners and the scope is unbilled; a
+    ///     customer — a Scope Admin holding a customer account — names none, and the scope is billed to their account
+    ///     and owned by them, within their plan's scope limit, its name unique within the account (FR-BI-04, FR-BI-06).
     /// </summary>
     [HttpPost]
-    [RoleRequirement((int)Roles.SystemAdmin)]
+    [RoleRequirement((int)Roles.SystemAdmin, (int)Roles.ScopeAdmin)]
     [ProducesResponseType<DataOutput<CreateScopeCommandOutput>>(StatusCodes.Status201Created)]
     public async Task<ActionResult<DataOutput<CreateScopeCommandOutput?>>> Create([FromBody] CreateScopeCommand command)
     {
+        HttpContext.ApplyActor(command);
+
         var result = await commandMediator
             .ExecuteCommandAsync<CreateScopeCommand, CreateScopeCommandOutput>(command);
 
@@ -32,14 +36,16 @@ public class ScopeController(CommandMediator commandMediator, QueryMediator quer
     }
 
     /// <summary>
-    ///     Updates an existing scope's name and description (UC-03). Restricted to System Admins.
+    ///     Updates an existing scope's name and description (UC-03). A System Admin, or the holder of the customer
+    ///     account the scope is billed to (FR-BI-04).
     /// </summary>
     [HttpPut("{id:guid}")]
-    [RoleRequirement((int)Roles.SystemAdmin)]
+    [RoleRequirement((int)Roles.SystemAdmin, (int)Roles.ScopeAdmin)]
     public async Task<ActionResult<DataOutput<UpdateScopeCommandOutput?>>> Update(
         Guid id, [FromBody] UpdateScopeCommand command)
     {
         command.Id = id;
+        HttpContext.ApplyActor(command);
 
         var result = await commandMediator
             .ExecuteCommandAsync<UpdateScopeCommand, UpdateScopeCommandOutput>(command);
@@ -48,15 +54,18 @@ public class ScopeController(CommandMediator commandMediator, QueryMediator quer
     }
 
     /// <summary>
-    ///     Logically deletes a scope, cascading to its Users, Google Users, and applications (UC-04).
-    ///     Restricted to System Admins.
+    ///     Logically deletes a scope, cascading to its Users, Google Users, and applications (UC-04). A System Admin,
+    ///     or the holder of the customer account the scope is billed to (FR-BI-04).
     /// </summary>
     [HttpDelete("{id:guid}")]
-    [RoleRequirement((int)Roles.SystemAdmin)]
+    [RoleRequirement((int)Roles.SystemAdmin, (int)Roles.ScopeAdmin)]
     public async Task<ActionResult<DataOutput<DeleteScopeCommandOutput?>>> Delete(Guid id)
     {
+        var command = new DeleteScopeCommand { Id = id };
+        HttpContext.ApplyActor(command);
+
         var result = await commandMediator
-            .ExecuteCommandAsync<DeleteScopeCommand, DeleteScopeCommandOutput>(new DeleteScopeCommand { Id = id });
+            .ExecuteCommandAsync<DeleteScopeCommand, DeleteScopeCommandOutput>(command);
 
         return result.ToActionResult(statusMap: ScopeMessageMap.StatusCodes);
     }

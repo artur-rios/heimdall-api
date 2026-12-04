@@ -973,10 +973,16 @@
   },
   "Scope_Create": {
     "400": [
+      "CustomerAccountMessages.OwnersNotAllowedForCustomer",
       "IValidator",
       "ScopeMessages.AtLeastOneOwnerRequired",
       "ScopeMessages.NameRequired",
       "ScopeMessages.OwnerNotValidScopeAdmin"
+    ],
+    "403": [
+      "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.NotAccountHolder",
+      "CustomerAccountMessages.ScopeLimitReached"
     ],
     "409": [
       "RelationalErrors.ConcurrencyMessage",
@@ -989,6 +995,9 @@
     ]
   },
   "Scope_Delete": {
+    "403": [
+      "CustomerAccountMessages.NotAccountHolder"
+    ],
     "404": [
       "ScopeMessages.ScopeNotFound"
     ]
@@ -1114,6 +1123,9 @@
       "ScopeMessages.LegalBasisUnknown",
       "ScopeMessages.NameRequired",
       "ScopeMessages.PrivacyNoticeUriInvalid"
+    ],
+    "403": [
+      "CustomerAccountMessages.NotAccountHolder"
     ],
     "404": [
       "ScopeMessages.ScopeNotFound"

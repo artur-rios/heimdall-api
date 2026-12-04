@@ -792,7 +792,7 @@ public class InterleavedWriteTests(PostgresFixture db)
     private static UpdateScopeCommandHandler UpdateScope(AppDbContext context)
     {
         return new UpdateScopeCommandHandler(new UpdateScopeCommandValidator(), new EfRepository<Scope, long>(context),
-            new AtomicWrites(context));
+            new AtomicWrites(context), new EfRepository<CustomerAccount, long>(context));
     }
 
     private static DeleteScopeCommandHandler DeleteScope(AppDbContext context)
@@ -800,7 +800,8 @@ public class InterleavedWriteTests(PostgresFixture db)
         return new DeleteScopeCommandHandler(new EfRepository<Scope, long>(context), new AtomicWrites(context),
             new EfRepository<Person, long>(context),
             new EfRepository<GoogleUser, long>(context), new EfRepository<Application, long>(context),
-            new ScopeCascades(context), new WriteTransactions(context), new InvariantLocks(context));
+            new ScopeCascades(context), new WriteTransactions(context), new InvariantLocks(context),
+            new EfRepository<CustomerAccount, long>(context));
     }
 
     /// <summary>No second factor: only an own email change asks for one, and these tests make none.</summary>

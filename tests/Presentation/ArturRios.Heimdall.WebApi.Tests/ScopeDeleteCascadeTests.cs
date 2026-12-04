@@ -155,7 +155,8 @@ public class ScopeDeleteCascadeTests(PostgresFixture db)
         new EfRepository<Application, long>(context),
         new ScopeCascades(context),
         new WriteTransactions(context),
-        new InvariantLocks(context));
+        new InvariantLocks(context),
+        new EfRepository<CustomerAccount, long>(context));
 
     private static HardDeleteScopeCommandHandler HardDeleteScopeHandler(AppDbContext context) => new(
         new EfRepository<Scope, long>(context),

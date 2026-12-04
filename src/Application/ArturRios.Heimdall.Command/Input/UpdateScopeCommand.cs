@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using ArturRios.Heimdall.Shared.Security;
 using ArturRios.Mediator.Command;
 
 namespace ArturRios.Heimdall.Command.Input;
@@ -10,7 +11,7 @@ namespace ArturRios.Heimdall.Command.Input;
 ///     <see cref="Id" /> is <c>[JsonIgnore]</c>, so it is not deserialized from the body and does not
 ///     appear in the request schema.
 /// </summary>
-public class UpdateScopeCommand : BaseCommand
+public class UpdateScopeCommand : BaseCommand, IActorScoped
 {
     /// <summary>Public identifier of the scope to update (bound from the route).</summary>
     [JsonIgnore]
@@ -38,4 +39,12 @@ public class UpdateScopeCommand : BaseCommand
     ///     distinct from Heimdall's.
     /// </summary>
     public string? PrivacyNoticeUri { get; init; }
+
+    /// <summary>The caller, from their token (FR-BI-04); never bound from the request.</summary>
+    [JsonIgnore]
+    public Guid ActingPersonId { get; set; }
+
+    /// <summary>The caller's role, from their token; never bound from the request.</summary>
+    [JsonIgnore]
+    public int ActingRole { get; set; }
 }
