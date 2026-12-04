@@ -13,12 +13,12 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///     names no entry — never issued, replaced by a later email, or its entry gone — is one answer (AF-71a).
 /// </summary>
 public class ConfirmWaitingListEntryCommandHandler(IWaitingList waitingList)
-    : ICommandHandlerAsync<ConfirmWaitingListEntryCommand, WaitingListEntryCommandOutput>
+    : ICommandHandlerAsync<ConfirmWaitingListEntryCommand, WaitingListLinkCommandOutput>
 {
-    public async Task<DataOutput<WaitingListEntryCommandOutput?>> HandleAsync(
+    public async Task<DataOutput<WaitingListLinkCommandOutput?>> HandleAsync(
         ConfirmWaitingListEntryCommand command, CancellationToken cancellationToken = default)
     {
-        var output = DataOutput<WaitingListEntryCommandOutput?>.New;
+        var output = DataOutput<WaitingListLinkCommandOutput?>.New;
 
         if (string.IsNullOrWhiteSpace(command.Token))
         {
@@ -29,7 +29,7 @@ public class ConfirmWaitingListEntryCommandHandler(IWaitingList waitingList)
 
         return entry is null
             ? output.WithError(WaitingListMessages.InvalidLink)
-            : output.WithData(new WaitingListEntryCommandOutput { Id = entry.PublicId })
+            : output.WithData(new WaitingListLinkCommandOutput { Id = entry.PublicId })
                 .WithMessage(WaitingListMessages.Confirmed);
     }
 }

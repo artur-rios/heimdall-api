@@ -19,12 +19,12 @@ namespace ArturRios.Heimdall.Command.Handlers;
 public class LeaveWaitingListCommandHandler(
     IAsyncReadOnlyRepository<WaitingListEntry, long> entryReader,
     IWaitingList waitingList)
-    : ICommandHandlerAsync<LeaveWaitingListCommand, WaitingListEntryCommandOutput>
+    : ICommandHandlerAsync<LeaveWaitingListCommand, WaitingListLinkCommandOutput>
 {
-    public async Task<DataOutput<WaitingListEntryCommandOutput?>> HandleAsync(
+    public async Task<DataOutput<WaitingListLinkCommandOutput?>> HandleAsync(
         LeaveWaitingListCommand command, CancellationToken cancellationToken = default)
     {
-        var output = DataOutput<WaitingListEntryCommandOutput?>.New;
+        var output = DataOutput<WaitingListLinkCommandOutput?>.New;
 
         if (string.IsNullOrWhiteSpace(command.Token))
         {
@@ -40,7 +40,7 @@ public class LeaveWaitingListCommandHandler(
             return output.WithError(WaitingListMessages.InvalidLink);
         }
 
-        return output.WithData(new WaitingListEntryCommandOutput { Id = entry.PublicId })
+        return output.WithData(new WaitingListLinkCommandOutput { Id = entry.PublicId })
             .WithMessage(WaitingListMessages.Left);
     }
 }
