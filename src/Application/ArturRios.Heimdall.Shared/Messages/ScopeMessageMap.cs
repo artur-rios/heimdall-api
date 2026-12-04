@@ -76,6 +76,13 @@ public static class ScopeMessageMap
             [CustomerAccountMessages.NotAccountHolder] = HttpStatusCodes.Forbidden,
             [CustomerAccountMessages.AccountNotActive] = HttpStatusCodes.Forbidden,
             [CustomerAccountMessages.ScopeLimitReached] = HttpStatusCodes.Forbidden,
-            [CustomerAccountMessages.OwnersNotAllowedForCustomer] = HttpStatusCodes.BadRequest
+            [CustomerAccountMessages.OwnersNotAllowedForCustomer] = HttpStatusCodes.BadRequest,
+            // UC-82: moving a frozen scope to another account. AF reuses ScopeNotFound (404), NameAlreadyExists
+            // (409) and ScopeLimitReached / AccountNotActive (403).
+            [CustomerAccountMessages.ScopeMoved] = HttpStatusCodes.Ok,
+            [CustomerAccountMessages.AccountRequired] = HttpStatusCodes.BadRequest,
+            [CustomerAccountMessages.ScopeNotBilled] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.AccountNotFound] = HttpStatusCodes.NotFound,
+            [CustomerAccountMessages.HolderNotAnOwner] = HttpStatusCodes.Conflict
         });
 }

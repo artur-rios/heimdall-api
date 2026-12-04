@@ -355,6 +355,13 @@ public interface IAtomicWrites
     Task<bool> TryMarkScopeDeletedAsync(Scope scope, DateTime at);
 
     /// <summary>
+    ///     UC-82: bills the live scope to <paramref name="toAccountId" /> — <c>CustomerAccountId</c> and
+    ///     <c>UpdatedAt</c>, and no other column — only while it is still billed to <paramref name="fromAccountId" />.
+    ///     <c>false</c> means it was moved or deleted since it was read, and nothing was written.
+    /// </summary>
+    Task<bool> TryMoveScopeToAccountAsync(Scope scope, long fromAccountId, long toAccountId, DateTime at);
+
+    /// <summary>
     ///     UC-24: sets the scope's <c>GoogleSignInEnabled</c> and <c>UpdatedAt</c>, and no other column,
     ///     while it is not logically deleted (AF-24a) and, when enabling, while its <c>RegistrationMode</c> is
     ///     not <c>Closed</c> (FR-RI-03). <c>false</c> means one of those did not hold, possibly only since the

@@ -34,6 +34,9 @@ public static class CommandServiceCollectionExtensions
         // UC-24 does have a validator despite carrying a single field: Enabled is nullable so an
         // omitted value is refused (NFR-10) rather than binding to false and disabling the setting.
         services.AddScoped<IValidator<SetGoogleSignInCommand>, SetGoogleSignInCommandValidator>();
+        services.AddScoped<IValidator<MoveScopeToCustomerAccountCommand>, MoveScopeToCustomerAccountCommandValidator>();
+        services.AddAuditedCommandHandler<MoveScopeToCustomerAccountCommand, MoveScopeToCustomerAccountCommandOutput,
+            MoveScopeToCustomerAccountCommandHandler>();
         services.AddAuditedCommandHandler<SetGoogleSignInCommand, SetGoogleSignInCommandOutput, SetGoogleSignInCommandHandler>();
         services.AddScoped<IValidator<SetSelfRegistrationCommand>, SetSelfRegistrationCommandValidator>();
         services.AddAuditedCommandHandler<SetSelfRegistrationCommand, SetSelfRegistrationCommandOutput, SetSelfRegistrationCommandHandler>();

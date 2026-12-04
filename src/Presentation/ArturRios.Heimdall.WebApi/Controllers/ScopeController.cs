@@ -87,6 +87,24 @@ public class ScopeController(CommandMediator commandMediator, QueryMediator quer
     }
 
     /// <summary>
+    ///     Bills a frozen scope to the account of one of its live owners (UC-82): the scope's account lost its holder
+    ///     or its plan, and somebody else now pays for it. A holderless account left with no scope is deleted.
+    ///     System Admin only.
+    /// </summary>
+    [HttpPut("{scopeId:guid}/customer-account")]
+    [RoleRequirement((int)Roles.SystemAdmin)]
+    public async Task<ActionResult<DataOutput<MoveScopeToCustomerAccountCommandOutput?>>> MoveToCustomerAccount(
+        Guid scopeId, [FromBody] MoveScopeToCustomerAccountCommand command)
+    {
+        command.ScopeId = scopeId;
+
+        var result = await commandMediator
+            .ExecuteCommandAsync<MoveScopeToCustomerAccountCommand, MoveScopeToCustomerAccountCommandOutput>(command);
+
+        return result.ToActionResult(statusMap: ScopeMessageMap.StatusCodes);
+    }
+
+    /// <summary>
     ///     Turns Google Sign-In on or off for a scope (UC-24, FR-GO-01/FR-GO-02). The attribute keeps
     ///     a <c>User</c> out — they can never be a System Admin nor an existing owner — while the
     ///     rules that depend on data it cannot see are the handler's: whether the acting Scope Admin

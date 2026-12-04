@@ -14,6 +14,13 @@ public static class CustomerAccountMessages
     // UC-03 AF-03c, UC-04 AF-04c: a Scope Admin changing a billed scope their account does not pay for.
     public const string NotAccountHolder = "Only the holder of the account paying for this scope can change it.";
 
+    // UC-82: moving a frozen scope to another account.
+    public const string ScopeMoved = "The scope is now billed to the chosen account.";
+    public const string AccountRequired = "Choose the account to move the scope to.";
+    public const string ScopeNotBilled = "This scope isn't billed to any account.";
+    public const string AccountNotFound = "Customer account not found.";
+    public const string HolderNotAnOwner = "The account's holder must be an owner of this scope.";
+
     // UC-01 AF-01e (ruling 2).
     public const string OwnersNotAllowedForCustomer =
         "A customer's new scope is owned by the customer; invite co-owners afterwards.";

@@ -705,6 +705,23 @@ public sealed class AtomicWrites(AppDbContext context) : IAtomicWrites
         return ScopeUpdateOutcome.Updated;
     }
 
+    public async Task<bool> TryMoveScopeToAccountAsync(Scope scope, long fromAccountId, long toAccountId, DateTime at)
+    {
+        var written = await context.Scopes
+            .Where(x => x.Id == scope.Id && !x.IsDeleted && x.CustomerAccountId == fromAccountId)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.CustomerAccountId, toAccountId)
+                .SetProperty(x => x.UpdatedAt, at)) == 1;
+
+        if (written)
+        {
+            Accept(scope, x => x.CustomerAccountId, toAccountId);
+            Accept(scope, x => x.UpdatedAt, at);
+        }
+
+        return written;
+    }
+
     public async Task<bool> TryMarkScopeDeletedAsync(Scope scope, DateTime at)
     {
         var written = await context.Scopes

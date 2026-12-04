@@ -1074,6 +1074,25 @@
       "ScopeMessages.ScopeNotFound"
     ]
   },
+  "Scope_MoveToCustomerAccount": {
+    "400": [
+      "CustomerAccountMessages.AccountRequired",
+      "IValidator"
+    ],
+    "403": [
+      "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.ScopeLimitReached"
+    ],
+    "404": [
+      "CustomerAccountMessages.AccountNotFound",
+      "ScopeMessages.ScopeNotFound"
+    ],
+    "409": [
+      "CustomerAccountMessages.HolderNotAnOwner",
+      "CustomerAccountMessages.ScopeNotBilled",
+      "ScopeMessages.NameAlreadyExists"
+    ]
+  },
   "Scope_SetEmailLinks": {
     "400": [
       "IValidator",
