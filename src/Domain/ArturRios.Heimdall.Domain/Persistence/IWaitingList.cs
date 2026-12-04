@@ -19,6 +19,12 @@ public interface IWaitingList
     Task<bool> TryRenewUnconfirmedAsync(string email, string newTokenHash, DateTime now, TimeSpan resendAfter);
 
     /// <summary>
+    ///     The same for a confirmed entry, whose confirmation it leaves as it is: its new token serves only to leave
+    ///     (FR-WL-03, FR-WL-05). <c>true</c> when it took.
+    /// </summary>
+    Task<bool> TryRenewConfirmedAsync(string email, string newTokenHash, DateTime now, TimeSpan resendAfter);
+
+    /// <summary>
     ///     Sets <c>ConfirmedAt</c> on the entry with this digest unless it is already set (FR-WL-04), and returns
     ///     the entry as stored; <c>null</c> when no entry has the digest.
     /// </summary>

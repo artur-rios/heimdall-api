@@ -19,8 +19,8 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 
 // Functional tests for POST /api/waiting-list (UC-70, FR-WL-01 to FR-WL-03): a new address is stored unconfirmed and
 // mailed once; a repeat in another case or with spaces is the same entry; a repeat within the hour sends nothing, one
-// after it sends a new link that replaces the old token; a confirmed address gets nothing; and every valid join gets
-// the same 202 body. Mail is recorded by a sender put in the logging sender's place, so the tests read what would
+// after it sends a new link that replaces the old token; a confirmed address gets, as rarely, a link only to leave;
+// and every valid join gets the same 202 body. Mail is recorded by a sender put in the logging sender's place, so the tests read what would
 // have been sent rather than what was logged.
 [Collection(nameof(FunctionalCollection))]
 public class WaitingListControllerJoinTests(PostgresFixture db)
@@ -116,6 +116,7 @@ public class WaitingListControllerJoinTests(PostgresFixture db)
         Assert.Null(stored.ConfirmedAt);
         Assert.Equal(LegalBasisRecorder.CurrentPrivacyNoticeVersion, stored.PrivacyNoticeVersion);
         var sent = Assert.Single(_sender.Sent, mail => mail.To == email);
+        Assert.False(sent.Confirmed);
         Assert.Equal(SingleUseTokenHash.Of(sent.Token), stored.ConfirmationTokenHash);
     }
 
@@ -180,11 +181,33 @@ public class WaitingListControllerJoinTests(PostgresFixture db)
     }
 
     [FunctionalFact]
-    public async Task GivenAConfirmedEntry_WhenJoinedAgain_ThenTheSame202AndNoEmail()
+    public async Task GivenAConfirmedEntryMailedTwoHoursAgo_WhenJoinedAgain_ThenALeaveLinkIsSentThatReplacesTheOldToken()
+    {
+        // Given — a member who lost their email has no other way to leave the list
+        var email = Address();
+        var entry = await SeedAsync(email, DateTime.UtcNow.AddHours(-2), confirmedAt: DateTime.UtcNow.AddHours(-2));
+        await using var factory = Factory();
+        using var client = factory.CreateClient();
+
+        // When
+        await JoinAsync(client, email);
+        await Poll.UntilAsync(() => _sender.To(email) == 1, "No leave link was sent");
+
+        // Then — the email offers only leaving, and its token is the entry's now
+        var sent = Assert.Single(_sender.Sent, mail => mail.To == email);
+        Assert.True(sent.Confirmed);
+        var stored = await StoredAsync(email);
+        Assert.Equal(SingleUseTokenHash.Of(sent.Token), stored!.ConfirmationTokenHash);
+        Assert.NotEqual(entry.ConfirmationTokenHash, stored.ConfirmationTokenHash);
+        Assert.Equal(entry.ConfirmedAt!.Value, stored.ConfirmedAt!.Value, TimeSpan.FromMilliseconds(1));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAConfirmedEntryMailedNow_WhenJoinedAgain_ThenTheSame202AndNoEmail()
     {
         // Given
         var email = Address();
-        await SeedAsync(email, DateTime.UtcNow.AddDays(-2), confirmedAt: DateTime.UtcNow.AddDays(-1));
+        await SeedAsync(email, DateTime.UtcNow, confirmedAt: DateTime.UtcNow);
         await using var factory = Factory();
         using var client = factory.CreateClient();
 

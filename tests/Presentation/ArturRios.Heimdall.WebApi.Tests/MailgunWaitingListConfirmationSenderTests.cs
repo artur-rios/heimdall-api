@@ -58,6 +58,22 @@ public class MailgunWaitingListConfirmationSenderTests
     }
 
     [UnitFact]
+    public async Task GivenAConfirmedAddress_WhenSent_ThenOnlyTheLeaveLinkIsOffered()
+    {
+        // Given — a confirmed member asked again: there is nothing to confirm, only a way to leave (FR-WL-03)
+        var emailService = new StubEmailService();
+
+        // When
+        await Sender(emailService, "https://heimdall.example/waiting-list")
+            .SendAsync(new WaitingListConfirmationEmail("ada@test.local", Token, Confirmed: true));
+
+        // Then
+        Assert.Equal(WaitingListConfirmationText.ConfirmedSubject, emailService.Subject);
+        Assert.Contains($"https://heimdall.example/waiting-list/leave?token={Token}", emailService.Body);
+        Assert.DoesNotContain("/confirm", emailService.Body);
+    }
+
+    [UnitFact]
     public async Task GivenTheEmailServiceThrows_WhenSent_ThenTheFailureDoesNotReachTheCaller()
     {
         // Given

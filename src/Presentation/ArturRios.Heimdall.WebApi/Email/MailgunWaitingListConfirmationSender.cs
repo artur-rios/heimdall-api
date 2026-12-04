@@ -5,7 +5,8 @@ namespace ArturRios.Heimdall.WebApi.Email;
 
 /// <summary>
 ///     Mails UC-70's confirmation: a link to confirm and one to leave, both <c>HEIMDALL_WAITING_LIST_URL</c> with the
-///     token (<c>&lt;base&gt;/confirm?token=</c>, <c>&lt;base&gt;/leave?token=</c>).
+///     token (<c>&lt;base&gt;/confirm?token=</c>, <c>&lt;base&gt;/leave?token=</c>); to a confirmed address, only the
+///     leave link.
 /// </summary>
 public class MailgunWaitingListConfirmationSender(
     IEmailService emailService,
@@ -18,9 +19,12 @@ public class MailgunWaitingListConfirmationSender(
     public Task SendAsync(WaitingListConfirmationEmail email)
     {
         var linkBase = options.WaitingListUrl.TrimEnd('/');
+        var leaveLink = EmailDeliveryOptions.BuildLink($"{linkBase}/leave", email.Token);
 
-        return DeliverAsync(email.To, WaitingListConfirmationText.Subject, WaitingListConfirmationText.Body(
-            EmailDeliveryOptions.BuildLink($"{linkBase}/confirm", email.Token),
-            EmailDeliveryOptions.BuildLink($"{linkBase}/leave", email.Token)));
+        return email.Confirmed
+            ? DeliverAsync(email.To, WaitingListConfirmationText.ConfirmedSubject,
+                WaitingListConfirmationText.ConfirmedBody(leaveLink))
+            : DeliverAsync(email.To, WaitingListConfirmationText.Subject, WaitingListConfirmationText.Body(
+                EmailDeliveryOptions.BuildLink($"{linkBase}/confirm", email.Token), leaveLink));
     }
 }
