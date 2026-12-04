@@ -15,9 +15,11 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///     Handles <see cref="PurgeExpiredTokensCommand" /> (NFR-19): removes password reset tokens,
 ///     email verification tokens, two-factor email codes, unconfirmed pending registrations (UC-47),
 ///     spent application credentials (UC-55), ended registration-attempt notice budgets (FR-SR-14)
-///     and the records of used Google ID tokens (FR-GO-21) whose retention period has run out, and
-///     scope owner invitations ended or expired more than 90 days ago (FR-SC-18). All failures are
-///     returned as errors on the <see cref="DataOutput{T}" /> rather than thrown.
+///     and the records of used Google ID tokens (FR-GO-21) whose retention period has run out, scope
+///     owner invitations ended or expired more than 90 days ago (FR-SC-18), registration invitations
+///     ended or expired more than 30 days ago (FR-RI-24), and waiting-list entries unconfirmed seven
+///     days after their last email or confirmed 365 days ago (FR-WL-08). All failures are returned as
+///     errors on the <see cref="DataOutput{T}" /> rather than thrown.
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -53,6 +55,12 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///         <see cref="DataRetentionOptions.ScopeInvitationRetention" />, counted from its end — or, for
 ///         one that ran out unanswered and was never ended, from its expiry. An ended invitation does
 ///         nothing; the period lets a scope's owners see who declined or let it lapse.
+///     </para>
+///     <para>
+///         A <see cref="WaitingListEntry" /> is the personal data itself, not a token, so it keeps
+///         the fixed periods of the Data Retention Schedule rather than the grace: unconfirmed, seven
+///         days from its last email, whose link promises that long; confirmed, 365 days from its
+///         confirmation.
 ///     </para>
 ///     <para>
 ///         <b>Why a live token is never at risk.</b> The cutoff is strictly in the past, so a token
@@ -184,16 +192,17 @@ public class PurgeExpiredTokensCommandHandler(
                                            : invitation.ExpiresAt)),
             registrationInvitationWriter);
 
-        // FR-WL-08: an entry nobody confirmed is kept seven days from joining, a confirmed one 365 days from
-        // its confirmation. Fixed periods, not the token grace: the entry is the personal data, not a token.
+        // FR-WL-08: an entry nobody confirmed is kept seven days from its last email, so a resent link works for
+        // the seven days that email promises, and a confirmed one 365 days from its confirmation. Fixed periods,
+        // not the token grace: the entry is the personal data, not a token.
         var unconfirmedCutoff = DateTime.UtcNow - retention.UnconfirmedWaitingListRetention;
         var confirmedCutoff = DateTime.UtcNow - retention.ConfirmedWaitingListRetention;
 
         var waitingListEntries = await PurgeAsync(
             waitingListEntryReader.Query()
-                .Where(entry => (entry.ConfirmedAt == null && entry.CreatedAt <= unconfirmedCutoff) ||
+                .Where(entry => (entry.ConfirmedAt == null && entry.LastEmailSentAt <= unconfirmedCutoff) ||
                                 (entry.ConfirmedAt != null && entry.ConfirmedAt <= confirmedCutoff))
-                .OrderBy(entry => entry.ConfirmedAt ?? entry.CreatedAt),
+                .OrderBy(entry => entry.ConfirmedAt ?? entry.LastEmailSentAt),
             waitingListEntryWriter);
 
         // Every table is attempted before the run reports, so one failing table does not hide
