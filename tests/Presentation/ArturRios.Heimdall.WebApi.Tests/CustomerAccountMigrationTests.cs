@@ -132,7 +132,7 @@ public class CustomerAccountMigrationTests(PostgresFixture fixture)
     }
 
     [FunctionalFact]
-    public async Task GivenScopeNamesThatDifferOnlyInCase_WhenMigrated_ThenItStopsNamingThem()
+    public async Task GivenScopeNamesThatDifferOnlyInCase_WhenMigrated_ThenItStopsNamingThemAsWritten()
     {
         await InFreshDatabaseAsync(async connectionString =>
         {
@@ -154,7 +154,8 @@ public class CustomerAccountMigrationTests(PostgresFixture fixture)
 
             // Then
             var refusal = Assert.IsType<PostgresException>(failure);
-            Assert.Contains("migration-shop", refusal.MessageText, StringComparison.Ordinal);
+            // Each name as the operator wrote it, so they can find the scope to rename.
+            Assert.Contains("migration-Shop, migration-shop", refusal.MessageText, StringComparison.Ordinal);
         });
     }
 }

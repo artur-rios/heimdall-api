@@ -15,15 +15,16 @@ namespace ArturRios.Heimdall.Data.Migrations
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             // Scope names become unique without regard to case (FR-BI-04). Names that differ only in case would
-            // fail the new index with no hint of which they are, so stop first and name them; an operator renames
-            // them and runs the migration again.
+            // fail the new index with no hint of which they are, so stop first and name each as written, side by side;
+            // an operator renames them and runs the migration again.
             migrationBuilder.Sql(
                 """
                 DO $$
                 DECLARE collisions text;
                 BEGIN
-                    SELECT string_agg(name, ', ' ORDER BY name) INTO collisions
-                    FROM (SELECT lower(name) AS name FROM heimdall.scope GROUP BY lower(name) HAVING count(*) > 1) AS c;
+                    SELECT string_agg(name, ', ' ORDER BY lower(name), name COLLATE "C") INTO collisions
+                    FROM heimdall.scope
+                    WHERE lower(name) IN (SELECT lower(name) FROM heimdall.scope GROUP BY lower(name) HAVING count(*) > 1);
                     IF collisions IS NOT NULL THEN
                         RAISE EXCEPTION 'Scope names collide without regard to case; rename them first: %', collisions;
                     END IF;
