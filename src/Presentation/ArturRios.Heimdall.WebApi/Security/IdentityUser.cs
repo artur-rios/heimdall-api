@@ -51,6 +51,12 @@ public sealed record IdentityUser(
     public bool MfaPending { get; init; }
 
     /// <summary>
+    ///     Whether the person holds a customer account (FR-BI-12): such a <c>ScopeAdmin</c> may act before owning a
+    ///     scope. Written to the token as <c>customerAccount: "true"</c> only when true.
+    /// </summary>
+    public bool HoldsCustomerAccount { get; init; }
+
+    /// <summary>
     ///     Which challenge a UC-38 challenge token stands for — set alongside <see cref="MfaPending" />
     ///     by <c>JwtTwoFactorChallengeTokenIssuer</c>, <c>null</c> on every other token. UC-38 honours
     ///     the token only while this still equals the configuration's outstanding challenge, which is

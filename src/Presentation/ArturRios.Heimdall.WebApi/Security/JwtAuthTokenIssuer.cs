@@ -45,7 +45,8 @@ public class JwtAuthTokenIssuer(
         {
             DisplayName = subject.DisplayName,
             ScopePermissionClaims = permissionClaims,
-            SecurityStamp = subject.SecurityStamp
+            SecurityStamp = subject.SecurityStamp,
+            HoldsCustomerAccount = subject.HoldsCustomerAccount
         };
 
         var tokenConfiguration = configuration with { Claims = mapper.ToClaims(user) };

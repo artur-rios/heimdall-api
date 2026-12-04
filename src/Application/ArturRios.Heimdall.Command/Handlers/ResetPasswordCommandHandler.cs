@@ -94,6 +94,8 @@ public class ResetPasswordCommandHandler(
             .Include(x => x.Person)
             .ThenInclude(person => person.ScopeOwnerships)
             .ThenInclude(ownership => ownership.Scope)
+            .Include(x => x.Person)
+            .ThenInclude(person => person.CustomerAccount)
             .FirstOrDefaultAsync(x => x.TokenHash == presented, cancellationToken);
 
         // AF-13c.

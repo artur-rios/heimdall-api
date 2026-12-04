@@ -30,8 +30,8 @@ internal static class CustomerAccountDbMap
         // The holder's deletion leaves the account holderless while a scope still names it; the deletion path
         // removes it otherwise (FR-BI-07).
         account.HasOne(x => x.Person)
-            .WithMany()
-            .HasForeignKey(x => x.PersonId)
+            .WithOne(x => x.CustomerAccount)
+            .HasForeignKey<CustomerAccount>(x => x.PersonId)
             .IsRequired(false)
             .OnDelete(DeleteBehavior.SetNull);
 

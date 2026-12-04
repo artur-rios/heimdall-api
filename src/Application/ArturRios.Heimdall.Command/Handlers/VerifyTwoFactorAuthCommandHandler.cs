@@ -87,6 +87,7 @@ public class VerifyTwoFactorAuthCommandHandler(
             .ThenInclude(membership => membership!.Scope)
             .Include(person => person.ScopeOwnerships)
             .ThenInclude(ownership => ownership.Scope)
+            .Include(person => person.CustomerAccount)
             // A suspended person is no longer let in, unless they are restricted: UC-11 issues a
             // restricted person a subject-rights-only token whatever else about their standing, so
             // the login it diverted here ends the same way (NFR-24).
