@@ -58,6 +58,7 @@ public static class WebApiServiceCollectionExtensions
         // FR-BI-05, FR-BI-06: what a customer account may still add.
         services.AddScoped<ICustomerLimits, CustomerLimits>();
         services.AddScoped<DeletionImpactReader>();
+        services.AddScoped<CustomerAccountViews>();
         services.AddScoped<ICustomerScopeCascade, CustomerScopeCascade>();
 
         // UC-11 issues tokens through the same claims mapper the middleware validates them with,

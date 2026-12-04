@@ -1,0 +1,104 @@
+using ArturRios.Heimdall.Command.Input;
+using ArturRios.Heimdall.Command.Output;
+using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Query.Input;
+using ArturRios.Heimdall.Query.Output;
+using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.WebApi.Security;
+using ArturRios.Mediator.Command;
+using ArturRios.Mediator.Query;
+using ArturRios.Output;
+using ArturRios.Util.WebApi.AspNetCore;
+using ArturRios.Util.WebApi.Security.Attributes;
+using Microsoft.AspNetCore.Mvc;
+
+namespace ArturRios.Heimdall.WebApi.Controllers;
+
+/// <summary>
+///     Customer accounts (FR-BI): a customer reads their own (UC-75); a System Admin lists them, opens one for a Scope
+///     Admin (UC-80), and grants or ends a free plan (UC-81).
+/// </summary>
+[Route("api")]
+public class CustomerAccountController(CommandMediator commandMediator, QueryMediator queryMediator) : Controller
+{
+    /// <summary>
+    ///     The caller's own customer account (UC-75): its plan and limits, what it uses of them, and its effective
+    ///     status. 404 for a Scope Admin who holds none.
+    /// </summary>
+    [HttpGet("customer-account")]
+    [RoleRequirement((int)Roles.ScopeAdmin)]
+    public async Task<ActionResult<DataOutput<CustomerAccountOutput?>>> GetMine()
+    {
+        var query = new GetMyCustomerAccountQuery();
+        HttpContext.ApplyActor(query);
+
+        var result = await queryMediator.ExecuteQueryAsync<GetMyCustomerAccountQuery, CustomerAccountOutput>(
+            query, HttpContext.RequestAborted);
+
+        return result.ToActionResult(statusMap: CustomerAccountMessageMap.StatusCodes);
+    }
+
+    /// <summary>
+    ///     The customer accounts, oldest first, all or those whose effective status is <c>status</c>: a lapsed free
+    ///     plan or a holderless account is <c>noPlan</c>. System Admin only.
+    /// </summary>
+    [HttpGet("customer-accounts")]
+    [RoleRequirement((int)Roles.SystemAdmin)]
+    public async Task<ActionResult<PaginatedOutput<CustomerAccountOutput>>> List(
+        [FromQuery] ListCustomerAccountsQuery query)
+    {
+        var result = await queryMediator
+            .ExecutePaginatedQueryAsync<ListCustomerAccountsQuery, CustomerAccountOutput>(query, HttpContext.RequestAborted);
+
+        return result.ToActionResult(statusMap: CustomerAccountMessageMap.StatusCodes);
+    }
+
+    /// <summary>
+    ///     Opens a customer account for a live Scope Admin who has none (UC-80): on a free plan when <c>plan</c> is
+    ///     given, until <c>until</c> or with no end; without a plan otherwise. System Admin only.
+    /// </summary>
+    [HttpPost("customer-accounts")]
+    [RoleRequirement((int)Roles.SystemAdmin)]
+    [ProducesResponseType<DataOutput<CustomerAccountCommandOutput>>(StatusCodes.Status201Created)]
+    public async Task<ActionResult<DataOutput<CustomerAccountCommandOutput?>>> Open(
+        [FromBody] OpenCustomerAccountCommand command)
+    {
+        var result = await commandMediator
+            .ExecuteCommandAsync<OpenCustomerAccountCommand, CustomerAccountCommandOutput>(command);
+
+        return result.ToActionResult(statusMap: CustomerAccountMessageMap.StatusCodes);
+    }
+
+    /// <summary>
+    ///     Puts an account on a plan for free (UC-81), until <c>until</c> or with no end, whatever it had before.
+    ///     System Admin only.
+    /// </summary>
+    [HttpPut("customer-accounts/{accountId:guid}/complimentary")]
+    [RoleRequirement((int)Roles.SystemAdmin)]
+    public async Task<ActionResult<DataOutput<CustomerAccountCommandOutput?>>> GrantComplimentary(
+        Guid accountId, [FromBody] GrantComplimentaryPlanCommand command)
+    {
+        command.AccountId = accountId;
+
+        var result = await commandMediator
+            .ExecuteCommandAsync<GrantComplimentaryPlanCommand, CustomerAccountCommandOutput>(command);
+
+        return result.ToActionResult(statusMap: CustomerAccountMessageMap.StatusCodes);
+    }
+
+    /// <summary>
+    ///     Ends an account's free plan now (UC-81), which leaves it without a plan. 409 for an account with no free
+    ///     plan. System Admin only.
+    /// </summary>
+    [HttpDelete("customer-accounts/{accountId:guid}/complimentary")]
+    [RoleRequirement((int)Roles.SystemAdmin)]
+    public async Task<ActionResult<DataOutput<CustomerAccountCommandOutput?>>> EndComplimentary(Guid accountId)
+    {
+        var command = new EndComplimentaryPlanCommand { AccountId = accountId };
+
+        var result = await commandMediator
+            .ExecuteCommandAsync<EndComplimentaryPlanCommand, CustomerAccountCommandOutput>(command);
+
+        return result.ToActionResult(statusMap: CustomerAccountMessageMap.StatusCodes);
+    }
+}

@@ -35,6 +35,14 @@ public static class CommandServiceCollectionExtensions
         // omitted value is refused (NFR-10) rather than binding to false and disabling the setting.
         services.AddScoped<IValidator<SetGoogleSignInCommand>, SetGoogleSignInCommandValidator>();
         services.AddScoped<IValidator<MoveScopeToCustomerAccountCommand>, MoveScopeToCustomerAccountCommandValidator>();
+        services.AddScoped<IValidator<OpenCustomerAccountCommand>, OpenCustomerAccountCommandValidator>();
+        services.AddAuditedCommandHandler<OpenCustomerAccountCommand, CustomerAccountCommandOutput,
+            OpenCustomerAccountCommandHandler>();
+        services.AddScoped<IValidator<GrantComplimentaryPlanCommand>, GrantComplimentaryPlanCommandValidator>();
+        services.AddAuditedCommandHandler<GrantComplimentaryPlanCommand, CustomerAccountCommandOutput,
+            GrantComplimentaryPlanCommandHandler>();
+        services.AddAuditedCommandHandler<EndComplimentaryPlanCommand, CustomerAccountCommandOutput,
+            EndComplimentaryPlanCommandHandler>();
         services.AddAuditedCommandHandler<MoveScopeToCustomerAccountCommand, MoveScopeToCustomerAccountCommandOutput,
             MoveScopeToCustomerAccountCommandHandler>();
         services.AddAuditedCommandHandler<SetGoogleSignInCommand, SetGoogleSignInCommandOutput, SetGoogleSignInCommandHandler>();

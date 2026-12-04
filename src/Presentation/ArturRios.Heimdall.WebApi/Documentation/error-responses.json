@@ -465,6 +465,94 @@
       "PasswordHashGate"
     ]
   },
+  "CustomerAccount_EndComplimentary": {
+    "403": [
+      "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.ScopeLimitReached",
+      "CustomerAccountMessages.UserLimitReached"
+    ],
+    "404": [
+      "CustomerAccountMessages.AccountNotFound"
+    ],
+    "409": [
+      "CustomerAccountMessages.NoComplimentaryPlan",
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage"
+    ],
+    "503": [
+      "RelationalErrors.TransientMessage"
+    ]
+  },
+  "CustomerAccount_GetMine": {
+    "403": [
+      "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.ScopeLimitReached",
+      "CustomerAccountMessages.UserLimitReached"
+    ],
+    "404": [
+      "CustomerAccountMessages.NoCustomerAccount"
+    ]
+  },
+  "CustomerAccount_GrantComplimentary": {
+    "400": [
+      "CustomerAccountMessages.PlanUnknown",
+      "CustomerAccountMessages.UntilInPast",
+      "IValidator"
+    ],
+    "403": [
+      "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.ScopeLimitReached",
+      "CustomerAccountMessages.UserLimitReached"
+    ],
+    "404": [
+      "CustomerAccountMessages.AccountNotFound"
+    ],
+    "409": [
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage"
+    ],
+    "503": [
+      "RelationalErrors.TransientMessage"
+    ]
+  },
+  "CustomerAccount_List": {
+    "400": [
+      "IValidator"
+    ],
+    "403": [
+      "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.ScopeLimitReached",
+      "CustomerAccountMessages.UserLimitReached"
+    ]
+  },
+  "CustomerAccount_Open": {
+    "400": [
+      "CustomerAccountMessages.PersonNotScopeAdmin",
+      "CustomerAccountMessages.PersonRequired",
+      "CustomerAccountMessages.PlanUnknown",
+      "CustomerAccountMessages.UntilInPast",
+      "IValidator"
+    ],
+    "403": [
+      "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.ScopeLimitReached",
+      "CustomerAccountMessages.UserLimitReached"
+    ],
+    "404": [
+      "PersonMessages.PersonNotFound"
+    ],
+    "409": [
+      "CustomerAccountMessages.AccountAlreadyExists",
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage"
+    ],
+    "503": [
+      "RelationalErrors.TransientMessage"
+    ]
+  },
   "GoogleUser_Delete": {
     "403": [
       "GoogleUserMessages.NotAuthorizedToDeleteGoogleUser"

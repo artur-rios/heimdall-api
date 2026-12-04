@@ -12,6 +12,24 @@ public static class CustomerAccountMessageMap
             [CustomerAccountMessages.ScopeLimitReached] = HttpStatusCodes.Forbidden,
             [CustomerAccountMessages.PayerCannotBeRemoved] = HttpStatusCodes.Conflict,
             [CustomerAccountMessages.NotAccountHolder] = HttpStatusCodes.Forbidden,
-            [CustomerAccountMessages.OwnersNotAllowedForCustomer] = HttpStatusCodes.BadRequest
+            [CustomerAccountMessages.OwnersNotAllowedForCustomer] = HttpStatusCodes.BadRequest,
+            // UC-75: the customer's own account.
+            [CustomerAccountMessages.NoCustomerAccount] = HttpStatusCodes.NotFound,
+            // UC-80, UC-81: a System Admin's account writes, and the list.
+            [CustomerAccountMessages.AccountOpened] = HttpStatusCodes.Created,
+            [CustomerAccountMessages.ComplimentaryGranted] = HttpStatusCodes.Ok,
+            [CustomerAccountMessages.ComplimentaryEnded] = HttpStatusCodes.Ok,
+            [CustomerAccountMessages.AccountNotFound] = HttpStatusCodes.NotFound,
+            [CustomerAccountMessages.AccountAlreadyExists] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.PersonNotScopeAdmin] = HttpStatusCodes.BadRequest,
+            [CustomerAccountMessages.PersonRequired] = HttpStatusCodes.BadRequest,
+            [CustomerAccountMessages.PlanUnknown] = HttpStatusCodes.BadRequest,
+            [CustomerAccountMessages.UntilInPast] = HttpStatusCodes.BadRequest,
+            [CustomerAccountMessages.NoComplimentaryPlan] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.StatusUnknown] = HttpStatusCodes.BadRequest,
+            [PersonMessages.PersonNotFound] = HttpStatusCodes.NotFound,
+            [PaginationMessages.InvalidPageNumber] = HttpStatusCodes.BadRequest,
+            [PaginationMessages.InvalidPageSize] = HttpStatusCodes.BadRequest,
+            [PaginationMessages.FilterTooLong] = HttpStatusCodes.BadRequest
         });
 }
