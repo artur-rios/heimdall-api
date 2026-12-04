@@ -1,6 +1,7 @@
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Time;
 using FluentValidation;
 
 namespace ArturRios.Heimdall.Command.Input.Validation;
@@ -47,7 +48,7 @@ public class SendRegistrationInvitationsCommandValidator : AbstractValidator<Sen
             .When(command => command.TargetKind() is not null);
 
         RuleFor(command => command.ComplimentaryUntil)
-            .Must(until => until > DateTime.UtcNow)
+            .Must(until => until is { } value && UtcInstant.Of(value) > DateTime.UtcNow)
             .When(command => command.ComplimentaryUntil is not null && command.ComplimentaryPlan is not null &&
                              command.TargetKind() == RegistrationInvitationKinds.Customer)
             .WithMessage(RegistrationInvitationMessages.ComplimentaryUntilInPast);

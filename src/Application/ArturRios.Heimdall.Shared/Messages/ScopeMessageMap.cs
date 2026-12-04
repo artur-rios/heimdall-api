@@ -83,6 +83,7 @@ public static class ScopeMessageMap
             [CustomerAccountMessages.AccountRequired] = HttpStatusCodes.BadRequest,
             [CustomerAccountMessages.ScopeNotBilled] = HttpStatusCodes.Conflict,
             [CustomerAccountMessages.AccountNotFound] = HttpStatusCodes.NotFound,
-            [CustomerAccountMessages.HolderNotAnOwner] = HttpStatusCodes.Conflict
+            [CustomerAccountMessages.HolderNotAnOwner] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.ScopeNotFrozen] = HttpStatusCodes.Conflict
         });
 }

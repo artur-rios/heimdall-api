@@ -12,8 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Release with heimdall-ui:** the customer screens and the invitation kind need both; an older heimdall-ui cannot
   send a Heimdall-wide invitation any more (see below).
 - **Scopes:** scope names become unique without regard to case within each paying account and among unbilled scopes.
-  The migration refuses to run while two scopes' names collide that way, and its error names them: rename one of each
-  pair, then deploy again.
+  The migration refuses to run while two scopes' names collide that way, and its error names each as written: rename
+  one of each pair, then deploy again.
 - **API clients:** a Heimdall-wide invitation (`POST /api/system/registration-invitations`) must say its
   `kind`, `systemAdmin` or `customer`, or it answers `400`; a scope's invitations take none.
 - **Operators:** set `HEIMDALL_CUSTOMER_INVITATION_URL` to heimdall-ui's customer sign-up page (for example
@@ -28,7 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   plan, paid later or granted free until a date or with no end. A lapsed free plan, or an account whose holder is
   gone, reads as `noPlan`.
 - Customer invitations and registration (UC-74): a System Admin invites an address as a `customer`, optionally with a
-  free plan (`complimentaryPlan`, `complimentaryUntil`), which marks its waiting-list entry invited;
+  free plan (`complimentaryPlan`, `complimentaryUntil`; an end date without an offset is taken as UTC), which marks its waiting-list entry invited;
   `POST /api/auth/customer-registration` `{ name, email, password, invitationCode }` creates a verified Scope Admin
   with no scope and their account, spends the code and removes the waiting-list entry, in one transaction.
 - A customer's scopes and limits (FR-BI-04 to FR-BI-06): a customer creates scopes, billed to their account and owned
@@ -41,15 +41,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   has remains, frozen. Any other owner who isn't deleted keeps a billed scope, a restricted one or one awaiting
   erasure included. `GET /api/persons/me/deletion-impact` (also for a restricted session) and
   `GET /api/persons/{id}/deletion-impact` (System Admin) list what would be deleted, which of the person's own
-  account's scopes would stay frozen and with whom, and the unbilled scopes that still refuse the deletion. The holder of the account paying for a scope cannot be
-  removed from its owners (`409`).
+  account's scopes would stay frozen and with whom, and the unbilled scopes that still refuse the deletion; with
+  `permanent=true` a System Admin reads what a hard deletion takes, logically deleted billed scopes and deleted
+  members included. The holder of the account paying for a scope cannot be removed from its owners (`409`).
 - Customer accounts for the holder and System Admins (UC-75, UC-80, UC-81, UC-82): `GET /api/customer-account`
   shows a customer their plan, usage and status; System Admins list the accounts by status, oldest first
   (`GET /api/customer-accounts`), open one for a Scope Admin (`POST /api/customer-accounts`), grant or end a free
   plan (`PUT` and `DELETE /api/customer-accounts/{accountId}/complimentary`), and bill a frozen scope to the account
-  of one of its owners (`PUT /api/scopes/{scopeId}/customer-account`). Every write is audited.
-- A scope's view and listing carry `customerAccountId`, the account that pays for it, and
-  `customerAccountHolderless`, true while that account has lost its holder and the scope is frozen.
+  of one of its owners (`PUT /api/scopes/{scopeId}/customer-account`). An account is frozen while its holder is
+  gone, logically deleted or suspended for erasure: it takes no free plan (`409`), and only its scopes move. Every
+  write is audited.
+- A scope's view and listing carry `customerAccountId`, the account that pays for it, and `customerAccountFrozen`,
+  true while that account is frozen.
 
 ### Changed
 

@@ -5,6 +5,7 @@ using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.Shared.Services;
+using ArturRios.Heimdall.Shared.Time;
 using ArturRios.Mediator.Command.Interfaces;
 using ArturRios.Output;
 using FluentValidation;
@@ -63,7 +64,7 @@ public class OpenCustomerAccountCommandHandler(
             PlanId = planId,
             Status = planId is null ? CustomerAccountStatuses.NoPlan : CustomerAccountStatuses.Active,
             IsComplimentary = planId is not null,
-            ComplimentaryUntil = planId is null ? null : command.Until,
+            ComplimentaryUntil = planId is null || command.Until is not { } until ? null : UtcInstant.Of(until),
             CreatedAt = now,
             UpdatedAt = now
         };

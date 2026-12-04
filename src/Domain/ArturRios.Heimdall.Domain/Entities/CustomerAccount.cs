@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using ArturRios.Data.Relational.Core.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 
@@ -32,6 +33,16 @@ public class CustomerAccount : Entity<long>
     public DateTime CreatedAt { get; init; }
 
     public DateTime UpdatedAt { get; set; }
+
+    /// <summary>
+    ///     Frozen (FR-BI-07): its holder is gone, logically deleted, or suspended for their erasure (a request NFR-12
+    ///     blocks suspends nothing). Their deletion left it without a plan, and the scopes it pays for that others
+    ///     still own wait for a System Admin to move them (UC-82); a grant would bring it back for a person who is
+    ///     gone (AF-80c).
+    /// </summary>
+    public static Expression<Func<CustomerAccount, bool>> Frozen { get; } = account =>
+        account.PersonId == null || account.Person!.IsDeleted ||
+        (account.Person.ErasureRequestedAt != null && account.Person.ErasureBlockedReason == null);
 
     /// <summary>
     ///     In force at <paramref name="now" /> (FR-BI-02): <c>Active</c>, on a plan, with a holder, and not on a free

@@ -40,7 +40,7 @@ public class GetDeletionImpactQueryHandler(
                 : output.WithError(PersonMessages.PersonNotFound);
         }
 
-        var impact = await impacts.ImpactAsync(personId.Value, cancellationToken);
+        var impact = await impacts.ImpactAsync(personId.Value, query.Permanent, cancellationToken);
 
         return output.WithData(new DeletionImpactOutput
         {

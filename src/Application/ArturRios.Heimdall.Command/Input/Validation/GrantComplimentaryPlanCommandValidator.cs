@@ -1,10 +1,11 @@
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Time;
 using FluentValidation;
 
 namespace ArturRios.Heimdall.Command.Input.Validation;
 
-/// <summary>UC-81: a known plan, and an end in the future if there is one.</summary>
+/// <summary>UC-80: a known plan, and an end in the future if there is one.</summary>
 public class GrantComplimentaryPlanCommandValidator : AbstractValidator<GrantComplimentaryPlanCommand>
 {
     public GrantComplimentaryPlanCommandValidator()
@@ -14,7 +15,7 @@ public class GrantComplimentaryPlanCommandValidator : AbstractValidator<GrantCom
             .WithMessage(CustomerAccountMessages.PlanUnknown);
 
         RuleFor(command => command.Until)
-            .Must(until => until > DateTime.UtcNow)
+            .Must(until => until is { } value && UtcInstant.Of(value) > DateTime.UtcNow)
             .When(command => command.Until is not null)
             .WithMessage(CustomerAccountMessages.UntilInPast);
     }

@@ -20,11 +20,12 @@ public static class CustomerAccountMessages
     public const string ScopeNotBilled = "This scope isn't billed to a customer account.";
     public const string AccountNotFound = "Customer account not found.";
     public const string HolderNotAnOwner = "The account's holder must own this scope.";
+    public const string ScopeNotFrozen = "This scope's account still has its holder.";
 
     // UC-75: the customer's own account.
     public const string NoCustomerAccount = "You don't have a customer account.";
 
-    // UC-80, UC-81: a System Admin opens accounts and grants or ends free plans.
+    // UC-80: a System Admin opens accounts and grants or ends free plans; UC-81: the list.
     public const string AccountOpened = "The customer account was opened.";
     public const string ComplimentaryGranted = "The free plan was granted.";
     public const string ComplimentaryEnded = "The free plan was ended.";
@@ -34,6 +35,7 @@ public static class CustomerAccountMessages
     public const string PlanUnknown = "Choose a plan: starter, growth or scale.";
     public const string UntilInPast = "The end date must be in the future.";
     public const string AccountHolderless = "This account has no holder.";
+    public const string AccountFrozen = "This account's holder is deleted; move its scopes instead.";
     public const string NoComplimentaryPlan = "This account has no free plan to end.";
     public const string StatusUnknown = "Choose a status: noPlan, active, pastDue or suspended.";
 

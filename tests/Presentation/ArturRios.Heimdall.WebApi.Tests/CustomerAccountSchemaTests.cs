@@ -64,8 +64,12 @@ public class CustomerAccountSchemaTests(PostgresFixture db)
         // Given
         await using var context = db.CreateContext();
 
-        // When
-        var plans = await context.Plans.AsNoTracking().OrderBy(x => x.Id).ToListAsync();
+        // When — the plans the migration seeded; CustomerSeeds.PlanAsync adds "test-" ones to this shared database,
+        // and any class that runs first may have
+        var plans = await context.Plans.AsNoTracking()
+            .Where(x => !x.Code.StartsWith("test-"))
+            .OrderBy(x => x.Id)
+            .ToListAsync();
 
         // Then
         Assert.Equal(["starter", "growth", "scale"], plans.Select(x => x.Code));

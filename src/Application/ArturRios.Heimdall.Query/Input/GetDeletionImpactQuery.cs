@@ -11,6 +11,9 @@ public class GetDeletionImpactQuery : BaseQuery, IActorScoped
 {
     public Guid? PersonId { get; init; }
 
+    /// <summary>The preview of a permanent deletion (UC-10) rather than a logical one.</summary>
+    public bool Permanent { get; init; }
+
     public Guid ActingPersonId { get; set; }
 
     public int ActingRole { get; set; }

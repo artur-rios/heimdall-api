@@ -50,7 +50,7 @@ public class CustomerScopeCascade(
     IErasedSubjects erasedSubjects) : ICustomerScopeCascade
 {
     public Task<DeletionImpact> ImpactAsync(long personId, CancellationToken cancellationToken = default) =>
-        impacts.ImpactAsync(personId, cancellationToken);
+        impacts.ImpactAsync(personId, cancellationToken: cancellationToken);
 
     public async Task SuspendAsync(long personId, DateTime now)
     {

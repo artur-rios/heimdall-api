@@ -3,7 +3,7 @@ using ArturRios.Mediator.Command;
 namespace ArturRios.Heimdall.Command.Output;
 
 /// <summary>
-///     The account a System Admin's write left (UC-80, UC-81), shaped as <c>GET /api/customer-accounts</c> lists it.
+///     The account a System Admin's write left (UC-80), shaped as <c>GET /api/customer-accounts</c> lists it.
 ///     Its <see cref="Id" /> is the audit target.
 /// </summary>
 public class CustomerAccountCommandOutput : CommandOutput

@@ -10,7 +10,8 @@ public sealed record ScopeImpact(Guid Id, string Name, int Users, int Applicatio
 
 /// <summary>
 ///     What deleting or erasing a person takes with them. <see cref="Deleted" />: the live billed scopes nobody
-///     else owns, deleted with them. <see cref="Frozen" />: the live scopes their own account pays for that
+///     else owns, deleted with them — and, for a permanent deletion, the logically deleted ones too, each counting
+///     every member the purge removes. <see cref="Frozen" />: the live scopes their own account pays for that
 ///     somebody else owns, kept, without a paying account until someone pays. <see cref="Blocking" />: the unbilled
 ///     scopes nobody else actively owns, which refuse the deletion (NFR-12). A billed scope another account pays
 ///     for and somebody else owns is not listed: the deletion leaves it as it is.
@@ -32,7 +33,13 @@ public class DeletionImpactReader(
     IAsyncReadOnlyRepository<Scope, long> scopeReader,
     IAsyncReadOnlyRepository<Person, long> personReader)
 {
-    public async Task<DeletionImpact> ImpactAsync(long personId, CancellationToken cancellationToken = default)
+    /// <summary>
+    ///     The preview of a logical deletion or an erasure request, or with <paramref name="permanent" /> of UC-10's
+    ///     hard deletion, whose purge also takes the billed scopes they alone own that are already logically
+    ///     deleted, and every member of each, deleted or not.
+    /// </summary>
+    public async Task<DeletionImpact> ImpactAsync(
+        long personId, bool permanent = false, CancellationToken cancellationToken = default)
     {
         var owned = await scopeReader.Query()
             .AsNoTracking()
@@ -45,9 +52,9 @@ public class DeletionImpactReader(
                 scope.IsDeleted,
                 Billed = scope.CustomerAccountId != null,
                 PaidByThem = scope.CustomerAccount != null && scope.CustomerAccount.PersonId == personId,
-                Users = scope.Users.Count(user => !user.Person.IsDeleted) +
-                        scope.GoogleUsers.Count(googleUser => !googleUser.IsDeleted),
-                Applications = scope.Applications.Count(application => !application.IsDeleted)
+                Users = scope.Users.Count(user => permanent || !user.Person.IsDeleted) +
+                        scope.GoogleUsers.Count(googleUser => permanent || !googleUser.IsDeleted),
+                Applications = scope.Applications.Count(application => permanent || !application.IsDeleted)
             })
             .ToListAsync(cancellationToken);
 
@@ -60,7 +67,7 @@ public class DeletionImpactReader(
             new(publicId, name, users, applications, billedOthers.TryGetValue(id, out var names) ? names : []);
 
         return new DeletionImpact(
-            [.. owned.Where(x => x.Billed && !x.IsDeleted && !billedOthers.ContainsKey(x.Id))
+            [.. owned.Where(x => x.Billed && (permanent || !x.IsDeleted) && !billedOthers.ContainsKey(x.Id))
                 .OrderBy(x => x.Name).Select(x => Impact(x.Id, x.PublicId, x.Name, x.Users, x.Applications))],
             [.. owned.Where(x => x.Billed && x.PaidByThem && !x.IsDeleted && billedOthers.ContainsKey(x.Id))
                 .OrderBy(x => x.Name).Select(x => Impact(x.Id, x.PublicId, x.Name, x.Users, x.Applications))],

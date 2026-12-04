@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace ArturRios.Heimdall.Command.Handlers;
 
 /// <summary>
-///     Handles <see cref="EndComplimentaryPlanCommand" /> (UC-81): the account's free plan ends now and it is left
+///     Handles <see cref="EndComplimentaryPlanCommand" /> (UC-80): the account's free plan ends now and it is left
 ///     without a plan. An account with no free plan is refused (ruling 4), so a paid plan is never ended here.
 /// </summary>
 public class EndComplimentaryPlanCommandHandler(

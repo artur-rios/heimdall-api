@@ -5,6 +5,7 @@ using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.Shared.Services;
+using ArturRios.Heimdall.Shared.Time;
 using ArturRios.Mediator.Command.Interfaces;
 using ArturRios.Output;
 using FluentValidation;
@@ -13,7 +14,7 @@ using Microsoft.EntityFrameworkCore;
 namespace ArturRios.Heimdall.Command.Handlers;
 
 /// <summary>
-///     Handles <see cref="GrantComplimentaryPlanCommand" /> (UC-81): the account is put on the named plan for free,
+///     Handles <see cref="GrantComplimentaryPlanCommand" /> (UC-80): the account is put on the named plan for free,
 ///     until the date given or with no end, whatever it had before.
 /// </summary>
 public class GrantComplimentaryPlanCommandHandler(
@@ -46,10 +47,17 @@ public class GrantComplimentaryPlanCommandHandler(
             return output.WithError(CustomerAccountMessages.AccountHolderless);
         }
 
+        // AF-80c: nor one whose holder's deletion or erasure froze it — a grant would put it back in force for a
+        // person who is gone.
+        if (await accounts.Query().Where(x => x.Id == account.Id).AnyAsync(CustomerAccount.Frozen, cancellationToken))
+        {
+            return output.WithError(CustomerAccountMessages.AccountFrozen);
+        }
+
         account.Status = CustomerAccountStatuses.Active;
         account.PlanId = Plan.SeededIds[command.Plan!];
         account.IsComplimentary = true;
-        account.ComplimentaryUntil = command.Until;
+        account.ComplimentaryUntil = command.Until is { } until ? UtcInstant.Of(until) : null;
         account.UpdatedAt = DateTime.UtcNow;
 
         var update = await accounts.UpdateAsync(account, cancellationToken);

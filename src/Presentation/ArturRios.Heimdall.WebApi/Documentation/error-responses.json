@@ -510,6 +510,7 @@
       "CustomerAccountMessages.AccountNotFound"
     ],
     "409": [
+      "CustomerAccountMessages.AccountFrozen",
       "CustomerAccountMessages.AccountHolderless",
       "RelationalErrors.ConcurrencyMessage",
       "RelationalErrors.IntegrityViolationMessage",
@@ -1180,6 +1181,7 @@
     "409": [
       "CustomerAccountMessages.HolderNotAnOwner",
       "CustomerAccountMessages.ScopeNotBilled",
+      "CustomerAccountMessages.ScopeNotFrozen",
       "ScopeMessages.NameAlreadyExists"
     ]
   },

@@ -778,7 +778,7 @@ application and token, and no tombstone is left for a person who still exists.
 | AF-10b | Person is the only active owner of one or more **unbilled** scopes: no other owner is live, unrestricted and without an erasure request (NFR-12). Billed scopes never refuse it (AF-10e) | Return `409 Conflict` — "This change would leave a scope without an owner. Add another owner first." |
 | AF-10c | Actor is the person being deleted | Return `403 Forbidden` |
 | AF-10d | Person is a live System Admin and the last active one: no other System Admin is live, unrestricted and without an erasure request (NFR-32) | Return `409 Conflict` — "This change would leave the system without an active System Admin. Add another System Admin first." Nothing is removed. A logically deleted System Admin is no longer one of the set, so hard-deleting them is not refused |
-| AF-10e | Person holds a customer account (FR-BI-07) | Before the person row goes, in the same transaction, the billed scopes the person alone owns, live or logically deleted, are hard-deleted as UC-05 does. If no billed scope remains, the account is deleted; otherwise it stays holderless (`PersonId` null) and its scopes frozen. The actor reads what will happen first from `GET /api/persons/{id}/deletion-impact` |
+| AF-10e | Person holds a customer account (FR-BI-07) | Before the person row goes, in the same transaction, the billed scopes the person alone owns, live or logically deleted, are hard-deleted as UC-05 does. If no billed scope remains, the account is deleted; otherwise it stays holderless (`PersonId` null) and its scopes frozen. The actor reads what will happen first from `GET /api/persons/{id}/deletion-impact?permanent=true`, which also lists the logically deleted billed scopes the purge takes and counts every member of each, deleted or not |
 
 > **On AF-10c.** UC-10 grants a System Admin the right to remove a person, which would literally include
 > themselves. Self-deletion is refused so a single, irreversible call cannot destroy the caller's own
@@ -3724,7 +3724,7 @@ The holder's token learns of a newly opened account at their next sign-in (FR-BI
 | ---- | ----------- | --------- |
 | AF-80a | The person is not found, is logically deleted, or is not a `ScopeAdmin` | `404 Not Found` — "Person not found." / `400 Bad Request` — "A customer account is for a Scope Admin." |
 | AF-80b | The person already holds an account | `409 Conflict` — "This person already has a customer account." |
-| AF-80c | The account is not found, or is holderless | `404 Not Found` — "Customer account not found." / `409 Conflict` — "This account has no holder." |
+| AF-80c | The account is not found, is holderless, or is frozen (its holder logically deleted or suspended for erasure, FR-BI-02) | `404 Not Found` — "Customer account not found." / `409 Conflict` — "This account has no holder." / "This account's holder is deleted; move its scopes instead." (a grant only) |
 | AF-80d | No person is named, the plan is unknown (or an end is given without one), or the end is not in the future | `400 Bad Request` — "Choose the person to open the account for." / "Choose a plan: starter, growth or scale." / "The end date must be in the future." |
 | AF-80e | Ending a grant on an account that has none | `409 Conflict` — "This account has no free plan to end." |
 | AF-80f | The caller is not a System Admin | `403 Forbidden` |
@@ -3775,8 +3775,8 @@ sequenceDiagram
 | **ID** | UC-82 |
 | **Name** | Move a Scope to Another Customer Account |
 | **Actors** | System Admin |
-| **Description** | Bill a frozen scope — one whose paying account lost its holder (FR-BI-07) — to the account of one of its remaining owners, via `PUT /api/scopes/{scopeId}/customer-account` `{ accountId }`. A scope's view (UC-02) and listing carry `customerAccountId` and `customerAccountHolderless`, so a client tells a frozen scope apart |
-| **Preconditions** | Actor is an authenticated System Admin; the scope is live and billed |
+| **Description** | Bill a frozen scope — one whose paying account's holder is gone, logically deleted or suspended for erasure (FR-BI-02, FR-BI-07) — to the account of one of its remaining owners, via `PUT /api/scopes/{scopeId}/customer-account` `{ accountId }`. A scope's view (UC-02) and listing carry `customerAccountId` and `customerAccountFrozen`, so a client tells a frozen scope apart |
+| **Preconditions** | Actor is an authenticated System Admin; the scope is live, billed and frozen |
 | **Postconditions** | The scope is billed to the target account; a holderless source account left with no scope is deleted; the move is audited with the scope as target |
 
 **Main Flow:**
@@ -3803,7 +3803,7 @@ sequenceDiagram
 | ID | Condition | Outcome |
 | ---- | ----------- | --------- |
 | AF-82a | The scope is not found or is logically deleted | `404 Not Found` — "Scope not found." |
-| AF-82b | The scope is unbilled | `409 Conflict` — "This scope isn't billed to a customer account." |
+| AF-82b | The scope is unbilled, or its account is not frozen | `409 Conflict` — "This scope isn't billed to a customer account." / "This scope's account still has its holder." |
 | AF-82c | The target account is not found | `404 Not Found` — "Customer account not found." |
 | AF-82d | The target's holder is not a live owner of the scope | `409 Conflict` — "The account's holder must own this scope." |
 | AF-82e | The target is not in force or at its scope limit | `403 Forbidden` — "Your account has no active plan." or "Your plan's scope limit is reached." |
