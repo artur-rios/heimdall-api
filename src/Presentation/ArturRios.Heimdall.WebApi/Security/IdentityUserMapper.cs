@@ -62,6 +62,11 @@ public class IdentityUserMapper(PersonTokenAudiences audiences) : IAuthenticated
     /// </summary>
     public const string SecurityStampClaim = "sst";
 
+    /// <summary>
+    ///     The claim marking a customer account's holder (FR-BI-12). Present and <c>"true"</c> only for one.
+    /// </summary>
+    public const string CustomerAccountClaim = "customerAccount";
+
     private const char OwnedScopeIdsSeparator = ',';
 
     public Dictionary<string, string> ToClaims(IAuthenticatedUser user)
@@ -117,6 +122,12 @@ public class IdentityUserMapper(PersonTokenAudiences audiences) : IAuthenticated
             claims[ChallengeIdClaim] = identityUser.ChallengeId.Value.ToString();
         }
 
+        // FR-BI-12: likewise present only when true.
+        if (identityUser.HoldsCustomerAccount)
+        {
+            claims[CustomerAccountClaim] = "true";
+        }
+
         // NFR-24: likewise present only when true.
         if (identityUser.SubjectRightsOnly)
         {
@@ -168,6 +179,9 @@ public class IdentityUserMapper(PersonTokenAudiences audiences) : IAuthenticated
             ChallengeId = TryReadGuid(claims, ChallengeIdClaim, out var challengeId)
                 ? challengeId
                 : null,
+            HoldsCustomerAccount = claims.TryGetValue(CustomerAccountClaim, out var rawCustomerAccount) &&
+                                   bool.TryParse(rawCustomerAccount, out var parsedCustomerAccount) &&
+                                   parsedCustomerAccount,
             SubjectRightsOnly = claims.TryGetValue(SubjectRightsOnlyClaim, out var rawSubjectRightsOnly) &&
                                 bool.TryParse(rawSubjectRightsOnly, out var parsedSubjectRightsOnly) &&
                                 parsedSubjectRightsOnly,

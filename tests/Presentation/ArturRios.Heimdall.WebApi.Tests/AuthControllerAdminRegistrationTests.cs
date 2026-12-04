@@ -30,13 +30,14 @@ public class AuthControllerAdminRegistrationTests(PostgresFixture db) : WebApiTe
     private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
 
     private async Task<(RegistrationInvitation Invitation, IssuedInvitationCode Code)> SeedAsync(
-        string email, Scope? scope = null)
+        string email, Scope? scope = null, RegistrationInvitationKinds? kind = null)
     {
         var code = InvitationCode.New();
         await using var context = db.CreateContext();
         var invitation = new RegistrationInvitation
         {
             ScopeId = scope?.Id,
+            Kind = kind ?? (scope?.Id is null ? RegistrationInvitationKinds.SystemAdmin : RegistrationInvitationKinds.ScopeUser),
             Email = email,
             CodeHash = code.Hash,
             CreatedAt = DateTime.UtcNow.AddMinutes(-1),
@@ -332,5 +333,22 @@ public class AuthControllerAdminRegistrationTests(PostgresFixture db) : WebApiTe
         Assert.Equal([HttpStatusCode.Created, HttpStatusCode.BadRequest], results.Select(x => x.Status).Order().ToList());
         var person = Assert.Single(await PersonsAsync(email));
         Assert.Equal(person.PublicId, (await InvitationAsync(seeded)).RegisteredPersonPublicId);
+    }
+
+    [FunctionalFact]
+    public async Task GivenACustomerCode_WhenUsedForAdminRegistration_Then400InvitationCodeInvalidAndNoPerson()
+    {
+        // Given — Review Focus 1: a customer's code, for this very address (FR-RI-25)
+        var email = UniqueEmail("customer-invitee");
+        var (seeded, code) = await SeedAsync(email, kind: RegistrationInvitationKinds.Customer);
+
+        // When
+        var (status, body) = await RegisterAsync(email, code.Display);
+
+        // Then
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal([AuthMessages.InvitationCodeInvalid], Strings(body, "errors"));
+        Assert.Empty(await PersonsAsync(email));
+        AssertNothingSpentOrCharged(await InvitationAsync(seeded));
     }
 }

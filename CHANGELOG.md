@@ -7,6 +7,80 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [8.0.0] - 2026-12-04
+
+### Upgrading from 7.x to 8.0
+
+- **Release with heimdall-ui 4.0.0:** the customer screens and the invitation kind need both; an older heimdall-ui
+  cannot send a Heimdall-wide invitation any more (see below).
+- **Scopes:** scope names become unique without regard to case within each paying account and among unbilled scopes.
+  The migration refuses to run while two scopes' names collide that way, and its error names each as written: rename
+  one of each pair, then deploy again.
+- **API clients:** a Heimdall-wide invitation (`POST /api/system/registration-invitations`) must say its
+  `kind`, `systemAdmin` or `customer`, or it answers `400`; a scope's invitations take none.
+- **Operators:** set `HEIMDALL_CUSTOMER_INVITATION_URL` to heimdall-ui's customer sign-up page (for example
+  `https://heimdall.example.com/customer-sign-up`); `docker-compose.yml` passes it through. Without it a customer invitation's email carries the code
+  alone. A public host in it turns sensitive diagnostics off unless `HEIMDALL_ALLOW_SENSITIVE_DIAGNOSTICS` is `true`.
+- **Privacy notice:** moves to version 1.5 (customer accounts).
+
+### Added
+
+- Plans and customer accounts (FR-BI-01, FR-BI-02): three plans seeded by the migration — `starter` (1 scope, 1,000
+  users), `growth` (5, 10,000) and `scale` (20, 50,000) — and an account per customer, `NoPlan` or `Active` on a
+  plan, paid later or granted free until a date or with no end. A lapsed free plan, or an account whose holder is
+  gone, reads as `noPlan`.
+- Customer invitations and registration (UC-74): a System Admin invites an address as a `customer`, optionally with a
+  free plan (`complimentaryPlan`, `complimentaryUntil`; an end date without an offset is taken as UTC), which marks its waiting-list entry invited;
+  `POST /api/auth/customer-registration` `{ name, email, password, invitationCode }` creates a verified Scope Admin
+  with no scope and their account, spends the code and removes the waiting-list entry, in one transaction.
+- A customer's scopes and limits (FR-BI-04 to FR-BI-06): a customer creates scopes, billed to their account and owned
+  by them alone, and updates and deletes the scopes their account pays for. A new user in a billed scope — created by
+  an owner, confirmed, invited or signing up with Google — and a customer's new scope are refused with `403` while the
+  account has no plan in force or is at its limit; existing users keep signing in, and unbilled scopes have no limit.
+- Deleting a customer (FR-BI-07): deleting or erasing a person takes with them the billed scopes they alone own —
+  logically on deletion or an erasure request, permanently on hard deletion or once the erasure completes — and
+  leaves their account without a plan, then deletes it, or keeps it holderless while a scope another owner still
+  has remains, frozen. Any other owner who isn't deleted keeps a billed scope, a restricted one or one awaiting
+  erasure included. `GET /api/persons/me/deletion-impact` (also for a restricted session) and
+  `GET /api/persons/{id}/deletion-impact` (System Admin) list what would be deleted, which of the person's own
+  account's scopes would stay frozen and with whom, and the unbilled scopes that still refuse the deletion; with
+  `permanent=true` a System Admin reads what a hard deletion takes, logically deleted billed scopes and deleted
+  members included. The holder of the account paying for a scope cannot be removed from its owners (`409`).
+- Customer accounts for the holder and System Admins (UC-75, UC-80, UC-81, UC-82): `GET /api/customer-account`
+  shows a customer their plan, usage and status; System Admins list the accounts by status, oldest first
+  (`GET /api/customer-accounts`), open one for a Scope Admin (`POST /api/customer-accounts`), grant or end a free
+  plan (`PUT` and `DELETE /api/customer-accounts/{accountId}/complimentary`), and bill a frozen scope to the account
+  of one of its owners (`PUT /api/scopes/{scopeId}/customer-account`). An account is frozen while its holder is
+  gone, logically deleted or suspended for erasure: it takes no free plan (`409`), and only its scopes move. Every
+  write is audited.
+- A scope's view and listing carry `customerAccountId`, the account that pays for it, and `customerAccountFrozen`,
+  true while that account is frozen.
+
+### Changed
+
+- Sign-in (AF-11e): a Scope Admin who holds a customer account may sign in, and recover their password, before they
+  own any scope; their token carries `customerAccount: "true"`.
+- Registration invitations carry a `kind` — `scopeUser`, `systemAdmin` or `customer` — and the list shows it with the
+  free plan a customer invitation grants. `POST /api/auth/invitations/check` takes an optional `kind`; a code of
+  another kind answers `valid: false`.
+- Deleting a person (UC-09, UC-10) or an erasure request (UC-42) is no longer refused for billed scopes they alone
+  own (FR-BI-07); an unbilled scope they alone own still refuses it.
+- Waiting list: each entry shows `invitedAt`, and `invited=true|false` filters by whether a customer invitation was
+  sent (UC-72).
+- Waiting list: a confirmed address that joins again, at most once an hour, is emailed a new link to leave the list
+  (the earlier links stop working), so a member who lost the first email can still leave. Before, it was sent
+  nothing.
+- Waiting list: `POST /api/waiting-list/confirm` and `/leave` no longer return the entry's `id` in `data`, which is
+  now an empty object: the caller is anonymous and holds only the token. The audit entry still names the entry.
+
+### Fixed
+
+- Waiting list: an unconfirmed entry is kept seven days from its last confirmation email rather than from joining,
+  so a link sent again late in the week works for the seven days the email states.
+- Deployment: `docker-compose.yml` passes `HEIMDALL_WAITING_LIST_URL` to the container, and the `Environments/.env`
+  template lists it. Deployed with the compose file, the waiting list's emails had no link and the list read as
+  closed, whatever the env file said.
+
 ## [7.1.0] - 2026-12-03
 
 ### Upgrading
@@ -1297,7 +1371,8 @@ First release.
 - Deployment with Docker Compose against a host PostgreSQL, applying pending EF Core migrations at container
   start-up.
 
-[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v7.1.0...HEAD
+[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v8.0.0...HEAD
+[8.0.0]: https://github.com/artur-rios/heimdall-api/compare/v7.1.0...v8.0.0
 [7.1.0]: https://github.com/artur-rios/heimdall-api/compare/v7.0.0...v7.1.0
 [7.0.0]: https://github.com/artur-rios/heimdall-api/compare/v6.0.0...v7.0.0
 [6.0.0]: https://github.com/artur-rios/heimdall-api/compare/v5.0.0...v6.0.0

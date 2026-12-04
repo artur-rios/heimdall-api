@@ -52,6 +52,7 @@ public class RevokeRegistrationInvitationCommandHandlerTests
         {
             PublicId = Guid.NewGuid(),
             ScopeId = scope?.Id,
+            Kind = scope?.Id is null ? RegistrationInvitationKinds.SystemAdmin : RegistrationInvitationKinds.ScopeUser,
             Email = "invitee@test.local",
             CodeHash = Guid.NewGuid().ToString("N"),
             CreatedAt = s_now.AddDays(-10),

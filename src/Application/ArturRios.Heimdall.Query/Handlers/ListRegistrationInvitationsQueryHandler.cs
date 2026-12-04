@@ -92,6 +92,9 @@ public class ListRegistrationInvitationsQueryHandler(
             .Select(x => new RegistrationInvitationOutput
             {
                 Id = x.PublicId,
+                Kind = x.Kind,
+                ComplimentaryPlan = x.ComplimentaryPlan != null ? x.ComplimentaryPlan.Code : null,
+                ComplimentaryUntil = x.ComplimentaryUntil,
                 Email = x.Email,
                 Status = x.UsedAt != null
                     ? RegistrationInvitationStatuses.Used

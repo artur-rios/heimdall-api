@@ -94,6 +94,8 @@ public class VerifyEmailCommandHandler(
             .Include(x => x.Person)
             .ThenInclude(person => person.ScopeOwnerships)
             .ThenInclude(ownership => ownership.Scope)
+            .Include(x => x.Person)
+            .ThenInclude(person => person.CustomerAccount)
             .FirstOrDefaultAsync(x => x.TokenHash == presented, cancellationToken);
 
         // AF-14c — unless the token is a UC-47 pending registration's, in which case following the link

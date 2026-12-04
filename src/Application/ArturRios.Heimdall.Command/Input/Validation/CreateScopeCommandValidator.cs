@@ -1,3 +1,4 @@
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
 using FluentValidation;
 
@@ -27,8 +28,15 @@ public class CreateScopeCommandValidator : AbstractValidator<CreateScopeCommand>
             .MaximumLength(500)
             .WithMessage(ScopeMessages.DescriptionTooLong);
 
+        // A System Admin names the owners; a customer names none, their scope being theirs (FR-BI-04, ruling 2).
         RuleFor(command => command.OwnerIds)
             .NotEmpty()
+            .When(command => command.ActingRole != (int)Roles.ScopeAdmin)
             .WithMessage(ScopeMessages.AtLeastOneOwnerRequired);
+
+        RuleFor(command => command.OwnerIds)
+            .Empty()
+            .When(command => command.ActingRole == (int)Roles.ScopeAdmin)
+            .WithMessage(CustomerAccountMessages.OwnersNotAllowedForCustomer);
     }
 }

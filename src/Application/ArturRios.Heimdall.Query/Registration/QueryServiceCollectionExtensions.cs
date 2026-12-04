@@ -29,6 +29,13 @@ public static class QueryServiceCollectionExtensions
         services
             .AddScoped<IQueryHandlerAsync<GetPersonByIdQuery, PersonOutput>, GetPersonByIdQueryHandler>();
         services
+            .AddScoped<IQueryHandlerAsync<GetDeletionImpactQuery, DeletionImpactOutput>, GetDeletionImpactQueryHandler>();
+        services
+            .AddScoped<IQueryHandlerAsync<GetMyCustomerAccountQuery, CustomerAccountOutput>, GetMyCustomerAccountQueryHandler>();
+        services
+            .AddScoped<IPaginatedQueryHandlerAsync<ListCustomerAccountsQuery, CustomerAccountOutput>,
+                ListCustomerAccountsQueryHandler>();
+        services
             .AddScoped<IPaginatedQueryHandlerAsync<ListScopePersonsQuery, PersonOutput>, ListScopePersonsQueryHandler>();
         services
             .AddScoped<IPaginatedQueryHandlerAsync<ListScopeOwnersQuery, PersonOutput>, ListScopeOwnersQueryHandler>();
@@ -114,6 +121,7 @@ public static class QueryServiceCollectionExtensions
             .AddScoped<IValidator<ListRegistrationInvitationsQuery>, ListRegistrationInvitationsQueryValidator>();
         services.AddScoped<IValidator<ListSystemAdminsQuery>, ListSystemAdminsQueryValidator>();
         services.AddScoped<IValidator<ListWaitingListQuery>, ListWaitingListQueryValidator>();
+        services.AddScoped<IValidator<ListCustomerAccountsQuery>, ListCustomerAccountsQueryValidator>();
         services
             .AddScoped<IValidator<ListScopeApplicationsQuery>, ListScopeApplicationsQueryValidator>();
         services

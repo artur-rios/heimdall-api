@@ -12,4 +12,7 @@ public class WaitingListEntryOutput : QueryOutput
     public DateTime JoinedAt { get; init; }
 
     public DateTime? ConfirmedAt { get; init; }
+
+    /// <summary>When the entry was invited to become a customer (UC-74); <c>null</c> while it waits.</summary>
+    public DateTime? InvitedAt { get; init; }
 }

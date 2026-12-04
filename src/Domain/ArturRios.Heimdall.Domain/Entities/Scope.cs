@@ -95,6 +95,14 @@ public class Scope : Entity<long>
     [MaxLength(2048)]
     public string? RegistrationInvitationUrl { get; set; }
 
+    /// <summary>
+    ///     The customer account paying for it (internal Id), or <c>null</c> for an unbilled scope a System Admin
+    ///     created (FR-BI-04). Its name is unique, without regard to case, within that account or among unbilled scopes.
+    /// </summary>
+    public long? CustomerAccountId { get; set; }
+
+    public CustomerAccount? CustomerAccount { get; init; }
+
     /// <summary>Creation timestamp.</summary>
     public DateTime CreatedAt { get; init; }
 

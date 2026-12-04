@@ -1,5 +1,6 @@
 using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -20,15 +21,30 @@ namespace ArturRios.Heimdall.Data.Persistence;
 public sealed class RegistrationInvitations(AppDbContext context) : IRegistrationInvitations
 {
     public async Task<RegistrationInvitation> OpenAsync(
-        long? scopeId, string email, string codeHash, long? invitedByPersonId, DateTime now, DateTime expiresAt)
+        long? scopeId, string email, string codeHash, long? invitedByPersonId, DateTime now, DateTime expiresAt,
+        RegistrationInvitationKinds kind, long? complimentaryPlanId = null, DateTime? complimentaryUntil = null)
     {
+        RegistrationInvitation New() => new()
+        {
+            PublicId = Guid.NewGuid(),
+            ScopeId = scopeId,
+            Kind = kind,
+            ComplimentaryPlanId = complimentaryPlanId,
+            ComplimentaryUntil = complimentaryUntil,
+            Email = email,
+            CodeHash = codeHash,
+            InvitedByPersonId = invitedByPersonId,
+            CreatedAt = now,
+            ExpiresAt = expiresAt
+        };
+
         try
         {
-            return await OpenOnceAsync(scopeId, email, codeHash, invitedByPersonId, now, expiresAt);
+            return await OpenOnceAsync(New(), now);
         }
         catch (DbUpdateException exception) when (IsUniqueViolation(exception))
         {
-            return await OpenOnceAsync(scopeId, email, codeHash, invitedByPersonId, now, expiresAt);
+            return await OpenOnceAsync(New(), now);
         }
     }
 
@@ -135,20 +151,10 @@ public sealed class RegistrationInvitations(AppDbContext context) : IRegistratio
             .ExecuteDeleteAsync();
     }
 
-    private async Task<RegistrationInvitation> OpenOnceAsync(
-        long? scopeId, string email, string codeHash, long? invitedByPersonId, DateTime now, DateTime expiresAt)
+    private async Task<RegistrationInvitation> OpenOnceAsync(RegistrationInvitation invitation, DateTime now)
     {
-        var address = email.ToLowerInvariant();
-        var invitation = new RegistrationInvitation
-        {
-            PublicId = Guid.NewGuid(),
-            ScopeId = scopeId,
-            Email = email,
-            CodeHash = codeHash,
-            InvitedByPersonId = invitedByPersonId,
-            CreatedAt = now,
-            ExpiresAt = expiresAt
-        };
+        var scopeId = invitation.ScopeId;
+        var address = invitation.Email.ToLowerInvariant();
         var strategy = context.Database.CreateExecutionStrategy();
 
         try

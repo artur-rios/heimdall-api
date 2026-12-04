@@ -277,4 +277,37 @@ public class ListRegistrationInvitationsQueryHandlerTests
         Assert.True(output.Success);
         Assert.Empty(output.Data!);
     }
+
+    [UnitFact]
+    public async Task GivenACustomerInvitationWithAGrant_WhenListed_ThenItsKindPlanAndEndAreShown()
+    {
+        // Given — FR-RI-25
+        var until = s_now.AddYears(1);
+        var customer = new RegistrationInvitation
+        {
+            Id = 1,
+            PublicId = Guid.NewGuid(),
+            Kind = RegistrationInvitationKinds.Customer,
+            Email = "customer@test.local",
+            CodeHash = "hash-1",
+            CreatedAt = s_now.AddMinutes(-1),
+            ExpiresAt = s_now.AddDays(1),
+            ComplimentaryPlanId = Plan.GrowthId,
+            ComplimentaryPlan = new Plan { Id = Plan.GrowthId, Code = "growth", Name = "Growth" },
+            ComplimentaryUntil = until
+        };
+        var admin = Invitation(2, null);
+        var handler = Handler(await RepositoryWith<Scope>(), await RepositoryWith(customer, admin));
+
+        // When
+        var output = await handler.HandleAsync(Query(null));
+
+        // Then
+        var listed = output.Data!.ToList();
+        Assert.Equal(RegistrationInvitationKinds.Customer, listed[0].Kind);
+        Assert.Equal("growth", listed[0].ComplimentaryPlan);
+        Assert.Equal(until, listed[0].ComplimentaryUntil);
+        Assert.Equal(RegistrationInvitationKinds.SystemAdmin, listed[1].Kind);
+        Assert.Null(listed[1].ComplimentaryPlan);
+    }
 }

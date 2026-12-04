@@ -25,8 +25,17 @@ internal static class ScopeDbMap
 
         scope.Property(x => x.Name).IsRequired();
 
-        // Scope name is unique (FR-SC-01, AF-01a / AF-03b).
-        scope.HasIndex(x => x.Name).IsUnique();
+        // A name is unique without regard to case within its paying account, and among unbilled scopes
+        // (FR-BI-04, AF-01a / AF-03b): two partial unique indexes over lower(name), ux_scope_billed_name on
+        // (customer_account_id, lower(name)) and ux_scope_unbilled_name on lower(name). EF models no expression
+        // index, so the AddCustomerAccounts migration creates them in raw SQL (the PersonDbMap precedent).
+
+        // An account is never deleted while a scope, live or logically deleted, still names it.
+        scope.HasOne(x => x.CustomerAccount)
+            .WithMany()
+            .HasForeignKey(x => x.CustomerAccountId)
+            .IsRequired(false)
+            .OnDelete(DeleteBehavior.Restrict);
 
         scope.Property(x => x.IsDeleted).HasDefaultValue(false);
         scope.Property(x => x.GoogleSignInEnabled).HasDefaultValue(false);

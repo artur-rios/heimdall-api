@@ -13,6 +13,15 @@ public class RegistrationInvitationOutput : QueryOutput
     /// <summary>The invitation's public id, which UC-66 revokes it by.</summary>
     public Guid Id { get; init; }
 
+    /// <summary>What its code registers (FR-RI-25).</summary>
+    public RegistrationInvitationKinds Kind { get; init; }
+
+    /// <summary>A customer invitation's free plan code, if it carries one.</summary>
+    public string? ComplimentaryPlan { get; init; }
+
+    /// <summary>When that free plan ends, if it does.</summary>
+    public DateTime? ComplimentaryUntil { get; init; }
+
     /// <summary>The address it was sent to.</summary>
     public string Email { get; init; } = string.Empty;
 

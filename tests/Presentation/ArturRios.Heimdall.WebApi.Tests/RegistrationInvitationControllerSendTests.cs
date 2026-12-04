@@ -31,9 +31,16 @@ public class RegistrationInvitationControllerSendTests(PostgresFixture db) : Web
 
     private static string NewAddress() => $"invitee-{Guid.NewGuid():N}@test.local";
 
+    // A Heimdall send names its kind (FR-RI-25): a System Admin's here, as before kinds existed.
     private Task<HttpOutput<DataOutput<SendRegistrationInvitationsCommandOutput?>?>> SendAsync(
         string route, params string[] emails) =>
-        Gateway.PostAsync<DataOutput<SendRegistrationInvitationsCommandOutput?>>(route, new { emails });
+        route == HeimdallRoute
+            ? SendBodyAsync(route, new { emails, kind = "systemAdmin" })
+            : SendBodyAsync(route, new { emails });
+
+    private Task<HttpOutput<DataOutput<SendRegistrationInvitationsCommandOutput?>?>> SendBodyAsync(
+        string route, object body) =>
+        Gateway.PostAsync<DataOutput<SendRegistrationInvitationsCommandOutput?>>(route, body);
 
     private Task<Scope> InviteOnlyScopeAsync() =>
         Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly });
@@ -281,5 +288,119 @@ public class RegistrationInvitationControllerSendTests(PostgresFixture db) : Web
         Assert.Single(entries, x => x.Action == nameof(SendRegistrationInvitationsCommand));
         var sent = entries.Where(x => x.Action == RegistrationInvitationAuditActions.Sent).Select(x => x.TargetId);
         Assert.Equal(sentIds.Order(), sent.Order());
+    }
+
+    // FR-RI-25: the kind is required for Heimdall, refused for a scope, and a customer's may carry a free plan.
+
+    [FunctionalFact]
+    public async Task GivenNoKind_WhenSendingToHeimdall_ThenBadRequestKindRequiredAndNothingStored()
+    {
+        // Given
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+        var email = NewAddress();
+
+        // When
+        var response = await SendBodyAsync(HeimdallRoute, new { emails = new[] { email } });
+
+        // Then
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(RegistrationInvitationMessages.KindRequired, response.Body!.Errors);
+        Assert.Empty(await StoredAsync(email));
+    }
+
+    [FunctionalFact]
+    public async Task GivenACustomerKindWithGrowthUntilNextYear_WhenSendingToHeimdall_ThenTheGrantIsStored()
+    {
+        // Given
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+        var email = NewAddress();
+        var until = DateTime.UtcNow.AddYears(1);
+
+        // When
+        var response = await SendBodyAsync(HeimdallRoute, new
+        {
+            emails = new[] { email },
+            kind = "customer",
+            complimentaryPlan = "growth",
+            complimentaryUntil = until
+        });
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var stored = Assert.Single(await StoredAsync(email));
+        Assert.Equal(RegistrationInvitationKinds.Customer, stored.Kind);
+        Assert.Null(stored.ScopeId);
+        Assert.Equal(Plan.GrowthId, stored.ComplimentaryPlanId);
+        Assert.Equal(until, stored.ComplimentaryUntil!.Value, TimeSpan.FromMilliseconds(1));
+    }
+
+    // A date with no offset — what a datetime-local input sends — is taken as UTC, as the API's other instants are.
+    [FunctionalFact]
+    public async Task GivenAFreePlanEndWithNoOffset_WhenSendingToHeimdall_ThenItIsStoredAsUtc()
+    {
+        // Given
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+        var email = NewAddress();
+
+        // When
+        var response = await SendBodyAsync(HeimdallRoute, new
+        {
+            emails = new[] { email },
+            kind = "customer",
+            complimentaryPlan = "growth",
+            complimentaryUntil = "2099-01-31T23:59:59"
+        });
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var stored = Assert.Single(await StoredAsync(email));
+        Assert.Equal(new DateTime(2099, 1, 31, 23, 59, 59, DateTimeKind.Utc), stored.ComplimentaryUntil!.Value.ToUniversalTime());
+    }
+
+    [FunctionalFact]
+    public async Task GivenAKind_WhenSendingToAScope_ThenBadRequestKindNotAllowed()
+    {
+        // Given
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+        var scope = await InviteOnlyScopeAsync();
+        var email = NewAddress();
+
+        // When
+        var response = await SendBodyAsync(ScopeRoute(scope.PublicId), new { emails = new[] { email }, kind = "customer" });
+
+        // Then
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(RegistrationInvitationMessages.KindNotAllowed, response.Body!.Errors);
+        Assert.Empty(await StoredAsync(email));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAConfirmedWaitingListEntry_WhenACustomerInvitationIsSent_ThenItIsMarkedInvited()
+    {
+        // Given
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+        var email = NewAddress();
+        await using (var context = db.CreateContext())
+        {
+            context.WaitingListEntries.Add(new WaitingListEntry
+            {
+                Email = email,
+                ConfirmationTokenHash = $"{Guid.NewGuid():N}{Guid.NewGuid():N}",
+                CreatedAt = DateTime.UtcNow.AddDays(-2),
+                LastEmailSentAt = DateTime.UtcNow.AddDays(-2),
+                ConfirmedAt = DateTime.UtcNow.AddDays(-2),
+                PrivacyNoticeVersion = "1.5"
+            });
+            await context.SaveChangesAsync();
+        }
+
+        // When
+        var response = await SendBodyAsync(HeimdallRoute, new { emails = new[] { email.ToUpperInvariant() }, kind = "customer" });
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await using var reader = db.CreateContext();
+        var entry = await reader.WaitingListEntries.AsNoTracking().SingleAsync(x => x.Email == email);
+        Assert.NotNull(entry.InvitedAt);
     }
 }

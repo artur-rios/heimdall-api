@@ -411,4 +411,33 @@ public class IdentityUserMapperTests
         // Then
         Assert.Null(restored.SecurityStamp);
     }
+
+    [UnitFact]
+    public void GivenAnAccountHolder_WhenTheTokenIsIssued_ThenItCarriesCustomerAccountTrue()
+    {
+        // Given (FR-BI-12)
+        var user = new IdentityUser(Guid.NewGuid(), (int)Roles.ScopeAdmin) { HoldsCustomerAccount = true };
+
+        // When
+        var claims = s_mapper.ToClaims(user);
+        var restored = (IdentityUser)s_mapper.FromClaims(claims)!;
+
+        // Then
+        Assert.Equal("true", claims[IdentityUserMapper.CustomerAccountClaim]);
+        Assert.True(restored.HoldsCustomerAccount);
+    }
+
+    [UnitFact]
+    public void GivenAnyoneElse_WhenTheTokenIsIssued_ThenTheClaimIsAbsent()
+    {
+        // Given
+        var user = new IdentityUser(Guid.NewGuid(), (int)Roles.ScopeAdmin, null, [Guid.NewGuid()]);
+
+        // When
+        var claims = s_mapper.ToClaims(user);
+
+        // Then
+        Assert.False(claims.ContainsKey(IdentityUserMapper.CustomerAccountClaim));
+        Assert.False(((IdentityUser)s_mapper.FromClaims(claims)!).HoldsCustomerAccount);
+    }
 }

@@ -35,7 +35,8 @@ public class DeletePersonCommandHandler(
     IScopeOwnershipChecker scopeOwnership,
     IAtomicWrites atomicWrites,
     IWriteTransactions transactions,
-    IInvariantLocks locks)
+    IInvariantLocks locks,
+    ICustomerScopeCascade customerCascade)
     : ICommandHandlerAsync<DeletePersonCommand, DeletePersonCommandOutput>
 {
     public async Task<DataOutput<DeletePersonCommandOutput?>> HandleAsync(DeletePersonCommand command, CancellationToken cancellationToken = default)
@@ -104,7 +105,8 @@ public class DeletePersonCommandHandler(
         // AF-09e (NFR-12): a soft-deleted owner can no longer authenticate, so deleting the last one
         // would leave the scope effectively ownerless. Asked under the locks, so it is still true when
         // the deletion below is written.
-        if (await LastScopeOwnerGuard.WouldStripLastOwnerAsync(person.Id, locked.OwnedScopeIds, personReader))
+        // Billed scopes are not counted: the ones the person alone owns go with them (the cascade below).
+        if (await LastScopeOwnerGuard.WouldStripLastUnbilledOwnerAsync(person.Id, locked.OwnedScopeIds, personReader))
         {
             return output.WithError(PersonMessages.ScopeWouldLoseLastOwner);
         }
@@ -128,7 +130,8 @@ public class DeletePersonCommandHandler(
         // A targeted write of those four columns alone (#237), and only while the person is live:
         // a deletion that landed since the read stands as it was, and this one answers as AF-09b
         // does, since the outcome the caller asked for is already the case.
-        var deleted = await atomicWrites.TryMarkDeletedAsync(person, DeletionKinds.Administrative, DateTime.UtcNow);
+        var now = DateTime.UtcNow;
+        var deleted = await atomicWrites.TryMarkDeletedAsync(person, DeletionKinds.Administrative, now);
 
         if (!deleted)
         {
@@ -136,6 +139,10 @@ public class DeletePersonCommandHandler(
                 .WithData(new DeletePersonCommandOutput { Id = person.PublicId, AlreadyDeleted = true })
                 .WithMessage(PersonMessages.PersonDeletedSuccessfully);
         }
+
+        // The billed scopes they alone own are soft-deleted with them, and their account loses its plan, under
+        // the same locks and in the same transaction (the cascade the deletion-impact preview lists).
+        await customerCascade.SuspendAsync(person.Id, now);
 
         await transaction.CommitAsync();
 

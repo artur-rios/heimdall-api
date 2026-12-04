@@ -25,7 +25,7 @@ public class WaitingListControllerListAndRemoveTests(PostgresFixture db) : WebAp
 {
     private const string Route = "/api/waiting-list";
 
-    private async Task<WaitingListEntry> SeedAsync(DateTime createdAt, DateTime? confirmedAt)
+    private async Task<WaitingListEntry> SeedAsync(DateTime createdAt, DateTime? confirmedAt, DateTime? invitedAt = null)
     {
         await using var context = db.CreateContext();
         var entry = new WaitingListEntry
@@ -35,6 +35,7 @@ public class WaitingListControllerListAndRemoveTests(PostgresFixture db) : WebAp
             CreatedAt = createdAt,
             LastEmailSentAt = createdAt,
             ConfirmedAt = confirmedAt,
+            InvitedAt = invitedAt,
             PrivacyNoticeVersion = LegalBasisRecorder.CurrentPrivacyNoticeVersion
         };
         context.WaitingListEntries.Add(entry);
@@ -92,6 +93,44 @@ public class WaitingListControllerListAndRemoveTests(PostgresFixture db) : WebAp
         Assert.Contains(unconfirmed.PublicId, ids);
         Assert.DoesNotContain(confirmed.PublicId, ids);
         Assert.All(response.Body.Data!, x => Assert.Null(x.ConfirmedAt));
+    }
+
+    [FunctionalFact]
+    public async Task GivenInvitedAndUninvitedEntries_WhenListedWithInvitedFalse_ThenOnlyUninvited()
+    {
+        // Given two confirmed entries long ago, one already invited to become a customer (UC-72)
+        var now = DateTime.UtcNow;
+        var invited = await SeedAsync(now.AddDays(-900), now.AddDays(-899), now.AddDays(-1));
+        var uninvited = await SeedAsync(now.AddDays(-900), now.AddDays(-899));
+        AsSystemAdmin();
+
+        // When
+        var response = await ListAsync("&invited=false");
+        var invitedOnly = await ListAsync("&invited=true");
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var ids = response.Body!.Data!.Select(x => x.Id).ToList();
+        Assert.Contains(uninvited.PublicId, ids);
+        Assert.DoesNotContain(invited.PublicId, ids);
+        Assert.All(response.Body.Data!, x => Assert.Null(x.InvitedAt));
+        Assert.All(invitedOnly.Body!.Data!, x => Assert.NotNull(x.InvitedAt));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnInvitedEntry_WhenListed_ThenItsInvitedAtIsShown()
+    {
+        // Given
+        var now = DateTime.UtcNow;
+        var invited = await SeedAsync(now.AddDays(-900), now.AddDays(-899), now.AddHours(-2));
+        AsSystemAdmin();
+
+        // When
+        var response = await ListAsync();
+
+        // Then
+        var listed = response.Body!.Data!.Single(x => x.Id == invited.PublicId);
+        Assert.Equal(invited.InvitedAt!.Value, listed.InvitedAt!.Value, TimeSpan.FromMilliseconds(1));
     }
 
     [FunctionalFact]
@@ -172,5 +211,20 @@ public class WaitingListControllerListAndRemoveTests(PostgresFixture db) : WebAp
 
         // Then
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [FunctionalFact]
+    public async Task GivenNoToken_WhenRemoving_Then401AndTheEntryStays()
+    {
+        // Given
+        var entry = await SeedAsync(DateTime.UtcNow.AddDays(-1), null);
+
+        // When
+        var response = await RemoveAsync(entry.PublicId);
+
+        // Then
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await using var context = db.CreateContext();
+        Assert.True(await context.WaitingListEntries.AnyAsync(x => x.PublicId == entry.PublicId));
     }
 }

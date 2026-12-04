@@ -17,7 +17,8 @@ public enum RecoveryEligibility
 
     /// <summary>
     ///     The account could not sign in whatever its password: a <c>User</c> whose scope is logically
-    ///     deleted or missing (FR-AU-06), or a <c>ScopeAdmin</c> with no live scope (FR-AU-07).
+    ///     deleted or missing (FR-AU-06), or a <c>ScopeAdmin</c> with no live scope and no customer account
+    ///     (FR-AU-07, FR-BI-03).
     /// </summary>
     CannotSignIn
 }
@@ -39,8 +40,8 @@ public enum RecoveryEligibility
 public static class PasswordRecoveryEligibility
 {
     /// <summary>
-    ///     Evaluates <paramref name="person" />. <c>ScopeMembership.Scope</c> and every
-    ///     <c>ScopeOwnerships[].Scope</c> must be loaded.
+    ///     Evaluates <paramref name="person" />. <c>ScopeMembership.Scope</c>, every
+    ///     <c>ScopeOwnerships[].Scope</c> and <c>CustomerAccount</c> must be loaded.
     /// </summary>
     public static RecoveryEligibility Of(Person person)
     {
@@ -57,7 +58,8 @@ public static class PasswordRecoveryEligibility
         var maySignIn = person.RoleId switch
         {
             (long)Roles.User => person.ScopeMembership is { Scope.IsDeleted: false },
-            (long)Roles.ScopeAdmin => person.ScopeOwnerships.Any(ownership => !ownership.Scope.IsDeleted),
+            (long)Roles.ScopeAdmin => person.CustomerAccount is not null ||
+                                      person.ScopeOwnerships.Any(ownership => !ownership.Scope.IsDeleted),
             _ => true
         };
 

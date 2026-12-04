@@ -848,4 +848,53 @@ public class LoginCommandHandlerTests
         Assert.True(output.Data!.ProcessingRestricted);
         Assert.Equal(person.SecurityStamp, fixture.TokenIssuer.RightsOnlyStamp);
     }
+
+    // AF-11e's exception (FR-BI-03): a customer signs in before their first scope exists.
+
+    [UnitFact]
+    public async Task GivenAScopeAdminWithACustomerAccountAndNoScope_WhenSigningIn_ThenATokenIsIssued()
+    {
+        // Given
+        var holder = ScopeAdmin(10, "customer@test.local");
+        holder.CustomerAccount = new CustomerAccount { PersonId = holder.Id };
+        var issuer = new RecordingIssuer();
+
+        // When
+        var output = await HandlerFor(await PersonsWith(holder), issuer).HandleAsync(Command("customer@test.local"));
+
+        // Then
+        Assert.True(output.Success);
+        Assert.True(issuer.Subject!.HoldsCustomerAccount);
+        Assert.Empty(issuer.Subject.OwnedScopeIds);
+    }
+
+    [UnitFact]
+    public async Task GivenAScopeAdminWithoutAccountOrScope_WhenSigningIn_ThenInvalidCredentials()
+    {
+        // Given
+        var issuer = new RecordingIssuer();
+
+        // When
+        var output = await HandlerFor(await PersonsWith(ScopeAdmin(10, "nobody@test.local")), issuer)
+            .HandleAsync(Command("nobody@test.local"));
+
+        // Then
+        Assert.Contains(AuthMessages.InvalidCredentials, output.Errors);
+        Assert.Null(issuer.Subject);
+    }
+
+    [UnitFact]
+    public async Task GivenAScopeAdminWithALiveScopeAndNoAccount_WhenSigningIn_ThenTheSubjectHoldsNoAccount()
+    {
+        // Given
+        var issuer = new RecordingIssuer();
+
+        // When
+        var output = await HandlerFor(await PersonsWith(ScopeAdmin(10, "admin@test.local", Scope(1))), issuer)
+            .HandleAsync(Command("admin@test.local"));
+
+        // Then
+        Assert.True(output.Success);
+        Assert.False(issuer.Subject!.HoldsCustomerAccount);
+    }
 }

@@ -242,7 +242,8 @@ public class SingleUseWriteFailureTests(PostgresFixture db)
         new EfRepository<Person, long>(context),
         new AtomicWrites(context),
         new WriteTransactions(context),
-        NullLogger<PendingRegistrationConfirmer>.Instance);
+        NullLogger<PendingRegistrationConfirmer>.Instance,
+        TestCustomerLimits.For(context));
 
     private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
 

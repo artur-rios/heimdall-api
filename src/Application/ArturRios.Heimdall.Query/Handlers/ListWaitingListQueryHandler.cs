@@ -30,8 +30,14 @@ public class ListWaitingListQueryHandler(
 
         var confirmed = query.Confirmed ?? true;
 
-        var projected = entryReader.Query()
-            .Where(x => (x.ConfirmedAt != null) == confirmed)
+        var entries = entryReader.Query().Where(x => (x.ConfirmedAt != null) == confirmed);
+
+        if (query.Invited is { } invited)
+        {
+            entries = entries.Where(x => (x.InvitedAt != null) == invited);
+        }
+
+        var projected = entries
             .OrderBy(x => x.CreatedAt)
             .ThenBy(x => x.Id)
             .Select(x => new WaitingListEntryOutput
@@ -39,7 +45,8 @@ public class ListWaitingListQueryHandler(
                 Id = x.PublicId,
                 Email = x.Email,
                 JoinedAt = x.CreatedAt,
-                ConfirmedAt = x.ConfirmedAt
+                ConfirmedAt = x.ConfirmedAt,
+                InvitedAt = x.InvitedAt
             });
 
         return await projected.PaginateAsync(

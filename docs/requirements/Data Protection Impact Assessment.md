@@ -283,16 +283,39 @@ Controls:
 
 - **Double opt-in.** An unconfirmed address is never invited and never listed by default (FR-WL-06); it
   gets only the confirmation email, which says it can be ignored and carries a link to leave.
-- **One email an hour.** A repeat for an unconfirmed address sends nothing until an hour has passed,
+- **One email an hour.** A repeat for a listed address sends nothing until an hour has passed,
   by one conditional write (FR-WL-03, NFR-27), and the endpoint is under the anonymous rate limit.
 - **One answer.** Every valid join answers the same, before anything is looked up (FR-WL-02), so the form
   cannot be used to learn whether someone is on the list.
-- **A short life.** An unconfirmed entry is purged after seven days, and a confirmed one after twelve
-  months (FR-WL-08); leaving deletes it at once.
+- **A short life.** An unconfirmed entry is purged seven days after its last email, and a confirmed one
+  twelve months after its confirmation (FR-WL-08); leaving deletes it at once, and a member who lost the
+  first email can ask for a new leave link by joining again (FR-WL-03).
 
 *Residual.* A stranger's address can still receive one confirmation email an hour for as long as someone
 keeps typing it in. A daily cap per address, as FR-SR-14 gives registration-attempt notices, would bound
 it further and is not built.
+
+### R-11 · Deleting a customer deletes their tenants' users
+
+| | |
+| --- | --- |
+| **Risk to the person** | A customer who deletes their account, or asks to be erased, takes with them the billed scopes nobody else owns (FR-BI-07), and with those scopes every `User`, Google User and application in them. The tenant's users lose their accounts on a decision that was not theirs. A System Admin deleting a customer does the same |
+| **Severity** | Medium · **Likelihood** Low · **Residual** Low |
+
+Controls:
+
+- **Told first.** Before the confirmation, `GET /api/persons/me/deletion-impact` (or `/{id}/` for a System
+  Admin) lists every scope that would go, with its user and application counts, and the client shows the
+  list; the deletion takes exactly the scopes that rule names at the moment it runs.
+- **Co-owned scopes stay.** A billed scope with another live owner is kept, frozen: its users keep signing
+  in, and a System Admin can move it to that owner's account (UC-82).
+- **A logical deletion first.** UC-09 and an erasure request only logically delete the scopes; the
+  scopes and their users are restored with the person within the deadlines of the Data Retention
+  Schedule §4, and only the hard deletion or the anonymisation pass removes them for good.
+- **The owner's own scopes are never touched.** Unbilled scopes keep NFR-12's refusal.
+
+*Residual.* The users of a deleted tenant are not told by Heimdall: the customer is the controller for
+them (Data Protection Document §3) and owes them that notice.
 
 ## 5. Summary
 
@@ -308,6 +331,7 @@ it further and is not built.
 | R-08 · A breach nobody notices | Low |
 | R-09 · Invitations to people who never asked | Low |
 | R-10 · The waiting list holds an address someone else typed | Low |
+| R-11 · Deleting a customer deletes their tenants' users | Low |
 
 **No residual risk is rated High**, and Art. 36 prior consultation is not required.
 

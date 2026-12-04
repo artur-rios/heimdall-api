@@ -11,8 +11,19 @@ namespace ArturRios.Heimdall.Command.Tests;
 // result (AF-64g).
 public class SendRegistrationInvitationsCommandValidatorTests
 {
+    // A Heimdall send names its kind (FR-RI-25); these tests are about the other rules, so it is a System Admin's.
     private static SendRegistrationInvitationsCommand Command(IEnumerable<string>? emails, int? lifetime = null) =>
-        new() { Emails = emails is null ? null! : [.. emails], LifetimeInSeconds = lifetime };
+        new() { Emails = emails is null ? null! : [.. emails], LifetimeInSeconds = lifetime, Kind = "systemAdmin" };
+
+    private static SendRegistrationInvitationsCommand Heimdall(
+        string? kind, string? plan = null, DateTime? until = null) =>
+        new()
+        {
+            Emails = ["ada@test.local"],
+            Kind = kind,
+            ComplimentaryPlan = plan,
+            ComplimentaryUntil = until
+        };
 
     private static async Task<List<string>> ErrorsAsync(SendRegistrationInvitationsCommand command) =>
         [.. (await new SendRegistrationInvitationsCommandValidator().ValidateAsync(command)).Errors.Select(e => e.ErrorMessage)];
@@ -155,5 +166,127 @@ public class SendRegistrationInvitationsCommandValidatorTests
 
         // Then
         Assert.Empty(errors);
+    }
+
+    // FR-RI-25: every invitation has a kind; a Heimdall send names it, a scope's never does.
+
+    [UnitTheory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("scopeUser")]
+    [InlineData("owner")]
+    public async Task GivenAHeimdallSendWithoutAKnownKind_WhenValidating_ThenKindRequired(string? kind)
+    {
+        // When
+        var errors = await ErrorsAsync(Heimdall(kind));
+
+        // Then
+        Assert.Equal([RegistrationInvitationMessages.KindRequired], errors);
+    }
+
+    [UnitTheory]
+    [InlineData("systemAdmin")]
+    [InlineData("customer")]
+    [InlineData("Customer")]
+    [InlineData("SYSTEMADMIN")]
+    public async Task GivenAHeimdallSendWithAKnownKindInAnyCase_WhenValidating_ThenNoErrors(string kind)
+    {
+        // When
+        var errors = await ErrorsAsync(Heimdall(kind));
+
+        // Then
+        Assert.Empty(errors);
+    }
+
+    [UnitFact]
+    public async Task GivenAScopeSendWithAKind_WhenValidating_ThenKindNotAllowed()
+    {
+        // Given
+        var command = new SendRegistrationInvitationsCommand
+        {
+            ScopeId = Guid.NewGuid(),
+            Emails = ["ada@test.local"],
+            Kind = "customer"
+        };
+
+        // When
+        var errors = await ErrorsAsync(command);
+
+        // Then
+        Assert.Equal([RegistrationInvitationMessages.KindNotAllowed], errors);
+    }
+
+    [UnitFact]
+    public async Task GivenAScopeSendWithoutAKind_WhenValidating_ThenNoErrors()
+    {
+        // When
+        var errors = await ErrorsAsync(new SendRegistrationInvitationsCommand
+        {
+            ScopeId = Guid.NewGuid(),
+            Emails = ["ada@test.local"]
+        });
+
+        // Then
+        Assert.Empty(errors);
+    }
+
+    [UnitFact]
+    public async Task GivenACustomerSendWithGrowthUntilNextYear_WhenValidating_ThenNoErrors()
+    {
+        // When
+        var errors = await ErrorsAsync(Heimdall("customer", "growth", DateTime.UtcNow.AddYears(1)));
+
+        // Then
+        Assert.Empty(errors);
+    }
+
+    [UnitFact]
+    public async Task GivenACustomerSendWithAPlanAndNoEnd_WhenValidating_ThenNoErrors()
+    {
+        // When
+        var errors = await ErrorsAsync(Heimdall("customer", "Scale"));
+
+        // Then
+        Assert.Empty(errors);
+    }
+
+    [UnitFact]
+    public async Task GivenAGrantOnASystemAdminSend_WhenValidating_ThenComplimentaryNotAllowed()
+    {
+        // When
+        var errors = await ErrorsAsync(Heimdall("systemAdmin", "growth"));
+
+        // Then
+        Assert.Equal([RegistrationInvitationMessages.ComplimentaryNotAllowed], errors);
+    }
+
+    [UnitFact]
+    public async Task GivenAnEndWithoutAPlan_WhenValidating_ThenComplimentaryNotAllowed()
+    {
+        // When
+        var errors = await ErrorsAsync(Heimdall("customer", until: DateTime.UtcNow.AddDays(30)));
+
+        // Then
+        Assert.Equal([RegistrationInvitationMessages.ComplimentaryNotAllowed], errors);
+    }
+
+    [UnitFact]
+    public async Task GivenAnUnknownPlan_WhenValidating_ThenPlanUnknown()
+    {
+        // When
+        var errors = await ErrorsAsync(Heimdall("customer", "enterprise"));
+
+        // Then
+        Assert.Equal([RegistrationInvitationMessages.PlanUnknown], errors);
+    }
+
+    [UnitFact]
+    public async Task GivenAnEndInThePast_WhenValidating_ThenComplimentaryUntilInPast()
+    {
+        // When
+        var errors = await ErrorsAsync(Heimdall("customer", "starter", DateTime.UtcNow.AddMinutes(-1)));
+
+        // Then
+        Assert.Equal([RegistrationInvitationMessages.ComplimentaryUntilInPast], errors);
     }
 }

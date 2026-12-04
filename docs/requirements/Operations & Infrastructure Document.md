@@ -220,7 +220,8 @@ bases, each the sign-up page of the environment's own front end:
 | Variable | Where the link points |
 | --- | --- |
 | `HEIMDALL_REGISTRATION_INVITATION_URL` | A scope invitation's sign-up page, when the scope sets no `RegistrationInvitationUrl` of its own (FR-SR-10). The link appends `?code=<code>&scope=<scopeId>` |
-| `HEIMDALL_ADMIN_INVITATION_URL` | heimdall-ui's System Admin sign-up page, for Heimdall's own invitations. The link appends `?code=<code>` |
+| `HEIMDALL_ADMIN_INVITATION_URL` | heimdall-ui's System Admin sign-up page, for Heimdall's System Admin invitations. The link appends `?code=<code>` |
+| `HEIMDALL_CUSTOMER_INVITATION_URL` | heimdall-ui's customer sign-up page (`/customer-sign-up`), for Heimdall's customer invitations (FR-RI-25). The link appends `?code=<code>` |
 
 **The waiting list needs its link.** `HEIMDALL_WAITING_LIST_URL` is heimdall-ui's waiting-list base,
 for example `https://heimdall.example/waiting-list`; the confirmation email (FR-WL-01) links
@@ -232,7 +233,8 @@ it makes the instance public for NFR-28, as the other links do.
 Left empty, the email carries the code alone, which still works: the invitee types it into the
 sign-up page. Like the verification and reset links, a public host in either makes the instance
 public for NFR-28. Heimdall's own registration mode starts `InviteOnly` on a new database (FR-RI-06),
-so `HEIMDALL_ADMIN_INVITATION_URL` is worth setting wherever System Admins will be invited.
+so `HEIMDALL_ADMIN_INVITATION_URL` is worth setting wherever System Admins will be invited, and
+`HEIMDALL_CUSTOMER_INVITATION_URL` wherever customers will be.
 
 **Deploying registration invitations (migration `20261202041522_AddRegistrationInvitations`).** The
 migration maps each scope's self-registration flag to a mode, and a scope whose self-registration was

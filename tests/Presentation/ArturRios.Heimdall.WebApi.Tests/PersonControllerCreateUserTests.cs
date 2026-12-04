@@ -211,4 +211,48 @@ public class PersonControllerCreateUserTests(PostgresFixture db) : WebApiTest<Pr
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
+
+    // FR-BI-05: a billed scope's account takes no more users than its plan allows; an unbilled scope has no limit.
+
+    [FunctionalFact]
+    public async Task GivenABilledScopeAtItsUserLimit_WhenTheOwnerCreatesAUser_Then403UserLimitReached()
+    {
+        // Given
+        var (scope, account) = await CustomerSeeds.ScopeAtUserLimitAsync(db);
+        Authorize(TestTokens.For(await PublicIdOfAsync(account.PersonId!.Value), (int)Roles.ScopeAdmin, null, scope.PublicId));
+        var command = Command();
+
+        // When
+        var response = await Gateway.PostAsync<DataOutput<CreatePersonCommandOutput?>>(
+            $"/api/scopes/{scope.PublicId}/persons", command);
+
+        // Then
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Contains(CustomerAccountMessages.UserLimitReached, response.Body!.Errors);
+        await using var context = db.CreateContext();
+        Assert.False(await context.Persons.AnyAsync(p => p.Email == command.Email));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnUnbilledScope_WhenUsersAreCreated_ThenNoLimitApplies()
+    {
+        // Given — Review Focus 2: an unbilled scope with users already in it
+        var scope = await Seeds.ScopeAsync(db);
+        await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope });
+        await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope });
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+
+        // When
+        var response = await Gateway.PostAsync<DataOutput<CreatePersonCommandOutput?>>(
+            $"/api/scopes/{scope.PublicId}/persons", Command());
+
+        // Then
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    private async Task<Guid> PublicIdOfAsync(long personId)
+    {
+        await using var context = db.CreateContext();
+        return await context.Persons.Where(x => x.Id == personId).Select(x => x.PublicId).SingleAsync();
+    }
 }

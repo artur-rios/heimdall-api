@@ -7,8 +7,8 @@ namespace ArturRios.Heimdall.Domain.Entities;
 
 /// <summary>
 ///     An invitation to register (FR-RI-08 to FR-RI-17): a code emailed to one address that registers one
-///     identity in one target — a <c>User</c> of <see cref="Scope" />, or a <c>SystemAdmin</c> when
-///     <see cref="ScopeId" /> is <c>null</c> (Heimdall). It ends at most once, used or revoked, and stops
+///     identity in one target — a <c>User</c> of <see cref="Scope" />, or a <c>SystemAdmin</c> or customer when
+///     <see cref="ScopeId" /> is <c>null</c> (Heimdall), as its <see cref="Kind" /> says. It ends at most once, used or revoked, and stops
 ///     working when it expires or five wrong-address attempts have been charged to it.
 /// </summary>
 /// <remarks>
@@ -31,6 +31,20 @@ public class RegistrationInvitation : Entity<long>
 
     /// <summary>Foreign key to the target scope (internal Id), or <c>null</c> for a Heimdall invitation.</summary>
     public long? ScopeId { get; init; }
+
+    /// <summary>
+    ///     What the code registers (FR-RI-25): <c>ScopeUser</c> exactly when <see cref="ScopeId" /> is set, and
+    ///     <c>SystemAdmin</c> or <c>Customer</c> for Heimdall.
+    /// </summary>
+    public RegistrationInvitationKinds Kind { get; init; }
+
+    /// <summary>The free plan a <c>Customer</c> invitation starts the account on; <c>null</c> otherwise.</summary>
+    public long? ComplimentaryPlanId { get; init; }
+
+    /// <summary>When that free plan ends; <c>null</c> for none.</summary>
+    public DateTime? ComplimentaryUntil { get; init; }
+
+    public Plan? ComplimentaryPlan { get; init; }
 
     /// <summary>The invited address, trimmed; the code works only with it (FR-RI-08).</summary>
     [MaxLength(256)]

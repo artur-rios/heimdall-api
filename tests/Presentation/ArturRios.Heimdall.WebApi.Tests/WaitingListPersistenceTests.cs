@@ -9,7 +9,8 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 namespace ArturRios.Heimdall.WebApi.Tests;
 
 // Persistence tests for WaitingList (FR-WL-01, FR-WL-03 to FR-WL-05, NFR-27): an address joins once without regard
-// to case, a renewal takes only for an unconfirmed entry mailed an hour ago or more and only once under concurrency,
+// to case, a renewal takes only for an entry in the state it names, mailed an hour ago or more, and only once when
+// two overlap,
 // a confirmation keeps its first time, and leaving or removing deletes the row.
 [Collection(nameof(FunctionalCollection))]
 public class WaitingListPersistenceTests(PostgresFixture db)
@@ -160,19 +161,84 @@ public class WaitingListPersistenceTests(PostgresFixture db)
     }
 
     [FunctionalFact]
-    public async Task GivenTwoConcurrentRenewals_WhenRun_ThenExactlyOneIsTrue()
+    public async Task GivenAConfirmedEntryMailedTwoHoursAgo_WhenRenewedConfirmed_ThenTrueAndTheHashChanges()
+    {
+        // Given
+        var now = DateTime.UtcNow;
+        var entry = await InsertAsync(NewEntry(Address(), now.AddHours(-2), confirmedAt: now.AddHours(-2)));
+        var newHash = Digest();
+
+        // When
+        var renewed = await WithListAsync(list =>
+            list.TryRenewConfirmedAsync(entry.Email.ToUpperInvariant(), newHash, now, s_hour));
+
+        // Then — the confirmation itself is untouched
+        Assert.True(renewed);
+        var stored = await StoredAsync(entry.PublicId);
+        Assert.Equal(newHash, stored!.ConfirmationTokenHash);
+        Assert.Equal(now, stored.LastEmailSentAt, TimeSpan.FromMilliseconds(1));
+        Assert.Equal(entry.ConfirmedAt!.Value, stored.ConfirmedAt!.Value, TimeSpan.FromMilliseconds(1));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAConfirmedEntryMailedTenMinutesAgo_WhenRenewedConfirmed_ThenFalse()
+    {
+        // Given
+        var now = DateTime.UtcNow;
+        var entry = await InsertAsync(NewEntry(Address(), now.AddMinutes(-10), confirmedAt: now.AddMinutes(-10)));
+
+        // When
+        var renewed = await WithListAsync(list => list.TryRenewConfirmedAsync(entry.Email, Digest(), now, s_hour));
+
+        // Then
+        Assert.False(renewed);
+        Assert.Equal(entry.ConfirmationTokenHash, (await StoredAsync(entry.PublicId))!.ConfirmationTokenHash);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnUnconfirmedEntry_WhenRenewedConfirmed_ThenFalse()
     {
         // Given
         var now = DateTime.UtcNow;
         var entry = await InsertAsync(NewEntry(Address(), now.AddHours(-2)));
 
-        // When — each in its own context, so each is its own statement against the row
-        var results = await Task.WhenAll(
-            WithListAsync(list => list.TryRenewUnconfirmedAsync(entry.Email, Digest(), now, s_hour)),
-            WithListAsync(list => list.TryRenewUnconfirmedAsync(entry.Email, Digest(), now, s_hour)));
+        // When
+        var renewed = await WithListAsync(list => list.TryRenewConfirmedAsync(entry.Email, Digest(), now, s_hour));
 
         // Then
-        Assert.Single(results, renewed => renewed);
+        Assert.False(renewed);
+    }
+
+    // Whether another session's statement is waiting on a row lock of the waiting list.
+    private async Task<bool> RenewalIsBlockedAsync()
+    {
+        await using var context = db.CreateContext();
+        return await context.Database
+            .SqlQueryRaw<int>(
+                "SELECT count(*)::int AS \"Value\" FROM pg_stat_activity " +
+                "WHERE wait_event_type = 'Lock' AND query LIKE '%waiting_list_entry%'")
+            .SingleAsync() > 0;
+    }
+
+    [FunctionalFact]
+    public async Task GivenTwoConcurrentRenewals_WhenTheSecondWaitsOnTheFirst_ThenOnlyTheFirstIsTrue()
+    {
+        // Given — the first renewal has written the row and holds its lock in an open transaction
+        var now = DateTime.UtcNow;
+        var entry = await InsertAsync(NewEntry(Address(), now.AddHours(-2)));
+        await using var first = db.CreateContext();
+        await using var transaction = await first.Database.BeginTransactionAsync();
+        var firstRenewed = await new WaitingList(first).TryRenewUnconfirmedAsync(entry.Email, Digest(), now, s_hour);
+
+        // When — the second starts while the first is open, and is seen waiting on the row before the first commits
+        var second = WithListAsync(list => list.TryRenewUnconfirmedAsync(entry.Email, Digest(), now, s_hour));
+        await Poll.UntilAsync(RenewalIsBlockedAsync, "The second renewal never waited on the first");
+        await transaction.CommitAsync();
+        var secondRenewed = await second;
+
+        // Then — the row, re-read once the lock was released, no longer matches the second's condition (NFR-27)
+        Assert.True(firstRenewed);
+        Assert.False(secondRenewed);
     }
 
     [FunctionalFact]
@@ -231,6 +297,56 @@ public class WaitingListPersistenceTests(PostgresFixture db)
         // Then
         Assert.True(first);
         Assert.False(second);
+        Assert.Null(await StoredAsync(entry.PublicId));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnEntry_WhenMarkedInvitedInAnotherCase_ThenInvitedAtIsSet()
+    {
+        // Given
+        var entry = await InsertAsync(NewEntry(Address(), DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(-1)));
+        var now = DateTime.UtcNow;
+
+        // When
+        await WithListAsync(async list =>
+        {
+            await list.MarkInvitedAsync(entry.Email.ToUpperInvariant(), now);
+            return true;
+        });
+
+        // Then
+        Assert.Equal(now, (await StoredAsync(entry.PublicId))!.InvitedAt!.Value, TimeSpan.FromMilliseconds(1));
+    }
+
+    [FunctionalFact]
+    public async Task GivenNoEntry_WhenMarkedInvited_ThenNothingFails()
+    {
+        // When
+        var failure = await Record.ExceptionAsync(() =>
+            WithListAsync(async list =>
+            {
+                await list.MarkInvitedAsync(Address(), DateTime.UtcNow);
+                return true;
+            }));
+
+        // Then
+        Assert.Null(failure);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnEntry_WhenDeletedByItsAddressInAnotherCase_ThenItIsGone()
+    {
+        // Given
+        var entry = await InsertAsync(NewEntry(Address(), DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(-1)));
+
+        // When
+        await WithListAsync(async list =>
+        {
+            await list.DeleteByEmailAsync(entry.Email.ToUpperInvariant());
+            return true;
+        });
+
+        // Then
         Assert.Null(await StoredAsync(entry.PublicId));
     }
 }

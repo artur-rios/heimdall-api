@@ -84,7 +84,8 @@ public class RequestErasureCommandHandler(
     DataRetentionOptions retention,
     IAtomicWrites atomicWrites,
     IWriteTransactions transactions,
-    IInvariantLocks locks)
+    IInvariantLocks locks,
+    ICustomerScopeCascade customerCascade)
     : ICommandHandlerAsync<RequestErasureCommand, RequestErasureCommandOutput>
 {
     public async Task<DataOutput<RequestErasureCommandOutput?>> HandleAsync(RequestErasureCommand command, CancellationToken cancellationToken = default)
@@ -175,7 +176,7 @@ public class RequestErasureCommandHandler(
         // ownerless, so the suspension waits — but the request and its deadline do not. AF-42e
         // (NFR-32): likewise the last active System Admin.
         var blockedReason =
-            await LastScopeOwnerGuard.WouldStripLastOwnerAsync(person.Id, locked.OwnedScopeIds, personReader)
+            await LastScopeOwnerGuard.WouldStripLastUnbilledOwnerAsync(person.Id, locked.OwnedScopeIds, personReader)
                 ? ErasureMessages.BlockedByLastScopeOwnership
                 : locked.IsLiveSystemAdmin && await LastSystemAdminGuard.WouldLeaveNoneAsync(person.Id, personReader)
                     ? ErasureMessages.BlockedByLastSystemAdmin
@@ -200,6 +201,12 @@ public class RequestErasureCommandHandler(
             return output.WithError(requestedSince is not null
                 ? ErasureMessages.ErasureAlreadyRequested
                 : ErasureMessages.NotEligible);
+        }
+
+        // Suspended now, so the billed scopes they alone own are soft-deleted with them (as UC-09's suspension).
+        if (!blocked)
+        {
+            await customerCascade.SuspendAsync(person.Id, requestedAt);
         }
 
         await transaction.CommitAsync();

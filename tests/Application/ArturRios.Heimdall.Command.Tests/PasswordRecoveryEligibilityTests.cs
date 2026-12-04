@@ -182,4 +182,17 @@ public class PasswordRecoveryEligibilityTests
         // Then
         Assert.Equal(RecoveryEligibility.Deleted, eligibility);
     }
+
+    [UnitFact]
+    public void GivenAScopeAdminWithACustomerAccountAndNoScope_WhenEvaluated_ThenEligible()
+    {
+        // Given — a customer may sign in before their first scope (FR-BI-03), so a reset link is worth sending
+        var person = new Person { RoleId = (long)Roles.ScopeAdmin, CustomerAccount = new CustomerAccount() };
+
+        // When
+        var eligibility = PasswordRecoveryEligibility.Of(person);
+
+        // Then
+        Assert.Equal(RecoveryEligibility.Eligible, eligibility);
+    }
 }

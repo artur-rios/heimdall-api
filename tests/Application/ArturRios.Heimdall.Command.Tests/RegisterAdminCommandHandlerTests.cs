@@ -47,13 +47,14 @@ public class RegisterAdminCommandHandlerTests
     }
 
     private async Task<(RegistrationInvitation Invitation, string Code)> InvitationAsync(
-        long? scopeId = null, string email = InvitedEmail)
+        long? scopeId = null, string email = InvitedEmail, RegistrationInvitationKinds? kind = null)
     {
         var code = InvitationCode.New();
         var invitation = new RegistrationInvitation
         {
             PublicId = Guid.NewGuid(),
             ScopeId = scopeId,
+            Kind = kind ?? (scopeId is null ? RegistrationInvitationKinds.SystemAdmin : RegistrationInvitationKinds.ScopeUser),
             Email = email,
             CodeHash = code.Hash,
             CreatedAt = DateTime.UtcNow.AddDays(-1),
@@ -142,6 +143,37 @@ public class RegisterAdminCommandHandlerTests
         // Then
         Assert.Equal([AuthMessages.InvitationCodeInvalid], output.Errors);
         Assert.Empty(_persons.Query());
+        AssertNothingSpentOrCharged(invitation);
+    }
+
+    [UnitFact]
+    public async Task GivenACustomerCode_WhenRegisteringAsAdmin_ThenInvalidCodeAndNoPerson()
+    {
+        // Given — Review Focus 1: a customer's code never makes a System Admin (FR-RI-25)
+        var handler = await HandlerAsync();
+        var (invitation, code) = await InvitationAsync(kind: RegistrationInvitationKinds.Customer);
+
+        // When
+        var output = await handler.HandleAsync(Command(code));
+
+        // Then
+        Assert.Equal([AuthMessages.InvitationCodeInvalid], output.Errors);
+        Assert.Empty(_persons.Query());
+        AssertNothingSpentOrCharged(invitation);
+    }
+
+    [UnitFact]
+    public async Task GivenACustomerCodeForAnotherAddress_WhenRegisteringAsAdmin_ThenNothingIsCharged()
+    {
+        // Given
+        var handler = await HandlerAsync();
+        var (invitation, code) = await InvitationAsync(kind: RegistrationInvitationKinds.Customer);
+
+        // When
+        var output = await handler.HandleAsync(Command(code, "other@test.local"));
+
+        // Then
+        Assert.Equal([AuthMessages.InvitationCodeInvalid], output.Errors);
         AssertNothingSpentOrCharged(invitation);
     }
 

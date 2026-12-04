@@ -1,5 +1,6 @@
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Input.Validation;
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Util.Test.Attributes;
 using FluentValidation.TestHelper;
@@ -99,5 +100,36 @@ public class CreateScopeCommandValidatorTests
 
         result.ShouldHaveValidationErrorFor(x => x.OwnerIds)
             .WithErrorMessage(ScopeMessages.AtLeastOneOwnerRequired);
+    }
+
+    [UnitFact]
+    public void GivenAScopeAdminNamingOwners_WhenValidating_ThenOwnersNotAllowedForCustomer()
+    {
+        // Given — ruling 2: a customer's new scope is owned by the customer alone
+        var command = new CreateScopeCommand
+        {
+            Name = "Shop",
+            OwnerIds = [Guid.NewGuid()],
+            ActingRole = (int)Roles.ScopeAdmin
+        };
+
+        // When
+        var result = new CreateScopeCommandValidator().Validate(command);
+
+        // Then
+        Assert.Equal([CustomerAccountMessages.OwnersNotAllowedForCustomer], result.Errors.Select(x => x.ErrorMessage));
+    }
+
+    [UnitFact]
+    public void GivenAScopeAdminNamingNoOwner_WhenValidating_ThenNoErrors()
+    {
+        // Given
+        var command = new CreateScopeCommand { Name = "Shop", ActingRole = (int)Roles.ScopeAdmin };
+
+        // When
+        var result = new CreateScopeCommandValidator().Validate(command);
+
+        // Then
+        Assert.True(result.IsValid);
     }
 }

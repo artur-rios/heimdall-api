@@ -56,7 +56,8 @@ public class HardDeletePersonCommandHandler(
     IAsyncRepository<EmailVerificationToken, long> emailVerificationTokenWriter,
     IErasedSubjects erasedSubjects,
     IWriteTransactions transactions,
-    IInvariantLocks locks)
+    IInvariantLocks locks,
+    ICustomerScopeCascade customerCascade)
     : ICommandHandlerAsync<HardDeletePersonCommand, HardDeletePersonCommandOutput>
 {
     public async Task<DataOutput<HardDeletePersonCommandOutput?>> HandleAsync(HardDeletePersonCommand command, CancellationToken cancellationToken = default)
@@ -97,7 +98,8 @@ public class HardDeletePersonCommandHandler(
         // UC-10 step 3 (AF-10b, NFR-12). Unlike UC-09, this runs regardless of the person's own
         // deletion state: NFR-12 names hard-deleting the last owning person explicitly, and the guard
         // keeps every scope row backed by at least one SCOPE_OWNER row.
-        if (await LastScopeOwnerGuard.WouldStripLastOwnerAsync(person.Id, locked.OwnedScopeIds, personReader))
+        // Billed scopes are not counted: the ones the person alone owns are deleted below.
+        if (await LastScopeOwnerGuard.WouldStripLastUnbilledOwnerAsync(person.Id, locked.OwnedScopeIds, personReader))
         {
             return output.WithError(PersonMessages.ScopeWouldLoseLastOwner);
         }
@@ -108,6 +110,10 @@ public class HardDeletePersonCommandHandler(
         {
             return output.WithError(PersonMessages.WouldRemoveLastSystemAdmin);
         }
+
+        // The billed scopes they alone own, live or soft-deleted, are deleted before the person, and their
+        // account deleted with its last scope or left holderless.
+        await customerCascade.FinishAsync(person.Id, DateTime.UtcNow);
 
         // UC-10 step 4 (NFR-21, #195): tombstone the id before anything irreversible happens, so the
         // trail's entries about this person can still be cleared once the row that said who they

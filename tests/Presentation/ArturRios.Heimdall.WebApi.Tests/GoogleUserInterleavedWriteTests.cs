@@ -305,7 +305,7 @@ public class GoogleUserInterleavedWriteTests(PostgresFixture db)
         return new GoogleSignInCommandHandler(new FixedVerifier(payload), new EfRepository<Scope, long>(context),
             new EfRepository<Person, long>(context), googleUsers, googleUsers, new StandInTokens(),
             new AtomicWrites(context),
-            new InvitationRedemption(new RegistrationInvitations(context), new WriteTransactions(context)));
+            new InvitationRedemption(new RegistrationInvitations(context), new WriteTransactions(context)), TestCustomerLimits.For(context));
     }
 
     /// <summary>A verifier that vouches for one payload, whatever token it is shown.</summary>

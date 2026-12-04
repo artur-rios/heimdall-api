@@ -136,7 +136,7 @@ public class GoogleSignInCommandHandlerTests
         var (issuer, _) = TokenIssuer();
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload()), scopes, new AsyncFakeRepository<Person, long>(), googleUsers, googleUsers, issuer,
-            InMemoryAtomicWrites.Instance, s_noInvitations);
+            InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -170,7 +170,7 @@ public class GoogleSignInCommandHandlerTests
         var (issuer, issuerMock) = TokenIssuer();
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload()), scopes, new AsyncFakeRepository<Person, long>(), googleUsers, googleUsers, issuer,
-            InMemoryAtomicWrites.Instance, s_noInvitations);
+            InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -196,7 +196,7 @@ public class GoogleSignInCommandHandlerTests
         var (issuer, issuerMock) = TokenIssuer();
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload()), scopes, new AsyncFakeRepository<Person, long>(), googleUsers, googleUsers, issuer,
-            InMemoryAtomicWrites.Instance, s_noInvitations);
+            InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         await handler.HandleAsync(Command(scope.PublicId));
@@ -222,7 +222,7 @@ public class GoogleSignInCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new GoogleSignInCommandHandler(
             Verifier(null), scopes, new AsyncFakeRepository<Person, long>(), googleUsers, googleUsers,
-            TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations);
+            TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -242,7 +242,7 @@ public class GoogleSignInCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload()), scopes, new AsyncFakeRepository<Person, long>(), googleUsers, googleUsers,
-            TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations);
+            TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(Guid.NewGuid()));
@@ -262,7 +262,7 @@ public class GoogleSignInCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload()), scopes, new AsyncFakeRepository<Person, long>(), googleUsers, googleUsers,
-            TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations);
+            TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -281,7 +281,7 @@ public class GoogleSignInCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload()), scopes, new AsyncFakeRepository<Person, long>(), googleUsers, googleUsers,
-            TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations);
+            TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -303,7 +303,7 @@ public class GoogleSignInCommandHandlerTests
         await SeedGoogleUserAsync(googleUsers, scope, googleId: "another-google-sub");
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload()), scopes, new AsyncFakeRepository<Person, long>(), googleUsers, googleUsers,
-            TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations);
+            TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -326,7 +326,7 @@ public class GoogleSignInCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload()), scopes, persons, googleUsers, googleUsers, TokenIssuer().issuer,
-            InMemoryAtomicWrites.Instance, s_noInvitations);
+            InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -348,7 +348,7 @@ public class GoogleSignInCommandHandlerTests
         await SeedGoogleUserAsync(googleUsers, scope, googleId: "another-google-sub", email: Email.ToUpperInvariant());
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload()), scopes, new AsyncFakeRepository<Person, long>(), googleUsers, googleUsers,
-            TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations);
+            TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -372,7 +372,7 @@ public class GoogleSignInCommandHandlerTests
         await SeedUserPersonAsync(persons, otherScope, Email);
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload()), scopes, persons, googleUsers, googleUsers, TokenIssuer().issuer,
-            InMemoryAtomicWrites.Instance, s_noInvitations);
+            InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(targetScope.PublicId));
@@ -394,7 +394,7 @@ public class GoogleSignInCommandHandlerTests
         await SeedGoogleUserAsync(googleUsers, scope, isDeleted: true);
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload()), scopes, new AsyncFakeRepository<Person, long>(), googleUsers, googleUsers,
-            TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations);
+            TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -422,7 +422,7 @@ public class GoogleSignInCommandHandlerTests
             .ReturnsAsync(new AuthToken("rights-only-token", s_tokenExpiry));
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload(emailVerified: true)), scopes, new AsyncFakeRepository<Person, long>(), googleUsers,
-            googleUsers, issuer, InMemoryAtomicWrites.Instance, s_noInvitations);
+            googleUsers, issuer, InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -451,7 +451,7 @@ public class GoogleSignInCommandHandlerTests
             .ReturnsAsync(new AuthToken("rights-only-token", s_tokenExpiry));
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload()), scopes, new AsyncFakeRepository<Person, long>(), googleUsers, googleUsers, issuer,
-            InMemoryAtomicWrites.Instance, s_noInvitations);
+            InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -475,7 +475,7 @@ public class GoogleSignInCommandHandlerTests
         var (issuer, issuerMock) = TokenIssuer();
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload()), scopes, new AsyncFakeRepository<Person, long>(), googleUsers, googleUsers, issuer,
-            InMemoryAtomicWrites.Instance, s_noInvitations);
+            InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -499,7 +499,7 @@ public class GoogleSignInCommandHandlerTests
         var (issuer, issuerMock) = TokenIssuer();
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload()), scopes, new AsyncFakeRepository<Person, long>(), googleUsers, googleUsers, issuer,
-            InMemoryAtomicWrites.Instance, s_noInvitations);
+            InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(targetScope.PublicId));
@@ -526,7 +526,7 @@ public class GoogleSignInCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload(name: null, pictureUrl: null)), scopes, new AsyncFakeRepository<Person, long>(),
-            googleUsers, googleUsers, TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations);
+            googleUsers, googleUsers, TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -547,7 +547,7 @@ public class GoogleSignInCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload(emailVerified: true)), scopes, new AsyncFakeRepository<Person, long>(),
-            googleUsers, googleUsers, TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations);
+            googleUsers, googleUsers, TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -568,7 +568,7 @@ public class GoogleSignInCommandHandlerTests
         await SeedGoogleUserAsync(googleUsers, scope, emailVerified: false);
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload(emailVerified: false)), scopes, new AsyncFakeRepository<Person, long>(),
-            googleUsers, googleUsers, TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations);
+            googleUsers, googleUsers, TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -589,7 +589,7 @@ public class GoogleSignInCommandHandlerTests
         await SeedGoogleUserAsync(googleUsers, scope, emailVerified: false);
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload(emailVerified: true)), scopes, new AsyncFakeRepository<Person, long>(),
-            googleUsers, googleUsers, TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations);
+            googleUsers, googleUsers, TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -615,7 +615,7 @@ public class GoogleSignInCommandHandlerTests
         var atomicWrites = new InMemoryAtomicWrites { BeforeGoogleUserWrite = _ => writes++ };
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload(emailVerified: true)), scopes, new AsyncFakeRepository<Person, long>(),
-            googleUsers, googleUsers, TokenIssuer().issuer, atomicWrites, s_noInvitations);
+            googleUsers, googleUsers, TokenIssuer().issuer, atomicWrites, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -639,7 +639,7 @@ public class GoogleSignInCommandHandlerTests
         var atomicWrites = new InMemoryAtomicWrites { BeforeGoogleUserWrite = _ => writes++ };
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload(emailVerified: false)), scopes, new AsyncFakeRepository<Person, long>(),
-            googleUsers, googleUsers, TokenIssuer().issuer, atomicWrites, s_noInvitations);
+            googleUsers, googleUsers, TokenIssuer().issuer, atomicWrites, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -662,7 +662,7 @@ public class GoogleSignInCommandHandlerTests
         var atomicWrites = new InMemoryAtomicWrites { BeforeGoogleUserWrite = _ => writes++ };
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload(emailVerified: true)), scopes, new AsyncFakeRepository<Person, long>(),
-            googleUsers, googleUsers, TokenIssuer().issuer, atomicWrites, s_noInvitations);
+            googleUsers, googleUsers, TokenIssuer().issuer, atomicWrites, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -686,7 +686,7 @@ public class GoogleSignInCommandHandlerTests
         var atomicWrites = new InMemoryAtomicWrites { BeforeGoogleUserWrite = _ => writes++ };
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload(emailVerified: null)), scopes, new AsyncFakeRepository<Person, long>(),
-            googleUsers, googleUsers, TokenIssuer().issuer, atomicWrites, s_noInvitations);
+            googleUsers, googleUsers, TokenIssuer().issuer, atomicWrites, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -715,7 +715,7 @@ public class GoogleSignInCommandHandlerTests
         var (issuer, issuerMock) = TokenIssuer();
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload(email: email!)), scopes, new AsyncFakeRepository<Person, long>(),
-            googleUsers, googleUsers, issuer, InMemoryAtomicWrites.Instance, s_noInvitations);
+            googleUsers, googleUsers, issuer, InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -742,7 +742,7 @@ public class GoogleSignInCommandHandlerTests
         var (issuer, issuerMock) = TokenIssuer();
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload(emailVerified: emailVerified)), scopes, new AsyncFakeRepository<Person, long>(),
-            googleUsers, googleUsers, issuer, InMemoryAtomicWrites.Instance, s_noInvitations);
+            googleUsers, googleUsers, issuer, InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -765,7 +765,7 @@ public class GoogleSignInCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload(emailVerified: false)), scopes, persons, googleUsers, googleUsers,
-            TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations);
+            TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -784,7 +784,7 @@ public class GoogleSignInCommandHandlerTests
         await SeedGoogleUserAsync(googleUsers, scope, emailVerified: false);
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload(emailVerified: null)), scopes, new AsyncFakeRepository<Person, long>(),
-            googleUsers, googleUsers, TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations);
+            googleUsers, googleUsers, TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -808,7 +808,7 @@ public class GoogleSignInCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload() with { Nonce = "n-0123456789" }), scopes, new AsyncFakeRepository<Person, long>(),
-            googleUsers, googleUsers, TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations);
+            googleUsers, googleUsers, TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId, nonce: "n-0123456789"));
@@ -832,7 +832,7 @@ public class GoogleSignInCommandHandlerTests
         var (issuer, issuerMock) = TokenIssuer();
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload() with { Nonce = tokenNonce }), scopes, new AsyncFakeRepository<Person, long>(),
-            googleUsers, googleUsers, issuer, InMemoryAtomicWrites.Instance, s_noInvitations);
+            googleUsers, googleUsers, issuer, InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId, nonce: "n-0123456789"));
@@ -852,7 +852,7 @@ public class GoogleSignInCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload() with { Nonce = "n-other" }), scopes, new AsyncFakeRepository<Person, long>(),
-            googleUsers, googleUsers, TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations);
+            googleUsers, googleUsers, TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId, nonce: "n-0123456789"));
@@ -872,7 +872,7 @@ public class GoogleSignInCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload() with { Nonce = "n-0123456789" }), scopes, new AsyncFakeRepository<Person, long>(),
-            googleUsers, googleUsers, TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations);
+            googleUsers, googleUsers, TokenIssuer().issuer, InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId, nonce));
@@ -892,7 +892,7 @@ public class GoogleSignInCommandHandlerTests
         var atomicWrites = new InMemoryAtomicWrites { GoogleIdTokenUses = new HashSet<string>() };
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload()), scopes, new AsyncFakeRepository<Person, long>(), googleUsers, googleUsers, issuer,
-            atomicWrites, s_noInvitations);
+            atomicWrites, s_noInvitations, NoCustomerLimits.Instance);
         Assert.True((await handler.HandleAsync(Command(scope.PublicId))).Success);
         var created = (await googleUsers.GetAllAsync()).Data!.Count();
         issuerMock.Invocations.Clear();
@@ -917,7 +917,7 @@ public class GoogleSignInCommandHandlerTests
         var atomicWrites = new InMemoryAtomicWrites { GoogleIdTokenUses = new HashSet<string>() };
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload(tokenId: "shared-jti")), scopes, new AsyncFakeRepository<Person, long>(), googleUsers,
-            googleUsers, TokenIssuer().issuer, atomicWrites, s_noInvitations);
+            googleUsers, TokenIssuer().issuer, atomicWrites, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var first = await handler.HandleAsync(new GoogleSignInCommand { ScopeId = scope.PublicId, IdToken = "token-a" });
@@ -938,7 +938,7 @@ public class GoogleSignInCommandHandlerTests
         var atomicWrites = new InMemoryAtomicWrites { GoogleIdTokenUses = new HashSet<string>() };
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload(tokenId: null)), scopes, new AsyncFakeRepository<Person, long>(), googleUsers,
-            googleUsers, TokenIssuer().issuer, atomicWrites, s_noInvitations);
+            googleUsers, TokenIssuer().issuer, atomicWrites, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var first = await handler.HandleAsync(
@@ -965,7 +965,7 @@ public class GoogleSignInCommandHandlerTests
         var atomicWrites = new InMemoryAtomicWrites { GoogleIdTokenUses = new HashSet<string>() };
         var handler = new GoogleSignInCommandHandler(
             Verifier(Payload()), scopes, new AsyncFakeRepository<Person, long>(), googleUsers, googleUsers,
-            TokenIssuer().issuer, atomicWrites, s_noInvitations);
+            TokenIssuer().issuer, atomicWrites, s_noInvitations, NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(
@@ -1000,7 +1000,7 @@ public class GoogleSignInCommandHandlerTests
         var handler = new GoogleSignInCommandHandler(
             Verifier(payload ?? Payload()), scopes, persons, googleUsers, googleUsers, issuer,
             InMemoryAtomicWrites.Instance,
-            new InvitationRedemption(new InMemoryRegistrationInvitations(invitations), transactions));
+            new InvitationRedemption(new InMemoryRegistrationInvitations(invitations), transactions), NoCustomerLimits.Instance);
 
         return new ModeWorld(scope, googleUsers, persons, invitations, transactions, issuerMock, handler);
     }
@@ -1014,6 +1014,7 @@ public class GoogleSignInCommandHandlerTests
         {
             PublicId = Guid.NewGuid(),
             ScopeId = world.Scope.Id,
+            Kind = RegistrationInvitationKinds.ScopeUser,
             Email = email,
             CodeHash = code.Hash,
             CreatedAt = DateTime.UtcNow.AddDays(-1),

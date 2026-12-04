@@ -1,0 +1,141 @@
+using ArturRios.Data.Relational.Core.Interfaces;
+using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Domain.Persistence;
+using ArturRios.Heimdall.Shared.Services;
+using Microsoft.EntityFrameworkCore;
+
+namespace ArturRios.Heimdall.Command.Services;
+
+/// <summary>
+///     The cascade of a person's deletion to the billed scopes they alone own (the owner's ruling, 2026-12-04):
+///     deleted with them, where an unbilled scope they alone own still refuses the deletion (NFR-12). Every
+///     method runs inside the caller's transaction, under the locks of the person's scopes
+///     (<see cref="LockedPerson.LockAsync" />), so "alone" is still true when it is acted on.
+/// </summary>
+public interface ICustomerScopeCascade
+{
+    /// <summary>The preview, by the rule the deletions use.</summary>
+    Task<DeletionImpact> ImpactAsync(long personId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     UC-09 and UC-42's suspension: soft-deletes the live billed scopes the person alone owns, through UC-04's
+    ///     cascade, then leaves the person's own account without a plan or grant, so the scopes others still own
+    ///     take no new users.
+    /// </summary>
+    Task SuspendAsync(long personId, DateTime now);
+
+    /// <summary>
+    ///     UC-10 and the erasure's completion: hard-deletes the billed scopes the person alone owns, live or
+    ///     soft-deleted, through UC-05's purge; then the person's own account is deleted if no scope is billed to it,
+    ///     or else left holderless, its scopes frozen until a System Admin moves them (UC-82).
+    /// </summary>
+    Task FinishAsync(long personId, DateTime now);
+
+    /// <summary>Deletes a holderless account no scope is billed to any more.</summary>
+    Task DeleteIfOrphanedAsync(long? customerAccountId);
+}
+
+public class CustomerScopeCascade(
+    DeletionImpactReader impacts,
+    IAsyncReadOnlyRepository<Scope, long> scopeReader,
+    IAsyncRepository<Scope, long> scopeWriter,
+    IAsyncReadOnlyRepository<Person, long> personReader,
+    IAsyncReadOnlyRepository<GoogleUser, long> googleUserReader,
+    IAsyncReadOnlyRepository<Application, long> applicationReader,
+    IAsyncReadOnlyRepository<CustomerAccount, long> accountReader,
+    IAsyncRepository<CustomerAccount, long> accountWriter,
+    IAtomicWrites atomicWrites,
+    IScopeCascades scopeCascades,
+    IErasedSubjects erasedSubjects) : ICustomerScopeCascade
+{
+    public Task<DeletionImpact> ImpactAsync(long personId, CancellationToken cancellationToken = default) =>
+        impacts.ImpactAsync(personId, cancellationToken: cancellationToken);
+
+    public async Task SuspendAsync(long personId, DateTime now)
+    {
+        foreach (var scope in await ScopesAsync(await impacts.SoleBilledScopeIdsAsync(personId, includeDeleted: false)))
+        {
+            // UC-04 steps 3-4: the scope, then its members, at one time.
+            await atomicWrites.TryMarkScopeDeletedAsync(scope, now);
+            await scopeCascades.MarkMembersDeletedAsync(scope.Id, now);
+        }
+
+        if (await accountReader.Query().FirstOrDefaultAsync(x => x.PersonId == personId) is { } account)
+        {
+            await WithoutPlanAsync(account, now, holderless: false);
+        }
+    }
+
+    public async Task FinishAsync(long personId, DateTime now)
+    {
+        var scopes = await ScopesAsync(await impacts.SoleBilledScopeIdsAsync(personId, includeDeleted: true));
+
+        foreach (var scope in scopes)
+        {
+            var purge = await ScopePurge.PurgeAsync(
+                scope, scopeWriter, personReader, googleUserReader, applicationReader, erasedSubjects, scopeCascades);
+
+            if (purge.Errors.Count > 0)
+            {
+                throw new InvalidOperationException(string.Join(" | ", purge.Errors));
+            }
+        }
+
+        if (await accountReader.Query().FirstOrDefaultAsync(x => x.PersonId == personId) is { } account)
+        {
+            await WithoutPlanAsync(account, now, holderless: true);
+            await DeleteIfOrphanedAsync(account.Id);
+        }
+
+        // An account of somebody else's, already holderless, whose last scope this person kept alive.
+        foreach (var accountId in scopes.Select(scope => scope.CustomerAccountId).Distinct())
+        {
+            await DeleteIfOrphanedAsync(accountId);
+        }
+    }
+
+    public async Task DeleteIfOrphanedAsync(long? customerAccountId)
+    {
+        if (customerAccountId is not { } id ||
+            await scopeReader.Query().AnyAsync(scope => scope.CustomerAccountId == id))
+        {
+            return;
+        }
+
+        if (await accountReader.Query().FirstOrDefaultAsync(x => x.Id == id && x.PersonId == null) is { } account)
+        {
+            var deletion = await accountWriter.DeleteAsync(account);
+
+            if (!deletion.Success)
+            {
+                throw new InvalidOperationException(string.Join(" | ", deletion.Errors));
+            }
+        }
+    }
+
+    private async Task<List<Scope>> ScopesAsync(IReadOnlyList<long> ids) =>
+        ids.Count == 0 ? [] : await scopeReader.Query().Where(scope => ids.Contains(scope.Id)).ToListAsync();
+
+    // No plan and no grant: the scopes billed to it take no new users (FR-BI-05) until someone pays.
+    private async Task WithoutPlanAsync(CustomerAccount account, DateTime now, bool holderless)
+    {
+        account.Status = CustomerAccountStatuses.NoPlan;
+        account.PlanId = null;
+        account.IsComplimentary = false;
+        account.ComplimentaryUntil = null;
+        account.UpdatedAt = now;
+
+        if (holderless)
+        {
+            account.PersonId = null;
+        }
+
+        var update = await accountWriter.UpdateAsync(account);
+
+        if (!update.Success)
+        {
+            throw new InvalidOperationException(string.Join(" | ", update.Errors));
+        }
+    }
+}
