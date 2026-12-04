@@ -34,7 +34,7 @@ assigns to stage 2a. §5.2's waiting-list invite and `InvitedAt` are also built 
   - Commands that need the caller implement `IActorScoped` and the controller calls `HttpContext.ApplyActor`.
 - **Enumerations.**
   - `CustomerAccountStatuses { NoPlan = 0, Active = 1, PastDue = 2, Suspended = 3 }`. Nothing sets `PastDue` or `Suspended` in 2a.
-  - `RegistrationInvitationKinds { SystemAdmin = 0, Customer = 1 }`.
+  - `RegistrationInvitationKinds { SystemAdmin = 0, Customer = 1, ScopeUser = 2 }`. **Every invitation has a kind** (owner, 2026-12-04): a scope invitation is always `ScopeUser`; a Heimdall invitation must name `systemAdmin` or `customer`, with no default.
 - **Plans.** Seed codes, names and limits: `starter` "Starter" 1 scope / 1,000 users; `growth` "Growth" 5 / 10,000; `scale` "Scale" 20 / 50,000. All are public. No prices and no Paddle ids (that's stage 2b).
 - **Who counts.**
   - **Users** are live persons with role `User` (`Person.Active`) holding a membership in one of the account's live billed scopes, plus non-deleted Google users in those scopes. Account holders, co-owners and applications don't count.
@@ -42,6 +42,7 @@ assigns to stage 2a. §5.2's waiting-list invite and `InvitedAt` are also built 
 - **When an account is in force.** `CustomerAccount.IsActiveAt(now)` is true when all of these hold:
   - `Status == Active`;
   - `PlanId != null`;
+  - `PersonId != null` (an account whose holder is gone is **holderless**: its remaining scopes are frozen, so existing users work but new users and scopes are refused, until a System Admin moves them to another account with UC-82);
   - the account is not complimentary, or `ComplimentaryUntil` is null, or `ComplimentaryUntil > now`.
 
   `EffectiveStatusAt(now)` answers `NoPlan` for an `Active` account whose grant has lapsed. Stage 2c replaces that with a grace period.
@@ -56,8 +57,7 @@ assigns to stage 2a. §5.2's waiting-list invite and `InvitedAt` are also built 
 
 Each is a call the spec leaves open or a deviation from it. The executor must not reverse any of these silently.
 
-1. **Default kind.** `kind` on `POST /api/system/registration-invitations` defaults to `systemAdmin`, not `customer` as §6.2 says. Today's clients send no kind, and must keep sending administrator invitations. heimdall-ui's form defaults its choice to Customer.
-   - Cost if wrong: an API-only caller has to say `customer` explicitly.
+1. **Kind is required** (owner, 2026-12-04). `kind` on `POST /api/system/registration-invitations` has no default: a missing or unknown kind is 400 `KindRequired`. heimdall-ui 3.2.0 sends none, one more reason the releases go together. heimdall-ui's form preselects Customer.
 2. **Who owns a customer's new scope.** It is owned by the customer alone. A non-empty `ownerIds` from a Scope Admin is refused with 400. Co-owners come through UC-21 afterwards. A customer can't list other Scope Admins, and must not make strangers owners.
    - Cost if wrong: the customer needs one extra step to add co-owners.
 3. **Lapsed grant.** A complimentary grant past its `until` makes the account not in force (`EffectiveStatusAt` is `NoPlan`). In 2a there is no grace and no email, both of which are 2c's.
@@ -65,14 +65,25 @@ Each is a call the spec leaves open or a deviation from it. The executor must no
 4. **Ending a grant** (`DELETE …/complimentary`) puts the account in `NoPlan` with no plan. 2c turns that into a grace period.
 5. **System Admins are limited too.** The user limit also refuses a System Admin creating a user in a billed scope: the limit belongs to the scope. Unbilled scopes are never limited.
 6. **"Your plan is full" email.** §6.4's once-per-period email is deferred to 2c, which brings the deduplicated `CustomerNotice` it needs and a billing period to count.
-7. **Payer guards.** The UC-09, UC-10 and UC-42 guards refuse while the account has **any** billed scope, live *or* soft-deleted. Nothing removes soft-deleted scopes automatically. `Scope.CustomerAccountId` is `ON DELETE RESTRICT` and `CustomerAccount.PersonId` is `ON DELETE CASCADE`, so the account row goes with the person once no scope references it. UC-42 records the blocking reason (`BlockedByCustomerAccount`), as its other guards do, rather than answering 409.
-   - Cost if wrong: a former customer's erasure waits until a System Admin hard-deletes their soft-deleted scopes.
+7. **Deleting a customer cascades to the paid scopes they alone own** (owner, 2026-12-04). Billed scopes only: unbilled scopes keep NFR-12's refusal, so deleting a person never deletes the owner's own scopes.
+   - **Suspension steps**, UC-09's logical delete and UC-42's erasure request, soft-delete (UC-04's cascade) every live billed scope of the account whose only live owner is the holder, and set the account `NoPlan` with its grant cleared. A billed scope with another live owner stays, frozen. NFR-12 stops blocking on billed scopes; it still blocks on unbilled ones.
+   - **Final steps**, UC-10's hard delete and the anonymisation pass that completes UC-42, hard-delete (UC-05's cascade) the account's billed scopes, live or soft-deleted, that have no other live owner. Then `CustomerAccount.PersonId` becomes null (FK `ON DELETE SET NULL`), leaving a holderless account if a billed scope remains; otherwise the account row is deleted. `Scope.CustomerAccountId` stays `ON DELETE RESTRICT`.
+   - **UC-22** still refuses to remove a live holder from a scope their account pays for.
+   - **The person is told first.** `GET /api/persons/me/deletion-impact`, and `GET /api/persons/{id}/deletion-impact` for a System Admin, list: the scopes that will be deleted, with their user and application counts; the billed scopes that will stay frozen, with their other owners; and the unbilled scopes that still block. heimdall-ui shows this in the erasure and delete confirmations.
+   - Cost if wrong: a scope with real users is deleted with its only owner, which is why the confirmation lists every scope and count first.
 8. **Waiting-list entry after sign-up.** When an address signs up as a customer (UC-74), its waiting-list entry is deleted in the same transaction. It has served its purpose, and §5.2's "30 days after the invitation is used" would keep it for nothing.
    - An invited entry whose invitation lapses stays under the 365-day confirmed rule, so the owner can invite it again.
 9. **Knowing who is a customer.** The client learns it from a new JWT claim, `customerAccount: "true"`, written when the person holds an account. It goes stale until the next sign-in when a System Admin opens an account for an existing Scope Admin, which is rare.
 10. **Plan codes in the client.** heimdall-ui takes the plan codes and names for the grant and invitation forms from its existing `pricingPlans` constants, given a `code`. `GET /api/plans` is 2b's.
 11. **Billing page.** The read-only account view is UI-48 at `/billing`, labelled **Billing**. 2b adds its actions, so the screen numbering stays the spec's.
 12. **Privacy notice.** It goes to version 1.5 in both repositories, adding the customer account: plan, free grant and the scopes it pays for.
+13. **Moving a frozen scope (UC-82, new).** `PUT /api/scopes/{scopeId}/customer-account` `{ accountId }`, System Admin only.
+    - The target account's holder must be a live owner of the scope.
+    - The target must pass `CheckNewScopeAsync`.
+    - The name must be free within the target.
+    - A holderless source account left with no scope is deleted in the same write.
+
+    The spec's §6.2 said a billed scope's payer can't be changed through the API. The owner's decision to freeze such scopes needs this one System Admin route.
 
 ## Review Focus
 
@@ -86,6 +97,7 @@ Each is a call the spec leaves open or a deviation from it. The executor must no
    Pinned in Task 7.
 4. **The migration on real data.** Replacing `ix_scope_name` with case-insensitive indexes fails if two existing scopes differ only by case. The handlers have always refused that, but the migration must say clearly which names collide rather than fail with a bare index error. Pinned in Task 2 (a pre-check in the migration's `Up` that raises an error naming the duplicates).
 5. **Concurrent creation at the limit.** Two scopes or two users created at the same moment may pass the limit by one. The spec accepts that for users (§6.4), and this plan accepts the same for scopes. The executor must not add locks. Covered by a comment and stated in the System Requirements, not by a test.
+6. **The deletion must be the one the person was shown.** The impact endpoint and the cascade use the same rule: one service, `CustomerScopeCascade`, answers both. A scope that gains or loses a co-owner between preview and deletion is decided at deletion time. Pinned in Task 9 (`GivenTheImpact_WhenTheDeletionRuns_ThenExactlyTheListedScopesAreDeleted`).
 
 ---
 
@@ -100,7 +112,8 @@ Each is a call the spec leaves open or a deviation from it. The executor must no
     - UC-75 View My Customer Account (read-only);
     - UC-80 Grant a Complimentary Plan, with opening an account and ending a grant;
     - UC-81 List Customer Accounts.
-  - Amend: UC-01, UC-03 and UC-04 (customers); UC-06, UC-25, UC-47 and UC-68 (the user limit); UC-09, UC-10, UC-22 and UC-42 (payer guards); UC-11 AF-11e; UC-64 (kind and grant, marking waiting-list entries invited); UC-67 (the check's kind); UC-69 (refuses a customer code); UC-72 (the `invited` filter and column).
+  - Add UC-82 Move a Scope to Another Customer Account, and the deletion-impact preview (`GET /api/persons/me/deletion-impact`, `GET /api/persons/{id}/deletion-impact`) as a step of UC-09, UC-10 and UC-42.
+  - Amend: UC-01, UC-03 and UC-04 (customers); UC-06, UC-25, UC-47 and UC-68 (the user limit); UC-09, UC-10, UC-42 and the anonymisation pass (the cascade to paid scopes the person alone owns, ruling 7), UC-22 (the payer stays); UC-11 AF-11e; UC-64 (kind and grant, marking waiting-list entries invited); UC-67 (the check's kind); UC-69 (refuses a customer code); UC-72 (the `invited` filter and column).
   - Update §1.1's range, the overview diagram and §3's traceability.
 - Modify: `docs/requirements/System Requirements Document.md`.
   - A new FR-BI group:
@@ -110,7 +123,8 @@ Each is a call the spec leaves open or a deviation from it. The executor must no
     - FR-BI-04 customers' scopes and per-account names;
     - FR-BI-05 the user limit;
     - FR-BI-06 the scope limit;
-    - FR-BI-07 payer guards;
+    - FR-BI-07 deleting a customer: the cascade, holderless accounts, the deletion-impact preview;
+    - FR-BI-11 moving a frozen scope (UC-82);
     - FR-BI-08 complimentary grants;
     - FR-BI-09 listing accounts;
     - FR-BI-10 the `customerAccount` claim.
@@ -125,7 +139,7 @@ Each is a call the spec leaves open or a deviation from it. The executor must no
   - bypassing a limit;
   - a co-owner acting as the payer.
 - Modify: the data-protection documents.
-  - `Data Retention Schedule Document.md`: the customer account goes with its person, and a waiting-list entry is deleted at customer sign-up.
+  - `Data Retention Schedule Document.md`: the customer account goes with its person (or stays holderless, holding no personal data, while a frozen scope remains); a customer's solely owned paid scopes are deleted with them; a waiting-list entry is deleted at customer sign-up.
   - `Privacy Notice.md`: version 1.5 (ruling 12).
   - `Data Protection Document.md`: the record of processing and the field table.
   - `Data Protection Impact Assessment.md`.
@@ -157,14 +171,15 @@ Each is a call the spec leaves open or a deviation from it. The executor must no
   - `Plan { long Id; string Code; string Name; int MaxScopes; int MaxUsers; bool IsPublic }`, seeded by `HasData` with ids 1, 2 and 3 for starter, growth and scale.
   - `CustomerAccount { Guid PublicId; long PersonId; Person Person; long? PlanId; Plan? Plan; CustomerAccountStatuses Status; bool IsComplimentary; DateTime? ComplimentaryUntil; DateTime CreatedAt; DateTime UpdatedAt; bool IsActiveAt(DateTime now); CustomerAccountStatuses EffectiveStatusAt(DateTime now) }`.
   - `Scope.CustomerAccountId` (`long?`) and `Scope.CustomerAccount`.
-  - `RegistrationInvitation.Kind` (default `SystemAdmin`), `ComplimentaryPlanId` (`long?`), `ComplimentaryUntil` (`DateTime?`).
+  - `RegistrationInvitation.Kind` (required; the migration sets existing rows to `ScopeUser` where `scope_id` is set and `SystemAdmin` otherwise), `ComplimentaryPlanId` (`long?`), `ComplimentaryUntil` (`DateTime?`).
+  - `CustomerAccount.PersonId` is `long?` (null = holderless).
   - `WaitingListEntry.InvitedAt` (`DateTime?`).
 - Database:
-  - Unique on `customer_account.person_id`; `person_id` FK `ON DELETE CASCADE`; `plan_id` FK `RESTRICT`.
+  - Unique on `customer_account.person_id` where not null; `person_id` FK `ON DELETE SET NULL`; `plan_id` FK `RESTRICT`.
   - `scope.customer_account_id` FK `RESTRICT`.
   - The raw SQL indexes `ux_scope_billed_name` on `(customer_account_id, lower(name)) WHERE customer_account_id IS NOT NULL` and `ux_scope_unbilled_name` on `lower(name) WHERE customer_account_id IS NULL`, replacing `ix_scope_name`.
   - Before creating them, the migration's `Up` raises a PostgreSQL exception listing names that collide case-insensitively.
-  - A check constraint that `complimentary_plan_id` and `complimentary_until` are null unless `kind = 1`.
+  - Check constraints: `complimentary_plan_id` and `complimentary_until` are null unless `kind = 1`; `kind = 2` exactly when `scope_id` is set.
 
 - [ ] **Step 1: Write the failing tests** in `CustomerAccountSchemaTests`:
   - `GivenTheMigration_WhenApplied_ThenThreePlansAreSeeded`: codes `starter`, `growth`, `scale`, with limits (1, 1000), (5, 10000), (20, 50000).
@@ -173,13 +188,15 @@ Each is a call the spec leaves open or a deviation from it. The executor must no
   - `GivenOneAccount_WhenTwoScopesDifferOnlyInCase_ThenTheSecondFails`.
   - `GivenUnbilledScopes_WhenTwoDifferOnlyInCase_ThenTheSecondFails`.
   - `GivenAnAdministratorInvitation_WhenAComplimentaryPlanIsSet_ThenTheCheckConstraintRefusesIt`.
-  - `GivenAnAccountWithAScope_WhenItsPersonIsDeleted_ThenTheDeleteFails`, and `GivenAnAccountWithNoScope_WhenItsPersonIsDeleted_ThenTheAccountGoesWithIt`.
+  - `GivenAnAccount_WhenItsPersonRowIsDeleted_ThenTheAccountBecomesHolderless`.
+  - `GivenAScopeInvitation_WhenItsKindIsNotScopeUser_ThenTheCheckConstraintRefusesIt`, and `GivenExistingInvitations_WhenMigrated_ThenScopeOnesAreScopeUserAndOthersSystemAdmin`.
 - [ ] **Step 2: Unit tests** for `CustomerAccount.IsActiveAt` and `EffectiveStatusAt`, in `tests/Domain/ArturRios.Heimdall.Domain.Tests/CustomerAccountTests.cs`:
   - `NoPlan` → false / `NoPlan`;
   - `Active` with a plan and not complimentary → true;
   - complimentary until tomorrow → true;
   - complimentary until yesterday → false / `NoPlan`;
-  - complimentary with no end → true.
+  - complimentary with no end → true;
+  - holderless (`PersonId == null`) and `Active` → false / `NoPlan`.
 - [ ] **Step 3: Run them.** Expected: they don't compile (types missing).
 - [ ] **Step 4: Implement** the entities, maps and migration. Generate it with `scripts/migrations.py`, then hand-add the collision pre-check, the two raw indexes and the check constraint, following `20261202041522_AddRegistrationInvitations.cs:186`.
 - [ ] **Step 5: Run.** `dotnet test … --filter "FullyQualifiedName~CustomerAccountSchemaTests|FullyQualifiedName~CustomerAccountTests"`, then the `ScopeSchema*`, `RegistrationInvitationSchemaTests` and `WaitingListSchemaTests` classes. Expected: all pass.
@@ -191,7 +208,7 @@ Each is a call the spec leaves open or a deviation from it. The executor must no
 - Create:
   - `src/Application/ArturRios.Heimdall.Shared/Services/ICustomerLimits.cs`
   - `src/Application/ArturRios.Heimdall.Shared/Services/CustomerLimits.cs`
-- Create: `src/Application/ArturRios.Heimdall.Shared/Messages/CustomerAccountMessages.cs` and `CustomerAccountMessageMap.cs`, holding every constant listed under Task 10, plus `UserLimitReached`, `ScopeLimitReached`, `AccountNotActive`, `PayerCannotBeRemoved`, `PersonPaysForScopes`, `NotAccountHolder` and `OwnersNotAllowedForCustomer`. Statuses as in Global Constraints and Task 10.
+- Create: `src/Application/ArturRios.Heimdall.Shared/Messages/CustomerAccountMessages.cs` and `CustomerAccountMessageMap.cs`, holding every constant listed under Task 10, plus `UserLimitReached`, `ScopeLimitReached`, `AccountNotActive`, `PayerCannotBeRemoved`, `NotAccountHolder` and `OwnersNotAllowedForCustomer`. Statuses as in Global Constraints and Task 10.
 - Modify: `AuthMessages.cs` and its map, adding `ScopeNotAcceptingAccounts` (403, the anonymous copy).
 - Register: next to `IScopeOwnershipChecker` (scoped).
 - Test: `tests/Presentation/ArturRios.Heimdall.WebApi.Tests/CustomerLimitsTests.cs` (functional: the counts are queries).
@@ -225,9 +242,10 @@ Each is a call the spec leaves open or a deviation from it. The executor must no
 **Files:**
 - Modify:
   - `src/Application/ArturRios.Heimdall.Command/Input/SendRegistrationInvitationsCommand.cs`: `string? Kind`, `string? ComplimentaryPlan`, `DateTime? ComplimentaryUntil`.
-  - The command's validator: kind `systemAdmin` or `customer`, case-insensitive; a grant only with `customer` and only for a Heimdall target; the plan is a seeded code; until is in the future. New messages go in `RegistrationInvitationMessages` (400): `KindInvalid`, `ComplimentaryNotAllowed`, `PlanUnknown`, `ComplimentaryUntilInPast`.
+  - The scope route sets `ScopeUser` itself and refuses a `kind` in the body with 400 `KindNotAllowed`.
+  - The command's validator, for the Heimdall route: kind required, `systemAdmin` or `customer`, case-insensitive, else 400 `KindRequired`; a grant only with `customer` and only for a Heimdall target; the plan is a seeded code; until is in the future. New messages go in `RegistrationInvitationMessages` (400): `KindRequired`, `KindNotAllowed`, `ComplimentaryNotAllowed`, `PlanUnknown`, `ComplimentaryUntilInPast`.
   - `SendRegistrationInvitationsCommandHandler.cs`: store the kind and grant on each invitation. On `Sent` for a `customer` kind, set `InvitedAt = now` on the address's waiting-list entry, through a new `IWaitingList.MarkInvitedAsync(string email, DateTime now)` (one `ExecuteUpdate`, matched case-insensitively).
-  - `src/Application/ArturRios.Heimdall.Command/Services/InvitationRedemption.cs`: `ClaimAsync(code, scopeId, email, now, RegistrationInvitationKinds kind)`. An invitation of another kind answers `InvalidCode` before any wrong-address charge. Scope invitations are always `SystemAdmin`-kind rows; pass `SystemAdmin` for them.
+  - `src/Application/ArturRios.Heimdall.Command/Services/InvitationRedemption.cs`: `ClaimAsync(code, scopeId, email, now, RegistrationInvitationKinds kind)`. An invitation of another kind answers `InvalidCode` before any wrong-address charge. Scope sign-up (UC-68, UC-25) passes `ScopeUser`.
   - `RegisterAdminCommandHandler.cs`: pass `SystemAdmin`.
   - `CheckInvitationCodeQuery` and its request and handler: an optional `Kind`, defaulting to `systemAdmin` when no `ScopeId`; a mismatch answers `valid: false`.
   - The invitation list output: `Kind`, `ComplimentaryPlan` (code) and `ComplimentaryUntil`.
@@ -237,7 +255,8 @@ Each is a call the spec leaves open or a deviation from it. The executor must no
   - Extend `WaitingListPersistenceTests` (`MarkInvitedAsync`).
 
 - [ ] **Step 1: Write the failing tests:**
-  - `GivenNoKind_WhenSent_ThenTheInvitationIsForASystemAdmin` (ruling 1);
+  - `GivenNoKind_WhenSentToHeimdall_Then400KindRequiredAndNothingSent` (ruling 1);
+  - `GivenAScopeInvitation_WhenSent_ThenItsKindIsScopeUser`;
   - `GivenKindCustomerWithGrowthUntilNextYear_WhenSent_ThenTheInvitationCarriesTheGrant`;
   - `GivenAGrantOnAnAdministratorInvitation_WhenSent_Then400ComplimentaryNotAllowed`;
   - `GivenAnUnknownPlan_WhenSent_Then400PlanUnknown`;
@@ -369,28 +388,79 @@ Each is a call the spec leaves open or a deviation from it. The executor must no
 - [ ] **Step 4: Run** the touched classes. Expected: they pass.
 - [ ] **Step 5: Commit:** `feat: enforce the plan's user limit`.
 
-### Task 9: Payer guards (UC-22, UC-09, UC-10, UC-42)
+### Task 9: Deleting a customer: the cascade, the preview and the payer guard (UC-09, UC-10, UC-22, UC-42)
 
 **Files:**
-- Create: `src/Application/ArturRios.Heimdall.Command/Services/PayerGuard.cs`, with `Task<bool> PaysForScopesAsync(long personId)` (any billed scope, live or soft-deleted; ruling 7) and `Task<bool> PaysForScopeAsync(long personId, long scopeId)`.
+- Create: `src/Application/ArturRios.Heimdall.Command/Services/CustomerScopeCascade.cs`, the one rule both the preview and the deletions use (Review Focus 6):
+  - `Task<DeletionImpact> ImpactAsync(long personId, CancellationToken ct = default)`;
+  - `Task SuspendAsync(long personId, IWriteTransaction tx)`: soft-delete the solely owned live billed scopes through UC-04's cascade (`IScopeCascades.MarkMembersDeletedAsync`), then set the account `NoPlan` and clear its grant;
+  - `Task FinishAsync(long personId, IWriteTransaction tx)`: hard-delete the solely owned billed scopes, live or soft-deleted, through UC-05's cascade, then delete the account if no billed scope references it. Otherwise leave it holderless; the person's deletion sets `PersonId` null.
+
+  "Solely owned" means no other owner satisfies `Person.Active`, decided under the scope locks the callers already take.
+- Create: `record DeletionImpact(IReadOnlyList<ScopeImpact> Deleted, IReadOnlyList<ScopeImpact> Frozen, IReadOnlyList<ScopeImpact> Blocking)` and `record ScopeImpact(Guid Id, string Name, int Users, int Applications, IReadOnlyList<string> OtherOwners)`.
+  - `Deleted`: billed, solely owned.
+  - `Frozen`: billed, with other live owners; it lists those owners' names.
+  - `Blocking`: unbilled, where the person is the last owner. NFR-12 still refuses these.
+- Create: `GetDeletionImpactQuery` (`IActorScoped`, `Guid? PersonId`: null means the caller) and its handler, and `DeletionImpactOutput`.
+- Routes in `PersonController`:
+  - `GET api/persons/me/deletion-impact`: any authenticated person, reachable by a restricted session (`[DataSubjectRight]`).
+  - `GET api/persons/{id:guid}/deletion-impact`: SystemAdmin.
 - Modify:
-  - `RemoveScopeOwnerCommandHandler.cs` (before line 92): 409 `PayerCannotBeRemoved`.
-  - `DeletePersonCommandHandler.cs` and `HardDeletePersonCommandHandler.cs`: 409 `PersonPaysForScopes`.
-  - `RequestErasureCommandHandler.cs` (beside line 177): the blocking reason `ErasureMessages.BlockedByCustomerAccount`.
-  - `AnonymiseExpiredDeletionsCommandHandler.cs` (beside line 425): skip, as it does for a last owner.
-- Test: extend each handler's functional or unit class.
+  - `LastScopeOwnerGuard.WouldStripLastOwnerAsync`: considers only **unbilled** scopes (`CustomerAccountId == null`). Billed scopes are the cascade's.
+  - `DeletePersonCommandHandler.cs` (UC-09) and `RequestErasureCommandHandler.cs` (UC-42, where the suspension is written; not when the request is only recorded as blocked): call `SuspendAsync` in their transaction.
+  - `HardDeletePersonCommandHandler.cs` (UC-10) and `AnonymiseExpiredDeletionsCommandHandler.cs`, the erasure's completion: call `FinishAsync` before the person row goes.
+  - `RemoveScopeOwnerCommandHandler.cs` (before line 92): removing the live holder of the account that pays for the scope answers 409 `PayerCannotBeRemoved`.
+  - `HardDeleteScopeCommandHandler.cs` (UC-05): delete a holderless account left with no scope.
+- Test:
+  - `tests/Presentation/ArturRios.Heimdall.WebApi.Tests/CustomerScopeCascadeTests.cs` (functional);
+  - `PersonControllerDeletionImpactTests.cs`;
+  - extensions of the UC-09, UC-10, UC-22, UC-42 and anonymisation classes.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `GivenTheAccountHolder_WhenRemovedFromTheirBilledScope_Then409`;
-  - `GivenACoOwner_WhenRemovedFromABilledScope_Then200`;
-  - `GivenAPersonWhoseAccountHasALiveScope_WhenDeleted_Then409`;
-  - `GivenAPersonWhoseAccountHasOnlyASoftDeletedScope_WhenHardDeleted_Then409`;
-  - `GivenAPersonWithAnAccountAndNoScopes_WhenHardDeleted_ThenTheAccountIsGone`;
-  - `GivenAnAccountHolderWithAScope_WhenRequestingErasure_ThenItIsBlockedByTheAccount`.
-- [ ] **Step 2: Run.** Expected: they fail.
+  - `GivenACustomerWithASoleAndACoOwnedScope_WhenImpactIsRead_ThenOneDeletedOneFrozenWithTheOtherOwner`;
+  - `GivenAnUnbilledScopeTheyAloneOwn_WhenImpactIsRead_ThenItIsBlocking`;
+  - `GivenACustomer_WhenLogicallyDeleted_ThenTheirSoleScopeIsSoftDeletedAndTheAccountIsNoPlan`;
+  - `GivenACustomer_WhenLogicallyDeleted_ThenTheCoOwnedScopeStaysAndRefusesNewUsers`;
+  - `GivenACustomer_WhenHardDeleted_ThenTheSoleScopesAreGoneAndTheAccountIsHolderless`;
+  - `GivenACustomerWithOnlySoleScopes_WhenHardDeleted_ThenTheAccountIsDeletedToo`;
+  - `GivenACustomer_WhenErasureIsRequested_ThenItIsNotBlockedAndTheSoleScopeIsSoftDeleted`;
+  - `GivenAnErasureDue_WhenTheAnonymisationPassRuns_ThenTheSoleScopesAreHardDeleted`;
+  - `GivenAScopeAdminWhoIsLastOwnerOfAnUnbilledScope_WhenDeleted_Then409AsBefore` (the owner's scopes are untouched);
+  - `GivenTheImpact_WhenTheDeletionRuns_ThenExactlyTheListedScopesAreDeleted` (Review Focus 6);
+  - `GivenACoOwnerAddedAfterThePreview_WhenTheDeletionRuns_ThenThatScopeIsKept`;
+  - `GivenTheLiveHolder_WhenRemovedFromTheirBilledScope_Then409`, and `GivenACoOwner_WhenRemovedFromABilledScope_Then200`;
+  - `GivenAUser_WhenReadingAnotherPersonsImpact_Then403`.
+- [ ] **Step 2: Run** them. Expected: they fail.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** the touched classes. Expected: they pass.
-- [ ] **Step 5: Commit:** `feat: keep the paying account on its scopes`.
+- [ ] **Step 5: Commit:** `feat: cascade a customer's deletion to their scopes`.
+
+### Task 9b: Move a frozen scope to another account (UC-82)
+
+**Files:**
+- Create: `MoveScopeToCustomerAccountCommand { [JsonIgnore] Guid ScopeId; Guid AccountId }`, its validator and its handler, with output `ScopeCommandOutput`-style naming the scope as audit target.
+- Route: `PUT api/scopes/{scopeId:guid}/customer-account` in `ScopeController`, SystemAdmin only, `ScopeMessageMap`.
+- Behaviour:
+  - Refusals:
+    - the scope is unknown or deleted: 404;
+    - the scope is unbilled: 409 `ScopeNotBilled`;
+    - the target account is unknown: 404 `AccountNotFound`;
+    - the target's holder is not a live owner of the scope: 409 `HolderNotAnOwner`;
+    - the target fails `CheckNewScopeAsync`: 403 with the owner message;
+    - the name is taken within the target: 409 `NameAlreadyExists`.
+  - On success it sets `CustomerAccountId` and deletes a holderless source account left with no scope, in one transaction.
+- Test: `ScopeControllerMoveToAccountTests.cs`.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `GivenAFrozenScopeAndACoOwnersActiveAccount_WhenMoved_ThenItIsBilledThereAndTheEmptySourceIsDeleted`;
+  - `GivenATargetWhoseHolderIsNotAnOwner_WhenMoved_Then409`;
+  - `GivenATargetAtItsScopeLimit_WhenMoved_Then403`;
+  - `GivenAnUnbilledScope_WhenMoved_Then409`;
+  - `GivenAScopeAdmin_WhenMoving_Then403`.
+- [ ] **Step 2: Run** them. Expected: they fail.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the class. Expected: it passes.
+- [ ] **Step 5: Commit:** `feat: move a frozen scope to another account`.
 
 ### Task 10: The account view, grants and the list (UC-75, UC-80, UC-81)
 
@@ -399,7 +469,7 @@ Each is a call the spec leaves open or a deviation from it. The executor must no
   - Query `GetMyCustomerAccountQuery` (`IActorScoped`) and its handler.
   - Query `ListCustomerAccountsQuery : BaseQuery { string? Status }` with a validator deriving `PaginatedQueryValidator`.
   - Commands, each with a handler: `OpenCustomerAccountCommand { Guid PersonId; string? Plan; DateTime? Until }`, `GrantComplimentaryPlanCommand { [JsonIgnore] Guid AccountId; string Plan; DateTime? Until }` and `EndComplimentaryPlanCommand { Guid AccountId }`.
-  - The output `CustomerAccountOutput { Guid Id; Guid PersonId; string Name; string Email; string Status; string? Plan; string? PlanName; int? MaxScopes; int? MaxUsers; int Scopes; int Users; bool Complimentary; DateTime? ComplimentaryUntil; DateTime CreatedAt }`. `Status` is the effective status in camelCase.
+  - The output `CustomerAccountOutput { Guid Id; Guid? PersonId; string? Name; string? Email; string Status; string? Plan; string? PlanName; int? MaxScopes; int? MaxUsers; int Scopes; int Users; bool Complimentary; DateTime? ComplimentaryUntil; DateTime CreatedAt }`. `Status` is the effective status in camelCase.
   - Controller `CustomerAccountController`:
     - `GET api/customer-account` (ScopeAdmin);
     - `GET api/customer-accounts` (SystemAdmin, paginated, oldest first);
@@ -439,7 +509,8 @@ Each is a call the spec leaves open or a deviation from it. The executor must no
   - `GivenNoGrant_WhenEnded_Then409`;
   - `GivenAPastUntil_WhenGranted_Then400`;
   - `GivenAScopeAdmin_WhenGranting_Then403`;
-  - `GivenALapsedGrant_WhenListed_ThenItShowsNoPlan`.
+  - `GivenALapsedGrant_WhenListed_ThenItShowsNoPlan`;
+  - `GivenAHolderlessAccount_WhenListed_ThenItHasNoHolderAndNoPlan`.
 - [ ] **Step 2: Run.** Expected: they fail.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run.** Run the class, the validator tests, and `OpenApi*ContractTests`. Expected: everything passes.
@@ -486,7 +557,7 @@ Each is a call the spec leaves open or a deviation from it. The executor must no
 - Modify: `api/heimdall.json` (copied from heimdall-api's branch) and `packages/heimdall_api_client`, via `dart run tool/generate_api_client.dart`.
 - Create:
   - `lib/features/customer_accounts/domain/customer_account.dart`: `CustomerAccount { id, personId, name, email, status (enum CustomerAccountStatus {noPlan, active, pastDue, suspended}), plan?, planName?, maxScopes?, maxUsers?, scopes, users, complimentary, complimentaryUntil?, createdAt }`.
-  - `domain/customer_account_repository.dart`: `mine()`, `list({status, page, pageSize})`, `open({personId, plan, until})`, `grant(accountId, {plan, until})` and `endGrant(accountId)`, all returning `Result<…>`. Its provider throws `UnimplementedError`.
+  - `domain/customer_account_repository.dart`: `mine()`, `list({status, page, pageSize})`, `open({personId, plan, until})`, `grant(accountId, {plan, until})`, `endGrant(accountId)`, `deletionImpact({personId})` (null means me) and `moveScope(scopeId, accountId)`, all returning `Result<…>`. Its provider throws `UnimplementedError`.
   - `data/customer_account_repository_impl.dart`.
 - Modify:
   - `AuthRepository`: add `registerCustomer({name, email, password, invitationCode})` and `checkInvitationCode({code, scopeId, kind})`.
@@ -582,7 +653,7 @@ Each is a call the spec leaves open or a deviation from it. The executor must no
 **Files:**
 - Modify:
   - `send_invitations_form.dart` and `send_invitations_controller.dart`. For a `HeimdallTarget`, add:
-    - a **Kind** choice, Customer (default) or System Admin, with `Key('sendInvitations.kind')`;
+    - a **Kind** choice, Customer or System Admin, always sent (the API requires it), Customer preselected, with `Key('sendInvitations.kind')`;
     - when Customer is chosen, **Free plan** (None, Starter, Growth, Scale; `Key('sendInvitations.freePlan')`);
     - an optional **Free until** date.
 
@@ -614,7 +685,7 @@ Each is a call the spec leaves open or a deviation from it. The executor must no
 **Files:**
 - Create:
   - `lib/features/customer_accounts/presentation/customer_accounts_screen.dart`, at `/system-settings/customer-accounts`:
-    - columns: holder, status, plan, free until, scopes N/M, users N/M;
+    - columns: holder ("No holder" for a holderless account), status, plan, free until, scopes N/M, users N/M;
     - a status filter;
     - per row, **Grant free plan** (dialog: plan, optional end date) and **End free plan**;
     - an **Open account** action whose dialog picks a Scope Admin through the person list the scope create screen uses.
@@ -632,6 +703,30 @@ Each is a call the spec leaves open or a deviation from it. The executor must no
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** the touched test files. Expected: they pass.
 - [ ] **Step 5: Commit:** `feat: manage customer accounts (ui-50)`.
+
+### Task 18b: Show what a deletion takes; move a frozen scope
+
+**Files:**
+- Create: `lib/features/customer_accounts/presentation/deletion_impact_view.dart`. It renders a `DeletionImpact` in three lists:
+  - **Will be deleted**: each scope with "N users, M applications";
+  - **Will stay, without a paying account**: each scope and its other owners;
+  - **Blocks this**: unbilled scopes where the person is the last owner.
+- Modify:
+  - The self-erasure confirmation (find it with `grep -rn "requestErasure" lib`): load `deletionImpact()` first and show the view above the password field. When **Will be deleted** isn't empty, the confirm button reads "Erase my account and N scopes".
+  - The System Admin's person delete and hard-delete confirmations (find them with `grep -rn "hardDelete\|deletePerson" lib/features/persons`): the same view for `deletionImpact(personId:)`.
+  - The scope detail screen, for a System Admin on a billed scope whose account is holderless: a **Move to account** action. Its dialog lists the accounts of the scope's live owners, read from `list()` and filtered client-side, and calls `moveScope`.
+- Test: `deletion_impact_view_test.dart`, plus extensions of the erasure confirmation, person delete and scope detail tests.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `GivenAnImpactWithTwoDeletedScopes_WhenConfirmingErasure_ThenBothAreListedWithTheirCounts`;
+  - `GivenNoScopesAffected_ThenTheConfirmationIsUnchanged`;
+  - `GivenAFrozenScope_ThenItsOtherOwnersAreNamed`;
+  - `GivenAHolderlessBilledScope_WhenASystemAdminMovesIt_ThenMoveScopeIsCalled`;
+  - `GivenThreeWindowSizesAndLargeText_ThenNothingOverflows`.
+- [ ] **Step 2: Run** them. Expected: they fail.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the touched test files. Expected: they pass.
+- [ ] **Step 5: Commit:** `feat: show what a deletion takes`.
 
 ### Task 19: Documents, changelog and pull request
 
@@ -657,7 +752,7 @@ Each is a call the spec leaves open or a deviation from it. The executor must no
   - the account statuses in 2a;
   - customers' scopes and per-account names;
   - the limits and who counts;
-  - payer guards;
+  - what deleting a customer takes with it, frozen scopes and moving them (UC-82);
   - free plans;
   - inviting from the waiting list.
 
