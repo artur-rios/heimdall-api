@@ -14,7 +14,7 @@ public sealed record PaddlePrice(string PriceId, long Amount, string CurrencyCod
 /// <summary>
 ///     Paddle's REST API: the four calls billing makes. A 2xx is <c>Ok</c>, a 4xx <c>Rejected</c> with Paddle's error
 ///     code, and a 5xx, a timeout or a network failure <c>Unavailable</c>. The key, the secrets and the bodies are never
-///     logged: only the status, the error code and the request path are.
+///     logged: only the status, the error code and the request path, templated without ids, are.
 /// </summary>
 public sealed class PaddleClient(HttpClient http, PaddleOptions options, ILogger<PaddleClient> logger)
 {
@@ -42,7 +42,7 @@ public sealed class PaddleClient(HttpClient http, PaddleOptions options, ILogger
             body["customer_id"] = customerId;
         }
 
-        return SendAsync(HttpMethod.Post, "transactions", body, root => Url(root, "data", "checkout", "url"), ct);
+        return SendAsync(HttpMethod.Post, "transactions", "transactions", body, root => Url(root, "data", "checkout", "url"), ct);
     }
 
     /// <summary>Moves a subscription to another price, prorated immediately.</summary>
@@ -50,6 +50,7 @@ public sealed class PaddleClient(HttpClient http, PaddleOptions options, ILogger
         SendAsync(
             HttpMethod.Patch,
             $"subscriptions/{Uri.EscapeDataString(subscriptionId)}",
+            "subscriptions/{id}",
             new Dictionary<string, object?>
             {
                 ["items"] = new[] { Item(priceId) },
@@ -72,6 +73,7 @@ public sealed class PaddleClient(HttpClient http, PaddleOptions options, ILogger
         return SendAsync(
             HttpMethod.Post,
             $"customers/{Uri.EscapeDataString(customerId)}/portal-sessions",
+            "customers/{id}/portal-sessions",
             body,
             root => Url(root, "data", "urls", "general", "overview"),
             ct);
@@ -83,6 +85,7 @@ public sealed class PaddleClient(HttpClient http, PaddleOptions options, ILogger
         SendAsync(
             HttpMethod.Get,
             $"prices?id={string.Join(',', priceIds.Select(Uri.EscapeDataString))}&per_page={PriceCount}",
+            "prices",
             null,
             ReadPrices,
             ct);
@@ -141,8 +144,12 @@ public sealed class PaddleClient(HttpClient http, PaddleOptions options, ILogger
         return prices;
     }
 
+    /// <summary>
+    ///     Sends one call. <paramref name="requestPath" /> is the path as logged: a template, since a customer's or a
+    ///     subscription's id identifies a paying person and stays out of the logs.
+    /// </summary>
     private async Task<BillingResult<T>> SendAsync<T>(
-        HttpMethod method, string path, object? body, Func<JsonElement, T?> read, CancellationToken ct)
+        HttpMethod method, string path, string requestPath, object? body, Func<JsonElement, T?> read, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(method, path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);
@@ -151,8 +158,6 @@ public sealed class PaddleClient(HttpClient http, PaddleOptions options, ILogger
         {
             request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
         }
-
-        var requestPath = path.Split('?')[0];
 
         try
         {

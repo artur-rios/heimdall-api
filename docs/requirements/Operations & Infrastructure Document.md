@@ -285,7 +285,7 @@ production uses Paddle's **live** account. Their values differ, so each environm
 | `HEIMDALL_PADDLE_PRICE_IDS` | With `paddle` | Paddle's price identifiers, as `code:monthlyPriceId:yearlyPriceId` entries separated by commas, for example `starter:pri_a:pri_b,growth:pri_c:pri_d,scale:pri_e:pri_f`. Every seeded plan code (`starter`, `growth`, `scale`) must appear exactly once, and no price identifier may appear twice; startup fails otherwise |
 | `HEIMDALL_PADDLE_CHECKOUT_URL` | With `paddle` | The address of heimdall-ui's `/checkout` page in this environment, sent to Paddle as the transaction's checkout address. It is a setting of its own because development and homologation share one sandbox, whose single default payment link cannot serve both |
 
-With `paddle`, startup fails naming each of the five Paddle variables that is missing, and an API key whose prefix contradicts the environment. The API key and the webhook secret are never logged, never returned and never written to the database: only the request's path, its status and the provider's error code reach the logs.
+With `paddle`, startup fails naming each of the five Paddle variables that is missing, and an API key whose prefix contradicts the environment. The API key and the webhook secret are never logged, never returned and never written to the database: only the request's path, as a template without customer or subscription identifiers (`subscriptions/{id}`), its status and the provider's error code reach the logs.
 
 heimdall-ui has its own build arguments for the checkout page (`HEIMDALL_BILLING_PROVIDER`,
 `HEIMDALL_PADDLE_CLIENT_TOKEN`, `HEIMDALL_PADDLE_ENVIRONMENT`); the client token is public by Paddle's design and

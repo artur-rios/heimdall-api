@@ -244,7 +244,38 @@ public class PaddleClientTests
             Assert.DoesNotContain("4242", message);
             Assert.DoesNotContain(PaddleEvents.Secret, message);
         });
-        Assert.Contains(logger.Messages, message => message.Contains("/subscriptions/sub_01") && message.Contains(((int)status).ToString()));
+        Assert.Contains(logger.Messages, message => message.Contains("/subscriptions/{id}") && message.Contains(((int)status).ToString()));
+    }
+
+    [UnitTheory]
+    [InlineData("subscription")]
+    [InlineData("portal")]
+    public async Task GivenAFailureOnACallNamingAnId_WhenLogged_ThenThePathIsTemplatedWithoutTheId(string call)
+    {
+        // Given — a customer's or a subscription's id identifies a paying person, so it stays out of the logs
+        var logger = new CapturingLogger();
+        var client = new PaddleStub(HttpStatusCode.BadRequest, "{\"error\":{\"code\":\"bad_thing\"}}").Client(logger);
+
+        // When
+        if (call == "subscription")
+        {
+            await client.ChangePlanAsync("sub_01secret", "pri_b", CancellationToken.None);
+        }
+        else
+        {
+            await client.CreatePortalSessionAsync("ctm_01secret", "sub_01secret", CancellationToken.None);
+        }
+
+        // Then
+        Assert.NotEmpty(logger.Messages);
+        Assert.All(logger.Messages, message =>
+        {
+            Assert.DoesNotContain("sub_01secret", message);
+            Assert.DoesNotContain("ctm_01secret", message);
+        });
+        Assert.Contains(
+            logger.Messages,
+            message => message.Contains(call == "subscription" ? "/subscriptions/{id}" : "/customers/{id}/portal-sessions"));
     }
 
     private sealed class ThrowingHandler : HttpMessageHandler
