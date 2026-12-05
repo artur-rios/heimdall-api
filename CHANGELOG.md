@@ -7,6 +7,60 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Upgrading from 8.x
+
+- **Release with heimdall-ui, the API first:** heimdall-ui 4.0.0's generated models reject the new keys of
+  `GET /api/customer-account` (see Changed). This is a breaking change for API clients only if their generated
+  models reject unknown keys; a client that ignores them is unaffected.
+- **Billing stays off by default:** leave `HEIMDALL_BILLING_PROVIDER` empty and nothing changes for customers;
+  `GET /api/plans` lists the plans without prices, and checkout, plan change, portal and webhook are refused.
+- **To turn billing on (owner):** follow the Paddle setup in Operations & Infrastructure §0.3 (products and prices,
+  payment link, a retry period of at least 14 days, API key, webhook destination
+  `https://<api host>/api/billing/paddle/webhook`). Then, on the Application Server, as `ygg` from `/opt/yggdrasil`
+  (`KEY=-` asks for the secret typed hidden), for each environment:
+
+  ```bash
+  ygg vars set heimdall-api@homologation HEIMDALL_BILLING_PROVIDER=paddle
+  ygg vars set heimdall-api@homologation HEIMDALL_PADDLE_ENVIRONMENT=sandbox
+  ygg vars set heimdall-api@homologation HEIMDALL_PADDLE_API_KEY=-
+  ygg vars set heimdall-api@homologation HEIMDALL_PADDLE_WEBHOOK_SECRET=-
+  ygg vars set heimdall-api@homologation HEIMDALL_PADDLE_PRICE_IDS=starter:pri_...:pri_...,growth:pri_...:pri_...,scale:pri_...:pri_...
+  ygg vars set heimdall-api@homologation HEIMDALL_PADDLE_CHECKOUT_URL=https://<ui host>/checkout
+  ygg vars set heimdall-api@homologation HEIMDALL_BILLING_GRACE_DAYS=14
+  ```
+
+  Production takes `heimdall-api@production`, `HEIMDALL_PADDLE_ENVIRONMENT=production` and the live values. The
+  variables take effect at the next deploy.
+- **Privacy notice:** moves to version 1.6.
+
+### Added
+
+- Plans with prices (FR-BI-13): `GET /api/plans` lists each plan's limits and the billing provider's prices, cached.
+- Paying through a provider (UC-76 to UC-79): `POST /api/customer-account/checkout` starts a checkout,
+  `PUT /api/customer-account/plan` changes the subscription's plan (`202`; the account follows when the provider's
+  event arrives), `POST /api/customer-account/portal` opens the provider's billing portal, and
+  `POST /api/billing/{provider}/webhook` receives the provider's events: signed, idempotent and applied in order,
+  moving the account between `NoPlan`, `Active` and `PastDue`.
+- A provider-neutral billing port (FR-BI-19), with Paddle as its first provider in a project of its own,
+  `ArturRios.Heimdall.Billing.Paddle`. Billing events are kept for 365 days.
+- Variables: `HEIMDALL_BILLING_PROVIDER`, `HEIMDALL_BILLING_GRACE_DAYS`, `HEIMDALL_PADDLE_ENVIRONMENT`,
+  `HEIMDALL_PADDLE_API_KEY`, `HEIMDALL_PADDLE_WEBHOOK_SECRET`, `HEIMDALL_PADDLE_PRICE_IDS` and
+  `HEIMDALL_PADDLE_CHECKOUT_URL`.
+
+### Changed
+
+- `GET /api/customer-account` (UC-75) and the System Admin's account views (UC-81) gain `billingCycle`,
+  `currentPeriodEndsAt`, `graceEndsAt` and `subscribed`.
+- A `PastDue` account's owner cannot add users or scopes: `403` with `PaymentOverdue` (anonymous registration
+  keeps the generic message).
+- Deleting a person (UC-09, UC-10), an erasure request (UC-42) and the anonymisation pass are refused with `409`, or
+  skipped, while the person's account has a live subscription; the deletion-impact reads gain `subscriptionBlocks`.
+- Privacy notice: version 1.6.
+
+### Fixed
+
+- `scripts/error_responses.py` read a message constant only up to a `;` inside its text.
+
 ## [8.0.0] - 2026-12-04
 
 ### Upgrading from 7.x to 8.0
