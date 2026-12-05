@@ -29,6 +29,11 @@ public static class CustomerAccountMessageMap
             [CustomerAccountMessages.AccountHolderless] = HttpStatusCodes.Conflict,
             [CustomerAccountMessages.AccountFrozen] = HttpStatusCodes.Conflict,
             [CustomerAccountMessages.StatusUnknown] = HttpStatusCodes.BadRequest,
+            // UC-76: starting a checkout.
+            [CustomerAccountMessages.BillingUnavailable] = HttpStatusCodes.ServiceUnavailable,
+            [CustomerAccountMessages.SubscriptionExists] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.NothingToPay] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.CycleUnknown] = HttpStatusCodes.BadRequest,
             [PersonMessages.PersonNotFound] = HttpStatusCodes.NotFound,
             [PaginationMessages.InvalidPageNumber] = HttpStatusCodes.BadRequest,
             [PaginationMessages.InvalidPageSize] = HttpStatusCodes.BadRequest,

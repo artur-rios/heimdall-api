@@ -101,4 +101,22 @@ public class CustomerAccountController(CommandMediator commandMediator, QueryMed
 
         return result.ToActionResult(statusMap: CustomerAccountMessageMap.StatusCodes);
     }
+
+    /// <summary>
+    ///     Asks the payment provider for a checkout of a plan and billing cycle (UC-76) and answers its address.
+    ///     Only <c>plan</c> and <c>cycle</c> are read: the price is the provider's configuration. 409 for an account
+    ///     that already has a subscription or a free plan with no end; 503 when billing is off or the provider fails.
+    /// </summary>
+    [HttpPost("customer-account/checkout")]
+    [RoleRequirement((int)Roles.ScopeAdmin)]
+    public async Task<ActionResult<DataOutput<CheckoutCommandOutput?>>> StartCheckout(
+        [FromBody] StartCheckoutCommand command)
+    {
+        HttpContext.ApplyActor(command);
+
+        var result = await commandMediator
+            .ExecuteCommandAsync<StartCheckoutCommand, CheckoutCommandOutput>(command);
+
+        return result.ToActionResult(statusMap: CustomerAccountMessageMap.StatusCodes);
+    }
 }

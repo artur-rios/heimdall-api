@@ -42,4 +42,11 @@ public static class CustomerAccountMessages
     // UC-01 AF-01e (ruling 2).
     public const string OwnersNotAllowedForCustomer =
         "A customer's new scope is owned by the customer; invite co-owners afterwards.";
+
+    // UC-76 (FR-BI-14): starting a checkout with the payment provider.
+    public const string BillingUnavailable = "Billing isn't available right now. Try again later.";
+    public const string SubscriptionExists =
+        "Your account already has a subscription: change its plan, or update its payment method.";
+    public const string NothingToPay = "Your free plan has no end date, so there's nothing to pay for.";
+    public const string CycleUnknown = "Choose a billing cycle: monthly or yearly.";
 }

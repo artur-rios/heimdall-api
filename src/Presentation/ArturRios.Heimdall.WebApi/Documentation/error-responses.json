@@ -556,6 +556,23 @@
       "RelationalErrors.TransientMessage"
     ]
   },
+  "CustomerAccount_StartCheckout": {
+    "400": [
+      "CustomerAccountMessages.CycleUnknown",
+      "CustomerAccountMessages.PlanUnknown",
+      "IValidator"
+    ],
+    "404": [
+      "CustomerAccountMessages.NoCustomerAccount"
+    ],
+    "409": [
+      "CustomerAccountMessages.NothingToPay",
+      "CustomerAccountMessages.SubscriptionExists"
+    ],
+    "503": [
+      "CustomerAccountMessages.BillingUnavailable"
+    ]
+  },
   "GoogleUser_Delete": {
     "403": [
       "GoogleUserMessages.NotAuthorizedToDeleteGoogleUser"
