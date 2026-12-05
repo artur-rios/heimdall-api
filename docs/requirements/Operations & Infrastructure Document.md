@@ -393,7 +393,9 @@ preparing a second provider, means:
    its `using`, its `ProviderName` in the list of known providers handed to `BillingOptions.From`, and the branch
    that calls `Add<Provider>Billing` when `HEIMDALL_BILLING_PROVIDER` names it.
 3. **The build.** A `ProjectReference` to it in `ArturRios.Heimdall.WebApi.csproj` (the only project that may
-   reference it), and the project in `src/ArturRios.Heimdall.sln`.
+   reference it), the project in `src/ArturRios.Heimdall.sln`, and its `.csproj` in the `Dockerfile`'s list of
+   project files copied before `dotnet restore`: the image publishes with `--no-restore`, so a project missing
+   there fails the `docker` check.
 4. **Its variables.** Every setting it reads goes in `docker-compose.yml` (under the API service's
    `environment`, or the container never sees it), in the template `src/Presentation/ArturRios.Heimdall.WebApi/Environments/.env`,
    as a commented placeholder in each `docker/*.env.example`, in `DeploymentVariablesTests.BillingVariables`, in the
@@ -426,6 +428,14 @@ preparing a second provider, means:
 
    Keep that list: it is the only record of which old subscriptions must end. Heimdall's billing events record each
    event's provider (FR-BI-17), so the history stays attributable.
+8. **The legal texts.** The provider is the merchant of record and a processor, and these documents name it:
+   the [Privacy Notice](Privacy%20Notice.md) (a new version, which heimdall-ui then bundles with
+   `tool/refresh_privacy_notice.dart`, and `LegalBasisRecorder`'s version with it), the
+   [Data Processing Agreement](Data%20Processing%20Agreement.md), the
+   [Data Protection Document](Data%20Protection%20Document.md), the
+   [Data Protection Impact Assessment](Data%20Protection%20Impact%20Assessment.md) and the
+   [Threat Model Document](Threat%20Model%20Document.md) (TB-6). heimdall-ui's own terms and refund policy name
+   it too; its Operations document lists them.
 
 ## 1. Introduction
 
