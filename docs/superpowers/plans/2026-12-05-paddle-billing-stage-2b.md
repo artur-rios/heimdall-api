@@ -213,7 +213,7 @@ Each ruling is a call the spec leaves open, or a deviation from it. The executor
 ### Task 2: Paddle settings
 
 **Files:**
-- Create `src/Application/ArturRios.Heimdall.Shared/Billing/PaddleOptions.cs`.
+- Create `src/Application/ArturRios.Heimdall.Shared/Billing/PaddleOptions.cs`, and `src/Domain/ArturRios.Heimdall.Domain/Enums/BillingCycles.cs` (`Monthly = 0, Yearly = 1`).
 - Create `src/Presentation/ArturRios.Heimdall.WebApi/Registration/BillingRegistrationExtensions.cs`, called from where `AddEmailSenders` is.
 - Modify:
   - `docker-compose.yml`: the seven variables, as `VAR: ${VAR:-}`;
@@ -236,7 +236,6 @@ Each ruling is a call the spec leaves open, or a deviation from it. The executor
     - `(string PlanCode, BillingCycles Cycle)? PlanFor(string priceId)`.
   - `static PaddleOptions From(Func<string, string?> read)` throws `InvalidOperationException` naming the variables for rulings 2 and 3.
   - Constants: `EnvironmentVariable = "HEIMDALL_PADDLE_ENVIRONMENT"`, `ApiKeyVariable`, `WebhookSecretVariable`, `PriceIdsVariable`, `CheckoutUrlVariable`, `GraceDaysVariable = "HEIMDALL_BILLING_GRACE_DAYS"`.
-  - `BillingCycles` is created in Task 3. This task may create it first; Task 3 then just uses it.
 - Registration: `services.AddSingleton(PaddleOptions.From(key => configuration[key]))`. Read from `IConfiguration`, not `Environment`, so a test host's `WebApiHostOptions.Configuration` reaches it. Environment variables are in configuration under the same names.
 
 - [ ] **Step 1: Write the failing tests** in `PaddleOptionsTests`:
@@ -264,7 +263,6 @@ Each ruling is a call the spec leaves open, or a deviation from it. The executor
 
 **Files:**
 - Create in `src/Domain/ArturRios.Heimdall.Domain/`:
-  - `Enums/BillingCycles.cs`;
   - `Enums/SubscriptionStates.cs`;
   - `Billing/SubscriptionSnapshot.cs`;
   - `Entities/BillingEvent.cs`.
@@ -551,7 +549,6 @@ Each ruling is a call the spec leaves open, or a deviation from it. The executor
   - `GivenAnUnreadableSignedBody_WhenReceived_Then400`;
   - `GivenATransition_WhenAudited_ThenAStatusChangedEntryNamesBothStatuses`;
   - `GivenTwoEventsForOneAccountAtOnce_WhenReceived_ThenBothAreRecordedAndTheNewerWins`. Use `PauseBeforeCommit`, as the race tests do.
-  - `GivenPastDue_WhenANewUserIsCreatedByTheOwner_Then403PaymentOverdue` belongs to Task 10.
 - [ ] **Step 3: Run them.** Expected: they fail to compile.
 - [ ] **Step 4: Implement.**
 - [ ] **Step 5: Run** the three classes. Expected: they pass.
