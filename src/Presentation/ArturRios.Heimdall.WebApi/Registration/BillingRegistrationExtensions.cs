@@ -1,5 +1,6 @@
 using ArturRios.Heimdall.Billing.Paddle;
 using ArturRios.Heimdall.Shared.Billing;
+using ArturRios.Heimdall.WebApi.Billing;
 
 namespace ArturRios.Heimdall.WebApi;
 
@@ -20,6 +21,7 @@ public static class BillingRegistrationExtensions
         Func<string, string?> read = key => configuration[key];
         var options = BillingOptions.From(read, environment.EnvironmentName, [PaddleBillingRegistration.ProviderName]);
         services.AddSingleton(options);
+        services.AddSingleton<IPlanPrices, CachedPlanPrices>();
 
         if (options.Provider == PaddleBillingRegistration.ProviderName)
         {
