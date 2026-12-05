@@ -296,4 +296,19 @@ public class ScopeControllerCustomerTests(PostgresFixture db) : WebApiTest<Progr
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains(ScopeMessages.AtLeastOneOwnerRequired, response.Body!.Errors);
     }
+
+    [FunctionalFact]
+    public async Task GivenPastDue_WhenACustomerCreatesAScope_Then403PaymentOverdue()
+    {
+        // Given
+        var (holder, _) = await CustomerAsync(status: CustomerAccountStatuses.PastDue);
+        ActAs(holder);
+
+        // When
+        var response = await CreateAsync(UniqueName());
+
+        // Then
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Contains(CustomerAccountMessages.PaymentOverdue, response.Body!.Errors);
+    }
 }

@@ -372,4 +372,88 @@ public class CustomerScopeCascadeTests(PostgresFixture db) : WebApiTest<Program>
         Assert.False((await ScopeAsync(customer.Sole))!.IsDeleted);
         Assert.False((await PersonAsync(customer.SoleMember))!.IsDeleted);
     }
+
+    private async Task SubscribeAsync(CustomerAccount account)
+    {
+        await using var context = db.CreateContext();
+        await context.CustomerAccounts.Where(x => x.Id == account.Id)
+            .ExecuteUpdateAsync(x => x.SetProperty(a => a.BillingSubscriptionId, $"sub_{Guid.NewGuid():N}"));
+    }
+
+    [FunctionalFact]
+    public async Task GivenALiveSubscription_WhenASystemAdminDeletesTheHolder_Then409AndNothingIsDeleted()
+    {
+        // Given
+        var customer = await CustomerAsync();
+        await SubscribeAsync(customer.Account);
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+
+        // When
+        var response = await Gateway.DeleteAsync<DataOutput<object?>>($"/api/persons/{customer.Holder.PublicId}");
+
+        // Then
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains(CustomerAccountMessages.SubscriptionBlocksDeletion, response.Body!.Errors);
+        Assert.False((await PersonAsync(customer.Holder))!.IsDeleted);
+        Assert.False((await ScopeAsync(customer.Sole))!.IsDeleted);
+        Assert.Equal(CustomerAccountStatuses.Active, (await AccountAsync(customer.Account))!.Status);
+    }
+
+    [FunctionalFact]
+    public async Task GivenALiveSubscription_WhenHardDeleted_Then409()
+    {
+        // Given
+        var customer = await CustomerAsync();
+        await SubscribeAsync(customer.Account);
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+
+        // When
+        var response = await Gateway.DeleteAsync<DataOutput<object?>>($"/api/persons/{customer.Holder.PublicId}/hard");
+
+        // Then
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains(CustomerAccountMessages.SubscriptionBlocksDeletion, response.Body!.Errors);
+        Assert.NotNull(await PersonAsync(customer.Holder));
+        Assert.NotNull(await ScopeAsync(customer.Sole));
+        Assert.NotNull(await AccountAsync(customer.Account));
+    }
+
+    [FunctionalFact]
+    public async Task GivenALiveSubscription_WhenTheAnonymisationPassRuns_ThenThePersonIsSkipped()
+    {
+        // Given a customer suspended long ago, past the window, whose subscription is live
+        var customer = await CustomerAsync();
+        Assert.Equal(HttpStatusCode.OK, await DeleteAsync(customer.Holder));
+        await SubscribeAsync(customer.Account);
+        await using (var context = db.CreateContext())
+        {
+            await context.Persons.Where(x => x.Id == customer.Holder.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(p => p.DeletedAt, DateTime.UtcNow.AddDays(-400)));
+        }
+
+        // When
+        await using (var context = db.CreateContext())
+        {
+            await IdentityAnonymisationTests.Handler(context).HandleAsync(new AnonymiseExpiredDeletionsCommand());
+        }
+
+        // Then
+        Assert.Null((await PersonAsync(customer.Holder))!.AnonymisedAt);
+        Assert.NotNull(await ScopeAsync(customer.Sole));
+        Assert.NotNull(await AccountAsync(customer.Account));
+
+        // And once the subscription is gone, the next run takes the person
+        await using (var context = db.CreateContext())
+        {
+            await context.CustomerAccounts.Where(x => x.Id == customer.Account.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(a => a.BillingSubscriptionId, (string?)null));
+        }
+
+        await using (var context = db.CreateContext())
+        {
+            await IdentityAnonymisationTests.Handler(context).HandleAsync(new AnonymiseExpiredDeletionsCommand());
+        }
+
+        Assert.NotNull((await PersonAsync(customer.Holder))!.AnonymisedAt);
+    }
 }

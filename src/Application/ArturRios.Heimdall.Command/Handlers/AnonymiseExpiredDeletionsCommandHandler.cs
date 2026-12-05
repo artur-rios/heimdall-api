@@ -394,6 +394,17 @@ public class AnonymiseExpiredDeletionsCommandHandler(
         await using var transaction = await transactions.BeginAsync();
         await locks.LockAsync(ownedScopeIds);
 
+        // FR-BI-18: the person's subscription is still live, so the provider would keep charging an erased
+        // person. Skipped, still pending, and taken on a later run once the subscription is gone.
+        if (await customerCascade.SubscriptionBlocksAsync(person.Id))
+        {
+            logger.LogWarning(
+                "Anonymising person {PersonId} is skipped: their customer account still has a subscription",
+                person.PublicId);
+
+            return false;
+        }
+
         if (!await IdentityAnonymiser.AnonymiseAsync(atomicWrites, person, now))
         {
             return false;
@@ -465,8 +476,18 @@ public class AnonymiseExpiredDeletionsCommandHandler(
                             (locked.IsLiveSystemAdmin &&
                              await LastSystemAdminGuard.WouldLeaveNoneAsync(person.Id, personReader));
 
+                        // A live subscription (FR-BI-18) keeps the suspension waiting, as the request itself is refused.
+                        var subscribed = !stillBlocked && await customerCascade.SubscriptionBlocksAsync(person.Id);
+
+                        if (subscribed)
+                        {
+                            logger.LogWarning(
+                                "Suspending person {PersonId} for their erasure is skipped: their customer account " +
+                                "still has a subscription", person.PublicId);
+                        }
+
                         // Suspended now, so the billed scopes they alone own go with them, as in UC-42.
-                        if (!stillBlocked && await atomicWrites.TrySuspendBlockedErasureAsync(person, now))
+                        if (!stillBlocked && !subscribed && await atomicWrites.TrySuspendBlockedErasureAsync(person, now))
                         {
                             await customerCascade.SuspendAsync(person.Id, now);
                         }

@@ -7,6 +7,7 @@ using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Output;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Functional;
+using Microsoft.EntityFrameworkCore;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
@@ -177,5 +178,30 @@ public class PersonControllerDeletionImpactTests(PostgresFixture db) : WebApiTes
         var logicalDeleted = Assert.Single(logical.Body!.Data!.Deleted);
         Assert.Equal(live.PublicId, logicalDeleted.Id);
         Assert.Equal(1, logicalDeleted.Users);
+    }
+
+    [FunctionalFact]
+    public async Task GivenALiveSubscription_WhenTheImpactIsRead_ThenSubscriptionBlocksIsTrue()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db);
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        var without = await MyImpactAsync(holder);
+        await using (var context = db.CreateContext())
+        {
+            await context.CustomerAccounts.Where(x => x.Id == account.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(a => a.BillingSubscriptionId, $"sub_{Guid.NewGuid():N}"));
+        }
+
+        // When
+        var mine = await MyImpactAsync(holder);
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+        var others = await Gateway.GetAsync<DataOutput<DeletionImpactOutput?>>(
+            $"/api/persons/{holder.PublicId}/deletion-impact?permanent=true");
+
+        // Then
+        Assert.False(without.SubscriptionBlocks);
+        Assert.True(mine.SubscriptionBlocks);
+        Assert.True(others.Body!.Data!.SubscriptionBlocks);
     }
 }

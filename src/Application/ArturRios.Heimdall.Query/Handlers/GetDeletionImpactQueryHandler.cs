@@ -46,7 +46,8 @@ public class GetDeletionImpactQueryHandler(
         {
             Deleted = [.. impact.Deleted.Select(Output)],
             Frozen = [.. impact.Frozen.Select(Output)],
-            Blocking = [.. impact.Blocking.Select(Output)]
+            Blocking = [.. impact.Blocking.Select(Output)],
+            SubscriptionBlocks = impact.SubscriptionBlocks
         });
     }
 

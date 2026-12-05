@@ -7,6 +7,10 @@ public static class CustomerAccountMessages
     public const string AccountNotActive = "Your account has no active plan.";
     public const string UserLimitReached = "Your plan's user limit is reached.";
     public const string ScopeLimitReached = "Your plan's scope limit is reached.";
+    public const string PaymentOverdue = "Your account's payment is overdue.";
+
+    // UC-09, UC-10, UC-42 (FR-BI-18): a live subscription keeps its holder from being deleted.
+    public const string SubscriptionBlocksDeletion = "The customer account's subscription must be canceled first.";
 
     // UC-22 AF-22d (FR-BI-08).
     public const string PayerCannotBeRemoved = "The account paying for this scope can't be removed.";

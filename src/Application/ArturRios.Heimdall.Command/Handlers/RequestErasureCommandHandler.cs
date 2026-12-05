@@ -129,6 +129,13 @@ public class RequestErasureCommandHandler(
     private async Task<DataOutput<RequestErasureCommandOutput?>> RequestForPersonAsync(
         DataOutput<RequestErasureCommandOutput?> output, RequestErasureCommand command, Person person)
     {
+        // AF-42g (FR-BI-18): a live subscription must be canceled first, so the provider cannot keep charging a
+        // suspended person. Checked first, before the credential: nothing is recorded and nobody is suspended.
+        if (await customerCascade.SubscriptionBlocksAsync(person.Id))
+        {
+            return output.WithError(CustomerAccountMessages.SubscriptionBlocksDeletion);
+        }
+
         // AF-42c. Checked before the credential so a repeat request does not cost an Argon2id
         // derivation, and so the answer does not depend on getting the password right a second time.
         if (person.ErasureRequestedAt is not null)

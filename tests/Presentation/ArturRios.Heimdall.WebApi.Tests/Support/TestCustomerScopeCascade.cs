@@ -11,7 +11,8 @@ namespace ArturRios.Heimdall.WebApi.Tests.Support;
 public static class TestCustomerScopeCascade
 {
     public static CustomerScopeCascade For(AppDbContext context) => new(
-        new DeletionImpactReader(new EfRepository<Scope, long>(context), new EfRepository<Person, long>(context)),
+        new DeletionImpactReader(new EfRepository<Scope, long>(context), new EfRepository<Person, long>(context),
+            new EfRepository<CustomerAccount, long>(context)),
         new EfRepository<Scope, long>(context),
         new EfRepository<Scope, long>(context),
         new EfRepository<Person, long>(context),

@@ -20807,6 +20807,29 @@
             ],
             "format": "date-time"
           },
+          "billingCycle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "currentPeriodEndsAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "graceEndsAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "subscribed": {
+            "type": "boolean"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -21815,6 +21838,9 @@
             "items": {
               "$ref": "#/components/schemas/ScopeImpactOutput"
             }
+          },
+          "subscriptionBlocks": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false

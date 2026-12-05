@@ -5,6 +5,7 @@ public enum LimitRefusal
 {
     None,
     NotActive,
+    PaymentOverdue,
     UserLimitReached,
     ScopeLimitReached
 }

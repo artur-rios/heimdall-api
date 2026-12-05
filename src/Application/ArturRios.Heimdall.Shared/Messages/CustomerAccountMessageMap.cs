@@ -10,6 +10,8 @@ public static class CustomerAccountMessageMap
             [CustomerAccountMessages.AccountNotActive] = HttpStatusCodes.Forbidden,
             [CustomerAccountMessages.UserLimitReached] = HttpStatusCodes.Forbidden,
             [CustomerAccountMessages.ScopeLimitReached] = HttpStatusCodes.Forbidden,
+            [CustomerAccountMessages.PaymentOverdue] = HttpStatusCodes.Forbidden,
+            [CustomerAccountMessages.SubscriptionBlocksDeletion] = HttpStatusCodes.Conflict,
             [CustomerAccountMessages.PayerCannotBeRemoved] = HttpStatusCodes.Conflict,
             [CustomerAccountMessages.NotAccountHolder] = HttpStatusCodes.Forbidden,
             [CustomerAccountMessages.OwnersNotAllowedForCustomer] = HttpStatusCodes.BadRequest,

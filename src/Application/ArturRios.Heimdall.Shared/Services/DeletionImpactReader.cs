@@ -14,12 +14,14 @@ public sealed record ScopeImpact(Guid Id, string Name, int Users, int Applicatio
 ///     every member the purge removes. <see cref="Frozen" />: the live scopes their own account pays for that
 ///     somebody else owns, kept, without a paying account until someone pays. <see cref="Blocking" />: the unbilled
 ///     scopes nobody else actively owns, which refuse the deletion (NFR-12). A billed scope another account pays
-///     for and somebody else owns is not listed: the deletion leaves it as it is.
+///     for and somebody else owns is not listed: the deletion leaves it as it is. <see cref="SubscriptionBlocks" />:
+///     the person's own account has a subscription, which refuses the deletion until it is canceled (FR-BI-18).
 /// </summary>
 public sealed record DeletionImpact(
     IReadOnlyList<ScopeImpact> Deleted,
     IReadOnlyList<ScopeImpact> Frozen,
-    IReadOnlyList<ScopeImpact> Blocking);
+    IReadOnlyList<ScopeImpact> Blocking,
+    bool SubscriptionBlocks = false);
 
 /// <summary>
 ///     The one rule both the preview and the deletions use (Review Focus 6). A billed scope is "solely owned" when
@@ -31,8 +33,14 @@ public sealed record DeletionImpact(
 /// </summary>
 public class DeletionImpactReader(
     IAsyncReadOnlyRepository<Scope, long> scopeReader,
-    IAsyncReadOnlyRepository<Person, long> personReader)
+    IAsyncReadOnlyRepository<Person, long> personReader,
+    IAsyncReadOnlyRepository<CustomerAccount, long> accountReader)
 {
+    /// <summary>Whether the person's customer account has a live subscription (FR-BI-18).</summary>
+    public Task<bool> SubscriptionBlocksAsync(long personId, CancellationToken cancellationToken = default) =>
+        accountReader.Query().AnyAsync(
+            account => account.PersonId == personId && account.BillingSubscriptionId != null, cancellationToken);
+
     /// <summary>
     ///     The preview of a logical deletion or an erasure request, or with <paramref name="permanent" /> of UC-10's
     ///     hard deletion, whose purge also takes the billed scopes they alone own that are already logically
@@ -72,7 +80,8 @@ public class DeletionImpactReader(
             [.. owned.Where(x => x.Billed && x.PaidByThem && !x.IsDeleted && billedOthers.ContainsKey(x.Id))
                 .OrderBy(x => x.Name).Select(x => Impact(x.Id, x.PublicId, x.Name, x.Users, x.Applications))],
             [.. owned.Where(x => !x.Billed && !unbilledOthers.ContainsKey(x.Id))
-                .OrderBy(x => x.Name).Select(x => Impact(x.Id, x.PublicId, x.Name, x.Users, x.Applications))]);
+                .OrderBy(x => x.Name).Select(x => Impact(x.Id, x.PublicId, x.Name, x.Users, x.Applications))],
+            await SubscriptionBlocksAsync(personId, cancellationToken));
     }
 
     /// <summary>

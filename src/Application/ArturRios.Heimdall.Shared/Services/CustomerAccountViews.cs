@@ -26,7 +26,11 @@ public sealed record CustomerAccountView(
     int Users,
     bool Complimentary,
     DateTime? ComplimentaryUntil,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    string? BillingCycle,
+    DateTime? CurrentPeriodEndsAt,
+    DateTime? GraceEndsAt,
+    bool Subscribed);
 
 /// <summary>Reads <see cref="CustomerAccountView" />s, one rule for every endpoint that shows an account.</summary>
 public class CustomerAccountViews(
@@ -105,6 +109,10 @@ public class CustomerAccountViews(
             usage.Users,
             account.IsComplimentary,
             account.ComplimentaryUntil,
-            account.CreatedAt);
+            account.CreatedAt,
+            account.BillingCycle is { } cycle ? JsonNamingPolicy.CamelCase.ConvertName(cycle.ToString()) : null,
+            account.CurrentPeriodEndsAt,
+            account.GraceEndsAt,
+            account.BillingSubscriptionId is not null);
     }
 }
