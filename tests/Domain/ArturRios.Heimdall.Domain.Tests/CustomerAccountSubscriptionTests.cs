@@ -1,0 +1,176 @@
+using ArturRios.Heimdall.Domain.Billing;
+using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Util.Test.Attributes;
+
+namespace ArturRios.Heimdall.Domain.Tests;
+
+// How a provider's word about a subscription moves a customer account (stage 2b).
+public class CustomerAccountSubscriptionTests
+{
+    private static readonly DateTime s_now = new(2026, 12, 5, 12, 0, 0, DateTimeKind.Utc);
+    private static readonly TimeSpan s_grace = TimeSpan.FromDays(14);
+
+    private static CustomerAccount Account(
+        CustomerAccountStatuses status = CustomerAccountStatuses.NoPlan, long? planId = null,
+        bool complimentary = false, DateTime? until = null) => new()
+        {
+            Status = status,
+            PlanId = planId,
+            PersonId = 7,
+            IsComplimentary = complimentary,
+            ComplimentaryUntil = until
+        };
+
+    private static SubscriptionSnapshot Snapshot(
+        SubscriptionStates state, string? customerId = "cus_1", long? planId = 2,
+        BillingCycles? cycle = BillingCycles.Yearly, DateTime? periodEndsAt = null) =>
+        new("sub_1", customerId, state, planId, cycle, periodEndsAt ?? s_now.AddDays(30));
+
+    [UnitFact]
+    public void GivenNoPlan_WhenActive_ThenActiveOnThePlanWithTheSubscription()
+    {
+        var account = Account();
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.Active), s_now, s_grace);
+
+        Assert.Equal(CustomerAccountStatuses.Active, account.Status);
+        Assert.Equal(2, account.PlanId);
+        Assert.Equal(BillingCycles.Yearly, account.BillingCycle);
+        Assert.Equal(s_now.AddDays(30), account.CurrentPeriodEndsAt);
+        Assert.Equal("sub_1", account.BillingSubscriptionId);
+        Assert.Equal("cus_1", account.BillingCustomerId);
+        Assert.Null(account.GraceEndsAt);
+        Assert.Null(account.LastBillingEventAt);
+    }
+
+    [UnitFact]
+    public void GivenAComplimentaryAccount_WhenActive_ThenTheGrantIsCleared()
+    {
+        var account = Account(CustomerAccountStatuses.Active, 1, true, s_now.AddDays(10));
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.Active), s_now, s_grace);
+
+        Assert.False(account.IsComplimentary);
+        Assert.Null(account.ComplimentaryUntil);
+    }
+
+    [UnitFact]
+    public void GivenActive_WhenPastDue_ThenPastDueWithGraceFromNow()
+    {
+        var account = Account(CustomerAccountStatuses.Active, 2);
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now, s_grace);
+
+        Assert.Equal(CustomerAccountStatuses.PastDue, account.Status);
+        Assert.Equal(s_now + s_grace, account.GraceEndsAt);
+        Assert.Equal("sub_1", account.BillingSubscriptionId);
+    }
+
+    [UnitFact]
+    public void GivenPastDueWithGrace_WhenPastDueAgain_ThenTheGraceIsKept()
+    {
+        var account = Account(CustomerAccountStatuses.PastDue, 2);
+        var grace = s_now.AddDays(3);
+        account.GraceEndsAt = grace;
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now, s_grace);
+
+        Assert.Equal(grace, account.GraceEndsAt);
+    }
+
+    [UnitFact]
+    public void GivenPastDue_WhenActive_ThenActiveAndGraceCleared()
+    {
+        var account = Account(CustomerAccountStatuses.PastDue, 2);
+        account.GraceEndsAt = s_now.AddDays(3);
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.Active), s_now, s_grace);
+
+        Assert.Equal(CustomerAccountStatuses.Active, account.Status);
+        Assert.Null(account.GraceEndsAt);
+    }
+
+    [UnitFact]
+    public void GivenActivePaid_WhenEnded_ThenPastDueAndTheSubscriptionIsForgotten()
+    {
+        var account = Account(CustomerAccountStatuses.Active, 2);
+        account.BillingSubscriptionId = "sub_1";
+        account.BillingCycle = BillingCycles.Monthly;
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now, s_grace);
+
+        Assert.Equal(CustomerAccountStatuses.PastDue, account.Status);
+        Assert.Equal(s_now + s_grace, account.GraceEndsAt);
+        Assert.Null(account.BillingSubscriptionId);
+        Assert.Null(account.BillingCycle);
+    }
+
+    [UnitFact]
+    public void GivenActiveComplimentaryInForce_WhenEnded_ThenStillActive()
+    {
+        var account = Account(CustomerAccountStatuses.Active, 1, true, s_now.AddDays(10));
+        account.BillingSubscriptionId = "sub_1";
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now, s_grace);
+
+        Assert.Equal(CustomerAccountStatuses.Active, account.Status);
+        Assert.Null(account.GraceEndsAt);
+        Assert.Null(account.BillingSubscriptionId);
+    }
+
+    [UnitFact]
+    public void GivenPastDue_WhenEnded_ThenTheRunningGraceIsLeft()
+    {
+        var account = Account(CustomerAccountStatuses.PastDue, 2);
+        var grace = s_now.AddDays(3);
+        account.GraceEndsAt = grace;
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now, s_grace);
+
+        Assert.Equal(CustomerAccountStatuses.PastDue, account.Status);
+        Assert.Equal(grace, account.GraceEndsAt);
+    }
+
+    [UnitFact]
+    public void GivenSuspended_WhenEnded_ThenOnlyTheSubscriptionIsForgotten()
+    {
+        var account = Account(CustomerAccountStatuses.Suspended, 2);
+        account.BillingSubscriptionId = "sub_1";
+        account.BillingCycle = BillingCycles.Monthly;
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now, s_grace);
+
+        Assert.Equal(CustomerAccountStatuses.Suspended, account.Status);
+        Assert.Null(account.GraceEndsAt);
+        Assert.Null(account.BillingSubscriptionId);
+        Assert.Null(account.BillingCycle);
+    }
+
+    [UnitFact]
+    public void GivenNoPlan_WhenPastDue_ThenNothingChanges()
+    {
+        var account = Account();
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now, s_grace);
+
+        Assert.Equal(CustomerAccountStatuses.NoPlan, account.Status);
+        Assert.Null(account.GraceEndsAt);
+        Assert.Null(account.PlanId);
+    }
+
+    [UnitTheory]
+    [InlineData(CustomerAccountStatuses.NoPlan, SubscriptionStates.Active)]
+    [InlineData(CustomerAccountStatuses.Active, SubscriptionStates.PastDue)]
+    [InlineData(CustomerAccountStatuses.PastDue, SubscriptionStates.Ended)]
+    [InlineData(CustomerAccountStatuses.Suspended, SubscriptionStates.Active)]
+    public void GivenAnyChange_WhenApplied_ThenThePreviousStatusIsReturned(
+        CustomerAccountStatuses before, SubscriptionStates state)
+    {
+        var account = Account(before, 2);
+
+        var previous = account.ApplySubscription(Snapshot(state), s_now, s_grace);
+
+        Assert.Equal(before, previous);
+    }
+}

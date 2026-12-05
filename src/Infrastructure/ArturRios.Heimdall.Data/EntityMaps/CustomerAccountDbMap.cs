@@ -12,6 +12,8 @@ internal static class CustomerAccountDbMap
         account.ToTable("customer_account", table =>
         {
             table.HasCheckConstraint("ck_customer_account_status_known", "status BETWEEN 0 AND 3");
+            table.HasCheckConstraint("ck_customer_account_billing_cycle_known",
+                "billing_cycle IS NULL OR billing_cycle BETWEEN 0 AND 1");
         });
 
         account.HasKey(x => x.Id);
@@ -23,6 +25,15 @@ internal static class CustomerAccountDbMap
         account.Property(x => x.IsComplimentary).HasDefaultValue(false);
         account.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
         account.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
+
+        account.Property(x => x.BillingCustomerId).HasMaxLength(64);
+        account.Property(x => x.BillingSubscriptionId).HasMaxLength(64);
+
+        // A provider's subscription pays for one account (stage 2b).
+        account.HasIndex(x => x.BillingSubscriptionId)
+            .IsUnique()
+            .HasDatabaseName("ux_customer_account_billing_subscription_id")
+            .HasFilter("billing_subscription_id IS NOT NULL");
 
         // One account per person; a holderless account (null) is not a person's (FR-BI-02, FR-BI-07).
         account.HasIndex(x => x.PersonId).IsUnique().HasFilter("person_id IS NOT NULL");

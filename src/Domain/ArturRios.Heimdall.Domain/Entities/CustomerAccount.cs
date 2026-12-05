@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using ArturRios.Data.Relational.Core.Entities;
+using ArturRios.Heimdall.Domain.Billing;
 using ArturRios.Heimdall.Domain.Enums;
 
 namespace ArturRios.Heimdall.Domain.Entities;
@@ -30,6 +31,23 @@ public class CustomerAccount : Entity<long>
     /// <summary>When the free grant ends; <c>null</c> for none.</summary>
     public DateTime? ComplimentaryUntil { get; set; }
 
+    /// <summary>The payment provider's id for the paying customer; <c>null</c> before any payment.</summary>
+    public string? BillingCustomerId { get; set; }
+
+    /// <summary>The provider's id for the live subscription; <c>null</c> for none. Unique where set.</summary>
+    public string? BillingSubscriptionId { get; set; }
+
+    public BillingCycles? BillingCycle { get; set; }
+
+    /// <summary>When the period paid for ends (UTC).</summary>
+    public DateTime? CurrentPeriodEndsAt { get; set; }
+
+    /// <summary>When the grace after a failed payment ends (UTC); <c>null</c> when not running.</summary>
+    public DateTime? GraceEndsAt { get; set; }
+
+    /// <summary>The time of the newest provider event applied (UTC).</summary>
+    public DateTime? LastBillingEventAt { get; set; }
+
     public DateTime CreatedAt { get; init; }
 
     public DateTime UpdatedAt { get; set; }
@@ -58,4 +76,56 @@ public class CustomerAccount : Entity<long>
     /// </summary>
     public CustomerAccountStatuses EffectiveStatusAt(DateTime now) =>
         Status == CustomerAccountStatuses.Active && !IsActiveAt(now) ? CustomerAccountStatuses.NoPlan : Status;
+
+    /// <summary>
+    ///     Moves the account to what the provider says about its subscription, and returns the status it had.
+    ///     <c>Active</c> puts the account on the plan and ends a free grant; <c>PastDue</c> starts the grace
+    ///     period unless one runs; <c>Ended</c> forgets the subscription and, unless a free grant is in force,
+    ///     puts an <c>Active</c> account in grace. It leaves <see cref="LastBillingEventAt" /> to the caller.
+    /// </summary>
+    public CustomerAccountStatuses ApplySubscription(SubscriptionSnapshot snapshot, DateTime now, TimeSpan grace)
+    {
+        var previous = Status;
+
+        switch (snapshot.State)
+        {
+            case SubscriptionStates.Active:
+                Status = CustomerAccountStatuses.Active;
+                PlanId = snapshot.PlanId;
+                BillingCycle = snapshot.Cycle;
+                CurrentPeriodEndsAt = snapshot.PeriodEndsAt;
+                BillingSubscriptionId = snapshot.SubscriptionId;
+                BillingCustomerId = snapshot.CustomerId ?? BillingCustomerId;
+                GraceEndsAt = null;
+                IsComplimentary = false;
+                ComplimentaryUntil = null;
+                break;
+
+            case SubscriptionStates.PastDue:
+                BillingSubscriptionId = snapshot.SubscriptionId;
+                BillingCustomerId = snapshot.CustomerId ?? BillingCustomerId;
+
+                if (Status is CustomerAccountStatuses.Active or CustomerAccountStatuses.PastDue)
+                {
+                    Status = CustomerAccountStatuses.PastDue;
+                    GraceEndsAt ??= now + grace;
+                }
+
+                break;
+
+            case SubscriptionStates.Ended:
+                BillingSubscriptionId = null;
+                BillingCycle = null;
+
+                if (Status == CustomerAccountStatuses.Active && !(IsComplimentary && IsActiveAt(now)))
+                {
+                    Status = CustomerAccountStatuses.PastDue;
+                    GraceEndsAt ??= now + grace;
+                }
+
+                break;
+        }
+
+        return previous;
+    }
 }

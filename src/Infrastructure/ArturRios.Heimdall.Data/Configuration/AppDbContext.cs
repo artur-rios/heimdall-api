@@ -39,6 +39,7 @@ public class AppDbContext(
     public DbSet<SystemSettings> SystemSettings { get; init; }
     public DbSet<Plan> Plans { get; init; }
     public DbSet<CustomerAccount> CustomerAccounts { get; init; }
+    public DbSet<BillingEvent> BillingEvents { get; init; }
 
     /// <summary>
     ///     ASP.NET Core's Data Protection key ring, kept in the database rather than on a local
@@ -93,5 +94,6 @@ public class AppDbContext(
         modelBuilder.Entity<SystemSettings>().Configure();
         modelBuilder.Entity<Plan>().Configure();
         modelBuilder.Entity<CustomerAccount>().Configure();
+        modelBuilder.Entity<BillingEvent>().Configure();
     }
 }

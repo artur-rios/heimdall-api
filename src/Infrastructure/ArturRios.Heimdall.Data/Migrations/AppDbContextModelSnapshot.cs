@@ -253,6 +253,68 @@ namespace ArturRios.Heimdall.Data.Migrations
                     b.ToTable("audit_log", "heimdall");
                 });
 
+            modelBuilder.Entity("ArturRios.Heimdall.Domain.Entities.BillingEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasColumnOrder(1);
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("Applied")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("applied");
+
+                    b.Property<long?>("CustomerAccountId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("customer_account_id");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("event_type");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("ProviderEventId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("provider_event_id");
+
+                    b.Property<DateTime>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_billing_event");
+
+                    b.HasIndex("CustomerAccountId")
+                        .HasDatabaseName("ix_billing_event_customer_account_id");
+
+                    b.HasIndex("ReceivedAt")
+                        .HasDatabaseName("ix_billing_event_received_at");
+
+                    b.HasIndex("Provider", "ProviderEventId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_billing_event_provider_provider_event_id");
+
+                    b.ToTable("billing_event", "heimdall");
+                });
+
             modelBuilder.Entity("ArturRios.Heimdall.Domain.Entities.CustomerAccount", b =>
                 {
                     b.Property<long>("Id")
@@ -262,6 +324,20 @@ namespace ArturRios.Heimdall.Data.Migrations
                         .HasColumnOrder(1);
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("BillingCustomerId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("billing_customer_id");
+
+                    b.Property<int?>("BillingCycle")
+                        .HasColumnType("integer")
+                        .HasColumnName("billing_cycle");
+
+                    b.Property<string>("BillingSubscriptionId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("billing_subscription_id");
 
                     b.Property<DateTime?>("ComplimentaryUntil")
                         .HasColumnType("timestamp with time zone")
@@ -273,11 +349,23 @@ namespace ArturRios.Heimdall.Data.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<DateTime?>("CurrentPeriodEndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("current_period_ends_at");
+
+                    b.Property<DateTime?>("GraceEndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("grace_ends_at");
+
                     b.Property<bool>("IsComplimentary")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(false)
                         .HasColumnName("is_complimentary");
+
+                    b.Property<DateTime?>("LastBillingEventAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_billing_event_at");
 
                     b.Property<long?>("PersonId")
                         .HasColumnType("bigint")
@@ -306,6 +394,11 @@ namespace ArturRios.Heimdall.Data.Migrations
                     b.HasKey("Id")
                         .HasName("pk_customer_account");
 
+                    b.HasIndex("BillingSubscriptionId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_customer_account_billing_subscription_id")
+                        .HasFilter("billing_subscription_id IS NOT NULL");
+
                     b.HasIndex("PersonId")
                         .IsUnique()
                         .HasDatabaseName("ix_customer_account_person_id")
@@ -320,6 +413,8 @@ namespace ArturRios.Heimdall.Data.Migrations
 
                     b.ToTable("customer_account", "heimdall", t =>
                         {
+                            t.HasCheckConstraint("ck_customer_account_billing_cycle_known", "billing_cycle IS NULL OR billing_cycle BETWEEN 0 AND 1");
+
                             t.HasCheckConstraint("ck_customer_account_status_known", "status BETWEEN 0 AND 3");
                         });
                 });
@@ -1690,11 +1785,20 @@ namespace ArturRios.Heimdall.Data.Migrations
                     b.Navigation("Application");
                 });
 
+            modelBuilder.Entity("ArturRios.Heimdall.Domain.Entities.BillingEvent", b =>
+                {
+                    b.HasOne("ArturRios.Heimdall.Domain.Entities.CustomerAccount", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerAccountId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_billing_event_customer_account_customer_account_id");
+                });
+
             modelBuilder.Entity("ArturRios.Heimdall.Domain.Entities.CustomerAccount", b =>
                 {
                     b.HasOne("ArturRios.Heimdall.Domain.Entities.Person", "Person")
-                        .WithMany()
-                        .HasForeignKey("PersonId")
+                        .WithOne("CustomerAccount")
+                        .HasForeignKey("ArturRios.Heimdall.Domain.Entities.CustomerAccount", "PersonId")
                         .OnDelete(DeleteBehavior.SetNull)
                         .HasConstraintName("fk_customer_account_person_person_id");
 
@@ -1933,6 +2037,8 @@ namespace ArturRios.Heimdall.Data.Migrations
 
             modelBuilder.Entity("ArturRios.Heimdall.Domain.Entities.Person", b =>
                 {
+                    b.Navigation("CustomerAccount");
+
                     b.Navigation("EmailVerificationTokens");
 
                     b.Navigation("OwnedApplications");
