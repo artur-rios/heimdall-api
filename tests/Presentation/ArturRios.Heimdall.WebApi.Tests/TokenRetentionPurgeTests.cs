@@ -45,6 +45,7 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
         var scopeOwnerInvitations = new EfRepository<ScopeOwnerInvitation, long>(context);
         var registrationInvitations = new EfRepository<RegistrationInvitation, long>(context);
         var waitingListEntries = new EfRepository<WaitingListEntry, long>(context);
+        var billingEvents = new EfRepository<BillingEvent, long>(context);
 
         return new PurgeExpiredTokensCommandHandler(
             passwordResetTokens, passwordResetTokens,
@@ -57,6 +58,7 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
             scopeOwnerInvitations, scopeOwnerInvitations,
             registrationInvitations, registrationInvitations,
             waitingListEntries, waitingListEntries,
+            billingEvents, billingEvents,
             retention ?? s_retention);
     }
 
@@ -538,5 +540,54 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
         // Then
         Assert.True(output.Success);
         Assert.Equal([newer.PublicId], await LeftOfAsync(older, newer));
+    }
+
+    // FR-BI-17: a billing event is kept 365 days from when it was received.
+
+    private static BillingEvent ReceivedEvent(DateTime receivedAt) =>
+        new()
+        {
+            Provider = "paddle",
+            ProviderEventId = $"evt_{Guid.NewGuid():N}",
+            EventType = "subscription.updated",
+            OccurredAt = receivedAt,
+            ReceivedAt = receivedAt
+        };
+
+    [FunctionalFact]
+    public async Task GivenABillingEventOlderThanAYear_WhenPurged_ThenItIsDeleted()
+    {
+        // Given
+        await using var context = fixture.CreateContext();
+        var old = ReceivedEvent(DateTime.UtcNow.AddDays(-366));
+        context.BillingEvents.Add(old);
+        await context.SaveChangesAsync();
+
+        // When
+        var output = await Handler(context).HandleAsync(new PurgeExpiredTokensCommand());
+
+        // Then
+        Assert.True(output.Success);
+        Assert.True(output.Data!.BillingEventsPurged >= 1);
+        await using var check = fixture.CreateContext();
+        Assert.False(await check.BillingEvents.AsNoTracking().AnyAsync(x => x.ProviderEventId == old.ProviderEventId));
+    }
+
+    [FunctionalFact]
+    public async Task GivenARecentBillingEvent_WhenPurged_ThenItStays()
+    {
+        // Given
+        await using var context = fixture.CreateContext();
+        var recent = ReceivedEvent(DateTime.UtcNow.AddDays(-364));
+        context.BillingEvents.Add(recent);
+        await context.SaveChangesAsync();
+
+        // When
+        var output = await Handler(context).HandleAsync(new PurgeExpiredTokensCommand());
+
+        // Then
+        Assert.True(output.Success);
+        await using var check = fixture.CreateContext();
+        Assert.True(await check.BillingEvents.AsNoTracking().AnyAsync(x => x.ProviderEventId == recent.ProviderEventId));
     }
 }

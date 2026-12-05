@@ -18,7 +18,8 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///     and the records of used Google ID tokens (FR-GO-21) whose retention period has run out, scope
 ///     owner invitations ended or expired more than 90 days ago (FR-SC-18), registration invitations
 ///     ended or expired more than 30 days ago (FR-RI-24), and waiting-list entries unconfirmed seven
-///     days after their last email or confirmed 365 days ago (FR-WL-08). All failures are returned as
+///     days after their last email or confirmed 365 days ago (FR-WL-08), and billing events received more
+///     than 365 days ago (FR-BI-17). All failures are returned as
 ///     errors on the <see cref="DataOutput{T}" /> rather than thrown.
 /// </summary>
 /// <remarks>
@@ -105,6 +106,8 @@ public class PurgeExpiredTokensCommandHandler(
     IAsyncRepository<RegistrationInvitation, long> registrationInvitationWriter,
     IAsyncReadOnlyRepository<WaitingListEntry, long> waitingListEntryReader,
     IAsyncRepository<WaitingListEntry, long> waitingListEntryWriter,
+    IAsyncReadOnlyRepository<BillingEvent, long> billingEventReader,
+    IAsyncRepository<BillingEvent, long> billingEventWriter,
     DataRetentionOptions retention)
     : ICommandHandlerAsync<PurgeExpiredTokensCommand, PurgeExpiredTokensCommandOutput>
 {
@@ -205,6 +208,15 @@ public class PurgeExpiredTokensCommandHandler(
                 .OrderBy(entry => entry.ConfirmedAt ?? entry.LastEmailSentAt),
             waitingListEntryWriter);
 
+        // FR-BI-17: a billing event is kept 365 days from when it was received, whatever it did.
+        var billingEventCutoff = DateTime.UtcNow - retention.BillingEventRetention;
+
+        var billingEvents = await PurgeAsync(
+            billingEventReader.Query()
+                .Where(billingEvent => billingEvent.ReceivedAt <= billingEventCutoff)
+                .OrderBy(billingEvent => billingEvent.ReceivedAt),
+            billingEventWriter);
+
         // Every table is attempted before the run reports, so one failing table does not hide
         // whether the others were cleared — and the next run retries whatever was missed.
         var errors = passwordResetTokens.Errors
@@ -217,6 +229,7 @@ public class PurgeExpiredTokensCommandHandler(
             .Concat(scopeOwnerInvitations.Errors)
             .Concat(registrationInvitations.Errors)
             .Concat(waitingListEntries.Errors)
+            .Concat(billingEvents.Errors)
             .ToList();
 
         var purged = new PurgeExpiredTokensCommandOutput
@@ -231,11 +244,12 @@ public class PurgeExpiredTokensCommandHandler(
             ScopeOwnerInvitationsPurged = scopeOwnerInvitations.Count,
             RegistrationInvitationsPurged = registrationInvitations.Count,
             WaitingListEntriesPurged = waitingListEntries.Count,
+            BillingEventsPurged = billingEvents.Count,
             Backlog = passwordResetTokens.Backlog + emailVerificationTokens.Backlog +
                       twoFactorEmailCodes.Backlog + pendingRegistrations.Backlog +
                       applicationCredentials.Backlog + attemptNoticeBudgets.Backlog +
                       googleIdTokenUses.Backlog + scopeOwnerInvitations.Backlog + registrationInvitations.Backlog +
-                      waitingListEntries.Backlog
+                      waitingListEntries.Backlog + billingEvents.Backlog
         };
 
         // The counts ride along with the errors: batches removed before a failure are gone, and the run's

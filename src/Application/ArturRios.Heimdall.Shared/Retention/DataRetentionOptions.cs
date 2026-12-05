@@ -106,6 +106,9 @@ public sealed record DataRetentionOptions
     /// <summary>365 days — how long a confirmed waiting-list entry is kept from its confirmation.</summary>
     public static readonly TimeSpan DefaultConfirmedWaitingListRetention = TimeSpan.FromDays(365);
 
+    /// <summary>365 days — how long a billing event is kept from when it was received (FR-BI-17).</summary>
+    public static readonly TimeSpan DefaultBillingEventRetention = TimeSpan.FromDays(365);
+
     /// <summary>Fifteen minutes — long enough to see a pattern, short enough to still be news.</summary>
     public static readonly TimeSpan DefaultMonitoringWindow = TimeSpan.FromMinutes(15);
 
@@ -309,6 +312,12 @@ public sealed record DataRetentionOptions
 
     /// <inheritdoc cref="UnconfirmedWaitingListRetention" />
     public TimeSpan ConfirmedWaitingListRetention { get; init; } = DefaultConfirmedWaitingListRetention;
+
+    /// <summary>
+    ///     How long a billing event is kept from when it was received (FR-BI-17). Fixed by the Data Retention
+    ///     Schedule, so no variable sets it.
+    /// </summary>
+    public TimeSpan BillingEventRetention { get; init; } = DefaultBillingEventRetention;
 
     /// <summary>Whether security signal detection is registered at start-up (NFR-26).</summary>
     public bool SecurityMonitoringEnabled { get; init; } = true;
