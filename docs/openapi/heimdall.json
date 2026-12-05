@@ -7034,7 +7034,7 @@
         "tags": [
           "BillingWebhook"
         ],
-        "summary": "Receives one event of the payment provider `{provider}` names, the configured provider's name.\nAnonymous: the provider authenticates its own request, so the raw body and the headers are handed to it\nunread, never bound from JSON. 200 for every authentic event, applied or not; 401 when the signature is\nrefused and 400 when the body is not an event, recording nothing; 404 for a provider other than the\nconfigured one; 503 when billing is off. A body over 64 KB is refused by the server. Not rate-limited: the\nprovider retries until it is answered.",
+        "summary": "Receives one event of the payment provider `{provider}` names, the configured provider's name.\nAnonymous: the provider authenticates its own request, so the raw body and the headers are handed to it\nunread, never bound from JSON. 200 for every authentic event, applied or not; 401 when the signature is\nrefused and 400 when the body is not an event, recording nothing; 404 for a provider other than the\nconfigured one; 503 when billing is off. A body over 64 KB is refused by the server. Limited to 300 requests a\nminute per address (429 beyond), far above a provider's own rate; a provider turned away retries later.",
         "description": "**Anonymous** — no bearer token required.",
         "operationId": "BillingWebhook_Receive",
         "parameters": [
@@ -7113,6 +7113,24 @@
           },
           "414": {
             "description": "URI Too Long. Kestrel refused the request before the API saw it: its request line is longer than the limit (8 KB by default). No body."
+          },
+          "429": {
+            "description": "Too Many Requests. The caller's budget for this operation is spent until the window ends.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              }
+            }
           },
           "431": {
             "description": "Request Header Fields Too Large. Kestrel refused the request before the API saw it: its headers are larger than the limit (32 KB, or 100 headers, by default). No body."
