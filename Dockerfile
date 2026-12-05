@@ -33,6 +33,7 @@ COPY src/Application/ArturRios.Heimdall.Query/ArturRios.Heimdall.Query.csproj sr
 COPY src/Application/ArturRios.Heimdall.Shared/ArturRios.Heimdall.Shared.csproj src/Application/ArturRios.Heimdall.Shared/
 COPY src/Domain/ArturRios.Heimdall.Domain/ArturRios.Heimdall.Domain.csproj src/Domain/ArturRios.Heimdall.Domain/
 COPY src/Infrastructure/ArturRios.Heimdall.Data/ArturRios.Heimdall.Data.csproj src/Infrastructure/ArturRios.Heimdall.Data/
+COPY src/Infrastructure/ArturRios.Heimdall.Billing.Paddle/ArturRios.Heimdall.Billing.Paddle.csproj src/Infrastructure/ArturRios.Heimdall.Billing.Paddle/
 RUN dotnet restore src/Presentation/ArturRios.Heimdall.WebApi/ArturRios.Heimdall.WebApi.csproj
 
 COPY src/ src/
