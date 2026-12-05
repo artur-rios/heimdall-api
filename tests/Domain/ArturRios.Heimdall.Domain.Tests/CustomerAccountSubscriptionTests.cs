@@ -99,9 +99,11 @@ public class CustomerAccountSubscriptionTests
         var account = Account(CustomerAccountStatuses.Active, 2);
         account.BillingSubscriptionId = "sub_1";
         account.BillingCycle = BillingCycles.Monthly;
+        account.BillingCustomerId = "cus_1";
 
-        account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now, s_grace);
+        account.ApplySubscription(Snapshot(SubscriptionStates.Ended, customerId: null), s_now, s_grace);
 
+        Assert.Equal("cus_1", account.BillingCustomerId);
         Assert.Equal(CustomerAccountStatuses.PastDue, account.Status);
         Assert.Equal(s_now + s_grace, account.GraceEndsAt);
         Assert.Null(account.BillingSubscriptionId);
@@ -113,9 +115,11 @@ public class CustomerAccountSubscriptionTests
     {
         var account = Account(CustomerAccountStatuses.Active, 1, true, s_now.AddDays(10));
         account.BillingSubscriptionId = "sub_1";
+        account.BillingCustomerId = "cus_1";
 
         account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now, s_grace);
 
+        Assert.Equal("cus_1", account.BillingCustomerId);
         Assert.Equal(CustomerAccountStatuses.Active, account.Status);
         Assert.Null(account.GraceEndsAt);
         Assert.Null(account.BillingSubscriptionId);
@@ -163,6 +167,40 @@ public class CustomerAccountSubscriptionTests
         Assert.Null(account.PlanId);
         Assert.Equal("sub_1", account.BillingSubscriptionId);
         Assert.Equal("cus_1", account.BillingCustomerId);
+    }
+
+    [UnitFact]
+    public void GivenActiveComplimentaryExpired_WhenEnded_ThenPastDueWithGrace()
+    {
+        var account = Account(CustomerAccountStatuses.Active, 1, true, s_now.AddDays(-1));
+        account.BillingSubscriptionId = "sub_1";
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now, s_grace);
+
+        Assert.Equal(CustomerAccountStatuses.PastDue, account.Status);
+        Assert.Equal(s_now + s_grace, account.GraceEndsAt);
+    }
+
+    [UnitFact]
+    public void GivenACustomerId_WhenActiveWithoutOne_ThenTheKnownOneIsKept()
+    {
+        var account = Account();
+        account.BillingCustomerId = "cus_known";
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.Active, customerId: null), s_now, s_grace);
+
+        Assert.Equal("cus_known", account.BillingCustomerId);
+    }
+
+    [UnitFact]
+    public void GivenACustomerId_WhenPastDueWithoutOne_ThenTheKnownOneIsKept()
+    {
+        var account = Account(CustomerAccountStatuses.Active, 2);
+        account.BillingCustomerId = "cus_known";
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue, customerId: null), s_now, s_grace);
+
+        Assert.Equal("cus_known", account.BillingCustomerId);
     }
 
     [UnitTheory]
