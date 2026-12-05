@@ -28,16 +28,10 @@ public sealed class PaddleOptions
     private const string SandboxKeyPrefix = "pdl_sdbx_";
     private const string LiveKeyPrefix = "pdl_live_";
 
-    private readonly Lazy<Dictionary<string, (string PlanCode, BillingCycles Cycle)>> _plansByPriceId;
+    private readonly IReadOnlyDictionary<string, (string Monthly, string Yearly)> _priceIds =
+        new Dictionary<string, (string Monthly, string Yearly)>();
 
-    public PaddleOptions() => _plansByPriceId = new Lazy<Dictionary<string, (string PlanCode, BillingCycles Cycle)>>(
-        () => PriceIds
-            .SelectMany(plan => new[]
-            {
-                (Id: plan.Value.Monthly, Plan: (plan.Key, BillingCycles.Monthly)),
-                (Id: plan.Value.Yearly, Plan: (plan.Key, BillingCycles.Yearly))
-            })
-            .ToDictionary(entry => entry.Id, entry => entry.Plan));
+    private readonly Dictionary<string, (string PlanCode, BillingCycles Cycle)> _plansByPriceId = [];
 
     public PaddleEnvironments Environment { get; init; }
 
@@ -48,9 +42,19 @@ public sealed class PaddleOptions
     /// <summary>The page Paddle's checkout opens on, sent as each transaction's checkout address.</summary>
     public string CheckoutUrl { get; init; } = string.Empty;
 
-    /// <summary>Each plan code's monthly and yearly price ids.</summary>
-    public IReadOnlyDictionary<string, (string Monthly, string Yearly)> PriceIds { get; init; } =
-        new Dictionary<string, (string Monthly, string Yearly)>();
+    /// <summary>
+    ///     Each plan code's monthly and yearly price ids. Setting them builds the reverse map at once, and throws when
+    ///     one price id is given twice, since an event naming it could not be told apart.
+    /// </summary>
+    public IReadOnlyDictionary<string, (string Monthly, string Yearly)> PriceIds
+    {
+        get => _priceIds;
+        init
+        {
+            _priceIds = value;
+            _plansByPriceId = PlansByPriceId(value);
+        }
+    }
 
     /// <summary>The price id of a plan and cycle. Throws for a plan code that has none.</summary>
     public string PriceIdFor(string planCode, BillingCycles cycle) =>
@@ -60,11 +64,11 @@ public sealed class PaddleOptions
 
     /// <summary>The plan and cycle a price id belongs to, or null when it is none of the configured ones.</summary>
     public (string PlanCode, BillingCycles Cycle)? PlanFor(string priceId) =>
-        _plansByPriceId.Value.TryGetValue(priceId, out var plan) ? plan : null;
+        _plansByPriceId.TryGetValue(priceId, out var plan) ? plan : null;
 
     /// <summary>
     ///     Reads the settings. Throws, naming the variables and never their values, when any is missing, when the
-    ///     price ids do not cover every seeded plan code exactly once, when the key's prefix contradicts the
+    ///     price ids do not cover every seeded plan code exactly once or repeat a price id, when the key's prefix contradicts the
     ///     environment, or when the checkout address is http outside localhost.
     /// </summary>
     public static PaddleOptions From(Func<string, string?> read)
@@ -115,6 +119,26 @@ public sealed class PaddleOptions
             CheckoutUrl = checkoutUrl,
             PriceIds = ParsePriceIds(read(PriceIdsVariable)!)
         };
+    }
+
+    private static Dictionary<string, (string PlanCode, BillingCycles Cycle)> PlansByPriceId(
+        IReadOnlyDictionary<string, (string Monthly, string Yearly)> priceIds)
+    {
+        var plans = new Dictionary<string, (string PlanCode, BillingCycles Cycle)>(StringComparer.Ordinal);
+
+        foreach (var (code, ids) in priceIds)
+        {
+            foreach (var (id, cycle) in new[] { (ids.Monthly, BillingCycles.Monthly), (ids.Yearly, BillingCycles.Yearly) })
+            {
+                // A price id is not a secret, so naming it helps the operator find the typo.
+                if (!plans.TryAdd(id, (code, cycle)))
+                {
+                    throw new InvalidOperationException($"{PriceIdsVariable} gives the price id '{id}' more than once.");
+                }
+            }
+        }
+
+        return plans;
     }
 
     private static Dictionary<string, (string Monthly, string Yearly)> ParsePriceIds(string value)

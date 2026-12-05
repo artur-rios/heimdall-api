@@ -76,6 +76,23 @@ public class PaddleOptionsTests
         Assert.Contains("growth", exception.Message);
     }
 
+    [UnitTheory]
+    [InlineData("starter:pri_same:pri_same,growth:pri_g1:pri_g2,scale:pri_s1:pri_s2")]
+    [InlineData("starter:pri_s1:pri_s2,growth:pri_s1:pri_g2,scale:pri_c1:pri_c2")]
+    public void GivenARepeatedPriceId_WhenRead_ThenItThrows(string priceIds)
+    {
+        // Given — one price id for two plans or cycles: no event naming it could be told apart
+        var settings = Settings();
+        settings["HEIMDALL_PADDLE_PRICE_IDS"] = priceIds;
+
+        // When
+        var exception = Assert.Throws<InvalidOperationException>(() => Read(settings));
+
+        // Then — at start-up, naming the variable and the id
+        Assert.Contains("HEIMDALL_PADDLE_PRICE_IDS", exception.Message);
+        Assert.Contains(priceIds.StartsWith("starter:pri_same", StringComparison.Ordinal) ? "pri_same" : "pri_s1", exception.Message);
+    }
+
     [UnitFact]
     public void GivenAnUnknownPlanCode_WhenRead_ThenItThrows()
     {
