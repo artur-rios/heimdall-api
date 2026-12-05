@@ -392,6 +392,24 @@ The data retention, security monitoring and database TLS settings are listed wit
 [Environment variables at a glance](https://docs.artur-rios.tech/heimdall-docs/docs/api/operations/#environment-variables-at-a-glance)
 on the documentation site.
 
+### Payments
+
+Billing is off until `HEIMDALL_BILLING_PROVIDER` names a provider: the customer billing endpoints and the webhook
+answer `503`, and `GET /api/plans` lists the plans without prices. With `paddle`, the five `HEIMDALL_PADDLE_*`
+settings are required, and start-up fails naming any that is missing. How to set them up, and what to do about
+billing's warnings, is in
+[Operations & Infrastructure, §0.3](docs/requirements/Operations%20%26%20Infrastructure%20Document.md#03-payments-through-a-provider).
+
+| Variable | Value |
+| --- | --- |
+| `HEIMDALL_BILLING_PROVIDER` | Empty (billing off), or `paddle`. Any other value stops start-up |
+| `HEIMDALL_BILLING_GRACE_DAYS` | `14` — days a `PastDue` account's grace period lasts |
+| `HEIMDALL_PADDLE_ENVIRONMENT` | `sandbox` or `production` |
+| `HEIMDALL_PADDLE_API_KEY` | Paddle's server-side API key, a secret; its prefix must match the environment (`pdl_sdbx_` or `pdl_live_`) |
+| `HEIMDALL_PADDLE_WEBHOOK_SECRET` | The notification destination's secret, which verifies each event and keys the checkout's account proof. A secret |
+| `HEIMDALL_PADDLE_PRICE_IDS` | `code:monthlyPriceId:yearlyPriceId` for each of `starter`, `growth` and `scale`, comma separated; no price identifier twice |
+| `HEIMDALL_PADDLE_CHECKOUT_URL` | heimdall-ui's `/checkout` page in this environment: https, or http on localhost |
+
 ### Email delivery
 
 Heimdall's email goes out through Hermes, the internal email service, which holds the Mailgun credentials and

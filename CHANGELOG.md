@@ -10,12 +10,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Upgrading from 8.x
 
 - **Release with heimdall-ui, the API first:** heimdall-ui 4.0.0's generated models reject the new keys of
-  `GET /api/customer-account` (see Changed). This is a breaking change for API clients only if their generated
+  `GET /api/customer-account`, of the System Admin's account list (`GET /api/customer-accounts`, UC-81) and of the
+  deletion-impact reads (`subscriptionBlocks` on `GET /api/persons/me/deletion-impact` and
+  `GET /api/persons/{id}/deletion-impact`) (see Changed). This is a breaking change for API clients only if their generated
   models reject unknown keys; a client that ignores them is unaffected.
 - **Billing stays off by default:** leave `HEIMDALL_BILLING_PROVIDER` empty and nothing changes for customers;
   `GET /api/plans` lists the plans without prices, and checkout, plan change, portal and webhook are refused.
+- **Migration:** `AddBillingSubscriptions` adds the billing columns to `customer_account`, `billing_provider`
+  among them (the provider that gave an account's billing identifiers), and the `billing_event` table. It runs at
+  the deploy like every migration.
 - **To turn billing on (owner):** follow the Paddle setup in Operations & Infrastructure §0.3 (products and prices,
-  payment link, a retry period of at least 14 days, API key, webhook destination
+  payment link, a retry period of at least 14 days, an API key granted only Transactions, Subscriptions and
+  Customer portal sessions (write) and Prices (read), webhook destination
   `https://<api host>/api/billing/paddle/webhook`). Then, on the Application Server, as `ygg` from `/opt/yggdrasil`
   (`KEY=-` asks for the secret typed hidden), for each environment:
 
@@ -42,7 +48,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `POST /api/billing/{provider}/webhook` receives the provider's events: signed, idempotent and applied in order,
   moving the account between `NoPlan`, `Active` and `PastDue`.
 - A provider-neutral billing port (FR-BI-19), with Paddle as its first provider in a project of its own,
-  `ArturRios.Heimdall.Billing.Paddle`. Billing events are kept for 365 days.
+  `ArturRios.Heimdall.Billing.Paddle`. Billing events are kept for 365 days. Each account stores the provider that
+  gave its billing identifiers, so after a provider is replaced the old one's are ignored: its customers can check
+  out again, and its subscriptions, canceled at the old provider, no longer block deletion.
+- A checkout carries a proof of the account it is for (an HMAC under a key derived from the webhook secret), and an
+  event is attributed to the account it names only with that proof, so nobody can open a checkout of their own that
+  pays onto someone else's account. Rotating the webhook secret leaves checkouts opened before it and paid after it
+  without an account; Operations §0.3 says what to do.
+- The webhook route allows 300 requests a minute per address and answers `429` beyond.
 - Variables: `HEIMDALL_BILLING_PROVIDER`, `HEIMDALL_BILLING_GRACE_DAYS`, `HEIMDALL_PADDLE_ENVIRONMENT`,
   `HEIMDALL_PADDLE_API_KEY`, `HEIMDALL_PADDLE_WEBHOOK_SECRET`, `HEIMDALL_PADDLE_PRICE_IDS` and
   `HEIMDALL_PADDLE_CHECKOUT_URL`.
@@ -51,6 +64,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `GET /api/customer-account` (UC-75) and the System Admin's account views (UC-81) gain `billingCycle`,
   `currentPeriodEndsAt`, `graceEndsAt` and `subscribed`.
+- The `docker/*.env.example` files leave billing off, with Paddle's settings as commented placeholders.
 - A `PastDue` account's owner cannot add users or scopes: `403` with `PaymentOverdue` (anonymous registration
   keeps the generic message).
 - Deleting a person (UC-09, UC-10), an erasure request (UC-42) and the anonymisation pass are refused with `409`, or
