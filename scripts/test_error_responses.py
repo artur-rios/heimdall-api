@@ -24,6 +24,8 @@ public static class WidgetMessages
     public const string NameTaken =
         "A widget with " + "this name exists.";
     public const string Unmapped = "Not in any map.";
+    public const string Locked = "Locked; try again later.";
+    public const string Busy = "Busy; retry in a minute.";
 }
 """
 
@@ -38,7 +40,9 @@ public static class WidgetMessageMap
             [WidgetMessages.WidgetUpdated] = HttpStatusCodes.Ok,
             [WidgetMessages.WidgetNotFound] = HttpStatusCodes.NotFound,
             [WidgetMessages.NameTaken] =
-                HttpStatusCodes.Conflict
+                HttpStatusCodes.Conflict,
+            [WidgetMessages.Locked] = HttpStatusCodes.Conflict,
+            [WidgetMessages.Busy] = HttpStatusCodes.ServiceUnavailable
         });
 }
 """
@@ -116,6 +120,15 @@ class DeriveTests(unittest.TestCase):
         catalog = self.derive(handler("return output.WithError(WidgetMessages.NameTaken);"))
 
         self.assertEqual({"409": ["WidgetMessages.NameTaken"]}, catalog["Widget_Update"])
+
+    def test_given_messages_with_a_semicolon_in_their_text_when_derived_then_each_keeps_its_own_entry(self):
+        catalog = self.derive(handler("""
+            if (a) return output.WithError(WidgetMessages.Locked);
+            return output.WithError(WidgetMessages.Busy);
+            """))
+
+        self.assertEqual(
+            {"409": ["WidgetMessages.Locked"], "503": ["WidgetMessages.Busy"]}, catalog["Widget_Update"])
 
     def test_given_only_success_and_unmapped_messages_when_derived_then_the_operation_is_left_out(self):
         catalog = self.derive(handler("if (command.Id == default) return output.WithError(WidgetMessages.Unmapped);"))
