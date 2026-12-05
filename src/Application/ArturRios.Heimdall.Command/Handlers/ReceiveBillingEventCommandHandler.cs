@@ -1,0 +1,154 @@
+using ArturRios.Heimdall.Command.Billing;
+using ArturRios.Heimdall.Command.Input;
+using ArturRios.Heimdall.Command.Output;
+using ArturRios.Heimdall.Domain.Billing;
+using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Shared.Billing;
+using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Mediator.Command.Interfaces;
+using ArturRios.Output;
+using Microsoft.Extensions.Logging;
+
+namespace ArturRios.Heimdall.Command.Handlers;
+
+/// <summary>
+///     Handles <see cref="ReceiveBillingEventCommand" /> (UC-79): the configured payment provider authenticates the
+///     request and reads its event; the event is recorded once and, under the account's row lock, applied to the
+///     account when it names the account's own subscription (or none yet), is not older than the newest applied, and
+///     names a known plan. Every authentic event is answered 200, applied or not, so the provider stops resending it.
+/// </summary>
+/// <remarks>
+///     Neither the body, the headers nor any signature is ever logged: only the provider's name, the event's id and
+///     type, and the account's public id.
+/// </remarks>
+public class ReceiveBillingEventCommandHandler(
+    BillingOptions billing,
+    IBillingProvider billingProvider,
+    IBillingEventLedger ledger,
+    TimeProvider timeProvider,
+    ILogger<ReceiveBillingEventCommandHandler> logger)
+    : ICommandHandlerAsync<ReceiveBillingEventCommand, ReceiveBillingEventCommandOutput>
+{
+    public async Task<DataOutput<ReceiveBillingEventCommandOutput?>> HandleAsync(
+        ReceiveBillingEventCommand command, CancellationToken cancellationToken = default)
+    {
+        var output = DataOutput<ReceiveBillingEventCommandOutput?>.New;
+
+        // AF-79a: billing off records nothing and asks no provider.
+        if (!billing.Enabled)
+        {
+            return output.WithError(CustomerAccountMessages.BillingUnavailable);
+        }
+
+        // AF-79b: the route names a provider other than the configured one.
+        if (!string.Equals(command.Provider, billingProvider.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            return output.WithError(BillingMessages.UnknownProvider);
+        }
+
+        var now = timeProvider.GetUtcNow();
+        var provider = billingProvider.Name;
+
+        BillingProviderEvent providerEvent;
+
+        switch (billingProvider.ReadWebhook(command.Headers, command.Body, now))
+        {
+            case WebhookReading.Event reading:
+                providerEvent = reading.Value;
+                break;
+
+            case WebhookReading.Unreadable:
+                // AF-79d: authentic, but not an event; nothing is recorded.
+                logger.LogWarning("A {Provider} webhook request was authentic but its event couldn't be read.", provider);
+
+                return output.WithError(BillingMessages.EventUnreadable);
+
+            default:
+                // AF-79c: forged, tampered, stale or unsigned; nothing is recorded.
+                logger.LogWarning("A {Provider} webhook request was refused: its signature is invalid.", provider);
+
+                return output.WithError(BillingMessages.InvalidSignature);
+        }
+
+        var result = await ledger.RecordAsync(
+            provider, providerEvent, account => Apply(account, providerEvent, provider, now.UtcDateTime),
+            cancellationToken);
+
+        switch (result.Outcome)
+        {
+            case LedgerOutcomes.Duplicate:
+                logger.LogInformation(
+                    "A {Provider} event {EventId} ({EventType}) was already recorded: nothing was done.",
+                    provider, providerEvent.EventId, providerEvent.EventType);
+                break;
+
+            case LedgerOutcomes.UnknownAccount when providerEvent.Subscription is null:
+                // AF-79i: not about a subscription; recorded for the record.
+                logger.LogInformation(
+                    "A {Provider} event {EventId} ({EventType}) names no subscription: recorded, not applied.",
+                    provider, providerEvent.EventId, providerEvent.EventType);
+                break;
+
+            case LedgerOutcomes.UnknownAccount:
+                // AF-79j.
+                logger.LogWarning(
+                    "A {Provider} event {EventId} ({EventType}) names no known account: recorded without one.",
+                    provider, providerEvent.EventId, providerEvent.EventType);
+                break;
+        }
+
+        return output
+            .WithData(new ReceiveBillingEventCommandOutput
+            {
+                AccountId = result.AccountId,
+                From = result.From,
+                To = result.To
+            })
+            .WithMessage(BillingMessages.EventReceived);
+    }
+
+    /// <summary>
+    ///     Moves the locked account to the event's subscription, or returns false, changing nothing, for an event the
+    ///     account must not take (ruling 9): one with no subscription (AF-79i), a plan the provider's settings don't
+    ///     know (AF-79h; an active subscription with no plan would wipe the account's), or a subscription other than
+    ///     the account's current one (AF-79g: a customer can't stack a second subscription or move another's).
+    /// </summary>
+    private bool Apply(CustomerAccount account, BillingProviderEvent providerEvent, string provider, DateTime now)
+    {
+        var subscription = providerEvent.Subscription;
+
+        if (subscription is null)
+        {
+            logger.LogWarning(
+                "A {Provider} event {EventId} ({EventType}) names no subscription: recorded, not applied.",
+                provider, providerEvent.EventId, providerEvent.EventType);
+
+            return false;
+        }
+
+        if (subscription.PlanCode is null || !Plan.SeededIds.TryGetValue(subscription.PlanCode, out var planId))
+        {
+            logger.LogWarning(
+                "A {Provider} event {EventId} ({EventType}) names a plan its settings don't know, for account {AccountId}: recorded, not applied.",
+                provider, providerEvent.EventId, providerEvent.EventType, account.PublicId);
+
+            return false;
+        }
+
+        if (account.BillingSubscriptionId is not null && account.BillingSubscriptionId != subscription.Id)
+        {
+            logger.LogWarning(
+                "A {Provider} event {EventId} ({EventType}) names a subscription other than account {AccountId}'s: recorded, not applied.",
+                provider, providerEvent.EventId, providerEvent.EventType, account.PublicId);
+
+            return false;
+        }
+
+        account.ApplySubscription(
+            new SubscriptionSnapshot(subscription.Id, subscription.CustomerId, subscription.State, planId,
+                subscription.Cycle, subscription.PeriodEndsAt),
+            now, billing.GracePeriod);
+
+        return true;
+    }
+}

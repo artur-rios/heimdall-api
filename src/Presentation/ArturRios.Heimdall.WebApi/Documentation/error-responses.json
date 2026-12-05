@@ -465,6 +465,20 @@
       "PasswordHashGate"
     ]
   },
+  "BillingWebhook_Receive": {
+    "400": [
+      "BillingMessages.EventUnreadable"
+    ],
+    "401": [
+      "BillingMessages.InvalidSignature"
+    ],
+    "404": [
+      "BillingMessages.UnknownProvider"
+    ],
+    "503": [
+      "CustomerAccountMessages.BillingUnavailable"
+    ]
+  },
   "CustomerAccount_ChangePlan": {
     "400": [
       "CustomerAccountMessages.CycleUnknown",
