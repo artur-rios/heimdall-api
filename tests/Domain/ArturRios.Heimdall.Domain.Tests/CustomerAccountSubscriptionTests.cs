@@ -76,7 +76,9 @@ public class CustomerAccountSubscriptionTests
 
         account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now, s_grace);
 
+        Assert.Equal(CustomerAccountStatuses.PastDue, account.Status);
         Assert.Equal(grace, account.GraceEndsAt);
+        Assert.Equal("sub_1", account.BillingSubscriptionId);
     }
 
     [UnitFact]
@@ -125,11 +127,13 @@ public class CustomerAccountSubscriptionTests
         var account = Account(CustomerAccountStatuses.PastDue, 2);
         var grace = s_now.AddDays(3);
         account.GraceEndsAt = grace;
+        account.BillingSubscriptionId = "sub_1";
 
         account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now, s_grace);
 
         Assert.Equal(CustomerAccountStatuses.PastDue, account.Status);
         Assert.Equal(grace, account.GraceEndsAt);
+        Assert.Null(account.BillingSubscriptionId);
     }
 
     [UnitFact]
@@ -157,6 +161,8 @@ public class CustomerAccountSubscriptionTests
         Assert.Equal(CustomerAccountStatuses.NoPlan, account.Status);
         Assert.Null(account.GraceEndsAt);
         Assert.Null(account.PlanId);
+        Assert.Equal("sub_1", account.BillingSubscriptionId);
+        Assert.Equal("cus_1", account.BillingCustomerId);
     }
 
     [UnitTheory]
