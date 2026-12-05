@@ -1,0 +1,95 @@
+using ArturRios.Data.Relational.Core.Interfaces;
+using ArturRios.Heimdall.Command.Input;
+using ArturRios.Heimdall.Command.Output;
+using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Shared.Billing;
+using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Services;
+using ArturRios.Mediator.Command.Interfaces;
+using ArturRios.Output;
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+
+namespace ArturRios.Heimdall.Command.Handlers;
+
+/// <summary>
+///     Handles <see cref="ChangePlanCommand" /> (UC-77): asks the payment provider to move the caller's own
+///     subscription to the plan and cycle. The account is read, never written: it takes the new plan only when the
+///     provider's event arrives (UC-79). The account's usage against the new plan's limits is not checked.
+/// </summary>
+public class ChangePlanCommandHandler(
+    IValidator<ChangePlanCommand> validator,
+    IAsyncReadOnlyRepository<CustomerAccount, long> accountReader,
+    CustomerAccountViews views,
+    BillingOptions billing,
+    IBillingProvider provider,
+    ILogger<ChangePlanCommandHandler> logger)
+    : ICommandHandlerAsync<ChangePlanCommand, CustomerAccountCommandOutput>
+{
+    public async Task<DataOutput<CustomerAccountCommandOutput?>> HandleAsync(
+        ChangePlanCommand command, CancellationToken cancellationToken = default)
+    {
+        var output = DataOutput<CustomerAccountCommandOutput?>.New;
+        var validation = await validator.ValidateAsync(command, cancellationToken);
+
+        if (!validation.IsValid)
+        {
+            return output.WithErrors(validation.Errors.Select(failure => failure.ErrorMessage));
+        }
+
+        // AF-77g: billing off is answered before anything is read or asked.
+        if (!billing.Enabled)
+        {
+            return output.WithError(CustomerAccountMessages.BillingUnavailable);
+        }
+
+        var account = await accountReader.Query().AsNoTracking()
+            .Where(x => x.Person != null && x.Person.PublicId == command.ActingPersonId)
+            .Select(x => new { x.PlanId, x.BillingCycle, x.BillingSubscriptionId })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (account is null)
+        {
+            return output.WithError(CustomerAccountMessages.NoCustomerAccount);
+        }
+
+        // AF-77d: UC-76 serves an account with nothing to change.
+        if (account.BillingSubscriptionId is null)
+        {
+            return output.WithError(CustomerAccountMessages.NoSubscription);
+        }
+
+        // The plan code is lowercase for the provider, whose lookup is exact; the price is its configuration's.
+        var planCode = BillingChoice.NormalisePlan(command.Plan)!;
+        var cycle = BillingChoice.ParseCycle(command.Cycle)!.Value;
+
+        // AF-77e.
+        if (Plan.SeededIds[planCode] == account.PlanId && cycle == account.BillingCycle)
+        {
+            return output.WithError(CustomerAccountMessages.PlanUnchanged);
+        }
+
+        var result = await provider.ChangePlanAsync(account.BillingSubscriptionId, planCode, cycle, cancellationToken);
+
+        if (result.Outcome != BillingOutcomes.Ok)
+        {
+            if (result.Outcome == BillingOutcomes.Rejected)
+            {
+                // AF-77f. Only the provider's error code is logged: never its body.
+                logger.LogWarning(
+                    "The payment provider refused a change to plan {Plan} ({Cycle}): {ErrorCode}.",
+                    planCode, cycle, result.ErrorCode);
+
+                return output.WithError(CustomerAccountMessages.PlanChangeRefused);
+            }
+
+            return output.WithError(CustomerAccountMessages.BillingUnavailable);
+        }
+
+        var view = await views.ByHolderAsync(command.ActingPersonId, cancellationToken);
+
+        return output.WithData(CustomerAccountCommandOutputs.Of(view!))
+            .WithMessage(CustomerAccountMessages.PlanChangeRequested);
+    }
+}

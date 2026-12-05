@@ -465,6 +465,29 @@
       "PasswordHashGate"
     ]
   },
+  "CustomerAccount_ChangePlan": {
+    "400": [
+      "CustomerAccountMessages.CycleUnknown",
+      "CustomerAccountMessages.PlanUnknown",
+      "IValidator"
+    ],
+    "403": [
+      "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.ScopeLimitReached",
+      "CustomerAccountMessages.UserLimitReached"
+    ],
+    "404": [
+      "CustomerAccountMessages.NoCustomerAccount"
+    ],
+    "409": [
+      "CustomerAccountMessages.NoSubscription",
+      "CustomerAccountMessages.PlanChangeRefused",
+      "CustomerAccountMessages.PlanUnchanged"
+    ],
+    "503": [
+      "CustomerAccountMessages.BillingUnavailable"
+    ]
+  },
   "CustomerAccount_EndComplimentary": {
     "403": [
       "CustomerAccountMessages.AccountNotActive",

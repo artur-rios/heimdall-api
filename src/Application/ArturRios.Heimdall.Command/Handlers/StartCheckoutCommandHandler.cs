@@ -66,7 +66,7 @@ public class StartCheckoutCommandHandler(
 
         // The plan code is lowercase for the provider, whose lookup is exact; the price is its configuration's.
         var request = new CheckoutRequest(
-            command.Plan!.Trim().ToLowerInvariant(), StartCheckoutCommand.ParseCycle(command.Cycle)!.Value,
+            BillingChoice.NormalisePlan(command.Plan)!, BillingChoice.ParseCycle(command.Cycle)!.Value,
             account.PublicId, account.BillingCustomerId);
         var result = await provider.CreateCheckoutAsync(request, cancellationToken);
 

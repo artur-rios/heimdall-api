@@ -49,4 +49,12 @@ public static class CustomerAccountMessages
         "Your account already has a subscription: change its plan, or update its payment method.";
     public const string NothingToPay = "Your free plan has no end date, so there's nothing to pay for.";
     public const string CycleUnknown = "Choose a billing cycle: monthly or yearly.";
+
+    // UC-77 (FR-BI-15): changing a subscription's plan or cycle.
+    public const string NoSubscription = "Your account has no subscription. Choose a plan to subscribe.";
+    public const string PlanUnchanged = "Your subscription is already on this plan and cycle.";
+    public const string PlanChangeRequested =
+        "Your plan change was sent; it shows on your account once the payment is confirmed.";
+    public const string PlanChangeRefused =
+        "The payment provider refused the change. Check your payment method and try again.";
 }

@@ -213,7 +213,7 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
         using var host = StartHost(fake);
         var (account, token) = await HolderAsync();
         var json = $$"""
-            {"plan":"Starter","cycle":"Monthly","priceId":"pri_cheap","amount":1,"customerId":"ctm_other",
+            {"plan":" Starter ","cycle":" Monthly","priceId":"pri_cheap","amount":1,"customerId":"ctm_other",
              "accountId":"{{Guid.NewGuid()}}","actingPersonId":"{{Guid.NewGuid()}}","actingRole":1}
             """;
 

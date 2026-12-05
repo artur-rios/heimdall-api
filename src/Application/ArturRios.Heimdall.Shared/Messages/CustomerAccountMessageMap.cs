@@ -34,6 +34,11 @@ public static class CustomerAccountMessageMap
             [CustomerAccountMessages.SubscriptionExists] = HttpStatusCodes.Conflict,
             [CustomerAccountMessages.NothingToPay] = HttpStatusCodes.Conflict,
             [CustomerAccountMessages.CycleUnknown] = HttpStatusCodes.BadRequest,
+            // UC-77: changing the plan.
+            [CustomerAccountMessages.NoSubscription] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.PlanUnchanged] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.PlanChangeRefused] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.PlanChangeRequested] = HttpStatusCodes.Accepted,
             [PersonMessages.PersonNotFound] = HttpStatusCodes.NotFound,
             [PaginationMessages.InvalidPageNumber] = HttpStatusCodes.BadRequest,
             [PaginationMessages.InvalidPageSize] = HttpStatusCodes.BadRequest,

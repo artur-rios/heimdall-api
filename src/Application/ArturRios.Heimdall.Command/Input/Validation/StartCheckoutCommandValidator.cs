@@ -1,4 +1,3 @@
-using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Shared.Messages;
 using FluentValidation;
 
@@ -10,11 +9,11 @@ public class StartCheckoutCommandValidator : AbstractValidator<StartCheckoutComm
     public StartCheckoutCommandValidator()
     {
         RuleFor(command => command.Plan)
-            .Must(plan => plan is not null && Plan.SeededIds.ContainsKey(plan))
+            .Must(plan => BillingChoice.NormalisePlan(plan) is not null)
             .WithMessage(CustomerAccountMessages.PlanUnknown);
 
         RuleFor(command => command.Cycle)
-            .Must(cycle => StartCheckoutCommand.ParseCycle(cycle) is not null)
+            .Must(cycle => BillingChoice.ParseCycle(cycle) is not null)
             .WithMessage(CustomerAccountMessages.CycleUnknown);
     }
 }

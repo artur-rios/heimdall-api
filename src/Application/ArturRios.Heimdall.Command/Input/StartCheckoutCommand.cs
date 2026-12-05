@@ -1,5 +1,4 @@
 using System.Text.Json.Serialization;
-using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Security;
 using ArturRios.Mediator.Command;
 
@@ -25,12 +24,4 @@ public class StartCheckoutCommand : BaseCommand, IActorScoped
     /// <summary>The caller's role, from their token; never bound from the request.</summary>
     [JsonIgnore]
     public int ActingRole { get; set; }
-
-    /// <summary>The cycle <paramref name="cycle" /> names, ignoring case, or null for anything but the two.</summary>
-    internal static BillingCycles? ParseCycle(string? cycle) => cycle?.Trim().ToLowerInvariant() switch
-    {
-        "monthly" => BillingCycles.Monthly,
-        "yearly" => BillingCycles.Yearly,
-        _ => null
-    };
 }

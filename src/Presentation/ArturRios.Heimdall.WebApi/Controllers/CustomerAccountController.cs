@@ -119,4 +119,24 @@ public class CustomerAccountController(CommandMediator commandMediator, QueryMed
 
         return result.ToActionResult(statusMap: CustomerAccountMessageMap.StatusCodes);
     }
+
+    /// <summary>
+    ///     Asks the payment provider to move the caller's subscription to another plan or cycle (UC-77). Only
+    ///     <c>plan</c> and <c>cycle</c> are read. 202: the account changes when the provider's event arrives. 409 for
+    ///     an account with no subscription, one already on that plan and cycle, or a refused change; 503 when billing
+    ///     is off or the provider fails.
+    /// </summary>
+    [HttpPut("customer-account/plan")]
+    [RoleRequirement((int)Roles.ScopeAdmin)]
+    [ProducesResponseType<DataOutput<CustomerAccountCommandOutput>>(StatusCodes.Status202Accepted)]
+    public async Task<ActionResult<DataOutput<CustomerAccountCommandOutput?>>> ChangePlan(
+        [FromBody] ChangePlanCommand command)
+    {
+        HttpContext.ApplyActor(command);
+
+        var result = await commandMediator
+            .ExecuteCommandAsync<ChangePlanCommand, CustomerAccountCommandOutput>(command);
+
+        return result.ToActionResult(statusMap: CustomerAccountMessageMap.StatusCodes);
+    }
 }
