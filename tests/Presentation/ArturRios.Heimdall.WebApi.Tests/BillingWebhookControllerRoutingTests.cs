@@ -8,11 +8,12 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace ArturRios.Heimdall.WebApi.Tests;
 
 // Unit tests for BillingWebhookController's route (UC-79): an anonymous POST the provider signs, bounded in size and
-// left without a rate-limit policy, since a provider's retries must never be refused.
+// under a per-address policy of its own, generous enough for a provider's retries yet a bound on a flood of refused
+// requests, each of which writes an audit row (Threat Model TH-60).
 public class BillingWebhookControllerRoutingTests
 {
     [UnitFact]
-    public void GivenTheWebhookAction_WhenInspected_ThenAnAnonymousBoundedPostWithoutRateLimit()
+    public void GivenTheWebhookAction_WhenInspected_ThenAnAnonymousBoundedPostUnderTheWebhookRateLimit()
     {
         // Given
         var method = typeof(BillingWebhookController).GetMethod(nameof(BillingWebhookController.Receive))!;
@@ -26,8 +27,10 @@ public class BillingWebhookControllerRoutingTests
         Assert.Equal("api/billing/{provider}/webhook", $"{route?.Template}/{post?.Template}");
         Assert.NotNull(method.GetCustomAttribute<AllowAnonymousAttribute>());
         Assert.NotNull(limit);
-        Assert.Null(method.GetCustomAttribute<EnableRateLimitingAttribute>());
-        Assert.Null(typeof(BillingWebhookController).GetCustomAttribute<EnableRateLimitingAttribute>());
+        Assert.Equal(
+            RateLimitingConfiguration.BillingWebhookRateLimitPolicy,
+            method.GetCustomAttribute<EnableRateLimitingAttribute>()?.PolicyName);
+        Assert.Equal(300, RateLimitingConfiguration.BillingWebhookPermitLimit);
         Assert.DoesNotContain(method.GetParameters(), parameter => parameter.GetCustomAttribute<FromBodyAttribute>() is not null);
     }
 }

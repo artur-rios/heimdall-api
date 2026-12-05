@@ -7,6 +7,7 @@ using ArturRios.Output;
 using ArturRios.Util.WebApi.AspNetCore;
 using ArturRios.Util.WebApi.Security.Attributes;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace ArturRios.Heimdall.WebApi.Controllers;
 
@@ -24,11 +25,12 @@ public class BillingWebhookController(CommandMediator commandMediator) : Control
     ///     Anonymous: the provider authenticates its own request, so the raw body and the headers are handed to it
     ///     unread, never bound from JSON. 200 for every authentic event, applied or not; 401 when the signature is
     ///     refused and 400 when the body is not an event, recording nothing; 404 for a provider other than the
-    ///     configured one; 503 when billing is off. A body over 64 KB is refused by the server. Not rate-limited: the
-    ///     provider retries until it is answered.
+    ///     configured one; 503 when billing is off. A body over 64 KB is refused by the server. Limited to 300 requests a
+    ///     minute per address (429 beyond), far above a provider's own rate; a provider turned away retries later.
     /// </summary>
     [HttpPost("{provider}/webhook")]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitingConfiguration.BillingWebhookRateLimitPolicy)]
     [RequestSizeLimit(MaxBodyBytes)]
     public async Task<ActionResult<DataOutput<ReceiveBillingEventCommandOutput?>>> Receive(string provider)
     {
