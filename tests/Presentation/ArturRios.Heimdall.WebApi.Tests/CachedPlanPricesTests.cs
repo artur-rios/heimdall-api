@@ -4,6 +4,7 @@ using ArturRios.Heimdall.WebApi.Billing;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Util.Test.Attributes;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
@@ -12,7 +13,26 @@ public class CachedPlanPricesTests
 {
     private static readonly IReadOnlyList<PlanPrice> s_prices = [new("starter", BillingCycles.Monthly, 900, "USD")];
 
-    private static (CachedPlanPrices Cache, FakeBillingProvider Provider, ManualTimeProvider Clock) Build()
+    private sealed class CountingLogger : ILogger<CachedPlanPrices>
+    {
+        public int Warnings { get; private set; }
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel >= LogLevel.Warning)
+            {
+                Warnings++;
+            }
+        }
+    }
+
+    private static (CachedPlanPrices Cache, FakeBillingProvider Provider, ManualTimeProvider Clock) Build(
+        bool billingOn = true, ILogger<CachedPlanPrices>? logger = null)
     {
         var provider = new FakeBillingProvider { PricesResult = BillingResult<IReadOnlyList<PlanPrice>>.Ok(s_prices) };
         var services = new ServiceCollection();
@@ -20,10 +40,27 @@ public class CachedPlanPricesTests
         var clock = new ManualTimeProvider();
         var cache = new CachedPlanPrices(
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            billingOn ? new BillingOptions { Provider = BillingOptions.FakeProvider } : new BillingOptions(),
             clock,
-            NullLogger<CachedPlanPrices>.Instance);
+            logger ?? NullLogger<CachedPlanPrices>.Instance);
 
         return (cache, provider, clock);
+    }
+
+    [UnitFact]
+    public async Task GivenBillingOff_WhenAsked_ThenNoPricesWithoutAskingTheProviderOrWarning()
+    {
+        // Given
+        var logger = new CountingLogger();
+        var (cache, provider, _) = Build(billingOn: false, logger);
+
+        // When
+        var prices = await cache.GetAsync(CancellationToken.None);
+
+        // Then
+        Assert.Empty(prices);
+        Assert.Equal(0, provider.PriceReads);
+        Assert.Equal(0, logger.Warnings);
     }
 
     [UnitFact]

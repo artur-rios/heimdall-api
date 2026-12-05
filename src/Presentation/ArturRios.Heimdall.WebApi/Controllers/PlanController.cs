@@ -11,7 +11,9 @@ namespace ArturRios.Heimdall.WebApi.Controllers;
 
 /// <summary>
 ///     The plans the public page offers (FR-BI-13, <c>GET /api/plans</c>). Public, and left without a rate-limit
-///     policy: the answer comes from a cache, so a request never waits on the payment provider.
+///     policy: the answer comes from a cache that asks the payment provider at most once an hour (once a minute after
+///     a failure), one fetch at a time, so a flood of requests costs the provider nothing more. The request that
+///     starts a fetch, and those arriving during it, wait for it, bounded by the provider's timeout.
 /// </summary>
 [Route("api/plans")]
 public class PlanController(QueryMediator queryMediator) : Controller
