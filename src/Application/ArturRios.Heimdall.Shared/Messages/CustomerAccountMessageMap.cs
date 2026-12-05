@@ -39,6 +39,8 @@ public static class CustomerAccountMessageMap
             [CustomerAccountMessages.PlanUnchanged] = HttpStatusCodes.Conflict,
             [CustomerAccountMessages.PlanChangeRefused] = HttpStatusCodes.Conflict,
             [CustomerAccountMessages.PlanChangeRequested] = HttpStatusCodes.Accepted,
+            // UC-78: the billing portal.
+            [CustomerAccountMessages.NoBillingCustomer] = HttpStatusCodes.Conflict,
             [PersonMessages.PersonNotFound] = HttpStatusCodes.NotFound,
             [PaginationMessages.InvalidPageNumber] = HttpStatusCodes.BadRequest,
             [PaginationMessages.InvalidPageSize] = HttpStatusCodes.BadRequest,

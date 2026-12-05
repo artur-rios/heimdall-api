@@ -139,4 +139,23 @@ public class CustomerAccountController(CommandMediator commandMediator, QueryMed
 
         return result.ToActionResult(statusMap: CustomerAccountMessageMap.StatusCodes);
     }
+
+    /// <summary>
+    ///     Opens the payment provider's portal for the caller's account (UC-78) and answers its address: update the
+    ///     card, cancel, read invoices. The request has no body. Allowed for any account status, so an overdue
+    ///     customer can fix their payment. 409 for an account that has never paid; 503 when billing is off or the
+    ///     provider fails.
+    /// </summary>
+    [HttpPost("customer-account/portal")]
+    [RoleRequirement((int)Roles.ScopeAdmin)]
+    public async Task<ActionResult<DataOutput<BillingPortalCommandOutput?>>> OpenBillingPortal()
+    {
+        var command = new OpenBillingPortalCommand();
+        HttpContext.ApplyActor(command);
+
+        var result = await commandMediator
+            .ExecuteCommandAsync<OpenBillingPortalCommand, BillingPortalCommandOutput>(command);
+
+        return result.ToActionResult(statusMap: CustomerAccountMessageMap.StatusCodes);
+    }
 }

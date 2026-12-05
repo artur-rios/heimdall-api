@@ -47,6 +47,7 @@ public static class CommandServiceCollectionExtensions
         services.AddAuditedCommandHandler<StartCheckoutCommand, CheckoutCommandOutput, StartCheckoutCommandHandler>();
         services.AddScoped<IValidator<ChangePlanCommand>, ChangePlanCommandValidator>();
         services.AddAuditedCommandHandler<ChangePlanCommand, CustomerAccountCommandOutput, ChangePlanCommandHandler>();
+        services.AddAuditedCommandHandler<OpenBillingPortalCommand, BillingPortalCommandOutput, OpenBillingPortalCommandHandler>();
         services.AddAuditedCommandHandler<MoveScopeToCustomerAccountCommand, MoveScopeToCustomerAccountCommandOutput,
             MoveScopeToCustomerAccountCommandHandler>();
         services.AddAuditedCommandHandler<SetGoogleSignInCommand, SetGoogleSignInCommandOutput, SetGoogleSignInCommandHandler>();

@@ -57,4 +57,7 @@ public static class CustomerAccountMessages
         "Your plan change was sent; it shows on your account once the payment is confirmed.";
     public const string PlanChangeRefused =
         "The payment provider refused the change. Check your payment method and try again.";
+
+    // UC-78 (FR-BI-16): the billing portal.
+    public const string NoBillingCustomer = "Your account has no payments yet.";
 }
