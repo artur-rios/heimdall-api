@@ -15,7 +15,8 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///     Handles <see cref="ReceiveBillingEventCommand" /> (UC-79): the configured payment provider authenticates the
 ///     request and reads its event; the event is recorded once and, under the account's row lock, applied to the
 ///     account when it names the account's own subscription (or none yet), is not older than the newest applied, and
-///     names a known plan. Every authentic event is answered 200, applied or not, so the provider stops resending it.
+///     names a known plan or the account's own subscription. Every authentic event is answered 200, applied or not,
+///     so the provider stops resending it.
 /// </summary>
 /// <remarks>
 ///     Neither the body, the headers nor any signature is ever logged: only the provider's name, the event's id and
@@ -109,10 +110,17 @@ public class ReceiveBillingEventCommandHandler(
 
     /// <summary>
     ///     Moves the locked account to the event's subscription, or returns false, changing nothing, for an event the
-    ///     account must not take (ruling 9): one with no subscription (AF-79i), a plan the provider's settings don't
-    ///     know (AF-79h; an active subscription with no plan would wipe the account's), or a subscription other than
-    ///     the account's current one (AF-79g: a customer can't stack a second subscription or move another's).
+    ///     account must not take (ruling 9): one with no subscription (AF-79i), a subscription other than the account's
+    ///     current one (AF-79g: a customer can't stack a second subscription or move another's), or, for an account
+    ///     taking its first subscription, a plan the provider's settings don't know (AF-79h: there is no plan to put it
+    ///     on).
     /// </summary>
+    /// <remarks>
+    ///     An unknown plan on the account's own subscription is still applied, on the plan and cycle the account
+    ///     already has. A price change removes the old price from the settings while its subscribers stay on it; their
+    ///     later events must still move the status, the period and the grace, and an ending must still release the
+    ///     subscription, or the customer could neither pay again nor be deleted.
+    /// </remarks>
     private bool Apply(CustomerAccount account, BillingProviderEvent providerEvent, string provider, DateTime now)
     {
         var subscription = providerEvent.Subscription;
@@ -126,15 +134,6 @@ public class ReceiveBillingEventCommandHandler(
             return false;
         }
 
-        if (subscription.PlanCode is null || !Plan.SeededIds.TryGetValue(subscription.PlanCode, out var planId))
-        {
-            logger.LogWarning(
-                "A {Provider} event {EventId} ({EventType}) names a plan its settings don't know, for account {AccountId}: recorded, not applied.",
-                provider, providerEvent.EventId, providerEvent.EventType, account.PublicId);
-
-            return false;
-        }
-
         if (account.BillingSubscriptionId is not null && account.BillingSubscriptionId != subscription.Id)
         {
             logger.LogWarning(
@@ -144,9 +143,34 @@ public class ReceiveBillingEventCommandHandler(
             return false;
         }
 
+        long? planId;
+        var cycle = subscription.Cycle;
+
+        if (subscription.PlanCode is not null && Plan.SeededIds.TryGetValue(subscription.PlanCode, out var known))
+        {
+            planId = known;
+        }
+        else if (account.BillingSubscriptionId == subscription.Id)
+        {
+            logger.LogWarning(
+                "A {Provider} event {EventId} ({EventType}) names a price its settings don't have, for account {AccountId}: applied on the account's current plan and cycle.",
+                provider, providerEvent.EventId, providerEvent.EventType, account.PublicId);
+
+            planId = account.PlanId;
+            cycle = account.BillingCycle;
+        }
+        else
+        {
+            logger.LogWarning(
+                "A {Provider} event {EventId} ({EventType}) names a plan its settings don't know, for account {AccountId}: recorded, not applied.",
+                provider, providerEvent.EventId, providerEvent.EventType, account.PublicId);
+
+            return false;
+        }
+
         account.ApplySubscription(
-            new SubscriptionSnapshot(subscription.Id, subscription.CustomerId, subscription.State, planId,
-                subscription.Cycle, subscription.PeriodEndsAt),
+            new SubscriptionSnapshot(subscription.Id, subscription.CustomerId, subscription.State, planId, cycle,
+                subscription.PeriodEndsAt),
             now, billing.GracePeriod);
 
         return true;

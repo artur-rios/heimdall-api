@@ -310,11 +310,12 @@ public class BillingWebhookTests(PostgresFixture db)
     [FunctionalTheory]
     [InlineData(null)]
     [InlineData("platinum")]
-    public async Task GivenAnUnknownPlan_WhenAnActiveSubscriptionArrives_ThenRecordedButNotApplied(string? planCode)
+    public async Task GivenNoSubscription_WhenAnActiveEventWithAnUnknownPlanArrives_ThenRecordedButNotApplied(
+        string? planCode)
     {
-        var subscription = NewId("sub");
-        var account = await AccountAsync(CustomerAccountStatuses.Active, Plan.StarterId, subscription);
-        var providerEvent = Event(SubscriptionStates.Active, subscription, account.PublicId, DateTime.UtcNow, planCode);
+        // A first attach needs a plan to put the account on: with none known, nothing is changed.
+        var account = await AccountAsync(CustomerAccountStatuses.Active, Plan.StarterId);
+        var providerEvent = Event(SubscriptionStates.Active, NewId("sub"), account.PublicId, DateTime.UtcNow, planCode);
         var fake = new FakeBillingProvider { WebhookResult = Reading(providerEvent) };
         using var host = StartHost(fake);
 
@@ -322,10 +323,80 @@ public class BillingWebhookTests(PostgresFixture db)
 
         Assert.Equal(HttpStatusCode.OK, status);
         var stored = await ReadAccountAsync(account.Id);
+        Assert.Equal(CustomerAccountStatuses.Active, stored.Status);
         Assert.Equal(Plan.StarterId, stored.PlanId);
-        Assert.Equal(BillingCycles.Monthly, stored.BillingCycle);
+        Assert.Null(stored.BillingSubscriptionId);
+        Assert.Null(stored.BillingCycle);
         Assert.Null(stored.LastBillingEventAt);
         Assert.False(Assert.Single(await ReadEventsAsync(providerEvent.EventId)).Applied);
+    }
+
+    [FunctionalTheory]
+    [InlineData(null)]
+    [InlineData("platinum")]
+    public async Task GivenASubscriberOnAnUnconfiguredPrice_WhenPastDueArrives_ThenPastDueAndThePlanIsKept(
+        string? planCode)
+    {
+        var subscription = NewId("sub");
+        var account = await AccountAsync(CustomerAccountStatuses.Active, Plan.StarterId, subscription);
+        var providerEvent = Event(SubscriptionStates.PastDue, subscription, account.PublicId, DateTime.UtcNow, planCode);
+        var fake = new FakeBillingProvider { WebhookResult = Reading(providerEvent) };
+        using var host = StartHost(fake);
+
+        var (status, _) = await PostAsync(host);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var stored = await ReadAccountAsync(account.Id);
+        Assert.Equal(CustomerAccountStatuses.PastDue, stored.Status);
+        Assert.NotNull(stored.GraceEndsAt);
+        Assert.Equal(Plan.StarterId, stored.PlanId);
+        Assert.Equal(BillingCycles.Monthly, stored.BillingCycle);
+        Assert.Equal(subscription, stored.BillingSubscriptionId);
+        Assert.True(Assert.Single(await ReadEventsAsync(providerEvent.EventId)).Applied);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASubscriberOnAnUnconfiguredPrice_WhenEndedArrives_ThenTheSubscriptionIsReleased()
+    {
+        var subscription = NewId("sub");
+        var account = await AccountAsync(CustomerAccountStatuses.Active, Plan.StarterId, subscription);
+        var providerEvent = Event(SubscriptionStates.Ended, subscription, account.PublicId, DateTime.UtcNow, null);
+        var fake = new FakeBillingProvider { WebhookResult = Reading(providerEvent) };
+        using var host = StartHost(fake);
+
+        var (status, _) = await PostAsync(host);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var stored = await ReadAccountAsync(account.Id);
+        Assert.Null(stored.BillingSubscriptionId);
+        Assert.Equal(CustomerAccountStatuses.PastDue, stored.Status);
+        Assert.Equal(Plan.StarterId, stored.PlanId);
+        Assert.True(Assert.Single(await ReadEventsAsync(providerEvent.EventId)).Applied);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASubscriberOnAnUnconfiguredPrice_WhenARenewalArrives_ThenThePeriodMovesAndThePlanIsKept()
+    {
+        var subscription = NewId("sub");
+        var account = await AccountAsync(CustomerAccountStatuses.Active, Plan.StarterId, subscription);
+        var nextPeriodEnd = new DateTime(2028, 1, 5, 10, 0, 0, DateTimeKind.Utc);
+        var occurredAt = new DateTime(2027, 12, 5, 10, 0, 0, DateTimeKind.Utc);
+        var providerEvent = new BillingProviderEvent(NewId("evt"), "subscription.updated", occurredAt,
+            new ProviderSubscription(subscription, "ctm_webhook", SubscriptionStates.Active, "platinum",
+                BillingCycles.Yearly, nextPeriodEnd, account.PublicId));
+        var fake = new FakeBillingProvider { WebhookResult = Reading(providerEvent) };
+        using var host = StartHost(fake);
+
+        var (status, _) = await PostAsync(host);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var stored = await ReadAccountAsync(account.Id);
+        Assert.Equal(CustomerAccountStatuses.Active, stored.Status);
+        Assert.Equal(nextPeriodEnd, stored.CurrentPeriodEndsAt);
+        Assert.Equal(Plan.StarterId, stored.PlanId);
+        Assert.Equal(BillingCycles.Monthly, stored.BillingCycle);
+        Assert.Equal(occurredAt, stored.LastBillingEventAt);
+        Assert.True(Assert.Single(await ReadEventsAsync(providerEvent.EventId)).Applied);
     }
 
     [FunctionalFact]
