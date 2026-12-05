@@ -134,7 +134,10 @@ public class ReceiveBillingEventCommandHandler(
             return false;
         }
 
-        if (account.BillingSubscriptionId is not null && account.BillingSubscriptionId != subscription.Id)
+        // Another provider's subscription id is none to this provider: its event is attached in its place.
+        var current = account.BillingSubscriptionIdAt(provider);
+
+        if (current is not null && current != subscription.Id)
         {
             logger.LogWarning(
                 "A {Provider} event {EventId} ({EventType}) names a subscription other than account {AccountId}'s: recorded, not applied.",
@@ -150,7 +153,7 @@ public class ReceiveBillingEventCommandHandler(
         {
             planId = known;
         }
-        else if (account.BillingSubscriptionId == subscription.Id)
+        else if (current == subscription.Id)
         {
             logger.LogWarning(
                 "A {Provider} event {EventId} ({EventType}) names a price its settings don't have, for account {AccountId}: applied on the account's current plan and cycle.",
@@ -170,7 +173,7 @@ public class ReceiveBillingEventCommandHandler(
 
         account.ApplySubscription(
             new SubscriptionSnapshot(subscription.Id, subscription.CustomerId, subscription.State, planId, cycle,
-                subscription.PeriodEndsAt),
+                subscription.PeriodEndsAt, provider),
             now, billing.GracePeriod);
 
         return true;

@@ -51,7 +51,7 @@ public sealed class BillingEventLedger(AppDbContext context, TimeProvider timePr
 
             await using var transaction = await context.Database.BeginTransactionAsync(ct);
 
-            var account = await LockAccountAsync(subscription, ct);
+            var account = await LockAccountAsync(provider, subscription, ct);
             var eventId = await InsertAsync(provider, providerEvent, occurredAt, account?.Id, ct);
 
             if (eventId is null)
@@ -78,10 +78,12 @@ public sealed class BillingEventLedger(AppDbContext context, TimeProvider timePr
                 return await NotAppliedAsync(transaction, account, ct);
             }
 
+            // Only this provider's ids: another provider's id that happens to match names nothing of this one's.
             if (subscription is not null
-                && account.BillingSubscriptionId != subscription.Id
+                && account.BillingSubscriptionIdAt(provider) != subscription.Id
                 && await context.CustomerAccounts.AnyAsync(
-                    x => x.Id != account.Id && x.BillingSubscriptionId == subscription.Id, ct))
+                    x => x.Id != account.Id && x.BillingSubscriptionId == subscription.Id && x.BillingProvider == provider,
+                    ct))
             {
                 logger.LogWarning(
                     "A {Provider} event {EventId} ({EventType}) names a subscription another account holds, not account {AccountId}'s: recorded, not applied.",
@@ -110,10 +112,11 @@ public sealed class BillingEventLedger(AppDbContext context, TimeProvider timePr
     }
 
     /// <summary>
-    ///     Finds the account by the public id the event carries, else by its subscription id, and locks its row until
-    ///     the transaction ends. Null when neither matches, or the event names no subscription.
+    ///     Finds the account by the public id the event carries, else by its subscription id as this provider gave it,
+    ///     and locks its row until the transaction ends. Null when neither matches, or the event names no subscription.
     /// </summary>
-    private async Task<CustomerAccount?> LockAccountAsync(ProviderSubscription? subscription, CancellationToken ct)
+    private async Task<CustomerAccount?> LockAccountAsync(
+        string provider, ProviderSubscription? subscription, CancellationToken ct)
     {
         if (subscription is null)
         {
@@ -132,22 +135,24 @@ public sealed class BillingEventLedger(AppDbContext context, TimeProvider timePr
         {
             var byPublicId = Column(accountType, nameof(CustomerAccount.PublicId));
             accountId = await LockAsync(
-                $$"""SELECT {{id}} AS "Value" FROM {{table}} WHERE {{byPublicId}} = {0} FOR UPDATE""", publicId, ct);
+                $$"""SELECT {{id}} AS "Value" FROM {{table}} WHERE {{byPublicId}} = {0} FOR UPDATE""", ct, publicId);
         }
 
         if (accountId is null)
         {
             var bySubscription = Column(accountType, nameof(CustomerAccount.BillingSubscriptionId));
+            var byProvider = Column(accountType, nameof(CustomerAccount.BillingProvider));
             accountId = await LockAsync(
-                $$"""SELECT {{id}} AS "Value" FROM {{table}} WHERE {{bySubscription}} = {0} FOR UPDATE""", subscription.Id, ct);
+                $$"""SELECT {{id}} AS "Value" FROM {{table}} WHERE {{bySubscription}} = {0} AND {{byProvider}} = {1} FOR UPDATE""",
+                ct, subscription.Id, provider);
         }
 
         return accountId is null ? null : await context.CustomerAccounts.SingleAsync(x => x.Id == accountId.Value, ct);
     }
 
-    private async Task<long?> LockAsync(string sql, object value, CancellationToken ct)
+    private async Task<long?> LockAsync(string sql, CancellationToken ct, params object[] values)
     {
-        var rows = await context.Database.SqlQueryRaw<long>(sql, value).ToListAsync(ct);
+        var rows = await context.Database.SqlQueryRaw<long>(sql, values).ToListAsync(ct);
 
         return rows.Count == 0 ? null : rows[0];
     }

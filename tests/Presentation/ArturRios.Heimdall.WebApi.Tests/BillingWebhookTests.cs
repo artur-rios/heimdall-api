@@ -80,13 +80,15 @@ public class BillingWebhookTests(PostgresFixture db)
     private static WebhookReading Reading(BillingProviderEvent providerEvent) => new WebhookReading.Event(providerEvent);
 
     private async Task<CustomerAccount> AccountAsync(
-        CustomerAccountStatuses status, long? planId, string? subscriptionId = null, DateTime? lastEventAt = null)
+        CustomerAccountStatuses status, long? planId, string? subscriptionId = null, DateTime? lastEventAt = null,
+        string provider = BillingOptions.FakeProvider)
     {
         var account = await CustomerSeeds.AccountAsync(db, planId, status);
         await using var context = db.CreateContext();
         context.Attach(account);
         account.BillingSubscriptionId = subscriptionId;
         account.BillingCustomerId = subscriptionId is null ? null : "ctm_webhook";
+        account.BillingProvider = subscriptionId is null ? null : provider;
         account.BillingCycle = subscriptionId is null ? null : BillingCycles.Monthly;
         account.LastBillingEventAt = lastEventAt;
         await context.SaveChangesAsync();
@@ -282,6 +284,51 @@ public class BillingWebhookTests(PostgresFixture db)
         var recorded = Assert.Single(await ReadEventsAsync(providerEvent.EventId));
         Assert.False(recorded.Applied);
         Assert.Equal(account.Id, recorded.CustomerAccountId);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnAccountHoldingAnotherProvidersSubscription_WhenTheConfiguredProvidersEventArrives_ThenItIsAttached()
+    {
+        // Given an account whose subscription a provider no longer configured gave
+        var retired = NewId("sub");
+        var account = await AccountAsync(CustomerAccountStatuses.Active, Plan.StarterId, retired, provider: "retired");
+        var subscription = NewId("sub");
+        var providerEvent = Event(SubscriptionStates.Active, subscription, account.PublicId, DateTime.UtcNow, "scale");
+        var fake = new FakeBillingProvider { WebhookResult = Reading(providerEvent) };
+        using var host = StartHost(fake);
+
+        // When
+        var (status, _) = await PostAsync(host);
+
+        // Then — the old provider's id is not this provider's: the new subscription is the account's now
+        Assert.Equal(HttpStatusCode.OK, status);
+        var stored = await ReadAccountAsync(account.Id);
+        Assert.Equal(subscription, stored.BillingSubscriptionId);
+        Assert.Equal("fake", stored.BillingProvider);
+        Assert.Equal("ctm_webhook", stored.BillingCustomerId);
+        Assert.Equal(Plan.ScaleId, stored.PlanId);
+        Assert.True(Assert.Single(await ReadEventsAsync(providerEvent.EventId)).Applied);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnAccountHoldingAnIdAnotherProviderGave_WhenAnEventNamesOnlyThatId_ThenNoAccountIsFound()
+    {
+        // Given an account whose subscription id a provider no longer configured gave
+        var retired = NewId("sub");
+        var other = await AccountAsync(CustomerAccountStatuses.Active, Plan.StarterId, retired, provider: "retired");
+        var providerEvent = Event(SubscriptionStates.PastDue, retired, null, DateTime.UtcNow);
+        var fake = new FakeBillingProvider { WebhookResult = Reading(providerEvent) };
+        using var host = StartHost(fake);
+
+        // When the configured provider's event names the same id, and no account
+        var (status, _) = await PostAsync(host);
+
+        // Then — the id means nothing to this provider: recorded without an account, and that account is untouched
+        Assert.Equal(HttpStatusCode.OK, status);
+        var recorded = Assert.Single(await ReadEventsAsync(providerEvent.EventId));
+        Assert.Null(recorded.CustomerAccountId);
+        Assert.False(recorded.Applied);
+        Assert.Equal(CustomerAccountStatuses.Active, (await ReadAccountAsync(other.Id)).Status);
     }
 
     [FunctionalFact]
@@ -640,7 +687,7 @@ public class BillingWebhookTests(PostgresFixture db)
         var subscription = providerEvent.Subscription!;
         account.ApplySubscription(
             new SubscriptionSnapshot(subscription.Id, subscription.CustomerId, subscription.State,
-                Plan.SeededIds[subscription.PlanCode!], subscription.Cycle, subscription.PeriodEndsAt),
+                Plan.SeededIds[subscription.PlanCode!], subscription.Cycle, subscription.PeriodEndsAt, "fake"),
             DateTime.UtcNow, TimeSpan.FromDays(14));
 
         return true;

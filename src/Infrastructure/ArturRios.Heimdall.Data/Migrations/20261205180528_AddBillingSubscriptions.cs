@@ -28,6 +28,14 @@ namespace ArturRios.Heimdall.Data.Migrations
                 nullable: true);
 
             migrationBuilder.AddColumn<string>(
+                name: "billing_provider",
+                schema: "heimdall",
+                table: "customer_account",
+                type: "character varying(32)",
+                maxLength: 32,
+                nullable: true);
+
+            migrationBuilder.AddColumn<string>(
                 name: "billing_subscription_id",
                 schema: "heimdall",
                 table: "customer_account",
@@ -141,6 +149,11 @@ namespace ArturRios.Heimdall.Data.Migrations
 
             migrationBuilder.DropColumn(
                 name: "billing_cycle",
+                schema: "heimdall",
+                table: "customer_account");
+
+            migrationBuilder.DropColumn(
+                name: "billing_provider",
                 schema: "heimdall",
                 table: "customer_account");
 

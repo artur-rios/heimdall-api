@@ -54,6 +54,28 @@ public class BillingSchemaTests(PostgresFixture db)
     private static PostgresException Refusal(Exception? failure) =>
         Assert.IsType<PostgresException>(Assert.IsType<DbUpdateException>(failure).InnerException);
 
+    private sealed record ColumnShape(string DataType, int? Length, string Nullable);
+
+    [FunctionalFact]
+    public async Task GivenTheSchema_WhenTheAccountsBillingProviderIsRead_ThenItIsAnOptionalShortText()
+    {
+        // Given / When — the provider that gave an account's billing ids is stored beside them
+        await using var context = db.CreateContext();
+        var column = await context.Database.SqlQueryRaw<ColumnShape>(
+                """
+                SELECT data_type, character_maximum_length::int AS length, is_nullable AS nullable
+                FROM information_schema.columns
+                WHERE table_schema = 'heimdall' AND table_name = 'customer_account' AND column_name = 'billing_provider'
+                """)
+            .SingleOrDefaultAsync();
+
+        // Then
+        Assert.NotNull(column);
+        Assert.Equal("character varying", column.DataType);
+        Assert.Equal(32, column.Length);
+        Assert.Equal("YES", column.Nullable);
+    }
+
     [FunctionalFact]
     public async Task GivenTwoAccounts_WhenBothTakeTheSameSubscriptionId_ThenTheSecondFails()
     {

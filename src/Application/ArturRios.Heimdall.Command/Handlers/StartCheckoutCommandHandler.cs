@@ -42,9 +42,9 @@ public class StartCheckoutCommandHandler(
             return output.WithError(CustomerAccountMessages.BillingUnavailable);
         }
 
+        // Ids another provider gave mean nothing to this one: they are read as absent.
         var account = await accountReader.Query().AsNoTracking()
             .Where(x => x.Person != null && x.Person.PublicId == command.ActingPersonId)
-            .Select(x => new { x.PublicId, x.BillingCustomerId, x.BillingSubscriptionId, x.IsComplimentary, x.ComplimentaryUntil })
             .FirstOrDefaultAsync(cancellationToken);
 
         if (account is null)
@@ -53,7 +53,7 @@ public class StartCheckoutCommandHandler(
         }
 
         // AF-76d: a second subscription is never started, whatever the first one's status.
-        if (account.BillingSubscriptionId is not null)
+        if (account.BillingSubscriptionIdAt(provider.Name) is not null)
         {
             return output.WithError(CustomerAccountMessages.SubscriptionExists);
         }
@@ -67,7 +67,7 @@ public class StartCheckoutCommandHandler(
         // The plan code is lowercase for the provider, whose lookup is exact; the price is its configuration's.
         var request = new CheckoutRequest(
             BillingChoice.NormalisePlan(command.Plan)!, BillingChoice.ParseCycle(command.Cycle)!.Value,
-            account.PublicId, account.BillingCustomerId);
+            account.PublicId, account.BillingCustomerIdAt(provider.Name));
         var result = await provider.CreateCheckoutAsync(request, cancellationToken);
 
         if (result.Outcome != BillingOutcomes.Ok || result.Value is null)

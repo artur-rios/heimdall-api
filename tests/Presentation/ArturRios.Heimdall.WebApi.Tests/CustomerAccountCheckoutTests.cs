@@ -103,12 +103,39 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
     {
         var fake = new FakeBillingProvider();
         using var host = StartHost(fake);
-        var (_, token) = await HolderAsync(a => a.BillingCustomerId = "ctm_known");
+        var (_, token) = await HolderAsync(a =>
+        {
+            a.BillingCustomerId = "ctm_known";
+            a.BillingProvider = fake.Name;
+        });
 
         var (status, _) = await PostAsync(host, token, Body("starter", "monthly"));
 
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Equal("ctm_known", Assert.Single(fake.Checkouts).CustomerId);
+    }
+
+    [FunctionalFact]
+    public async Task GivenIdsAProviderNoLongerConfiguredGave_WhenCheckingOut_ThenAllowedAndNoCustomerIdIsSent()
+    {
+        // Given a customer and a subscription the previous provider gave, which the configured one knows nothing of
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (_, token) = await HolderAsync(
+            a =>
+            {
+                a.BillingCustomerId = "ctm_retired";
+                a.BillingSubscriptionId = $"sub_retired_{Guid.NewGuid():N}";
+                a.BillingProvider = "retired";
+            },
+            Plan.StarterId, CustomerAccountStatuses.Active);
+
+        // When
+        var (status, _) = await PostAsync(host, token, Body("starter", "monthly"));
+
+        // Then — not SubscriptionExists, and the old customer id is not sent to the new provider
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Null(Assert.Single(fake.Checkouts).CustomerId);
     }
 
     [FunctionalFact]
@@ -164,7 +191,12 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
         var fake = new FakeBillingProvider();
         using var host = StartHost(fake);
         var (_, token) = await HolderAsync(
-            a => a.BillingSubscriptionId = "sub_live", Plan.StarterId, CustomerAccountStatuses.Active);
+            a =>
+            {
+                a.BillingSubscriptionId = $"sub_live_{Guid.NewGuid():N}";
+                a.BillingProvider = fake.Name;
+            },
+            Plan.StarterId, CustomerAccountStatuses.Active);
 
         var (status, body) = await PostAsync(host, token, Body("starter", "monthly"));
 
@@ -253,7 +285,11 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
                 : BillingResult<Uri>.Unavailable()
         };
         using var host = StartHost(fake);
-        var (account, token) = await HolderAsync(a => a.BillingCustomerId = "ctm_known");
+        var (account, token) = await HolderAsync(a =>
+        {
+            a.BillingCustomerId = "ctm_known";
+            a.BillingProvider = fake.Name;
+        });
         var before = await ReloadAsync(account);
 
         var (status, body) = await PostAsync(host, token, Body("starter", "monthly"));

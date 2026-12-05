@@ -51,7 +51,8 @@ public class CustomerAccountPortalTests(PostgresFixture db)
         [.. body.GetProperty("errors").EnumerateArray().Select(x => x.GetString()!)];
 
     private async Task<(CustomerAccount Account, string Token)> HolderAsync(
-        string? customerId, string? subscriptionId, CustomerAccountStatuses status = CustomerAccountStatuses.Active)
+        string? customerId, string? subscriptionId, CustomerAccountStatuses status = CustomerAccountStatuses.Active,
+        string provider = BillingOptions.FakeProvider)
     {
         var account = await CustomerSeeds.AccountAsync(db, Plan.StarterId, status);
         var holder = await CustomerSeeds.HolderAsync(db, account);
@@ -59,6 +60,7 @@ public class CustomerAccountPortalTests(PostgresFixture db)
         context.Attach(account);
         account.BillingCustomerId = customerId;
         account.BillingSubscriptionId = subscriptionId is null ? null : $"{subscriptionId}_{Guid.NewGuid():N}";
+        account.BillingProvider = provider;
         await context.SaveChangesAsync();
 
         return (account, TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin));
@@ -106,6 +108,23 @@ public class CustomerAccountPortalTests(PostgresFixture db)
 
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Single(fake.PortalSessions);
+    }
+
+    [FunctionalFact]
+    public async Task GivenACustomerAProviderNoLongerConfiguredGave_WhenOpeningThePortal_Then409NoBillingCustomer()
+    {
+        // Given a customer and a subscription the previous provider gave: the configured one has no portal for them
+        var fake = Fake();
+        using var host = StartHost(fake);
+        var (_, token) = await HolderAsync("ctm_retired", "sub_retired", provider: "retired");
+
+        // When
+        var (status, body) = await PostAsync(host, token);
+
+        // Then
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.Equal([CustomerAccountMessages.NoBillingCustomer], Errors(body));
+        Assert.Empty(fake.PortalSessions);
     }
 
     [FunctionalFact]

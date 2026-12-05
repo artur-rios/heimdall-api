@@ -12,10 +12,12 @@ namespace ArturRios.Heimdall.Domain.Billing;
 /// <param name="PlanId">The plan it pays for (internal id); <c>null</c> when the provider's price is unknown.</param>
 /// <param name="Cycle">How often it is billed.</param>
 /// <param name="PeriodEndsAt">When the period paid for ends (UTC).</param>
+/// <param name="Provider">The name of the provider that said it, stored with the ids it gave.</param>
 public sealed record SubscriptionSnapshot(
     string SubscriptionId,
     string? CustomerId,
     SubscriptionStates State,
     long? PlanId,
     BillingCycles? Cycle,
-    DateTime? PeriodEndsAt);
+    DateTime? PeriodEndsAt,
+    string Provider);

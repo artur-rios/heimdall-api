@@ -56,6 +56,19 @@ public class BillingOptionsTests
     }
 
     [UnitFact]
+    public void GivenBillingOnOrOff_WhenTheConfiguredProvidersNameIsAsked_ThenItsNameOrNull()
+    {
+        // Given
+        var on = new BillingOptions { Provider = BillingOptions.FakeProvider };
+        var off = new BillingOptions();
+        var provider = new Support.FakeBillingProvider { Name = "acme" };
+
+        // When / Then — ids are held against the provider's own name; with billing off there is none
+        Assert.Equal("acme", on.ConfiguredProviderName(provider));
+        Assert.Null(off.ConfiguredProviderName(new NullBillingProvider()));
+    }
+
+    [UnitFact]
     public void GivenNoGraceDays_WhenRead_ThenFourteenDays()
     {
         // When

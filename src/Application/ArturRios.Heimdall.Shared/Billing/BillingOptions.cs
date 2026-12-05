@@ -27,6 +27,12 @@ public sealed class BillingOptions
     /// <summary>Whether billing is on.</summary>
     public bool Enabled => Provider is not null;
 
+    /// <summary>
+    ///     The name of the configured <paramref name="provider" />, the one billing ids are held against, or <c>null</c>
+    ///     when billing is off.
+    /// </summary>
+    public string? ConfiguredProviderName(IBillingProvider provider) => Enabled ? provider.Name : null;
+
     /// <summary>How long a payment may be overdue before the account is acted on.</summary>
     public TimeSpan GracePeriod { get; init; } = TimeSpan.FromDays(DefaultGraceDays);
 

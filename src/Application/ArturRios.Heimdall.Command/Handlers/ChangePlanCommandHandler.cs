@@ -46,7 +46,6 @@ public class ChangePlanCommandHandler(
 
         var account = await accountReader.Query().AsNoTracking()
             .Where(x => x.Person != null && x.Person.PublicId == command.ActingPersonId)
-            .Select(x => new { x.PlanId, x.BillingCycle, x.BillingSubscriptionId })
             .FirstOrDefaultAsync(cancellationToken);
 
         if (account is null)
@@ -54,8 +53,9 @@ public class ChangePlanCommandHandler(
             return output.WithError(CustomerAccountMessages.NoCustomerAccount);
         }
 
-        // AF-77d: UC-76 serves an account with nothing to change.
-        if (account.BillingSubscriptionId is null)
+        // AF-77d: UC-76 serves an account with nothing to change. A subscription another provider gave is none here:
+        // the configured provider can't change it.
+        if (account.BillingSubscriptionIdAt(provider.Name) is not { } subscriptionId)
         {
             return output.WithError(CustomerAccountMessages.NoSubscription);
         }
@@ -70,7 +70,7 @@ public class ChangePlanCommandHandler(
             return output.WithError(CustomerAccountMessages.PlanUnchanged);
         }
 
-        var result = await provider.ChangePlanAsync(account.BillingSubscriptionId, planCode, cycle, cancellationToken);
+        var result = await provider.ChangePlanAsync(subscriptionId, planCode, cycle, cancellationToken);
 
         if (result.Outcome != BillingOutcomes.Ok)
         {

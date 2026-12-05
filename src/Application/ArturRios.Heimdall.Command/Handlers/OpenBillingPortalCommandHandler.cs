@@ -37,7 +37,6 @@ public class OpenBillingPortalCommandHandler(
 
         var account = await accountReader.Query().AsNoTracking()
             .Where(x => x.Person != null && x.Person.PublicId == command.ActingPersonId)
-            .Select(x => new { x.PublicId, x.BillingCustomerId, x.BillingSubscriptionId })
             .FirstOrDefaultAsync(cancellationToken);
 
         if (account is null)
@@ -45,14 +44,14 @@ public class OpenBillingPortalCommandHandler(
             return output.WithError(CustomerAccountMessages.NoCustomerAccount);
         }
 
-        // AF-78b: nothing was ever paid, so the provider knows no customer.
-        if (account.BillingCustomerId is null)
+        // AF-78b: nothing was ever paid, so the provider knows no customer; nor does it know one another provider gave.
+        if (account.BillingCustomerIdAt(provider.Name) is not { } customerId)
         {
             return output.WithError(CustomerAccountMessages.NoBillingCustomer);
         }
 
         var result = await provider.CreatePortalSessionAsync(
-            account.BillingCustomerId, account.BillingSubscriptionId, cancellationToken);
+            customerId, account.BillingSubscriptionIdAt(provider.Name), cancellationToken);
 
         if (result.Outcome != BillingOutcomes.Ok || result.Value is null)
         {

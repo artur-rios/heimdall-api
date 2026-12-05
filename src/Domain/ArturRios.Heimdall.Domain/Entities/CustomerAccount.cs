@@ -37,6 +37,14 @@ public class CustomerAccount : Entity<long>
     /// <summary>The provider's id for the live subscription; <c>null</c> for none. Unique where set.</summary>
     public string? BillingSubscriptionId { get; set; }
 
+    /// <summary>
+    ///     The name of the payment provider that gave <see cref="BillingCustomerId" /> and
+    ///     <see cref="BillingSubscriptionId" />. After the provider is replaced, ids another provider gave mean nothing
+    ///     to the configured one, so they are read through <see cref="BillingCustomerIdAt" /> and
+    ///     <see cref="BillingSubscriptionIdAt" />.
+    /// </summary>
+    public string? BillingProvider { get; set; }
+
     public BillingCycles? BillingCycle { get; set; }
 
     /// <summary>When the period paid for ends (UTC).</summary>
@@ -77,15 +85,47 @@ public class CustomerAccount : Entity<long>
     public CustomerAccountStatuses EffectiveStatusAt(DateTime now) =>
         Status == CustomerAccountStatuses.Active && !IsActiveAt(now) ? CustomerAccountStatuses.NoPlan : Status;
 
+    /// <summary>The customer id <paramref name="provider" /> gave, or <c>null</c> when another provider gave it.</summary>
+    public string? BillingCustomerIdAt(string provider) => IsBilledBy(provider) ? BillingCustomerId : null;
+
+    /// <summary>The subscription id <paramref name="provider" /> gave, or <c>null</c> when another provider gave it.</summary>
+    public string? BillingSubscriptionIdAt(string provider) => IsBilledBy(provider) ? BillingSubscriptionId : null;
+
+    /// <summary>
+    ///     Whether the account has a subscription Heimdall still acts on (FR-BI-18): one held at
+    ///     <paramref name="configuredProvider" />, the configured provider's name. With billing off
+    ///     (<c>null</c>) any subscription counts: its provider still holds it, and its events resume when billing does.
+    ///     One held at a provider no longer configured does not count: it can't be canceled through Heimdall, and is
+    ///     canceled at that provider.
+    /// </summary>
+    public bool HasSubscriptionAt(string? configuredProvider) =>
+        BillingSubscriptionId is not null && (configuredProvider is null || IsBilledBy(configuredProvider));
+
+    /// <summary><see cref="HasSubscriptionAt" /> as a query predicate.</summary>
+    public static Expression<Func<CustomerAccount, bool>> HasSubscriptionAtProvider(string? configuredProvider) =>
+        configuredProvider is null
+            ? account => account.BillingSubscriptionId != null
+            : account => account.BillingSubscriptionId != null && account.BillingProvider == configuredProvider;
+
+    private bool IsBilledBy(string provider) => string.Equals(BillingProvider, provider, StringComparison.Ordinal);
+
     /// <summary>
     ///     Moves the account to what the provider says about its subscription, and returns the status it had.
     ///     <c>Active</c> puts the account on the plan and ends a free grant; <c>PastDue</c> starts the grace
     ///     period unless one runs; <c>Ended</c> forgets the subscription and, unless a free grant is in force,
-    ///     puts an <c>Active</c> account in grace. It leaves <see cref="LastBillingEventAt" /> to the caller.
+    ///     puts an <c>Active</c> account in grace. The ids are stored with the provider that gave them, and a customer id
+    ///     another provider gave is not kept. It leaves <see cref="LastBillingEventAt" /> to the caller.
     /// </summary>
     public CustomerAccountStatuses ApplySubscription(SubscriptionSnapshot snapshot, DateTime now, TimeSpan grace)
     {
         var previous = Status;
+
+        if (snapshot.State != SubscriptionStates.Ended)
+        {
+            BillingCustomerId = snapshot.CustomerId ?? BillingCustomerIdAt(snapshot.Provider);
+            BillingSubscriptionId = snapshot.SubscriptionId;
+            BillingProvider = snapshot.Provider;
+        }
 
         switch (snapshot.State)
         {
@@ -94,17 +134,12 @@ public class CustomerAccount : Entity<long>
                 PlanId = snapshot.PlanId;
                 BillingCycle = snapshot.Cycle;
                 CurrentPeriodEndsAt = snapshot.PeriodEndsAt;
-                BillingSubscriptionId = snapshot.SubscriptionId;
-                BillingCustomerId = snapshot.CustomerId ?? BillingCustomerId;
                 GraceEndsAt = null;
                 IsComplimentary = false;
                 ComplimentaryUntil = null;
                 break;
 
             case SubscriptionStates.PastDue:
-                BillingSubscriptionId = snapshot.SubscriptionId;
-                BillingCustomerId = snapshot.CustomerId ?? BillingCustomerId;
-
                 if (Status is CustomerAccountStatuses.Active or CustomerAccountStatuses.PastDue)
                 {
                     Status = CustomerAccountStatuses.PastDue;

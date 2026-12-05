@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Shared.Billing;
 using Microsoft.EntityFrameworkCore;
 
 namespace ArturRios.Heimdall.Shared.Services;
@@ -34,12 +35,19 @@ public sealed record DeletionImpact(
 public class DeletionImpactReader(
     IAsyncReadOnlyRepository<Scope, long> scopeReader,
     IAsyncReadOnlyRepository<Person, long> personReader,
-    IAsyncReadOnlyRepository<CustomerAccount, long> accountReader)
+    IAsyncReadOnlyRepository<CustomerAccount, long> accountReader,
+    BillingOptions billing,
+    IBillingProvider provider)
 {
-    /// <summary>Whether the person's customer account has a live subscription (FR-BI-18).</summary>
+    /// <summary>
+    ///     Whether the person's customer account has a live subscription (FR-BI-18): one the configured provider holds,
+    ///     or with billing off any. One a provider no longer configured gave doesn't block: it can't be canceled through
+    ///     Heimdall, and the operator cancels it at that provider.
+    /// </summary>
     public Task<bool> SubscriptionBlocksAsync(long personId, CancellationToken cancellationToken = default) =>
-        accountReader.Query().AnyAsync(
-            account => account.PersonId == personId && account.BillingSubscriptionId != null, cancellationToken);
+        accountReader.Query()
+            .Where(account => account.PersonId == personId)
+            .AnyAsync(CustomerAccount.HasSubscriptionAtProvider(billing.ConfiguredProviderName(provider)), cancellationToken);
 
     /// <summary>
     ///     The preview of a logical deletion or an erasure request, or with <paramref name="permanent" /> of UC-10's

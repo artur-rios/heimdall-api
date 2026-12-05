@@ -337,6 +337,11 @@ namespace ArturRios.Heimdall.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("billing_cycle");
 
+                    b.Property<string>("BillingProvider")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("billing_provider");
+
                     b.Property<string>("BillingSubscriptionId")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")

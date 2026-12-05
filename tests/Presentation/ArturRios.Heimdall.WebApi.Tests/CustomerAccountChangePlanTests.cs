@@ -57,7 +57,8 @@ public class CustomerAccountChangePlanTests(PostgresFixture db)
         [.. body.GetProperty("messages").EnumerateArray().Select(x => x.GetString()!)];
 
     private async Task<(CustomerAccount Account, string Token)> SubscriberAsync(
-        BillingCycles cycle = BillingCycles.Monthly, long planId = Plan.StarterId, string? subscriptionId = null)
+        BillingCycles cycle = BillingCycles.Monthly, long planId = Plan.StarterId, string? subscriptionId = null,
+        string provider = BillingOptions.FakeProvider)
     {
         var account = await CustomerSeeds.AccountAsync(db, planId, CustomerAccountStatuses.Active);
         var holder = await CustomerSeeds.HolderAsync(db, account);
@@ -65,6 +66,7 @@ public class CustomerAccountChangePlanTests(PostgresFixture db)
         context.Attach(account);
         subscriptionId ??= $"sub_{Guid.NewGuid():N}";
         account.BillingSubscriptionId = subscriptionId;
+        account.BillingProvider = provider;
         account.BillingCycle = cycle;
         await context.SaveChangesAsync();
 
@@ -142,6 +144,23 @@ public class CustomerAccountChangePlanTests(PostgresFixture db)
         var change = Assert.Single(fake.PlanChanges);
         Assert.Equal("starter", change.PlanCode);
         Assert.Equal(BillingCycles.Yearly, change.Cycle);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASubscriptionAProviderNoLongerConfiguredGave_WhenChanging_Then409NoSubscription()
+    {
+        // Given a subscription the previous provider gave: the configured one can't change it
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (_, token) = await SubscriberAsync(provider: "retired");
+
+        // When
+        var (status, body) = await PutAsync(host, token, Body("scale", "monthly"));
+
+        // Then
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.Equal([CustomerAccountMessages.NoSubscription], Errors(body));
+        Assert.Empty(fake.PlanChanges);
     }
 
     [FunctionalFact]
