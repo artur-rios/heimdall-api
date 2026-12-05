@@ -26,14 +26,21 @@ public sealed class PaddleClient(HttpClient http, PaddleOptions options, ILogger
     /// <summary>The address the calls go to.</summary>
     public Uri? BaseAddress => http.BaseAddress;
 
-    /// <summary>Opens a transaction for a price, carrying the account's id, and returns its checkout address.</summary>
+    /// <summary>
+    ///     Opens a transaction for a price, carrying the account's id and its proof (<see cref="PaddleAccountProof" />),
+    ///     and returns its checkout address.
+    /// </summary>
     public Task<BillingResult<Uri>> CreateCheckoutAsync(
         string priceId, Guid accountId, string? customerId, CancellationToken ct)
     {
         var body = new Dictionary<string, object?>
         {
             ["items"] = new[] { Item(priceId) },
-            ["custom_data"] = new Dictionary<string, string> { ["customerAccountId"] = accountId.ToString() },
+            ["custom_data"] = new Dictionary<string, string>
+            {
+                ["customerAccountId"] = accountId.ToString(),
+                [PaddleAccountProof.Field] = PaddleAccountProof.For(accountId, options.WebhookSecret)
+            },
             ["checkout"] = new Dictionary<string, string> { ["url"] = options.CheckoutUrl }
         };
 

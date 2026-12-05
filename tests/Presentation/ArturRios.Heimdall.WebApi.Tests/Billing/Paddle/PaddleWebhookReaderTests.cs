@@ -99,6 +99,58 @@ public class PaddleWebhookReaderTests
     }
 
     [UnitFact]
+    public void GivenCustomDataWithAValidProof_WhenRead_ThenTheAccountIdIsSet()
+    {
+        // Given
+        var body = PaddleEvents.Subscription(accountId: PaddleEvents.AccountId, proof: PaddleEvents.Proof(PaddleEvents.AccountId));
+
+        // When / Then
+        Assert.Equal(PaddleEvents.AccountId, SubscriptionOf(body).AccountId);
+    }
+
+    [UnitTheory]
+    [InlineData("missing")]
+    [InlineData("another account's")]
+    [InlineData("another secret's")]
+    [InlineData("not hex")]
+    [InlineData("odd-length hex")]
+    [InlineData("short hex")]
+    [InlineData("empty")]
+    public void GivenCustomDataWithoutAValidProof_WhenRead_ThenTheAccountIdIsNull(string kind)
+    {
+        // Given — a stranger opening their own checkout can set any account id, but not its proof
+        var victim = PaddleEvents.AccountId;
+        var body = kind switch
+        {
+            "missing" => PaddleEvents.Subscription(accountId: victim, withProof: false),
+            "another account's" => PaddleEvents.Subscription(accountId: victim, proof: PaddleEvents.Proof(Guid.NewGuid())),
+            "another secret's" => PaddleEvents.Subscription(accountId: victim, proof: PaddleEvents.Proof(victim, "pdl_ntfset_other")),
+            "not hex" => PaddleEvents.Subscription(accountId: victim, proof: "not-hex-at-all"),
+            "odd-length hex" => PaddleEvents.Subscription(accountId: victim, proof: PaddleEvents.Proof(victim)[..63]),
+            "short hex" => PaddleEvents.Subscription(accountId: victim, proof: PaddleEvents.Proof(victim)[..32]),
+            _ => PaddleEvents.Subscription(accountId: victim, proof: string.Empty)
+        };
+
+        // When
+        var subscription = SubscriptionOf(body);
+
+        // Then — read, with no account: the ledger resolves it by its subscription id only
+        Assert.Null(subscription.AccountId);
+        Assert.Equal("sub_01test", subscription.Id);
+    }
+
+    [UnitFact]
+    public void GivenAProofInUppercaseHex_WhenRead_ThenTheAccountIdIsSet()
+    {
+        // Given — hex decodes the same in either case
+        var body = PaddleEvents.Subscription(
+            accountId: PaddleEvents.AccountId, proof: PaddleEvents.Proof(PaddleEvents.AccountId).ToUpperInvariant());
+
+        // When / Then
+        Assert.Equal(PaddleEvents.AccountId, SubscriptionOf(body).AccountId);
+    }
+
+    [UnitFact]
     public void GivenATransactionEvent_WhenRead_ThenAnEventWithoutSubscription()
     {
         var reading = Assert.IsType<WebhookReading.Event>(Read(PaddleEvents.Transaction()));

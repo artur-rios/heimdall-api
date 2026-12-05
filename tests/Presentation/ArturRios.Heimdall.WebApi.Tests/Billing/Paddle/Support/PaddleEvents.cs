@@ -13,7 +13,22 @@ public static class PaddleEvents
 
     public static readonly Guid AccountId = Guid.Parse("6f1c3c3e-8a43-4f0e-9d51-0a1f6b1d2c33");
 
-    /// <summary>A subscription event; <paramref name="accountId" /> null leaves the custom data out.</summary>
+    /// <summary>
+    ///     The proof Heimdall's checkout carries beside an account's id: HMAC-SHA256 of the id, keyed by a key derived
+    ///     from <paramref name="secret" />, in lowercase hex. Computed here independently of the Paddle project.
+    /// </summary>
+    public static string Proof(Guid accountId, string secret = Secret)
+    {
+        var key = HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes("heimdall/customer-account-proof/v1"));
+
+        return Convert.ToHexStringLower(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(accountId.ToString("D"))));
+    }
+
+    /// <summary>
+    ///     A subscription event; <paramref name="accountId" /> null leaves the custom data out. The custom data carries
+    ///     the account's valid proof unless <paramref name="withProof" /> is false (no proof) or
+    ///     <paramref name="proof" /> names another.
+    /// </summary>
     public static string Subscription(
         string eventType = "subscription.updated",
         string status = "active",
@@ -23,7 +38,9 @@ public static class PaddleEvents
         Guid? accountId = null,
         string eventId = "evt_01test",
         string occurredAt = "2026-12-05T10:00:00.000000Z",
-        string periodEndsAt = "2027-12-05T10:00:00Z")
+        string periodEndsAt = "2027-12-05T10:00:00Z",
+        bool withProof = true,
+        string? proof = null)
     {
         var data = new Dictionary<string, object?>
         {
@@ -36,7 +53,14 @@ public static class PaddleEvents
 
         if (accountId is not null)
         {
-            data["custom_data"] = new { customerAccountId = accountId.Value.ToString() };
+            var custom = new Dictionary<string, string> { ["customerAccountId"] = accountId.Value.ToString() };
+
+            if (withProof)
+            {
+                custom["customerAccountProof"] = proof ?? Proof(accountId.Value);
+            }
+
+            data["custom_data"] = custom;
         }
 
         return Serialize(eventId, eventType, occurredAt, data);

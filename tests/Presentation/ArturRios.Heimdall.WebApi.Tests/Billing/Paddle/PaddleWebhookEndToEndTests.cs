@@ -82,6 +82,34 @@ public class PaddleWebhookEndToEndTests(PostgresFixture db)
     }
 
     [FunctionalFact]
+    public async Task GivenASignedActivationNamingAnAccountWithoutItsProof_WhenPosted_ThenTheAccountIsUnchanged()
+    {
+        // Given — a stranger's own checkout, its custom data naming a victim's account without the proof Heimdall's
+        // checkout carries
+        var victim = await CustomerSeeds.AccountAsync(db, null, CustomerAccountStatuses.NoPlan);
+        var subscription = $"sub_{Guid.NewGuid():N}";
+        var eventId = $"evt_{Guid.NewGuid():N}";
+        var body = PaddleEvents.Subscription(
+            eventType: "subscription.activated", subscriptionId: subscription, accountId: victim.PublicId,
+            eventId: eventId, withProof: false);
+        using var host = StartHost();
+
+        // When
+        var status = await PostAsync(host, body, PaddleEvents.Sign(body, PaddleEvents.Secret, DateTimeOffset.UtcNow));
+
+        // Then — answered and recorded against no account, and the victim's account is untouched
+        Assert.Equal(HttpStatusCode.OK, status);
+        await using var context = db.CreateContext();
+        var stored = await context.CustomerAccounts.AsNoTracking().SingleAsync(x => x.Id == victim.Id);
+        Assert.Equal(CustomerAccountStatuses.NoPlan, stored.Status);
+        Assert.Null(stored.BillingSubscriptionId);
+        Assert.Null(stored.BillingCustomerId);
+        var recorded = await context.BillingEvents.AsNoTracking().SingleAsync(x => x.ProviderEventId == eventId);
+        Assert.Null(recorded.CustomerAccountId);
+        Assert.False(recorded.Applied);
+    }
+
+    [FunctionalFact]
     public async Task GivenATamperedPaddleBody_WhenPosted_Then401()
     {
         var account = await CustomerSeeds.AccountAsync(db, null, CustomerAccountStatuses.NoPlan);

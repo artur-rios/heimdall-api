@@ -7,7 +7,8 @@ namespace ArturRios.Heimdall.Billing.Paddle;
 
 /// <summary>
 ///     Authenticates a Paddle webhook request and reads its payload into a neutral event. Every <c>subscription.*</c>
-///     event is read through <c>data.status</c>; any other event carries no subscription.
+///     event is read through <c>data.status</c>; any other event carries no subscription. The account id in the custom
+///     data is read only with its valid proof (<see cref="PaddleAccountProof" />).
 /// </summary>
 public sealed class PaddleWebhookReader(PaddleOptions options)
 {
@@ -93,9 +94,12 @@ public sealed class PaddleWebhookReader(PaddleOptions options)
 
         Guid? accountId = null;
 
+        // Anyone can open a checkout of their own naming any account id; only one Heimdall opened carries its proof.
+        // Without it the event names no account, so it is resolved by its subscription id alone.
         if (data.TryGetProperty("custom_data", out var custom)
             && Text(custom, "customerAccountId") is { } account
-            && Guid.TryParse(account, out var parsed))
+            && Guid.TryParse(account, out var parsed)
+            && PaddleAccountProof.Verifies(parsed, Text(custom, PaddleAccountProof.Field), options.WebhookSecret))
         {
             accountId = parsed;
         }

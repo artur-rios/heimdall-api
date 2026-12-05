@@ -51,8 +51,26 @@ public class PaddleClientTests
         Assert.Equal("pri_a", root.GetProperty("items")[0].GetProperty("price_id").GetString());
         Assert.Equal(1, root.GetProperty("items")[0].GetProperty("quantity").GetInt32());
         Assert.Equal(s_account.ToString(), root.GetProperty("custom_data").GetProperty("customerAccountId").GetString());
+        Assert.Equal(PaddleEvents.Proof(s_account), root.GetProperty("custom_data").GetProperty("customerAccountProof").GetString());
         Assert.Equal("https://checkout.example.com/checkout", root.GetProperty("checkout").GetProperty("url").GetString());
         Assert.False(root.TryGetProperty("customer_id", out _));
+    }
+
+    [UnitFact]
+    public async Task GivenACheckout_WhenSent_ThenTheAccountsProofIsPinned()
+    {
+        // Given — the proof of a fixed account under the fixed placeholder secret, so a change of derivation shows
+        var stub = new PaddleStub(response: CheckoutResponse);
+        var account = Guid.Parse("00000000-0000-0000-0000-000000000001");
+
+        // When
+        await stub.Client().CreateCheckoutAsync("pri_a", account, null, CancellationToken.None);
+
+        // Then
+        using var body = JsonDocument.Parse(stub.Content!);
+        var proof = body.RootElement.GetProperty("custom_data").GetProperty("customerAccountProof").GetString();
+        Assert.Equal(PaddleEvents.Proof(account), proof);
+        Assert.Matches("^[0-9a-f]{64}$", proof);
     }
 
     [UnitFact]
