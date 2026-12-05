@@ -387,7 +387,8 @@ preparing a second provider, means:
    or read none and resolve every event by its subscription. It holds its own settings and a registration
    method, `Add<Provider>Billing`, with a `ProviderName` constant. Its tests go under
    `tests/Presentation/ArturRios.Heimdall.WebApi.Tests/Billing/<Provider>/`. `BillingProviderIsolationTests`
-   holds it to the same rules as Paddle without being edited.
+   finds the new project and holds it to the same rules as Paddle without being edited; removing Paddle does mean
+   editing it, since `GivenTheSources_WhenScanned_ThenPaddleIsAmongTheProviders` pins Paddle's project.
 2. **Its registration.** In `src/Presentation/ArturRios.Heimdall.WebApi/Registration/BillingRegistrationExtensions.cs`:
    its `using`, its `ProviderName` in the list of known providers handed to `BillingOptions.From`, and the branch
    that calls `Add<Provider>Billing` when `HEIMDALL_BILLING_PROVIDER` names it.
@@ -411,8 +412,11 @@ preparing a second provider, means:
    yet." until they do, the account no longer reads as subscribed, and the old subscription no longer blocks the
    holder's deletion (FR-BI-18). But the old provider keeps charging, and its webhook now answers `404`, so
    Heimdall never sees those subscriptions end: **cancel every live subscription at the old provider** (or agree
-   with each customer to move them), and expect each moved account to need the new provider's checkout. The
-   accounts still holding the old provider's subscription are, through the read-only database access:
+   with each customer to move them), and expect each moved account to need the new provider's checkout. Run the
+   query below and cancel what it lists **before the setting changes, or at that moment**: once a customer
+   subscribes with the new provider, their account's subscription identifier is the new one, so the query no longer
+   lists the old subscription, which the old provider keeps charging. The accounts holding the old provider's
+   subscription are, through the read-only database access:
 
    ```sql
    SELECT public_id, billing_subscription_id
@@ -420,8 +424,8 @@ preparing a second provider, means:
    WHERE billing_provider = 'paddle' AND billing_subscription_id IS NOT NULL;
    ```
 
-   The old identifiers stay stored and are harmless. Heimdall's billing events record each event's provider
-   (FR-BI-17), so the history stays attributable.
+   Keep that list: it is the only record of which old subscriptions must end. Heimdall's billing events record each
+   event's provider (FR-BI-17), so the history stays attributable.
 
 ## 1. Introduction
 
