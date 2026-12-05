@@ -24,7 +24,10 @@ public static class PaddleBillingRegistration
                 ? "https://api.paddle.com"
                 : "https://sandbox-api.paddle.com");
             client.Timeout = PaddleClient.Timeout;
-        });
+        })
+            // The factory's own logging writes each request's full address, customer and subscription ids included;
+            // PaddleClient logs a templated path instead.
+            .RemoveAllLoggers();
 
         // Transient: the client it holds is the factory's, whose handlers are recycled.
         services.AddTransient<IBillingProvider, PaddleBillingProvider>();
