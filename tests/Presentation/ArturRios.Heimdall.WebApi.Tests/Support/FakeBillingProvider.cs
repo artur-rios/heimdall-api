@@ -1,0 +1,79 @@
+using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Shared.Billing;
+
+namespace ArturRios.Heimdall.WebApi.Tests.Support;
+
+/// <summary>
+///     An <see cref="IBillingProvider" /> for tests that never reaches a provider: it records what it was asked and
+///     answers what the test set, <c>Ok</c> by default.
+/// </summary>
+public sealed class FakeBillingProvider : IBillingProvider
+{
+    private readonly List<CheckoutRequest> _checkouts = [];
+    private readonly List<(string SubscriptionId, string PlanCode, BillingCycles Cycle)> _planChanges = [];
+    private readonly List<(string CustomerId, string? SubscriptionId)> _portalSessions = [];
+
+    public string Name { get; set; } = "fake";
+
+    public BillingResult<Uri> CheckoutResult { get; set; } =
+        BillingResult<Uri>.Ok(new Uri("https://checkout.test/checkout?_ptxn=txn_test"));
+
+    public BillingResult<bool> ChangePlanResult { get; set; } = BillingResult<bool>.Ok(true);
+
+    public BillingResult<Uri> PortalResult { get; set; } = BillingResult<Uri>.Ok(new Uri("https://portal.test/session"));
+
+    public BillingResult<IReadOnlyList<PlanPrice>> PricesResult { get; set; } =
+        BillingResult<IReadOnlyList<PlanPrice>>.Ok([]);
+
+    /// <summary>What <see cref="ReadWebhook" /> answers; <c>Invalid</c> until the test sets it.</summary>
+    public WebhookReading WebhookResult { get; set; } = new WebhookReading.Invalid();
+
+    public int PriceReads { get; private set; }
+
+    public IReadOnlyList<CheckoutRequest> Checkouts => _checkouts;
+
+    public IReadOnlyList<(string SubscriptionId, string PlanCode, BillingCycles Cycle)> PlanChanges => _planChanges;
+
+    public IReadOnlyList<(string CustomerId, string? SubscriptionId)> PortalSessions => _portalSessions;
+
+    public IReadOnlyList<(IReadOnlyDictionary<string, string> Headers, string Body)> Webhooks => _webhooks;
+
+    private readonly List<(IReadOnlyDictionary<string, string> Headers, string Body)> _webhooks = [];
+
+    public Task<BillingResult<Uri>> CreateCheckoutAsync(CheckoutRequest request, CancellationToken ct)
+    {
+        _checkouts.Add(request);
+
+        return Task.FromResult(CheckoutResult);
+    }
+
+    public Task<BillingResult<bool>> ChangePlanAsync(
+        string subscriptionId, string planCode, BillingCycles cycle, CancellationToken ct)
+    {
+        _planChanges.Add((subscriptionId, planCode, cycle));
+
+        return Task.FromResult(ChangePlanResult);
+    }
+
+    public Task<BillingResult<Uri>> CreatePortalSessionAsync(
+        string customerId, string? subscriptionId, CancellationToken ct)
+    {
+        _portalSessions.Add((customerId, subscriptionId));
+
+        return Task.FromResult(PortalResult);
+    }
+
+    public Task<BillingResult<IReadOnlyList<PlanPrice>>> GetPricesAsync(CancellationToken ct)
+    {
+        PriceReads++;
+
+        return Task.FromResult(PricesResult);
+    }
+
+    public WebhookReading ReadWebhook(IReadOnlyDictionary<string, string> headers, string body, DateTimeOffset now)
+    {
+        _webhooks.Add((headers, body));
+
+        return WebhookResult;
+    }
+}

@@ -1,3 +1,4 @@
+using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.WebApi.Security;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Util.Test.Attributes;
@@ -6,7 +7,7 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 
 // Unit tests for the deployment's variables: yggdrasil's deploy runs `docker compose --env-file`, so a variable
 // reaches the container only when docker-compose.yml lists it under the service's environment, and an operator
-// learns of it from the tracked Environments/.env template. Every link the API e-mails is checked here.
+// learns of it from the tracked Environments/.env template. Every link the API e-mails and every billing variable is checked here.
 public class DeploymentVariablesTests
 {
     public static TheoryData<string> LinkVariables =>
@@ -19,8 +20,20 @@ public class DeploymentVariablesTests
         PublicHostSettings.WaitingListUrlVariable
     ];
 
+    public static TheoryData<string> BillingVariables =>
+    [
+        BillingOptions.ProviderVariable,
+        BillingOptions.GraceDaysVariable,
+        "HEIMDALL_PADDLE_ENVIRONMENT",
+        "HEIMDALL_PADDLE_API_KEY",
+        "HEIMDALL_PADDLE_WEBHOOK_SECRET",
+        "HEIMDALL_PADDLE_PRICE_IDS",
+        "HEIMDALL_PADDLE_CHECKOUT_URL"
+    ];
+
     [UnitTheory]
     [MemberData(nameof(LinkVariables))]
+    [MemberData(nameof(BillingVariables))]
     public void GivenALinkVariable_WhenDeployedWithCompose_ThenTheComposeFilePassesItThrough(string variable)
     {
         // Given
@@ -32,6 +45,7 @@ public class DeploymentVariablesTests
 
     [UnitTheory]
     [MemberData(nameof(LinkVariables))]
+    [MemberData(nameof(BillingVariables))]
     public void GivenALinkVariable_WhenReadingTheEnvTemplate_ThenItIsListed(string variable)
     {
         // Given

@@ -45,6 +45,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ArturRios.Heimdall.Data.Tes
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ArturRios.Heimdall.Shared.Tests", "..\tests\Application\ArturRios.Heimdall.Shared.Tests\ArturRios.Heimdall.Shared.Tests.csproj", "{2E3A5626-495F-4701-BE41-D15BF8168588}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ArturRios.Heimdall.Billing.Paddle", "Infrastructure\ArturRios.Heimdall.Billing.Paddle\ArturRios.Heimdall.Billing.Paddle.csproj", "{B7F3FE26-1CFF-45BC-8CF4-C97F601A0533}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -199,6 +201,18 @@ Global
 		{2E3A5626-495F-4701-BE41-D15BF8168588}.Release|x64.Build.0 = Release|Any CPU
 		{2E3A5626-495F-4701-BE41-D15BF8168588}.Release|x86.ActiveCfg = Release|Any CPU
 		{2E3A5626-495F-4701-BE41-D15BF8168588}.Release|x86.Build.0 = Release|Any CPU
+		{B7F3FE26-1CFF-45BC-8CF4-C97F601A0533}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B7F3FE26-1CFF-45BC-8CF4-C97F601A0533}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B7F3FE26-1CFF-45BC-8CF4-C97F601A0533}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{B7F3FE26-1CFF-45BC-8CF4-C97F601A0533}.Debug|x64.Build.0 = Debug|Any CPU
+		{B7F3FE26-1CFF-45BC-8CF4-C97F601A0533}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{B7F3FE26-1CFF-45BC-8CF4-C97F601A0533}.Debug|x86.Build.0 = Debug|Any CPU
+		{B7F3FE26-1CFF-45BC-8CF4-C97F601A0533}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B7F3FE26-1CFF-45BC-8CF4-C97F601A0533}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B7F3FE26-1CFF-45BC-8CF4-C97F601A0533}.Release|x64.ActiveCfg = Release|Any CPU
+		{B7F3FE26-1CFF-45BC-8CF4-C97F601A0533}.Release|x64.Build.0 = Release|Any CPU
+		{B7F3FE26-1CFF-45BC-8CF4-C97F601A0533}.Release|x86.ActiveCfg = Release|Any CPU
+		{B7F3FE26-1CFF-45BC-8CF4-C97F601A0533}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -220,5 +234,6 @@ Global
 		{36CD55E9-C2E2-C34E-D54E-F022183D1D71} = {A91E0CD0-EF88-47DA-A361-807A15D29F28}
 		{43D458A5-8068-47EB-B0A8-24B0712158CE} = {36CD55E9-C2E2-C34E-D54E-F022183D1D71}
 		{2E3A5626-495F-4701-BE41-D15BF8168588} = {3E95EF1D-2CBA-4011-845D-67ACAB414FFF}
+		{B7F3FE26-1CFF-45BC-8CF4-C97F601A0533} = {3075AB3D-8C87-4B46-9B24-919E1D16386D}
 	EndGlobalSection
 EndGlobal

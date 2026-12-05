@@ -180,6 +180,7 @@ public class Startup : WebApiStartup
 
         Builder.Services.AddAccountEmailFlows();
         Builder.Services.AddEmailSenders(Builder.Environment);
+        Builder.Services.AddBilling(Builder.Configuration, Builder.Environment);
         Builder.Services.AddGoogleSignIn(Builder.Environment);
 
         Builder.Services.AddDataProtectionKeyRing();
