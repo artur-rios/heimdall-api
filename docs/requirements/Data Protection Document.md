@@ -75,7 +75,7 @@ Two consequences that are easy to miss:
 | Invited addresses — people a scope's owners or a System Admin invited to register, who may hold no account yet (FR-RI-12) | `REGISTRATION_INVITATION` |
 
 | Waiting-list addresses — people who asked to be invited to become customers (FR-WL-01) | `WAITING_LIST_ENTRY` |
-| Customers — `ScopeAdmin` persons holding a customer account (FR-BI-02) | `PERSON`, `CUSTOMER_ACCOUNT` |
+| Customers — `ScopeAdmin` persons holding a customer account (FR-BI-02) | `PERSON`, `CUSTOMER_ACCOUNT`, `BILLING_EVENT` |
 
 An invited address is the one category here that need not have asked for anything: the invitee's
 address is typed by someone else. A scope invitation is the tenant's processing, on the same footing
@@ -103,6 +103,7 @@ system. Its `OwnerId` names a person, but the row describes the system.
 | Invitation addresses | `RegistrationInvitation.Email`, the sender (`InvitedByPersonId`), the code's digest, and the times it was sent, used, revoked or expires | Send the invitation and its code, and let only that address register with it (FR-RI-08 to FR-RI-14); show the target's owners what they sent (FR-RI-16). Purged 30 days after the invitation ends (Data Retention Schedule); a used invitation is deleted at once when the identity it registered is erased (anonymised, or anonymised again after a restore), since it holds that identity's address beside its id (FR-RI-24) | Art. 7 IX (legítimo interesse) of the inviting controller — the tenant for a scope invitation, Heimdall for its own; Art. 7 V once the invitee registers | Art. 6(1)(f); Art. 6(1)(b) once the invitee registers |
 | Waiting-list addresses | `WaitingListEntry.Email`, the confirmation token's digest, and when it joined, was mailed and was confirmed | Invite the holder to become a customer once they confirm the address (FR-WL-01 to FR-WL-08) | Art. 7 V (procedimentos preliminares a pedido do titular) | Art. 6(1)(b) steps at the data subject's request before a contract |
 | Customer account | `CustomerAccount.PersonId`, the plan, the status, any free grant and its end, and the scopes it pays for (`Scope.CustomerAccountId`) | Apply the plan's limits to the customer's scopes and show the customer and System Admins the account (FR-BI-01 to FR-BI-11) | Art. 7 V | Art. 6(1)(b) contract |
+| Billing | `CustomerAccount.BillingCustomerId`, `BillingSubscriptionId`, `BillingCycle`, `CurrentPeriodEndsAt`, `GraceEndsAt`, `LastBillingEventAt`; `BillingEvent` (the provider's name and event identifier, the type, its time and when it was received, and whether it was applied) | Know what a paying customer has paid for and whether the payment failed, apply the payment provider's events once and in order, and explain a change of plan afterwards (FR-BI-13 to FR-BI-19). The payment itself, the card and the billing details are the payment provider's own, as an independent controller (§6) | Art. 7 V | Art. 6(1)(b) contract |
 
 **Consent is not a basis anywhere in this table**, and that is deliberate. Every processing operation
 here is necessary to run an identity service the account holder is a party to, or is required of the
@@ -307,13 +308,33 @@ it (UC-72); the token digest is never returned or audited, and no address reache
 | `PublicId` | The reference System Admins list and grant by (UC-80, UC-81). Random |
 | `PersonId` | Whose account it is. Set to null when that person is hard-deleted or anonymised while a scope another owner keeps still names the account (FR-BI-07); the row then holds no personal data |
 | `PlanId`, `Status`, `IsComplimentary`, `ComplimentaryUntil` | What the customer may do: how many scopes and users, and until when a free plan lasts (FR-BI-01, FR-BI-02, FR-BI-09) |
+| `BillingCustomerId` | The payment provider's identifier for the customer, kept so the provider's portal can be opened for them (UC-78) and a checkout joins their existing customer (UC-76). An opaque string the provider chose; not sent to any client. Cleared with the account |
+| `BillingSubscriptionId` | The provider's identifier for the subscription, so that its events find the account and a stranger's subscription is not applied to it (FR-BI-17); also what makes the holder undeletable while it is set (FR-BI-18). Unique; not sent to any client; cleared when the subscription ends |
+| `BillingCycle`, `CurrentPeriodEndsAt` | Monthly or yearly, and when the period paid for ends, shown to the holder (UC-75) |
+| `GraceEndsAt` | When the grace period after a failed payment ends, shown to the holder and acted on by a later stage |
+| `LastBillingEventAt` | The time of the newest provider event applied, so an older one is not applied after it (FR-BI-17) |
 | `CreatedAt`, `UpdatedAt` | When the account was opened and last changed |
 
 Heimdall's own processing, as the controller in §2, under the customer's contract (LGPD Art. 7 V, GDPR
 Art. 6(1)(b)). The holder reads it (UC-75) and System Admins list it (UC-81). A scope's users are not
 customers: the account is invisible to them and to the tenant's co-owners. Deleting the holder
 deletes with them the billed scopes nobody else owns, after showing them which (FR-BI-07), and those
-scopes' identities go with them as UC-04 and UC-05 already do.
+scopes' identities go with them as UC-04 and UC-05 already do, and it is refused while the account holds a
+subscription (FR-BI-18), so that the payment provider cannot keep charging a person Heimdall has erased.
+
+### `BILLING_EVENT`
+
+| Column | Purpose |
+| --- | --- |
+| `Provider`, `ProviderEventId` | The payment provider's name and its identifier for the event. Unique together: the same event is recorded, and applied, once (FR-BI-17). Opaque; the provider's, not a person's |
+| `EventType`, `OccurredAt`, `ReceivedAt` | What the provider reported, when it happened and when Heimdall received it, so an old event is recognised and a change of plan can be explained |
+| `CustomerAccountId` | Which account the event concerned; null when none was found. Set to null when the account is deleted, so the row then names nobody |
+| `Applied` | Whether the event changed the account |
+
+Heimdall's own processing, under the customer's contract (LGPD Art. 7 V, GDPR Art. 6(1)(b)). A billing event
+holds no name, address, card or amount: only identifiers, which are personal data in the hands of whoever can link them to the
+account, and that is Heimdall and the payment provider. It reaches no client and no tenant. Purged 365 days
+after it was received (Data Retention Schedule).
 
 ### Two decisions this review settled
 
@@ -345,6 +366,18 @@ weighed against the same test.
 | **Mailgun** (Sinch) | Recipient email address, message body | Delivering verification, password reset, registration invitation, waiting-list confirmation and second-factor emails |
 | **Tenant scope organisations** | The identities within their own scope, the self-registrations awaiting confirmation in it (UC-49: name, address, timestamps, guesses left), and the registration invitations sent to it (UC-65: address, status, timestamps, sender) | They are the controller for those; see §3 |
 | **Hosting provider** | Everything, at rest | Running the database and the API |
+| **The payment provider** (currently Paddle, the merchant of record) | A random public identifier of the customer account, and the plan and cycle chosen. Nothing else: no name, no address, no scope, no end user | Taking the customer's payment. See below: it is a controller in its own right, not a recipient on Heimdall's behalf |
+
+**The payment provider is an independent controller, not a processor.** As merchant of record it sells the plan
+to the customer itself, collects the card and billing details, the tax and the invoices, and decides why and how
+it processes them, under its own privacy notice, which it shows the customer at checkout. It acts for itself,
+not on Heimdall's instructions, so no processing agreement with it is needed for that data, and Heimdall is
+neither joint controller nor processor of it. What Heimdall sends it is a customer account's public identifier,
+which means nothing to the provider alone, and the plan chosen; what it sends back is its own identifier for the
+customer and the subscription, the plan, the cycle, the period's end and the state of the payment, which Heimdall
+stores (§5.1). The people who sign in to a customer's scopes, and their data, never reach it: that is why it
+is not on the sub-processor list of the Data Processing Agreement. If the payment provider is changed, the
+new one is assessed the same way before it is configured.
 
 The current sub-processor list is maintained in the
 [Data Processing Agreement](Data%20Processing%20Agreement.md) §7, which is also where the
@@ -382,9 +415,10 @@ transferring anything.
 | An EEA tenant's users | EEA (tenant) | Brazil (hosting) | GDPR Art. 46(2)(c) | ✅ SCCs Module Two in the DPA — §7.2 |
 | Daily backups | Brazil | Europe or an Art. 45-adequate country (MEGA) | LGPD Art. 33 IX + Art. 7 V | ✅ Ground established — §7.3 |
 | Daily backups, for EEA subjects in the copy | EEA | Europe or an Art. 45-adequate country (MEGA) | GDPR Art. 45 | ✅ Adequacy — §7.3 |
+| Payment | The customer, directly | The payment provider (currently Paddle) | The provider's own, as an independent controller; Heimdall transfers nothing but a random account identifier | ✅ Not Heimdall's transfer of personal data — §6 |
 | ~~Google ID token verification~~ | — | — | — | **Not a transfer** — §6.1 |
 
-**Two outbound flows carry personal data: Mailgun and the backups.** They are not comparable in
+**Two outbound flows carry personal data: Mailgun and the backups.** The payment leg is not a third: the customer gives the provider their payment details themselves, and Heimdall sends the provider only the random identifier above. They are not comparable in
 scale. Mailgun receives one address at a time, at the moment a person asks for something; the backup
 is a full copy of every category in §3, every day. The Google leg was recorded here in error and is
 corrected in §6.1: the token is validated offline against cached public certificates and is never

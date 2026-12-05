@@ -336,25 +336,30 @@ reaches the logs (NFR-22).
 ### 3.8d Customer Accounts
 
 A paying customer of Heimdall is a `ScopeAdmin` who holds a **customer account**: a plan that limits how many
-scopes the account may own and how many users those scopes may hold together. Billing through Paddle (stage 2b)
-and what happens when a customer stops paying (stage 2c) come later; until then an account is either without a
-plan or on a plan the owner granted for free. The owner's own scopes — every scope a System Admin creates — have
+scopes the account may own and how many users those scopes may hold together. A customer pays through a **payment provider** (stage 2b; Paddle is the current one, FR-BI-13 to FR-BI-19): the provider takes the payment as merchant of record and tells Heimdall of it with signed events, and Heimdall holds only the plan, the billing cycle and the provider's identifiers. What happens when a customer stops paying for good (suspension, deletion; stage 2c) comes later: until then an account whose payment fails is `PastDue`, with a grace period that stage acts on. An account is otherwise without a plan, on a plan the owner granted for free, or on a paid plan. The owner's own scopes — every scope a System Admin creates — have
 no paying account and are never limited.
 
 | ID | Requirement | Priority |
 | ---- | ------------- | ---------- |
 | FR-BI-01 | The system shall hold three plans, seeded by migration: `starter` "Starter" (1 scope, 1,000 users), `growth` "Growth" (5 scopes, 10,000 users) and `scale` "Scale" (20 scopes, 50,000 users). **Users** are the live `User`-role persons with a membership in one of the account's live billed scopes plus the non-deleted Google users in them, pooled across those scopes; the account holder, co-owners and applications do not count. **Scopes** are the account's billed scopes that are not logically deleted | High |
-| FR-BI-02 | A customer account belongs to at most one `ScopeAdmin` (its holder) and has a status: `NoPlan`, `Active`, `PastDue` or `Suspended` (the last two are set by later stages). An account is **in force** when it is `Active`, has a plan, has a holder, and is not on a free grant that has ended; an `Active` account whose grant has ended reads as `NoPlan`. An account whose holder was deleted while one of its scopes had another owner is **holderless**: it is never in force. An account is **frozen** while it is holderless or its holder is logically deleted or suspended for erasure (FR-BI-07): it takes no free grant, and the scopes it pays for move only by UC-82 | High |
+| FR-BI-02 | A customer account belongs to at most one `ScopeAdmin` (its holder) and has a status: `NoPlan`, `Active`, `PastDue` or `Suspended` (`PastDue` is set by the payment provider's events, FR-BI-17; `Suspended` by a later stage). An account is **in force** when it is `Active`, has a plan, has a holder, and is not on a free grant that has ended; an `Active` account whose grant has ended reads as `NoPlan`. An account whose holder was deleted while one of its scopes had another owner is **holderless**: it is never in force. An account is **frozen** while it is holderless or its holder is logically deleted or suspended for erasure (FR-BI-07): it takes no free grant, and the scopes it pays for move only by UC-82 | High |
 | FR-BI-03 | Anyone holding an open `Customer` invitation (FR-RI-25) shall be able to register as a customer (UC-74, `POST /api/auth/customer-registration` `{ name, email, password, invitationCode }`) while Heimdall's registration mode accepts invitations: the system creates a verified `ScopeAdmin` with no scope and a customer account — `NoPlan`, or `Active` on the invitation's free plan — spends the code, and deletes the address's waiting-list entry, in one transaction. Only a `Customer` code qualifies; any other is refused as an invalid code | High |
 | FR-BI-04 | A customer shall be able to create scopes (UC-01), which are billed to their account and owned by them alone — a customer names no other owners; co-owners are invited afterwards (UC-21) — and update and logically delete the scopes their account pays for (UC-03, UC-04). A co-owner who is not the holder gains nothing from this. Scope names are unique, without regard to case, within each paying account and among unbilled scopes, so one customer cannot learn another's names; a logically deleted scope's name still counts within its group | High |
-| FR-BI-05 | A new user in a billed scope — created by an owner or a System Admin (UC-06), confirmed after self-registration (UC-47), registered by invitation (UC-68), or signing up with Google (UC-25) — shall be refused while the paying account is not in force or its users are at or past the plan's limit. Anonymous callers are answered `403 Forbidden` — "This app isn't accepting new accounts right now."; a scope's owner or a System Admin is answered `403 Forbidden` — "Your plan's user limit is reached." or "Your account has no active plan." Existing users, and Google users signing in again, are never refused by this rule. Users created at the same moment may pass the limit by a few: the limit bounds billing, not safety | High |
-| FR-BI-06 | A customer's new scope shall be refused with `403 Forbidden` — "Your plan's scope limit is reached." or "Your account has no active plan." — unless the account is in force and below its plan's scope limit. Scopes created at the same moment may pass the limit by one, as FR-BI-05 accepts | High |
-| FR-BI-07 | Deleting a customer shall take with it the billed scopes they alone own: their logical deletion (UC-09) or erasure request (UC-42) logically deletes every live billed scope they alone own — no other owner is left who isn't deleted, a restricted owner or one awaiting erasure still counting — whichever account pays for it, with everything in it, and sets the account to `NoPlan`; their hard deletion (UC-10) or the completion of their erasure hard-deletes those scopes, live or logically deleted. A billed scope with another live owner stays, frozen (FR-BI-02), and the account is kept holderless while any such scope remains, otherwise deleted. NFR-12's last-owner rule no longer applies to billed scopes; it still refuses for unbilled ones. Before either, `GET /api/persons/me/deletion-impact` (and, for a System Admin, `GET /api/persons/{id}/deletion-impact`) lists the scopes that would be deleted with their user and application counts (with `permanent=true`, a System Admin reads UC-10's: the logically deleted billed scopes the purge takes too, and every member of each), the scopes their own account pays for that would stay frozen, with their other owners, and the unbilled scopes that still block | High |
+| FR-BI-05 | A new user in a billed scope — created by an owner or a System Admin (UC-06), confirmed after self-registration (UC-47), registered by invitation (UC-68), or signing up with Google (UC-25) — shall be refused while the paying account is not in force or its users are at or past the plan's limit. Anonymous callers are answered `403 Forbidden` — "This app isn't accepting new accounts right now.", whatever the reason; a scope's owner or a System Admin is answered `403 Forbidden` — "Your plan's user limit is reached.", "Your account has no active plan.", or "Your account's payment is overdue." while the account is `PastDue` Existing users, and Google users signing in again, are never refused by this rule. Users created at the same moment may pass the limit by a few: the limit bounds billing, not safety | High |
+| FR-BI-06 | A customer's new scope shall be refused with `403 Forbidden` — "Your plan's scope limit is reached.", "Your account has no active plan.", or "Your account's payment is overdue." while the account is `PastDue` — unless the account is in force and below its plan's scope limit. Scopes created at the same moment may pass the limit by one, as FR-BI-05 accepts | High |
+| FR-BI-07 | Unless FR-BI-18 refuses it, deleting a customer shall take with it the billed scopes they alone own: their logical deletion (UC-09) or erasure request (UC-42) logically deletes every live billed scope they alone own — no other owner is left who isn't deleted, a restricted owner or one awaiting erasure still counting — whichever account pays for it, with everything in it, and sets the account to `NoPlan`; their hard deletion (UC-10) or the completion of their erasure hard-deletes those scopes, live or logically deleted. A billed scope with another live owner stays, frozen (FR-BI-02), and the account is kept holderless while any such scope remains, otherwise deleted. NFR-12's last-owner rule no longer applies to billed scopes; it still refuses for unbilled ones. Before either, `GET /api/persons/me/deletion-impact` (and, for a System Admin, `GET /api/persons/{id}/deletion-impact`) lists the scopes that would be deleted with their user and application counts (with `permanent=true`, a System Admin reads UC-10's: the logically deleted billed scopes the purge takes too, and every member of each), the scopes their own account pays for that would stay frozen, with their other owners, and the unbilled scopes that still block | High |
 | FR-BI-08 | The live holder of an account shall not be removed from a scope that account pays for (UC-22): `409 Conflict` — "The account paying for this scope can't be removed." | High |
 | FR-BI-09 | A System Admin shall be able to open a customer account for an existing `ScopeAdmin`, optionally on a free plan (UC-80, `POST /api/customer-accounts`), grant a free plan with or without an end date (`PUT /api/customer-accounts/{accountId}/complimentary`), which makes the account `Active` on it, and end a grant (`DELETE` on the same path), which returns the account to `NoPlan` | High |
-| FR-BI-10 | A System Admin shall be able to list customer accounts, oldest first, optionally by status, each with its holder, status, plan, free-grant end, and scope and user counts against the limits (UC-81); a holder shall be able to read their own account the same way (UC-75, `GET /api/customer-account`) | Medium |
+| FR-BI-10 | A System Admin shall be able to list customer accounts, oldest first, optionally by status, each with its holder, status, plan, free-grant end, and scope and user counts against the limits (UC-81); a holder shall be able to read their own account the same way (UC-75, `GET /api/customer-account`), with the billing cycle, the end of the period paid for, the end of the grace period and whether the account has a subscription (FR-BI-14) | Medium |
 | FR-BI-11 | A System Admin shall be able to move a frozen scope (FR-BI-02) — and only a frozen one — to another account (UC-82, `PUT /api/scopes/{scopeId}/customer-account` `{ accountId }`) whose holder is a live owner of the scope, while that account is in force and below its scope limit and the name is free in it; a holderless account left with no scope is deleted in the same write | Medium |
 | FR-BI-12 | A token issued to a person who holds a customer account shall carry the claim `customerAccount: "true"`, so a client can offer them customer screens; a `ScopeAdmin` holding an account may sign in with no live scope (AF-11e) | High |
+| FR-BI-13 | The system shall answer `GET /api/plans`, anonymously and without a rate limit, with the public plans: `code`, `name`, `maxScopes`, `maxUsers`, and a `monthly` and a `yearly` price (`amount` in the currency's minor units, as a whole number, and `currency`) read from the payment provider's own prices, so the money has one source and a price is never stored in Heimdall. A successful read of the provider's prices shall be cached for an hour and a failed one for a minute, with one fetch at a time; a failure serves the last good prices, else null prices. While billing is off (`HEIMDALL_BILLING_PROVIDER` empty), or the provider cannot be read, the route still answers `200 OK` with the limits and null prices, so the public page works. Which provider price answers which plan and cycle is configuration (`HEIMDALL_PADDLE_PRICE_IDS` for Paddle), and every seeded plan code shall appear in it exactly once | High |
+| FR-BI-14 | A customer shall be able to start a checkout (UC-76, `POST /api/customer-account/checkout` `{ plan, cycle }`, `cycle` being `monthly` or `yearly`). The price shall come from configuration for that plan and cycle, never from the caller: any other body field is ignored, and an unknown plan or cycle is refused with `400 Bad Request`. The system shall ask the provider for a transaction for that price, tagged with the account's `PublicId` and, when known, the provider's customer, and answer `200 OK` `{ checkoutUrl }`. It shall be refused with `409 Conflict` while the account has a subscription — whatever its status — or is on a free grant with no end; with `503 Service Unavailable` while billing is off or the provider is unavailable or rejects it. Heimdall shall write nothing at checkout: the account changes only by FR-BI-17. UC-75's output shall carry `billingCycle`, `currentPeriodEndsAt`, `graceEndsAt` and `subscribed` (whether the account has a subscription); the provider's identifiers shall never leave Heimdall | High |
+| FR-BI-15 | A customer with a subscription shall be able to change its plan or cycle (UC-77, `PUT /api/customer-account/plan` `{ plan, cycle }`, validated as FR-BI-14). The system shall ask the provider to change the subscription's price, prorated and billed at once, and answer `202 Accepted` — "Your plan change was sent; it shows on your account once the payment is confirmed." It shall change nothing itself: the account takes the new plan when the provider's event arrives (FR-BI-17). Moving to a plan smaller than the account's usage is allowed; nothing is deleted. It shall be refused with `409 Conflict` when the account has no subscription, when the subscription is already on that plan and cycle, or when the provider refuses the change, and with `503 Service Unavailable` while billing is off or the provider is unavailable | High |
+| FR-BI-16 | A customer who has paid before shall be able to open the provider's customer portal (UC-78, `POST /api/customer-account/portal`), where they update the payment method, cancel and read invoices: the system asks the provider for a portal session for the account's customer, scoped to its subscription when it has one, and answers `200 OK` `{ url }`. It shall be refused with `409 Conflict` — "Your account has no payments yet." when the account has no customer at the provider, and with `503 Service Unavailable` while billing is off or the provider is unavailable | High |
+| FR-BI-17 | The system shall receive the provider's events at `POST /api/billing/{provider}/webhook` (UC-79), an anonymous route that trusts an event only through the provider's own authentication. **Authentication:** the provider reads the raw body and the request headers and answers invalid, unreadable or an event; an invalid one is refused with `401 Unauthorized` and an unreadable one with `400 Bad Request`, and neither records anything. A `{provider}` other than the configured one is `404 Not Found`, and billing off is `503 Service Unavailable`. For Paddle, the signature is an HMAC-SHA256 of the timestamp and the raw body under the destination's secret, in the `Paddle-Signature` header; a timestamp more than 5 minutes old or ahead is refused, and a second signature (a rotated secret) is accepted. **`BillingEvent`:** an authenticated event shall be recorded once per `(Provider, ProviderEventId)` with its type, its time, the time it was received, its account and whether it was applied; a repeat is answered `200 OK` and does nothing. **Ordering:** the account holds the time of the newest event applied (`LastBillingEventAt`); an event older than it, an event naming a subscription other than the account's current one, and an event whose plan the provider's configuration does not know are recorded, not applied, and logged at Warning. An event is resolved to its account by the identifier its checkout carried, else by the subscription's; an unknown account is recorded with no account and logged at Warning. Events for one account are applied one at a time, under a lock on its row. **Transitions:** a subscription event is applied by the subscription's state, not the event's type: *active* makes the account `Active` on the event's plan and cycle with the period's end and the provider's identifiers, clears its grace period and ends any free grant; *past due* makes it `PastDue`, with a grace period of `HEIMDALL_BILLING_GRACE_DAYS` days (default 14) unless one is running; *ended* (canceled or paused) forgets the subscription and moves an `Active` account that is not on a free grant to `PastDue` with a grace period, leaves a `PastDue` account's running grace alone and a `Suspended` account unchanged. **Audit:** the webhook's own entry targets the account, or nothing when it is unknown, and each change of status is an audited side effect named `CustomerAccountStatusChanged:<old>-><new>` with the account as target. An event is answered `200 OK` — "Event received." once handled, applied or not. A `PastDue` account is not in force: its owners are refused as FR-BI-05 and FR-BI-06 say | High |
+| FR-BI-18 | A person whose customer account has a subscription (`BillingSubscriptionId` set) shall not be deleted, erased or anonymised from under it: logical deletion (UC-09), hard deletion (UC-10) and an erasure request (UC-42) are refused with `409 Conflict` — "The customer account's subscription must be canceled first.", and the anonymisation pass skips such a person and logs it. `GET /api/persons/me/deletion-impact` and `GET /api/persons/{id}/deletion-impact` carry `subscriptionBlocks`. The person cancels in the provider's portal (UC-78); the provider's cancellation event (FR-BI-17) makes the account forget the subscription and lifts the refusal | High |
+| FR-BI-19 | The system shall reach a payment provider only through a provider-neutral port, so that a provider can be replaced without changing a use case. A provider shall: (a) name itself (`Name`, the `{provider}` segment of its webhook); (b) create a checkout for a plan code, a billing cycle and an account's public identifier, with its customer when known, and return the checkout's address; (c) change a subscription to a plan code and cycle; (d) create a portal session for a customer and subscription; (e) read the prices of every plan and cycle; (f) authenticate and read a webhook from the raw body and headers into a neutral event — the provider's event identifier, type and time, the account identifier it carried, the customer and subscription identifiers, the subscription's state (active, past due or ended), the plan code, the cycle and the period's end; and (g) answer every call with a neutral outcome: success, refused by the provider, or unavailable. The rest of the system shall not name a provider: not in its domain, database, commands, queries, controllers, messages, audit actions or response fields; the webhook's `{provider}` segment is the only route that does. The provider is chosen by `HEIMDALL_BILLING_PROVIDER`: empty turns billing off, `paddle` selects Paddle, and any other value fails startup. Starting with a provider whose required settings are missing, or whose key contradicts its environment, shall fail startup naming the settings. A test shall fail if the code outside a provider's own project names it. Replacing a provider means a new provider project, a line registering it, the client's new checkout, and moving the existing subscriptions, which is a business step (Operations & Infrastructure Document, "Changing the payment provider") | High |
 
 Every write is audited (NFR-09) with the account, the scope or the new person as target.
 
@@ -441,6 +446,7 @@ erDiagram
     PERSON ||--o| CUSTOMER_ACCOUNT : "holds"
     PLAN ||--o{ CUSTOMER_ACCOUNT : "limits"
     CUSTOMER_ACCOUNT ||--o{ SCOPE : "pays for"
+    CUSTOMER_ACCOUNT ||--o{ BILLING_EVENT : "receives"
     TWO_FACTOR_AUTH ||--o{ TWO_FACTOR_RECOVERY_CODE : "issues"
 
     SCOPE {
@@ -601,8 +607,25 @@ erDiagram
         int Status "NoPlan 0, Active 1, PastDue 2, Suspended 3 (FR-BI-02)"
         bool IsComplimentary "Whether the plan is a free grant (FR-BI-09)"
         datetime ComplimentaryUntil "End of the grant; null for none"
+        string BillingCustomerId "The payment provider's customer; null until the first payment (FR-BI-17)"
+        string BillingSubscriptionId "The payment provider's subscription; unique where set; null without one (FR-BI-17)"
+        int BillingCycle "Monthly 0, Yearly 1; null without a subscription (FR-BI-14)"
+        datetime CurrentPeriodEndsAt "End of the period paid for; null without a subscription"
+        datetime GraceEndsAt "End of the grace period while PastDue; null otherwise (FR-BI-17)"
+        datetime LastBillingEventAt "Time of the newest applied provider event (FR-BI-17)"
         datetime CreatedAt "Creation timestamp"
         datetime UpdatedAt "Last change"
+    }
+
+    BILLING_EVENT {
+        bigint Id PK "Internal auto-increment identifier, never exposed"
+        string Provider "The payment provider's name; unique with ProviderEventId"
+        string ProviderEventId "The provider's event identifier"
+        string EventType "The provider's event type"
+        datetime OccurredAt "When the provider says it happened"
+        datetime ReceivedAt "When Heimdall received it"
+        bigint CustomerAccountId FK "Account concerned (internal Id); null when unknown; set to null when the account is deleted"
+        bool Applied "Whether the event changed the account (FR-BI-17)"
     }
 
     ATTEMPT_NOTICE_BUDGET {
@@ -929,11 +952,32 @@ by conditional writes that require it to be open, never by a whole-row save (NFR
 | Status | Integer | Required: `NoPlan` (0), `Active` (1), `PastDue` (2), `Suspended` (3) (FR-BI-02) |
 | IsComplimentary | Boolean | Required; whether the plan is a free grant (FR-BI-09) |
 | ComplimentaryUntil | DateTime | Optional; the grant's end |
+| BillingCustomerId | String | Optional; the payment provider's customer identifier (FR-BI-17); never sent to a client |
+| BillingSubscriptionId | String | Optional, unique where set; the provider's subscription identifier; cleared when the subscription ends (FR-BI-17); never sent to a client |
+| BillingCycle | Integer | Optional: `Monthly` (0) or `Yearly` (1); on the wire `monthly` or `yearly` (FR-BI-14) |
+| CurrentPeriodEndsAt | DateTime | Optional; the end of the period paid for, UTC |
+| GraceEndsAt | DateTime | Optional; set while `PastDue`, UTC (FR-BI-17) |
+| LastBillingEventAt | DateTime | Optional; the time of the newest provider event applied (FR-BI-17) |
 | CreatedAt | DateTime | Auto-set on creation |
 | UpdatedAt | DateTime | Set on every change |
 
 `Scope.CustomerAccountId` refers to this table and refuses the account's deletion while any scope, live or
 logically deleted, still names it.
+
+### 4.16 Billing Event Fields
+
+| Field | Type | Constraints |
+| ------- | ------ | ------------- |
+| Id | BigInt | Primary key, auto-increment, internal only |
+| Provider | String | Required; the payment provider's name (`paddle`); unique with ProviderEventId |
+| ProviderEventId | String | Required; the provider's event identifier |
+| EventType | String | Required; the provider's event type, kept for audit |
+| OccurredAt | DateTime | Required; when the provider says the event happened, UTC |
+| ReceivedAt | DateTime | Required; when Heimdall received it, UTC |
+| CustomerAccountId | BigInt | Foreign key to CustomerAccount.Id, optional (null for an unknown account), `ON DELETE SET NULL` |
+| Applied | Boolean | Required; whether the event changed the account (FR-BI-17) |
+
+A billing event holds no personal data beyond the provider's own identifiers, and is purged 365 days after it was received ([Data Retention Schedule](Data%20Retention%20Schedule%20Document.md)) by the scheduled single-use-token purge (NFR-19).
 
 ---
 
@@ -1068,7 +1112,12 @@ Every `{id}`, `{scopeId}`, `{personId}` (etc.) path segment below refers to the 
 | POST | `/api/waiting-list/confirm` | Confirm a waiting-list entry with its mailed token (`{ token }`) (FR-WL-04, UC-71) | No (anonymous, rate-limited) |
 | POST | `/api/waiting-list/leave` | Leave the waiting list with the mailed token (`{ token }`) (FR-WL-05, UC-71) | No (anonymous, rate-limited) |
 | GET | `/api/waiting-list` | List the waiting list, oldest first, confirmed by default, `confirmed=false` for the rest; `invited=true|false` filters by whether a customer invitation was sent (FR-WL-06, UC-72) | SystemAdmin |
-| GET | `/api/customer-account` | The caller's customer account: status, plan, usage (FR-BI-10, UC-75) | ScopeAdmin holding an account |
+| GET | `/api/customer-account` | The caller's customer account: status, plan, usage, billing cycle, period end, grace end, `subscribed` (FR-BI-10, FR-BI-14, UC-75) | ScopeAdmin holding an account |
+| POST | `/api/customer-account/checkout` | Start a checkout (`{ plan, cycle }`) → `{ checkoutUrl }` (FR-BI-14, UC-76) | ScopeAdmin holding an account |
+| PUT | `/api/customer-account/plan` | Change the subscription's plan or cycle (`{ plan, cycle }`); `202 Accepted` (FR-BI-15, UC-77) | ScopeAdmin holding an account |
+| POST | `/api/customer-account/portal` | Open the payment provider's portal → `{ url }` (FR-BI-16, UC-78) | ScopeAdmin holding an account |
+| GET | `/api/plans` | The public plans with their limits and the provider's prices (FR-BI-13) | No (anonymous, not rate-limited) |
+| POST | `/api/billing/{provider}/webhook` | Receive a payment provider's event (`{provider}` is `paddle` for Paddle) (FR-BI-17, UC-79) | No (anonymous; authenticated by the provider's signature) |
 | GET | `/api/customer-accounts` | List customer accounts, oldest first, optionally by `status` (FR-BI-10, UC-81) | SystemAdmin |
 | POST | `/api/customer-accounts` | Open an account for an existing ScopeAdmin (`{ personId, plan?, until? }`) (FR-BI-09, UC-80) | SystemAdmin |
 | PUT | `/api/customer-accounts/{accountId}/complimentary` | Grant a free plan (`{ plan, until? }`) (FR-BI-09, UC-80) | SystemAdmin |
@@ -1410,6 +1459,9 @@ block-beta
 | Delete Scope (logical) | ✅ | ✅ (holder of its paying account) | ❌ | ❌ |
 | Move a Frozen Scope to Another Account | ✅ | ❌ | ❌ | ❌ |
 | Read Own Customer Account | ❌ | ✅ (holder) | ❌ | ❌ |
+| Start a Checkout, Change Plan, Open the Billing Portal | ❌ | ✅ (holder) | ❌ | ❌ |
+| Read the Public Plans and Prices | ✅ | ✅ | ✅ | ✅ |
+| Send a Payment Provider Event | ❌ | ❌ | ❌ | ✅ (signed by the provider) |
 | Open / List Customer Accounts, Grant or End a Free Plan | ✅ | ❌ | ❌ | ❌ |
 | Register as a Customer | ❌ | ❌ | ❌ | ✅ (holds a Customer code) |
 | Read Own Deletion Impact | ✅ (self) | ✅ (self) | ✅ (self) | ❌ |
@@ -1562,7 +1614,7 @@ Notes on cascading behavior:
 | Self-Registration | FR-SR-01 through FR-SR-15 |
 | Registration Invitations | FR-RI-01 through FR-RI-25 |
 | Waiting List | FR-WL-01 through FR-WL-08 |
-| Customer Accounts | FR-BI-01 through FR-BI-12 |
+| Customer Accounts and Billing | FR-BI-01 through FR-BI-19 |
 | Scope Permission CRUD | FR-SP-01 through FR-SP-09 |
 | Two-Factor Authentication | FR-2F-01 through FR-2F-20 |
 | Audit Trail | FR-AT-01 through FR-AT-02 |
