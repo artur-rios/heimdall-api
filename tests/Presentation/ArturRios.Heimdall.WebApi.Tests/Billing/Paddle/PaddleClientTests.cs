@@ -1,0 +1,255 @@
+using System.Net;
+using System.Text.Json;
+using ArturRios.Heimdall.Billing.Paddle;
+using ArturRios.Heimdall.Shared.Billing;
+using ArturRios.Heimdall.WebApi.Tests.Billing.Paddle.Support;
+using ArturRios.Util.Test.Attributes;
+using Microsoft.Extensions.Logging;
+
+namespace ArturRios.Heimdall.WebApi.Tests.Billing.Paddle;
+
+// Paddle's four calls, over a stub handler: no test reaches Paddle.
+public class PaddleClientTests
+{
+    private const string CheckoutResponse =
+        "{\"data\":{\"id\":\"txn_01\",\"checkout\":{\"url\":\"https://checkout.example.com/checkout?_ptxn=txn_01\"}}}";
+
+    private const string PortalResponse =
+        "{\"data\":{\"urls\":{\"general\":{\"overview\":\"https://customer-portal.paddle.com/cpl_01\"}}}}";
+
+    private const string PricesResponse =
+        "{\"data\":[{\"id\":\"pri_a\",\"unit_price\":{\"amount\":\"2900\",\"currency_code\":\"USD\"}},"
+        + "{\"id\":\"pri_b\",\"unit_price\":{\"amount\":\"29000\",\"currency_code\":\"USD\"}}]}";
+
+    private static readonly Guid s_account = PaddleEvents.AccountId;
+
+    private sealed class CapturingLogger : ILogger<PaddleClient>
+    {
+        public List<string> Messages { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) =>
+            Messages.Add($"{formatter(state, exception)} {exception}");
+    }
+
+    [UnitFact]
+    public async Task GivenACheckout_WhenSent_ThenItCallsPaddleWithTheBodyAndKey()
+    {
+        var stub = new PaddleStub(response: CheckoutResponse);
+
+        await stub.Client().CreateCheckoutAsync("pri_a", s_account, null, CancellationToken.None);
+
+        Assert.Equal(HttpMethod.Post, stub.Method);
+        Assert.Equal("https://sandbox-api.paddle.com/transactions", stub.Uri?.ToString());
+        Assert.Equal($"Bearer {PaddleStub.ApiKey}", stub.Authorization);
+        using var body = JsonDocument.Parse(stub.Content!);
+        var root = body.RootElement;
+        Assert.Equal("pri_a", root.GetProperty("items")[0].GetProperty("price_id").GetString());
+        Assert.Equal(1, root.GetProperty("items")[0].GetProperty("quantity").GetInt32());
+        Assert.Equal(s_account.ToString(), root.GetProperty("custom_data").GetProperty("customerAccountId").GetString());
+        Assert.Equal("https://checkout.example.com/checkout", root.GetProperty("checkout").GetProperty("url").GetString());
+        Assert.False(root.TryGetProperty("customer_id", out _));
+    }
+
+    [UnitFact]
+    public async Task GivenAKnownCustomer_WhenCheckingOut_ThenTheCustomerIdIsSent()
+    {
+        var stub = new PaddleStub(response: CheckoutResponse);
+
+        await stub.Client().CreateCheckoutAsync("pri_a", s_account, "ctm_01", CancellationToken.None);
+
+        using var body = JsonDocument.Parse(stub.Content!);
+        Assert.Equal("ctm_01", body.RootElement.GetProperty("customer_id").GetString());
+    }
+
+    [UnitFact]
+    public async Task GivenAPlanChange_WhenSent_ThenItCallsPaddleWithTheBodyAndKey()
+    {
+        var stub = new PaddleStub(response: "{\"data\":{\"status\":\"active\"}}");
+
+        var result = await stub.Client().ChangePlanAsync("sub_01", "pri_b", CancellationToken.None);
+
+        Assert.Equal(BillingOutcomes.Ok, result.Outcome);
+        Assert.Equal(HttpMethod.Patch, stub.Method);
+        Assert.Equal("https://sandbox-api.paddle.com/subscriptions/sub_01", stub.Uri?.ToString());
+        Assert.Equal($"Bearer {PaddleStub.ApiKey}", stub.Authorization);
+        using var body = JsonDocument.Parse(stub.Content!);
+        Assert.Equal("pri_b", body.RootElement.GetProperty("items")[0].GetProperty("price_id").GetString());
+        Assert.Equal(1, body.RootElement.GetProperty("items")[0].GetProperty("quantity").GetInt32());
+        Assert.Equal("prorated_immediately", body.RootElement.GetProperty("proration_billing_mode").GetString());
+    }
+
+    [UnitFact]
+    public async Task GivenAPortalSession_WhenSent_ThenItCallsPaddleWithTheBodyAndKey()
+    {
+        var stub = new PaddleStub(response: PortalResponse);
+
+        await stub.Client().CreatePortalSessionAsync("ctm_01", "sub_01", CancellationToken.None);
+
+        Assert.Equal(HttpMethod.Post, stub.Method);
+        Assert.Equal("https://sandbox-api.paddle.com/customers/ctm_01/portal-sessions", stub.Uri?.ToString());
+        Assert.Equal($"Bearer {PaddleStub.ApiKey}", stub.Authorization);
+        using var body = JsonDocument.Parse(stub.Content!);
+        Assert.Equal("sub_01", body.RootElement.GetProperty("subscription_ids")[0].GetString());
+    }
+
+    [UnitFact]
+    public async Task GivenAPortalSessionWithoutASubscription_WhenSent_ThenTheBodyIsEmpty()
+    {
+        var stub = new PaddleStub(response: PortalResponse);
+
+        await stub.Client().CreatePortalSessionAsync("ctm_01", null, CancellationToken.None);
+
+        Assert.Equal("{}", stub.Content);
+    }
+
+    [UnitFact]
+    public async Task GivenPrices_WhenSent_ThenItCallsPaddleWithTheIdsAndKey()
+    {
+        var stub = new PaddleStub(response: PricesResponse);
+
+        await stub.Client().GetPricesAsync(["pri_a", "pri_b"], CancellationToken.None);
+
+        Assert.Equal(HttpMethod.Get, stub.Method);
+        Assert.Equal("/prices", stub.Uri?.AbsolutePath);
+        Assert.Equal("?id=pri_a,pri_b&per_page=50", Uri.UnescapeDataString(stub.Uri!.Query));
+        Assert.Equal($"Bearer {PaddleStub.ApiKey}", stub.Authorization);
+    }
+
+    [UnitFact]
+    public async Task GivenATransactionResponse_WhenCheckingOut_ThenTheCheckoutUrlIsReturned()
+    {
+        var result = await new PaddleStub(response: CheckoutResponse).Client()
+            .CreateCheckoutAsync("pri_a", s_account, null, CancellationToken.None);
+
+        Assert.Equal(BillingOutcomes.Ok, result.Outcome);
+        Assert.Equal("https://checkout.example.com/checkout?_ptxn=txn_01", result.Value?.ToString());
+    }
+
+    [UnitFact]
+    public async Task GivenAPortalResponse_WhenCreated_ThenTheOverviewUrlIsReturned()
+    {
+        var result = await new PaddleStub(response: PortalResponse).Client()
+            .CreatePortalSessionAsync("ctm_01", null, CancellationToken.None);
+
+        Assert.Equal("https://customer-portal.paddle.com/cpl_01", result.Value?.ToString());
+    }
+
+    [UnitFact]
+    public async Task GivenAPricesResponse_WhenRead_ThenAmountsAreParsedFromStrings()
+    {
+        var result = await new PaddleStub(response: PricesResponse).Client()
+            .GetPricesAsync(["pri_a", "pri_b"], CancellationToken.None);
+
+        Assert.Equal(BillingOutcomes.Ok, result.Outcome);
+        Assert.Equal(
+            [new PaddlePrice("pri_a", 2900, "USD"), new PaddlePrice("pri_b", 29000, "USD")], result.Value);
+    }
+
+    [UnitFact]
+    public async Task GivenAnOkResponseThatIsNotWhatWasAsked_WhenCalled_ThenUnavailable()
+    {
+        var result = await new PaddleStub(response: "{\"data\":{}}").Client()
+            .CreateCheckoutAsync("pri_a", s_account, null, CancellationToken.None);
+
+        Assert.Equal(BillingOutcomes.Unavailable, result.Outcome);
+    }
+
+    [UnitFact]
+    public async Task GivenA4xxWithACode_WhenCalled_ThenRejectedWithTheCode()
+    {
+        var stub = new PaddleStub(HttpStatusCode.BadRequest, "{\"error\":{\"type\":\"request_error\",\"code\":\"subscription_locked_pending_changes\",\"detail\":\"x\"}}");
+
+        var result = await stub.Client().ChangePlanAsync("sub_01", "pri_b", CancellationToken.None);
+
+        Assert.Equal(BillingOutcomes.Rejected, result.Outcome);
+        Assert.Equal("subscription_locked_pending_changes", result.ErrorCode);
+    }
+
+    [UnitFact]
+    public async Task GivenA4xxWithoutACode_WhenCalled_ThenRejectedWithNoCode()
+    {
+        var result = await new PaddleStub(HttpStatusCode.Forbidden, "not json").Client()
+            .ChangePlanAsync("sub_01", "pri_b", CancellationToken.None);
+
+        Assert.Equal(BillingOutcomes.Rejected, result.Outcome);
+        Assert.Null(result.ErrorCode);
+    }
+
+    [UnitTheory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.BadGateway)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task GivenA5xx_WhenCalled_ThenUnavailable(HttpStatusCode status)
+    {
+        var result = await new PaddleStub(status).Client().ChangePlanAsync("sub_01", "pri_b", CancellationToken.None);
+
+        Assert.Equal(BillingOutcomes.Unavailable, result.Outcome);
+    }
+
+    [UnitFact]
+    public async Task GivenATimeout_WhenCalled_ThenUnavailable()
+    {
+        var stub = new PaddleStub(hang: true);
+
+        var result = await stub.Client(timeout: TimeSpan.FromMilliseconds(100))
+            .CreatePortalSessionAsync("ctm_01", null, CancellationToken.None);
+
+        Assert.Equal(BillingOutcomes.Unavailable, result.Outcome);
+    }
+
+    [UnitFact]
+    public async Task GivenANetworkFailure_WhenCalled_ThenUnavailable()
+    {
+        var client = new PaddleClient(
+            new HttpClient(new ThrowingHandler()) { BaseAddress = new Uri("https://sandbox-api.paddle.com") },
+            PaddleStub.Options,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<PaddleClient>.Instance);
+
+        var result = await client.GetPricesAsync(["pri_a"], CancellationToken.None);
+
+        Assert.Equal(BillingOutcomes.Unavailable, result.Outcome);
+    }
+
+    [UnitFact]
+    public async Task GivenTheCallerCancels_WhenCalled_ThenItIsNotSwallowed()
+    {
+        using var source = new CancellationTokenSource();
+        await source.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            new PaddleStub(hang: true).Client().GetPricesAsync(["pri_a"], source.Token));
+    }
+
+    [UnitTheory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.BadGateway)]
+    public async Task GivenAFailure_WhenLogged_ThenNeitherTheKeyNorTheBodyIsLogged(HttpStatusCode status)
+    {
+        var logger = new CapturingLogger();
+        const string secretBody = "{\"error\":{\"code\":\"bad_thing\",\"detail\":\"customer jane@example.com card 4242\"}}";
+
+        await new PaddleStub(status, secretBody).Client(logger)
+            .ChangePlanAsync("sub_01", "pri_b", CancellationToken.None);
+
+        Assert.NotEmpty(logger.Messages);
+        Assert.All(logger.Messages, message =>
+        {
+            Assert.DoesNotContain(PaddleStub.ApiKey, message);
+            Assert.DoesNotContain("jane@example.com", message);
+            Assert.DoesNotContain("4242", message);
+            Assert.DoesNotContain(PaddleEvents.Secret, message);
+        });
+        Assert.Contains(logger.Messages, message => message.Contains("/subscriptions/sub_01") && message.Contains(((int)status).ToString()));
+    }
+
+    private sealed class ThrowingHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new HttpRequestException("connection refused");
+    }
+}

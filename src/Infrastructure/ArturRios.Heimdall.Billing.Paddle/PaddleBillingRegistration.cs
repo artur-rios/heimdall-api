@@ -1,3 +1,4 @@
+using ArturRios.Heimdall.Shared.Billing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ArturRios.Heimdall.Billing.Paddle;
@@ -14,7 +15,19 @@ public static class PaddleBillingRegistration
     /// </summary>
     public static IServiceCollection AddPaddleBilling(this IServiceCollection services, Func<string, string?> read)
     {
-        services.AddSingleton(PaddleOptions.From(read));
+        var options = PaddleOptions.From(read);
+        services.AddSingleton(options);
+
+        services.AddHttpClient<PaddleClient>(client =>
+        {
+            client.BaseAddress = new Uri(options.Environment == PaddleEnvironments.Production
+                ? "https://api.paddle.com"
+                : "https://sandbox-api.paddle.com");
+            client.Timeout = PaddleClient.Timeout;
+        });
+
+        // Transient: the client it holds is the factory's, whose handlers are recycled.
+        services.AddTransient<IBillingProvider, PaddleBillingProvider>();
 
         return services;
     }
