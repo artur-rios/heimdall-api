@@ -55,4 +55,22 @@ public class DeploymentVariablesTests
         // Then
         Assert.Contains(template, line => line.StartsWith($"{variable}=", StringComparison.Ordinal));
     }
+
+    // A sample copied as it is must start: a provider named with placeholder keys would fail the start-up, so every
+    // example leaves billing off and keeps the provider's settings as commented placeholders.
+    [UnitTheory]
+    [InlineData("local")]
+    [InlineData("development")]
+    [InlineData("homologation")]
+    [InlineData("production")]
+    public void GivenAnEnvExample_WhenRead_ThenBillingIsOffAndTheProvidersSettingsAreCommentedOut(string environment)
+    {
+        // Given
+        var example = File.ReadAllLines(Repository.PathTo("docker", $"{environment}.env.example"));
+
+        // Then
+        Assert.Contains($"{BillingOptions.ProviderVariable}=", example);
+        Assert.DoesNotContain(example, line => line.StartsWith("HEIMDALL_PADDLE_", StringComparison.Ordinal));
+        Assert.Equal(5, example.Count(line => line.StartsWith("# HEIMDALL_PADDLE_", StringComparison.Ordinal)));
+    }
 }
