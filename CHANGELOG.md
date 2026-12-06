@@ -7,9 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-### Upgrading from 8.x
+## [8.1.0] - 2026-12-06
 
-- **Release with heimdall-ui, the API first:** heimdall-ui 4.0.0's generated models reject the new keys of
+### Upgrading from 8.0 to 8.1
+
+- **Release with heimdall-ui 4.1.0, the API first:** heimdall-ui 4.0.0's generated models reject the new keys of
   `GET /api/customer-account`, of the System Admin's account list (`GET /api/customer-accounts`, UC-81) and of the
   deletion-impact reads (`subscriptionBlocks` on `GET /api/persons/me/deletion-impact` and
   `GET /api/persons/{id}/deletion-impact`) (see Changed). This is a breaking change for API clients only if their generated
@@ -1439,7 +1441,8 @@ First release.
 - Deployment with Docker Compose against a host PostgreSQL, applying pending EF Core migrations at container
   start-up.
 
-[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v8.0.0...HEAD
+[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v8.1.0...HEAD
+[8.1.0]: https://github.com/artur-rios/heimdall-api/compare/v8.0.0...v8.1.0
 [8.0.0]: https://github.com/artur-rios/heimdall-api/compare/v7.1.0...v8.0.0
 [7.1.0]: https://github.com/artur-rios/heimdall-api/compare/v7.0.0...v7.1.0
 [7.0.0]: https://github.com/artur-rios/heimdall-api/compare/v6.0.0...v7.0.0
