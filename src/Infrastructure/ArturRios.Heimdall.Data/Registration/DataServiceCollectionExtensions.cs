@@ -1,3 +1,4 @@
+using ArturRios.Heimdall.Command.Billing;
 using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Data.Persistence;
 using ArturRios.Heimdall.Data.Seeding;
@@ -37,6 +38,8 @@ public static class DataServiceCollectionExtensions
         services.AddScoped<IScopeCascades, ScopeCascades>();
         // #202: the scope row locks that make a last-owner guard and its write one step.
         services.AddScoped<IInvariantLocks, InvariantLocks>();
+        // UC-79: a provider's event recorded once and applied under its account's row lock.
+        services.AddScoped<IBillingEventLedger, BillingEventLedger>();
 
         return services;
     }

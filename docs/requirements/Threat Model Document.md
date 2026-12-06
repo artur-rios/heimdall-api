@@ -55,12 +55,15 @@ flowchart LR
     API[Heimdall API]
     DB[(PostgreSQL)]
     Google[Google identity]
+    Pay[Payment provider]
     Ops[Operator / environment]
 
     Anon -->|TB-1| API
     Auth -->|TB-2| API
     API -->|TB-3| DB
     API -->|TB-4| Google
+    Pay -->|TB-6| API
+    API -->|TB-6| Pay
     Ops -->|TB-5| API
 ```
 
@@ -70,6 +73,7 @@ flowchart LR
 | TB-2 | An authenticated caller → data belonging to a tenant | Every other tenant's persons, applications and permissions |
 | TB-3 | The API → its database | Password hashes, TOTP secrets, reset tokens, the key ring |
 | TB-4 | The API → Google | Whoever a Google ID token claims to be |
+| TB-6 | A payment provider → the API's webhook, and the API → the provider | Which plan and status every customer account has, the provider's API key and the webhook's signing secret |
 | TB-5 | An operator → configuration, logs and images; an operator holding the signing key → the API; no service holds a signing key: consumers hold public keys only | The signing key, the master account, delivered tokens |
 
 ## 4. TB-1 — Anonymous internet to the authentication endpoints
@@ -518,6 +522,22 @@ seventy-two hours.
 thresholds to the log with a matchable marker. It is deliberately not a decision procedure: what
 follows a signal is the [Incident Response Document](Incident%20Response%20Document.md), because
 automating the declaration would put the notification clock in the hands of a threshold.
+
+## 8.2 TB-6 — A payment provider and the API
+
+The webhook (UC-79) is anonymous: anyone on the internet can post to it, and what it changes is what each
+customer may do. The provider's credentials, the API key and the webhook secret, are the other thing on this
+boundary. The provider is currently Paddle; the threats are the same for any provider, and each provider's
+adapter has to meet them (FR-BI-19).
+
+| ID | Threat | Control | Verification | Residual |
+| --- | --- | --- | --- | --- |
+| TH-60 | Webhook forgery: posting an event that moves an account to `Active` on a plan without paying, or to `PastDue` to harm a customer | The provider authenticates every event before anything is read or written (FR-BI-17): for Paddle, the HMAC-SHA256 of the timestamp and the raw body under the destination's secret, compared in constant time. A wrong secret, a tampered body, a missing header or a missing signature answers `401` and records nothing. A body that cannot be read answers `400` after authentication. A rotated secret's second signature is accepted, so rotation needs no outage. The route is anonymous and every refusal (billing off, an unknown provider, a refused signature) writes an audit row and a Warning, so it is limited to 300 requests a minute per address, partitioned as the credential endpoints are (`429` with `Retry-After` beyond): far above a provider's own rate, and a provider turned away retries later | Test (the Paddle signature tests, the webhook controller tests and `BillingWebhookRateLimitTests`) | Low |
+| TH-61 | Webhook replay: re-posting a genuine captured event, or delivering genuine events out of order, to roll an account back to an earlier state | The signed timestamp is accepted within 5 minutes either way, so a captured event is useless after that. Inside the window and after it, each `(Provider, ProviderEventId)` is recorded once and a repeat does nothing (FR-BI-17); an event older than the newest one applied is recorded and not applied, so an old `PastDue` never undoes a newer `Active`. Events for one account are applied one at a time under its row lock, so two cannot interleave | Test (the timestamp-tolerance, duplicate-event, out-of-order and concurrent-event cases) | Low |
+| TH-62 | Client-side checkout tampering: a customer, or anyone, editing what the checkout page sends — or opening a checkout of their own with the provider's public client token — so that one person's payment changes another's account, or so that a second subscription is stacked | The checkout is created by the API, not by the browser, and carries the account's `PublicId` and a price Heimdall chose from configuration (FR-BI-14). The `PublicId` is not a secret — a scope's co-owners and System Admins read it as `customerAccountId` — so it proves nothing on its own, and Paddle's client token is public by design: anyone can open a checkout naming any account. The checkout therefore also carries a proof, the HMAC-SHA256 of the `PublicId` under a key derived from the webhook secret, and an event is attributed to the account it names only when that proof verifies, compared in constant time (FR-BI-17). A stranger's checkout carries no valid proof, so its event resolves by its subscription alone and, since no account holds that, is recorded with no account and applies nothing (AF-79j). Beyond that, an event is trusted only as far as the account's own state allows: it is applied only when it names the account's current subscription or the account has none, and only when its price is one of the provider's configured plans or the account's own; any other is recorded, not applied and logged at Warning. An account with a subscription cannot start another checkout (`409`), so a second one never reaches the provider through Heimdall | Test (the proof cases in `PaddleWebhookReaderTests` and `PaddleClientTests`, `GivenASignedActivationNamingAnAccountWithoutItsProof_WhenPosted_ThenTheAccountIsUnchanged`, `GivenAnAccountWithASubscription_WhenAnotherSubscriptionsEventArrives_ThenItIsNotApplied` and the unknown-plan and unknown-account cases), and the provider-isolation test | Low (a stranger's payment is recorded against no account, for the operator to refund; rotating the webhook secret changes the proofs, so a checkout opened before a rotation and paid after it is recorded the same way, Operations & Infrastructure Document §0.3) |
+| TH-63 | Leaking the provider's API key or webhook secret: through logs, responses, the database, a command line or a shell's history, or by using a sandbox key against production | Both are read from the environment only and never logged, returned or stored in the database; only a request's path, templated without customer or subscription identifiers, its status and the provider's error code are logged, never a body (FR-BI-19). The owner sets them with `ygg vars set ... KEY=-`, typed hidden, so they never appear on a command line. Startup refuses a missing setting, and a key whose prefix contradicts the environment (`pdl_sdbx_` with `production`, `pdl_live_` with `sandbox`). Each environment has its own key and secret, and sandbox and live are separate accounts. A leaked key or secret is replaced in the provider's dashboard and in the environment (Operations & Infrastructure Document, §0.3) | Test and inspection | Medium (a leaked secret allows forged events until it is replaced; the key is limited by what the provider's dashboard grants it) |
+| TH-64 | Price tampering: a caller choosing what they pay, or the page showing a price other than the one charged | UC-76 and UC-77 take a plan code and a cycle and nothing else: any other field is ignored, an unknown code or cycle answers `400`, and the price is the provider's price for the identifier in configuration (FR-BI-14, FR-BI-15). The amounts exist only at the provider: Heimdall stores none, and `GET /api/plans` only reads them to display, so a stale or failed read shows "Price shown at checkout" rather than a wrong price. An event that names a price Heimdall does not know never puts an account on a plan: for an account taking its first subscription it is recorded and not applied; for the account's own subscription (a price since removed from the configuration, its subscribers left on it) it is applied on the plan and cycle the account already has, so its status, period and grace still move (AF-79h) | Test | Low |
+| TH-65 | A payment provider's outage, or a hostile or malformed response, taking Heimdall's other features with it or leaking through its logs | Every call has a 15-second timeout and answers a neutral outcome (success, refused, or unavailable); a failure answers `503` "Billing isn't available right now. Try again later." and changes nothing. `GET /api/plans` caches a failure for a minute and serves the last good prices, then null prices, so the public page works. With `HEIMDALL_BILLING_PROVIDER` empty nothing calls the provider at all. No test reaches a real provider | Test | Low |
 
 ## 9. What this model does not cover
 

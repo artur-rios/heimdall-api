@@ -43,6 +43,13 @@ public static class CommandServiceCollectionExtensions
             GrantComplimentaryPlanCommandHandler>();
         services.AddAuditedCommandHandler<EndComplimentaryPlanCommand, CustomerAccountCommandOutput,
             EndComplimentaryPlanCommandHandler>();
+        services.AddScoped<IValidator<StartCheckoutCommand>, StartCheckoutCommandValidator>();
+        services.AddAuditedCommandHandler<StartCheckoutCommand, CheckoutCommandOutput, StartCheckoutCommandHandler>();
+        services.AddScoped<IValidator<ChangePlanCommand>, ChangePlanCommandValidator>();
+        services.AddAuditedCommandHandler<ChangePlanCommand, CustomerAccountCommandOutput, ChangePlanCommandHandler>();
+        services.AddAuditedCommandHandler<OpenBillingPortalCommand, BillingPortalCommandOutput, OpenBillingPortalCommandHandler>();
+        // UC-79: anonymous, authenticated by the provider; its transitions are audited as side effects.
+        services.AddAuditedCommandHandler<ReceiveBillingEventCommand, ReceiveBillingEventCommandOutput, ReceiveBillingEventCommandHandler>();
         services.AddAuditedCommandHandler<MoveScopeToCustomerAccountCommand, MoveScopeToCustomerAccountCommandOutput,
             MoveScopeToCustomerAccountCommandHandler>();
         services.AddAuditedCommandHandler<SetGoogleSignInCommand, SetGoogleSignInCommandOutput, SetGoogleSignInCommandHandler>();

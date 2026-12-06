@@ -3,6 +3,7 @@ using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Query.Handlers;
 using ArturRios.Heimdall.Query.Input;
 using ArturRios.Heimdall.Query.Input.Validation;
+using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Util.Test.Attributes;
@@ -24,7 +25,7 @@ public class ListCustomerAccountsQueryHandlerTests
         limits.Setup(x => x.UsageAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CustomerUsage(2, 7));
         return new ListCustomerAccountsQueryHandler(
-            new CustomerAccountViews(_accounts, limits.Object), new ListCustomerAccountsQueryValidator());
+            new CustomerAccountViews(_accounts, limits.Object, new BillingOptions(), new NullBillingProvider()), new ListCustomerAccountsQueryValidator());
     }
 
     private static ListCustomerAccountsQuery Query(string? status = null) =>

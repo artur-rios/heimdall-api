@@ -102,6 +102,13 @@ public class DeletePersonCommandHandler(
                 .WithMessage(PersonMessages.PersonDeletedSuccessfully);
         }
 
+        // AF-09h (FR-BI-18): a live subscription must be canceled first, so the provider keeps no charge on a
+        // person who is gone. Asked under the locks, before anything is written.
+        if (await customerCascade.SubscriptionBlocksAsync(person.Id, cancellationToken))
+        {
+            return output.WithError(CustomerAccountMessages.SubscriptionBlocksDeletion);
+        }
+
         // AF-09e (NFR-12): a soft-deleted owner can no longer authenticate, so deleting the last one
         // would leave the scope effectively ownerless. Asked under the locks, so it is still true when
         // the deletion below is written.

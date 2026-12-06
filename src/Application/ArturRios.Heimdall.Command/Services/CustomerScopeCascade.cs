@@ -19,6 +19,12 @@ public interface ICustomerScopeCascade
     Task<DeletionImpact> ImpactAsync(long personId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    ///     Whether the person's customer account has a subscription, which refuses UC-09, UC-10 and UC-42, and
+    ///     which the anonymisation pass skips (FR-BI-18).
+    /// </summary>
+    Task<bool> SubscriptionBlocksAsync(long personId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     ///     UC-09 and UC-42's suspension: soft-deletes the live billed scopes the person alone owns, through UC-04's
     ///     cascade, then leaves the person's own account without a plan or grant, so the scopes others still own
     ///     take no new users.
@@ -51,6 +57,9 @@ public class CustomerScopeCascade(
 {
     public Task<DeletionImpact> ImpactAsync(long personId, CancellationToken cancellationToken = default) =>
         impacts.ImpactAsync(personId, cancellationToken: cancellationToken);
+
+    public Task<bool> SubscriptionBlocksAsync(long personId, CancellationToken cancellationToken = default) =>
+        impacts.SubscriptionBlocksAsync(personId, cancellationToken);
 
     public async Task SuspendAsync(long personId, DateTime now)
     {

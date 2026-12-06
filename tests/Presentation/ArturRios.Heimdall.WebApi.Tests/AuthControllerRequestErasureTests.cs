@@ -291,4 +291,31 @@ public class AuthControllerRequestErasureTests(PostgresFixture db) : WebApiTest<
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
+
+    [FunctionalFact]
+    public async Task GivenALiveSubscription_WhenTheHolderRequestsErasure_Then409()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db);
+        await using (var context = db.CreateContext())
+        {
+            await context.CustomerAccounts.Where(x => x.Id == account.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(a => a.BillingSubscriptionId, $"sub_{Guid.NewGuid():N}"));
+        }
+
+        await CustomerSeeds.BilledScopeAsync(db, account);
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        Authorize(TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin));
+
+        // When — even with a wrong password: the subscription is checked first, before the credential
+        var response = await Gateway.PostAsync<DataOutput<RequestErasureCommandOutput?>>(
+            "/api/auth/erasure-request", new { password = "wrong" });
+
+        // Then
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains(CustomerAccountMessages.SubscriptionBlocksDeletion, response.Body!.Errors);
+        var stored = await ReloadAsync(holder);
+        Assert.False(stored.IsDeleted);
+        Assert.Null(stored.ErasureRequestedAt);
+    }
 }

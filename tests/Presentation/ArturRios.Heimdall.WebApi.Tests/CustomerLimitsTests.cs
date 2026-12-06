@@ -2,6 +2,7 @@ using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Util.Test.Attributes;
@@ -273,5 +274,22 @@ public class CustomerLimitsTests(PostgresFixture db)
 
         // Then
         Assert.Equal(0, usage.Users);
+    }
+
+    [FunctionalFact]
+    public async Task GivenPastDue_WhenChecked_ThenPaymentOverdue()
+    {
+        // Given
+        var account = await AccountAsync(status: CustomerAccountStatuses.PastDue);
+        var scope = await BilledScopeAsync(account);
+
+        // When
+        var user = await WithLimitsAsync(limits => limits.CheckNewUserAsync(scope.Id));
+        var newScope = await WithLimitsAsync(limits => limits.CheckNewScopeAsync(account.Id));
+
+        // Then
+        Assert.Equal(LimitRefusal.PaymentOverdue, user);
+        Assert.Equal(LimitRefusal.PaymentOverdue, newScope);
+        Assert.Equal(CustomerAccountMessages.PaymentOverdue, CustomerLimits.OwnerMessage(LimitRefusal.PaymentOverdue));
     }
 }

@@ -122,8 +122,10 @@ public class PurgeExpiredTokensCommandHandlerTests
         AsyncFakeRepository<GoogleIdTokenUse, string>? googleIdTokenUses = null,
         AsyncFakeRepository<ScopeOwnerInvitation, long>? invitations = null,
         AsyncFakeRepository<RegistrationInvitation, long>? registrationInvitations = null,
-        AsyncFakeRepository<WaitingListEntry, long>? waitingListEntries = null)
+        AsyncFakeRepository<WaitingListEntry, long>? waitingListEntries = null,
+        AsyncFakeRepository<BillingEvent, long>? billingEvents = null)
     {
+        billingEvents ??= new AsyncFakeRepository<BillingEvent, long>();
         waitingListEntries ??= new AsyncFakeRepository<WaitingListEntry, long>();
         registrationInvitations ??= new AsyncFakeRepository<RegistrationInvitation, long>();
         pendingRegistrations ??= new AsyncFakeRepository<PendingRegistration, long>();
@@ -142,6 +144,7 @@ public class PurgeExpiredTokensCommandHandlerTests
             invitations, invitations,
             registrationInvitations, registrationInvitations,
             waitingListEntries, waitingListEntries,
+            billingEvents, billingEvents,
             retention ?? Retention());
     }
 

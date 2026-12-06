@@ -44,7 +44,8 @@ public class TokenRetentionSummaryTests
             GoogleIdTokenUsesPurged = 64,
             ScopeOwnerInvitationsPurged = 128,
             RegistrationInvitationsPurged = 256,
-            WaitingListEntriesPurged = 512
+            WaitingListEntriesPurged = 512,
+            BillingEventsPurged = 1024
         };
 
         var summary = TokenRetentionService.Summarise(purged);

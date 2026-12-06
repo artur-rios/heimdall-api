@@ -1,0 +1,37 @@
+using ArturRios.Heimdall.Billing.Paddle;
+using ArturRios.Heimdall.Shared.Billing;
+using ArturRios.Heimdall.WebApi.Billing;
+
+namespace ArturRios.Heimdall.WebApi;
+
+public static class BillingRegistrationExtensions
+{
+    /// <summary>
+    ///     Registers billing: the neutral settings, and the payment provider <c>HEIMDALL_BILLING_PROVIDER</c> chooses.
+    ///     This is the one place that knows the providers there are; changing provider means a line here.
+    /// </summary>
+    /// <remarks>
+    ///     Read from <paramref name="configuration" />, not the process environment, so a test host's configuration
+    ///     reaches it. Makes no network call: a provider that is chosen but misconfigured fails the start-up, a missing
+    ///     one leaves billing off, and the test provider <c>fake</c> registers nothing for the test to supply.
+    /// </remarks>
+    public static IServiceCollection AddBilling(
+        this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
+    {
+        Func<string, string?> read = key => configuration[key];
+        var options = BillingOptions.From(read, environment.EnvironmentName, [PaddleBillingRegistration.ProviderName]);
+        services.AddSingleton(options);
+        services.AddSingleton<IPlanPrices, CachedPlanPrices>();
+
+        if (options.Provider == PaddleBillingRegistration.ProviderName)
+        {
+            services.AddPaddleBilling(read);
+        }
+        else if (!options.Enabled)
+        {
+            services.AddSingleton<IBillingProvider, NullBillingProvider>();
+        }
+
+        return services;
+    }
+}

@@ -95,6 +95,12 @@ public class HardDeletePersonCommandHandler(
             return output.WithError(PersonMessages.PersonNotFound);
         }
 
+        // AF-10f (FR-BI-18): a live subscription must be canceled first. Checked before anything is removed.
+        if (await customerCascade.SubscriptionBlocksAsync(person.Id, cancellationToken))
+        {
+            return output.WithError(CustomerAccountMessages.SubscriptionBlocksDeletion);
+        }
+
         // UC-10 step 3 (AF-10b, NFR-12). Unlike UC-09, this runs regardless of the person's own
         // deletion state: NFR-12 names hard-deleting the last owning person explicitly, and the guard
         // keeps every scope row backed by at least one SCOPE_OWNER row.

@@ -317,6 +317,23 @@ Controls:
 *Residual.* The users of a deleted tenant are not told by Heimdall: the customer is the controller for
 them (Data Protection Document §3) and owes them that notice.
 
+### R-12 · Paying: a payment provider and the identifiers Heimdall keeps of it
+
+| | |
+| --- | --- |
+| **Risk to the person** | A customer pays for a plan through a payment provider (currently Paddle, the merchant of record), which takes their card and billing details and is an independent controller of them. The risks to the customer are: that Heimdall sends the provider more than it needs and so links the customer's payment to their identity or their tenants' users; that the identifiers it keeps let someone link the customer to a payment; that a forged event changes their plan or marks their payment overdue; that a customer who is erased keeps being charged; and that a provider's change leaves them without a way to pay |
+| **Severity** | Medium · **Likelihood** Low · **Residual** Low |
+
+Controls:
+
+- **Minimum sent.** The provider receives the plan and cycle chosen and the customer account's random public identifier, and nothing else: no name, no address, no scope, no end user. The customer gives their own details to the provider at checkout, under the provider's notice (Data Protection Document §6, Privacy Notice §5). The people in a customer's scopes never reach it, so the provider is not a sub-processor of theirs (Data Processing Agreement §7).
+- **Minimum kept.** Heimdall keeps the provider's customer and subscription identifiers, the billing cycle, the period's end, the grace period's end and the time of the newest event, and a record of each event: its identifiers, type and time. No card, billing address, invoice or amount (Data Protection Document §5.1). The identifiers are not sent to any client. Events are purged after 365 days, and the account's reference in them is cleared when the account goes.
+- **Forgery and replay.** Each event is authenticated by the provider's signature before it is read, applied once, in order, and only to the account's own subscription (Threat Model TH-60 to TH-62).
+- **No charging after erasure.** A customer with a subscription cannot be deleted or erased until it is canceled (FR-BI-18), so the provider does not keep billing someone Heimdall has erased; the portal (UC-78) is how they cancel.
+- **A way to pay.** The provider is replaceable (FR-BI-19); changing it is a business step Operations describes, and a customer with no subscription can always check out again.
+
+*Residual.* The provider's own processing of the customer's payment data is its responsibility under its own notice, and Heimdall can neither inspect nor limit it; choosing a provider is a decision the controller owns, and a new one is assessed first. A customer who must cancel before erasing themselves has one more step to take, which is the price of not billing someone who has gone.
+
 ## 5. Summary
 
 | Risk | Residual |
@@ -332,6 +349,7 @@ them (Data Protection Document §3) and owes them that notice.
 | R-09 · Invitations to people who never asked | Low |
 | R-10 · The waiting list holds an address someone else typed | Low |
 | R-11 · Deleting a customer deletes their tenants' users | Low |
+| R-12 · Paying through a payment provider | Low |
 
 **No residual risk is rated High**, and Art. 36 prior consultation is not required.
 

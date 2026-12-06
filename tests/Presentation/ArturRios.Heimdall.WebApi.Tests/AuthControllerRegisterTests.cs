@@ -307,4 +307,24 @@ public class AuthControllerRegisterTests(PostgresFixture db) : WebApiTest<Progra
         await SettleAsync();
         Assert.Empty(await PendingForAsync(scope, email));
     }
+
+    [FunctionalFact]
+    public async Task GivenPastDue_WhenAnonymousRegisters_Then403WithTheGenericCopy()
+    {
+        // Given — FR-BI-05: the caller is anonymous, so the answer never says the payment is overdue
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.PastDue);
+        var scope = await CustomerSeeds.BilledScopeAsync(
+            db, account, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites });
+        var email = UniqueEmail("overdue");
+
+        // When
+        var response = await RegisterAsync(email, scope.PublicId);
+
+        // Then
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Contains(AuthMessages.ScopeNotAcceptingAccounts, response.Body!.Errors);
+        Assert.DoesNotContain(CustomerAccountMessages.PaymentOverdue, response.Body!.Errors);
+        await SettleAsync();
+        Assert.Empty(await PendingForAsync(scope, email));
+    }
 }

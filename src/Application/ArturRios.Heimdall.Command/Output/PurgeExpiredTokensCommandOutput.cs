@@ -44,8 +44,11 @@ public class PurgeExpiredTokensCommandOutput : CommandOutput
     /// <summary>Waiting-list entries past their retention, unconfirmed or confirmed, removed (FR-WL-08).</summary>
     public int WaitingListEntriesPurged { get; init; }
 
+    /// <summary>Billing events received more than 365 days ago, removed (FR-BI-17).</summary>
+    public int BillingEventsPurged { get; init; }
+
     /// <summary>
-    ///     Rows across all ten tables still due once the run ended (#206): left because a table reached
+    ///     Rows across all eleven tables still due once the run ended (#206): left because a table reached
     ///     <c>MaxBatchesPerTick</c> full batches. Zero when every table drained.
     /// </summary>
     /// <remarks>
@@ -55,10 +58,10 @@ public class PurgeExpiredTokensCommandOutput : CommandOutput
     /// </remarks>
     public int Backlog { get; init; }
 
-    /// <summary>Rows removed across all ten tables.</summary>
+    /// <summary>Rows removed across all eleven tables.</summary>
     public int TotalPurged =>
         PasswordResetTokensPurged + EmailVerificationTokensPurged + TwoFactorEmailCodesPurged +
         PendingRegistrationsPurged + ApplicationCredentialsPurged + AttemptNoticeBudgetsPurged +
         GoogleIdTokenUsesPurged + ScopeOwnerInvitationsPurged + RegistrationInvitationsPurged +
-        WaitingListEntriesPurged;
+        WaitingListEntriesPurged + BillingEventsPurged;
 }

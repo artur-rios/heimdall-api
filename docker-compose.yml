@@ -97,6 +97,16 @@ services:
       HEIMDALL_WAITING_LIST_URL: ${HEIMDALL_WAITING_LIST_URL:-}
       HEIMDALL_REGISTRATION_MAX_PENDING_PER_SCOPE: ${HEIMDALL_REGISTRATION_MAX_PENDING_PER_SCOPE:-}
 
+      # Payment provider (billing). HEIMDALL_BILLING_PROVIDER empty = billing off; "paddle" requires the five
+      # HEIMDALL_PADDLE_* settings, and the API refuses to start without them.
+      HEIMDALL_BILLING_PROVIDER: ${HEIMDALL_BILLING_PROVIDER:-}
+      HEIMDALL_BILLING_GRACE_DAYS: ${HEIMDALL_BILLING_GRACE_DAYS:-}
+      HEIMDALL_PADDLE_ENVIRONMENT: ${HEIMDALL_PADDLE_ENVIRONMENT:-}
+      HEIMDALL_PADDLE_API_KEY: ${HEIMDALL_PADDLE_API_KEY:-}
+      HEIMDALL_PADDLE_WEBHOOK_SECRET: ${HEIMDALL_PADDLE_WEBHOOK_SECRET:-}
+      HEIMDALL_PADDLE_PRICE_IDS: ${HEIMDALL_PADDLE_PRICE_IDS:-}
+      HEIMDALL_PADDLE_CHECKOUT_URL: ${HEIMDALL_PADDLE_CHECKOUT_URL:-}
+
       # Hermes at its internal alias, and Heimdall's key for it. Unset outside Production and every e-mail is logged
       # instead of sent; in Production the API refuses to start without them (AddEmailSenders).
       HERMES_BASE_URL: ${HERMES_BASE_URL:-}

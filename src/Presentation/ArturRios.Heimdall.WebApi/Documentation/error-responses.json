@@ -382,6 +382,7 @@
       "ErasureMessages.NotEligible"
     ],
     "409": [
+      "CustomerAccountMessages.SubscriptionBlocksDeletion",
       "ErasureMessages.ErasureAlreadyRequested"
     ],
     "503": [
@@ -465,9 +466,48 @@
       "PasswordHashGate"
     ]
   },
+  "BillingWebhook_Receive": {
+    "400": [
+      "BillingMessages.EventUnreadable"
+    ],
+    "401": [
+      "BillingMessages.InvalidSignature"
+    ],
+    "404": [
+      "BillingMessages.UnknownProvider"
+    ],
+    "503": [
+      "CustomerAccountMessages.BillingUnavailable"
+    ]
+  },
+  "CustomerAccount_ChangePlan": {
+    "400": [
+      "CustomerAccountMessages.CycleUnknown",
+      "CustomerAccountMessages.PlanUnknown",
+      "IValidator"
+    ],
+    "403": [
+      "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.PaymentOverdue",
+      "CustomerAccountMessages.ScopeLimitReached",
+      "CustomerAccountMessages.UserLimitReached"
+    ],
+    "404": [
+      "CustomerAccountMessages.NoCustomerAccount"
+    ],
+    "409": [
+      "CustomerAccountMessages.NoSubscription",
+      "CustomerAccountMessages.PlanChangeRefused",
+      "CustomerAccountMessages.PlanUnchanged"
+    ],
+    "503": [
+      "CustomerAccountMessages.BillingUnavailable"
+    ]
+  },
   "CustomerAccount_EndComplimentary": {
     "403": [
       "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.PaymentOverdue",
       "CustomerAccountMessages.ScopeLimitReached",
       "CustomerAccountMessages.UserLimitReached"
     ],
@@ -488,6 +528,7 @@
   "CustomerAccount_GetMine": {
     "403": [
       "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.PaymentOverdue",
       "CustomerAccountMessages.ScopeLimitReached",
       "CustomerAccountMessages.UserLimitReached"
     ],
@@ -503,6 +544,7 @@
     ],
     "403": [
       "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.PaymentOverdue",
       "CustomerAccountMessages.ScopeLimitReached",
       "CustomerAccountMessages.UserLimitReached"
     ],
@@ -526,6 +568,7 @@
     ],
     "403": [
       "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.PaymentOverdue",
       "CustomerAccountMessages.ScopeLimitReached",
       "CustomerAccountMessages.UserLimitReached"
     ]
@@ -540,6 +583,7 @@
     ],
     "403": [
       "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.PaymentOverdue",
       "CustomerAccountMessages.ScopeLimitReached",
       "CustomerAccountMessages.UserLimitReached"
     ],
@@ -554,6 +598,34 @@
     ],
     "503": [
       "RelationalErrors.TransientMessage"
+    ]
+  },
+  "CustomerAccount_OpenBillingPortal": {
+    "404": [
+      "CustomerAccountMessages.NoCustomerAccount"
+    ],
+    "409": [
+      "CustomerAccountMessages.NoBillingCustomer"
+    ],
+    "503": [
+      "CustomerAccountMessages.BillingUnavailable"
+    ]
+  },
+  "CustomerAccount_StartCheckout": {
+    "400": [
+      "CustomerAccountMessages.CycleUnknown",
+      "CustomerAccountMessages.PlanUnknown",
+      "IValidator"
+    ],
+    "404": [
+      "CustomerAccountMessages.NoCustomerAccount"
+    ],
+    "409": [
+      "CustomerAccountMessages.NothingToPay",
+      "CustomerAccountMessages.SubscriptionExists"
+    ],
+    "503": [
+      "CustomerAccountMessages.BillingUnavailable"
     ]
   },
   "GoogleUser_Delete": {
@@ -655,6 +727,7 @@
     ],
     "403": [
       "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.PaymentOverdue",
       "CustomerAccountMessages.UserLimitReached",
       "PersonMessages.NotScopeOwner"
     ],
@@ -681,6 +754,7 @@
       "PersonMessages.PersonNotFound"
     ],
     "409": [
+      "CustomerAccountMessages.SubscriptionBlocksDeletion",
       "PersonMessages.ScopeWouldLoseLastOwner",
       "PersonMessages.WouldRemoveLastSystemAdmin"
     ]
@@ -711,6 +785,7 @@
       "PersonMessages.PersonNotFound"
     ],
     "409": [
+      "CustomerAccountMessages.SubscriptionBlocksDeletion",
       "PersonMessages.ScopeWouldLoseLastOwner",
       "PersonMessages.WouldRemoveLastSystemAdmin",
       "RelationalErrors.ConcurrencyMessage",
@@ -1088,6 +1163,7 @@
     "403": [
       "CustomerAccountMessages.AccountNotActive",
       "CustomerAccountMessages.NotAccountHolder",
+      "CustomerAccountMessages.PaymentOverdue",
       "CustomerAccountMessages.ScopeLimitReached"
     ],
     "409": [
@@ -1172,6 +1248,7 @@
     ],
     "403": [
       "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.PaymentOverdue",
       "CustomerAccountMessages.ScopeLimitReached"
     ],
     "404": [

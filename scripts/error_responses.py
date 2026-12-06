@@ -80,7 +80,8 @@ VALIDATOR_OF = re.compile(r"AbstractValidator<\s*(\w+)\s*>")
 MEDIATOR_INPUT = re.compile(r"Execute\w*Async<\s*(\w+)\s*,")
 STATUS_MAP_ARGUMENT = re.compile(r"statusMap:\s*(\w+)\.StatusCodes")
 MAP_ENTRY = re.compile(r"\[\s*([\w.]+)\s*\]\s*=\s*HttpStatusCodes\.(\w+)")
-CONSTANT = re.compile(r"public\s+const\s+string\s+(\w+)\s*=([^;]*);", re.S)
+# A string literal may hold a semicolon ("... was sent; it shows ..."), which must not end the declaration.
+CONSTANT = re.compile(r'public\s+const\s+string\s+(\w+)\s*=((?:"(?:[^"\\]|\\.)*"|[^;"])*);', re.S)
 METHOD_NAME = re.compile(r"(\w+)\(")
 
 

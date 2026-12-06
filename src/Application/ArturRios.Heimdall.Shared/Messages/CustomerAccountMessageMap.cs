@@ -10,6 +10,8 @@ public static class CustomerAccountMessageMap
             [CustomerAccountMessages.AccountNotActive] = HttpStatusCodes.Forbidden,
             [CustomerAccountMessages.UserLimitReached] = HttpStatusCodes.Forbidden,
             [CustomerAccountMessages.ScopeLimitReached] = HttpStatusCodes.Forbidden,
+            [CustomerAccountMessages.PaymentOverdue] = HttpStatusCodes.Forbidden,
+            [CustomerAccountMessages.SubscriptionBlocksDeletion] = HttpStatusCodes.Conflict,
             [CustomerAccountMessages.PayerCannotBeRemoved] = HttpStatusCodes.Conflict,
             [CustomerAccountMessages.NotAccountHolder] = HttpStatusCodes.Forbidden,
             [CustomerAccountMessages.OwnersNotAllowedForCustomer] = HttpStatusCodes.BadRequest,
@@ -29,6 +31,18 @@ public static class CustomerAccountMessageMap
             [CustomerAccountMessages.AccountHolderless] = HttpStatusCodes.Conflict,
             [CustomerAccountMessages.AccountFrozen] = HttpStatusCodes.Conflict,
             [CustomerAccountMessages.StatusUnknown] = HttpStatusCodes.BadRequest,
+            // UC-76: starting a checkout.
+            [CustomerAccountMessages.BillingUnavailable] = HttpStatusCodes.ServiceUnavailable,
+            [CustomerAccountMessages.SubscriptionExists] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.NothingToPay] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.CycleUnknown] = HttpStatusCodes.BadRequest,
+            // UC-77: changing the plan.
+            [CustomerAccountMessages.NoSubscription] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.PlanUnchanged] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.PlanChangeRefused] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.PlanChangeRequested] = HttpStatusCodes.Accepted,
+            // UC-78: the billing portal.
+            [CustomerAccountMessages.NoBillingCustomer] = HttpStatusCodes.Conflict,
             [PersonMessages.PersonNotFound] = HttpStatusCodes.NotFound,
             [PaginationMessages.InvalidPageNumber] = HttpStatusCodes.BadRequest,
             [PaginationMessages.InvalidPageSize] = HttpStatusCodes.BadRequest,

@@ -16,6 +16,12 @@ public class DeletionImpactOutput : QueryOutput
     public IReadOnlyList<ScopeImpactOutput> Frozen { get; init; } = [];
 
     public IReadOnlyList<ScopeImpactOutput> Blocking { get; init; } = [];
+
+    /// <summary>
+    ///     Whether the person's customer account has a subscription, which refuses their deletion, hard deletion and
+    ///     erasure request until it is canceled (FR-BI-18).
+    /// </summary>
+    public bool SubscriptionBlocks { get; init; }
 }
 
 /// <summary>One scope of a <see cref="DeletionImpactOutput" />.</summary>
