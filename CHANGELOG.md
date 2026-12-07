@@ -7,6 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Upgrading from 8.1
+
+- **Migration:** `AddPendingCheckout` adds `pending_checkout_id` and `pending_checkout_provider` to
+  `customer_account`, both nullable. It runs at the deploy like every migration.
+- Nothing to configure: the Paddle API key's **Transactions** (write) permission already covers reading and canceling
+  a transaction.
+
+### Changed
+
+- A checkout can no longer be paid twice (UC-76, AF-76j). The account remembers the last checkout it started, and
+  before a new one the API asks the provider where it stands: paid, the new checkout is refused with `409` "Your
+  payment is being confirmed. Check Billing again in a few minutes." until the subscription's event arrives; still
+  open, it is canceled at the provider, so an old checkout page can no longer be paid; and when the provider cannot
+  say, the API answers `503` and creates nothing. Applying any subscription event forgets the checkout.
+- The billing port gains `GetCheckoutStateAsync` and `CancelCheckoutAsync`, and `CreateCheckoutAsync` returns the
+  checkout's id with its address: a provider replacing Paddle implements them too (Operations & Infrastructure §0.3).
+
 ## [8.1.0] - 2026-12-06
 
 ### Upgrading from 8.0 to 8.1
