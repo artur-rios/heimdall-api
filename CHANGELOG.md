@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `customer_account`, both nullable. It runs at the deploy like every migration.
 - Nothing to configure: the Paddle API key's **Transactions** (write) permission already covers reading and canceling
   a transaction.
+- Checkouts started before this release are not remembered, so the guard applies from each account's first checkout
+  after it.
 
 ### Changed
 
@@ -20,7 +22,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   before a new one the API asks the provider where it stands: paid, the new checkout is refused with `409` "Your
   payment is being confirmed. Check Billing again in a few minutes." until the subscription's event arrives; still
   open, it is canceled at the provider, so an old checkout page can no longer be paid; and when the provider cannot
-  say, the API answers `503` and creates nothing. Applying any subscription event forgets the checkout.
+  say, the API answers `503` and creates nothing. Applying any subscription event forgets the checkout, and so does
+  the end of a subscription on a price the settings don't know (AF-79h). The checkout is recorded by a conditional
+  write of its own columns: if the account changed meanwhile (its subscription arrived, or another checkout started
+  at the same time), the new checkout is canceled and the request answers `409` "Your account changed while the
+  checkout was opening. Reload Billing and try again." (AF-76k).
 - The billing port gains `GetCheckoutStateAsync` and `CancelCheckoutAsync`, and `CreateCheckoutAsync` returns the
   checkout's id with its address: a provider replacing Paddle implements them too (Operations & Infrastructure §0.3).
 
