@@ -7,7 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-### Upgrading from 8.1
+## [8.2.0] - 2026-12-07
+
+### Upgrading from 8.1 to 8.2
 
 - **Migration:** `AddPendingCheckout` adds `pending_checkout_id` and `pending_checkout_provider` to
   `customer_account`, both nullable. It runs at the deploy like every migration.
@@ -1464,7 +1466,8 @@ First release.
 - Deployment with Docker Compose against a host PostgreSQL, applying pending EF Core migrations at container
   start-up.
 
-[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v8.1.0...HEAD
+[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v8.2.0...HEAD
+[8.2.0]: https://github.com/artur-rios/heimdall-api/compare/v8.1.0...v8.2.0
 [8.1.0]: https://github.com/artur-rios/heimdall-api/compare/v8.0.0...v8.1.0
 [8.0.0]: https://github.com/artur-rios/heimdall-api/compare/v7.1.0...v8.0.0
 [7.1.0]: https://github.com/artur-rios/heimdall-api/compare/v7.0.0...v7.1.0
