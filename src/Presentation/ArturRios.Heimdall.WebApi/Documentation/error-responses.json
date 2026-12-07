@@ -622,10 +622,15 @@
     ],
     "409": [
       "CustomerAccountMessages.NothingToPay",
-      "CustomerAccountMessages.SubscriptionExists"
+      "CustomerAccountMessages.PaymentBeingConfirmed",
+      "CustomerAccountMessages.SubscriptionExists",
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
-      "CustomerAccountMessages.BillingUnavailable"
+      "CustomerAccountMessages.BillingUnavailable",
+      "RelationalErrors.TransientMessage"
     ]
   },
   "GoogleUser_Delete": {

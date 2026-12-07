@@ -52,6 +52,9 @@ public static class CustomerAccountMessages
     public const string SubscriptionExists =
         "Your account already has a subscription: change its plan, or update its payment method.";
     public const string NothingToPay = "Your free plan has no end date, so there's nothing to pay for.";
+
+    // AF-76j: the previous checkout is paid, and its subscription has not arrived yet.
+    public const string PaymentBeingConfirmed = "Your payment is being confirmed. Check Billing again in a few minutes.";
     public const string CycleUnknown = "Choose a billing cycle: monthly or yearly.";
 
     // UC-77 (FR-BI-15): changing a subscription's plan or cycle.

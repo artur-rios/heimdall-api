@@ -162,6 +162,33 @@ public class BillingWebhookTests(PostgresFixture db)
     }
 
     [FunctionalFact]
+    public async Task GivenAPendingCheckout_WhenItsSubscriptionArrives_ThenTheCheckoutIsForgotten()
+    {
+        // Given — the checkout UC-76 remembered (AF-76j), paid, and its subscription's event
+        var account = await AccountAsync(CustomerAccountStatuses.NoPlan, null);
+        await using (var context = db.CreateContext())
+        {
+            context.Attach(account);
+            account.RecordCheckout(BillingOptions.FakeProvider, "txn_paid");
+            await context.SaveChangesAsync();
+        }
+
+        var providerEvent = Event(SubscriptionStates.Active, NewId("sub"), account.PublicId,
+            new DateTime(2026, 12, 5, 10, 0, 0, DateTimeKind.Utc));
+        var fake = new FakeBillingProvider { WebhookResult = Reading(providerEvent) };
+        using var host = StartHost(fake);
+
+        // When
+        var (status, _) = await PostAsync(host);
+
+        // Then — nothing is left to guard: a later checkout is refused by the subscription itself (AF-76d)
+        Assert.Equal(HttpStatusCode.OK, status);
+        var stored = await ReadAccountAsync(account.Id);
+        Assert.Null(stored.PendingCheckoutId);
+        Assert.Null(stored.PendingCheckoutProvider);
+    }
+
+    [FunctionalFact]
     public async Task GivenActive_WhenPastDueArrives_ThenPastDueWithGraceFourteenDaysFromNow()
     {
         var subscription = NewId("sub");

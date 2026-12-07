@@ -206,6 +206,119 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
     }
 
     [FunctionalFact]
+    public async Task GivenACheckout_WhenStarted_ThenTheAccountRemembersItsIdAndProvider()
+    {
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (account, token) = await HolderAsync();
+
+        var (status, _) = await PostAsync(host, token, Body("starter", "monthly"));
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var after = await ReloadAsync(account);
+        Assert.Equal("txn_test", after.PendingCheckoutId);
+        Assert.Equal(fake.Name, after.PendingCheckoutProvider);
+        Assert.Empty(fake.CheckoutStateReads);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPaidPreviousCheckout_WhenCheckingOut_Then409PaymentBeingConfirmedAndNoNewCheckout()
+    {
+        var fake = new FakeBillingProvider { CheckoutStateResult = BillingResult<CheckoutStates>.Ok(CheckoutStates.Paid) };
+        using var host = StartHost(fake);
+        var (account, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "txn_paid"));
+
+        var (status, body) = await PostAsync(host, token, Body("starter", "monthly"));
+
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.Equal([CustomerAccountMessages.PaymentBeingConfirmed], Errors(body));
+        Assert.Equal(["txn_paid"], fake.CheckoutStateReads);
+        Assert.Empty(fake.CanceledCheckouts);
+        Assert.Empty(fake.Checkouts);
+        Assert.Equal("txn_paid", (await ReloadAsync(account)).PendingCheckoutId);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnOpenPreviousCheckout_WhenCheckingOut_ThenItIsCanceledAndANewOneStarts()
+    {
+        var fake = new FakeBillingProvider { CheckoutStateResult = BillingResult<CheckoutStates>.Ok(CheckoutStates.Open) };
+        using var host = StartHost(fake);
+        var (account, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "txn_open"));
+
+        var (status, _) = await PostAsync(host, token, Body("growth", "yearly"));
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(["txn_open"], fake.CanceledCheckouts);
+        Assert.Single(fake.Checkouts);
+        Assert.Equal("txn_test", (await ReloadAsync(account)).PendingCheckoutId);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAClosedPreviousCheckout_WhenCheckingOut_ThenANewOneStartsWithoutCanceling()
+    {
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (account, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "txn_closed"));
+
+        var (status, _) = await PostAsync(host, token, Body("starter", "monthly"));
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(["txn_closed"], fake.CheckoutStateReads);
+        Assert.Empty(fake.CanceledCheckouts);
+        Assert.Single(fake.Checkouts);
+        Assert.Equal("txn_test", (await ReloadAsync(account)).PendingCheckoutId);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPreviousCheckoutOfAnotherProvider_WhenCheckingOut_ThenItIsNeitherReadNorCanceled()
+    {
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (account, token) = await HolderAsync(a => a.RecordCheckout("retired", "txn_retired"));
+
+        var (status, _) = await PostAsync(host, token, Body("starter", "monthly"));
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Empty(fake.CheckoutStateReads);
+        Assert.Empty(fake.CanceledCheckouts);
+        var after = await ReloadAsync(account);
+        Assert.Equal("txn_test", after.PendingCheckoutId);
+        Assert.Equal(fake.Name, after.PendingCheckoutProvider);
+    }
+
+    [FunctionalTheory]
+    [InlineData("read-unavailable")]
+    [InlineData("read-rejected")]
+    [InlineData("cancel-unavailable")]
+    [InlineData("cancel-rejected")]
+    public async Task GivenTheStateReadOrTheCancelFailing_WhenCheckingOut_Then503AndNoNewCheckout(string failure)
+    {
+        var fake = new FakeBillingProvider
+        {
+            CheckoutStateResult = failure switch
+            {
+                "read-unavailable" => BillingResult<CheckoutStates>.Unavailable(),
+                "read-rejected" => BillingResult<CheckoutStates>.Rejected("forbidden"),
+                _ => BillingResult<CheckoutStates>.Ok(CheckoutStates.Open)
+            },
+            CancelCheckoutResult = failure == "cancel-rejected"
+                ? BillingResult<bool>.Rejected("transaction_status_cannot_be_changed")
+                : failure == "cancel-unavailable"
+                    ? BillingResult<bool>.Unavailable()
+                    : BillingResult<bool>.Ok(true)
+        };
+        using var host = StartHost(fake);
+        var (account, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "txn_prior"));
+
+        var (status, body) = await PostAsync(host, token, Body("starter", "monthly"));
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+        Assert.Equal([CustomerAccountMessages.BillingUnavailable], Errors(body));
+        Assert.Empty(fake.Checkouts);
+        Assert.Equal("txn_prior", (await ReloadAsync(account)).PendingCheckoutId);
+    }
+
+    [FunctionalFact]
     public async Task GivenAScopeAdminWithoutAnAccount_WhenCheckingOut_Then404NoCustomerAccount()
     {
         var fake = new FakeBillingProvider();
@@ -281,8 +394,8 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
         var fake = new FakeBillingProvider
         {
             CheckoutResult = rejects
-                ? BillingResult<Uri>.Rejected("forbidden")
-                : BillingResult<Uri>.Unavailable()
+                ? BillingResult<CheckoutSession>.Rejected("forbidden")
+                : BillingResult<CheckoutSession>.Unavailable()
         };
         using var host = StartHost(fake);
         var (account, token) = await HolderAsync(a =>
@@ -302,6 +415,7 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
         Assert.Equal(before.PlanId, after.PlanId);
         Assert.Equal(before.BillingCustomerId, after.BillingCustomerId);
         Assert.Equal(before.BillingSubscriptionId, after.BillingSubscriptionId);
+        Assert.Null(after.PendingCheckoutId);
         Assert.Equal(before.UpdatedAt, after.UpdatedAt);
     }
 

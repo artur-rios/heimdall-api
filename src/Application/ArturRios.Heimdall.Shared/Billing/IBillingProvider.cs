@@ -11,8 +11,14 @@ public interface IBillingProvider
     /// <summary>The provider's name, which is also the webhook route's <c>{provider}</c> segment.</summary>
     string Name { get; }
 
-    /// <summary>Starts a checkout and returns the address to send the customer to.</summary>
-    Task<BillingResult<Uri>> CreateCheckoutAsync(CheckoutRequest request, CancellationToken ct);
+    /// <summary>Starts a checkout and returns its id and the address to send the customer to.</summary>
+    Task<BillingResult<CheckoutSession>> CreateCheckoutAsync(CheckoutRequest request, CancellationToken ct);
+
+    /// <summary>Reads where a checkout this provider opened stands.</summary>
+    Task<BillingResult<CheckoutStates>> GetCheckoutStateAsync(string checkoutId, CancellationToken ct);
+
+    /// <summary>Cancels an open checkout, so it can no longer be paid.</summary>
+    Task<BillingResult<bool>> CancelCheckoutAsync(string checkoutId, CancellationToken ct);
 
     /// <summary>Moves a subscription to another plan and cycle.</summary>
     Task<BillingResult<bool>> ChangePlanAsync(
