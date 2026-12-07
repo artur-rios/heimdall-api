@@ -2,6 +2,7 @@ using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Mediator.Command.Interfaces;
@@ -20,7 +21,8 @@ namespace ArturRios.Heimdall.Command.Handlers;
 /// </summary>
 public class StartCheckoutCommandHandler(
     IValidator<StartCheckoutCommand> validator,
-    IAsyncRepository<CustomerAccount, long> accounts,
+    IAsyncReadOnlyRepository<CustomerAccount, long> accountReader,
+    IAtomicWrites atomicWrites,
     BillingOptions billing,
     IBillingProvider provider,
     ILogger<StartCheckoutCommandHandler> logger)
@@ -44,7 +46,7 @@ public class StartCheckoutCommandHandler(
         }
 
         // Ids another provider gave mean nothing to this one: they are read as absent.
-        var account = await accounts.Query()
+        var account = await accountReader.Query().AsNoTracking()
             .Where(x => x.Person != null && x.Person.PublicId == command.ActingPersonId)
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -92,13 +94,21 @@ public class StartCheckoutCommandHandler(
             return output.WithError(CustomerAccountMessages.BillingUnavailable);
         }
 
-        account.RecordCheckout(provider.Name, result.Value.Id);
-        account.UpdatedAt = DateTime.UtcNow;
-        var update = await accounts.UpdateAsync(account, cancellationToken);
-
-        if (!update.Success)
+        // AF-76k: only the pending checkout's columns, and only while the account is as read above. A subscription
+        // applied meanwhile is never written over, and of two checkouts started together only one is kept.
+        if (!await atomicWrites.TryRecordCheckoutAsync(account, provider.Name, result.Value.Id, DateTime.UtcNow))
         {
-            return output.WithErrors(update.Errors);
+            var cancel = await provider.CancelCheckoutAsync(result.Value.Id, cancellationToken);
+
+            if (cancel.Outcome != BillingOutcomes.Ok)
+            {
+                // Its address was never given out, so nobody can reach it to pay it.
+                logger.LogWarning(
+                    "A checkout created while account {AccountId} changed could not be canceled: {Outcome} {ErrorCode}.",
+                    account.PublicId, cancel.Outcome, cancel.ErrorCode);
+            }
+
+            return output.WithError(CustomerAccountMessages.CheckoutInterrupted);
         }
 
         return output.WithData(new CheckoutCommandOutput { Id = account.PublicId, CheckoutUrl = result.Value.Url.AbsoluteUri });

@@ -3,6 +3,7 @@ using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Domain.Billing;
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Mediator.Command.Interfaces;
@@ -161,6 +162,18 @@ public class ReceiveBillingEventCommandHandler(
 
             planId = account.PlanId;
             cycle = account.BillingCycle;
+        }
+        else if (subscription.State == SubscriptionStates.Ended)
+        {
+            // The AF-79h subscription was canceled (and refunded) at the provider: there is no plan to apply, but the
+            // checkout that paid for it is settled, so the customer may check out again (AF-76j).
+            logger.LogWarning(
+                "A {Provider} event {EventId} ({EventType}) ends a subscription on a plan its settings don't know, for account {AccountId}: its checkout is forgotten.",
+                provider, providerEvent.EventId, providerEvent.EventType, account.PublicId);
+
+            account.ForgetCheckout();
+
+            return true;
         }
         else
         {

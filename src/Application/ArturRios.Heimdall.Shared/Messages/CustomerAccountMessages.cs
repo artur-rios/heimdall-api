@@ -55,6 +55,10 @@ public static class CustomerAccountMessages
 
     // AF-76j: the previous checkout is paid, and its subscription has not arrived yet.
     public const string PaymentBeingConfirmed = "Your payment is being confirmed. Check Billing again in a few minutes.";
+
+    // AF-76k: the account changed while the checkout was being created — its subscription arrived, or another
+    // checkout started — so this one was canceled.
+    public const string CheckoutInterrupted = "Your account changed while the checkout was opening. Reload Billing and try again.";
     public const string CycleUnknown = "Choose a billing cycle: monthly or yearly.";
 
     // UC-77 (FR-BI-15): changing a subscription's plan or cycle.

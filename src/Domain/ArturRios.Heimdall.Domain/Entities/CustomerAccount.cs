@@ -102,6 +102,13 @@ public class CustomerAccount : Entity<long>
     public string? PendingCheckoutIdAt(string provider) =>
         string.Equals(PendingCheckoutProvider, provider, StringComparison.Ordinal) ? PendingCheckoutId : null;
 
+    /// <summary>Forgets the last checkout: a subscription event has settled it.</summary>
+    public void ForgetCheckout()
+    {
+        PendingCheckoutId = null;
+        PendingCheckoutProvider = null;
+    }
+
     /// <summary>Remembers the checkout just started, in place of any earlier one.</summary>
     public void RecordCheckout(string provider, string checkoutId)
     {
@@ -146,8 +153,7 @@ public class CustomerAccount : Entity<long>
         var previous = Status;
 
         // The checkout has turned into a subscription the provider now speaks of: nothing is left to guard.
-        PendingCheckoutId = null;
-        PendingCheckoutProvider = null;
+        ForgetCheckout();
 
         if (snapshot.State != SubscriptionStates.Ended)
         {

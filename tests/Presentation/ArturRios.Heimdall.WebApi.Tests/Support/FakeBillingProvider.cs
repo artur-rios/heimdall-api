@@ -29,6 +29,9 @@ public sealed class FakeBillingProvider : IBillingProvider
 
     public List<string> CanceledCheckouts { get; } = [];
 
+    /// <summary>Runs while a checkout is being created, before it is answered: what changes meanwhile, elsewhere.</summary>
+    public Func<Task>? WhileCreatingCheckout { get; set; }
+
     public BillingResult<bool> ChangePlanResult { get; set; } = BillingResult<bool>.Ok(true);
 
     public BillingResult<Uri> PortalResult { get; set; } = BillingResult<Uri>.Ok(new Uri("https://portal.test/session"));
@@ -51,11 +54,16 @@ public sealed class FakeBillingProvider : IBillingProvider
 
     private readonly List<(IReadOnlyDictionary<string, string> Headers, string Body)> _webhooks = [];
 
-    public Task<BillingResult<CheckoutSession>> CreateCheckoutAsync(CheckoutRequest request, CancellationToken ct)
+    public async Task<BillingResult<CheckoutSession>> CreateCheckoutAsync(CheckoutRequest request, CancellationToken ct)
     {
         _checkouts.Add(request);
 
-        return Task.FromResult(CheckoutResult);
+        if (WhileCreatingCheckout is not null)
+        {
+            await WhileCreatingCheckout();
+        }
+
+        return CheckoutResult;
     }
 
     public Task<BillingResult<CheckoutStates>> GetCheckoutStateAsync(string checkoutId, CancellationToken ct)

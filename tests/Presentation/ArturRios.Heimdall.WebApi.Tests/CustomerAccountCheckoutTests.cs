@@ -286,6 +286,67 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
         Assert.Equal(fake.Name, after.PendingCheckoutProvider);
     }
 
+    [FunctionalFact]
+    public async Task GivenTheSubscriptionArrivingWhileACheckoutIsCreated_WhenCheckingOut_Then409AndTheActivationStands()
+    {
+        // Given — an earlier checkout's subscription is applied while this request talks to the provider
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (account, token) = await HolderAsync();
+        var subscription = $"sub_raced_{Guid.NewGuid():N}";
+        fake.WhileCreatingCheckout = async () =>
+        {
+            await using var context = db.CreateContext();
+            var stored = await context.CustomerAccounts.SingleAsync(x => x.Id == account.Id);
+            stored.Status = CustomerAccountStatuses.Active;
+            stored.PlanId = Plan.GrowthId;
+            stored.BillingSubscriptionId = subscription;
+            stored.BillingProvider = fake.Name;
+            stored.LastBillingEventAt = DateTime.UtcNow;
+            stored.UpdatedAt = DateTime.UtcNow;
+            await context.SaveChangesAsync();
+        };
+
+        // When
+        var (status, body) = await PostAsync(host, token, Body("starter", "monthly"));
+
+        // Then — the new checkout is canceled at the provider, and the paid activation is not written over
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.Equal([CustomerAccountMessages.CheckoutInterrupted], Errors(body));
+        Assert.Equal(["txn_test"], fake.CanceledCheckouts);
+        var after = await ReloadAsync(account);
+        Assert.Equal(CustomerAccountStatuses.Active, after.Status);
+        Assert.Equal(Plan.GrowthId, after.PlanId);
+        Assert.Equal(subscription, after.BillingSubscriptionId);
+        Assert.Null(after.PendingCheckoutId);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnotherCheckoutStartedAtTheSameTime_WhenCheckingOut_Then409AndOnlyTheOtherIsKept()
+    {
+        // Given — a second request (a double click, another tab) records its checkout first
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (account, token) = await HolderAsync();
+        fake.WhileCreatingCheckout = async () =>
+        {
+            await using var context = db.CreateContext();
+            var stored = await context.CustomerAccounts.SingleAsync(x => x.Id == account.Id);
+            stored.RecordCheckout(fake.Name, "txn_other");
+            stored.UpdatedAt = DateTime.UtcNow;
+            await context.SaveChangesAsync();
+        };
+
+        // When
+        var (status, body) = await PostAsync(host, token, Body("starter", "monthly"));
+
+        // Then — this one is canceled, so only one checkout can be paid
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.Equal([CustomerAccountMessages.CheckoutInterrupted], Errors(body));
+        Assert.Equal(["txn_test"], fake.CanceledCheckouts);
+        Assert.Equal("txn_other", (await ReloadAsync(account)).PendingCheckoutId);
+    }
+
     [FunctionalTheory]
     [InlineData("read-unavailable")]
     [InlineData("read-rejected")]

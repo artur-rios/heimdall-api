@@ -621,16 +621,13 @@
       "CustomerAccountMessages.NoCustomerAccount"
     ],
     "409": [
+      "CustomerAccountMessages.CheckoutInterrupted",
       "CustomerAccountMessages.NothingToPay",
       "CustomerAccountMessages.PaymentBeingConfirmed",
-      "CustomerAccountMessages.SubscriptionExists",
-      "RelationalErrors.ConcurrencyMessage",
-      "RelationalErrors.IntegrityViolationMessage",
-      "RelationalErrors.UniqueViolationMessage"
+      "CustomerAccountMessages.SubscriptionExists"
     ],
     "503": [
-      "CustomerAccountMessages.BillingUnavailable",
-      "RelationalErrors.TransientMessage"
+      "CustomerAccountMessages.BillingUnavailable"
     ]
   },
   "GoogleUser_Delete": {

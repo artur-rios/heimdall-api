@@ -205,6 +205,21 @@ public class PaddleClientTests
     }
 
     [UnitFact]
+    public async Task GivenAnUnknownTransactionStatus_WhenLogged_ThenTheStatusIsNamedAndTheIdIsNot()
+    {
+        var logger = new CapturingLogger();
+        var client = new PaddleStub(response: "{\"data\":{\"id\":\"txn_01secret\",\"status\":\"on_hold\"}}")
+            .Client(logger);
+
+        await client.GetCheckoutStateAsync("txn_01secret", CancellationToken.None);
+
+        var message = Assert.Single(logger.Messages);
+        Assert.Contains("on_hold", message);
+        Assert.Contains("/transactions/{id}", message);
+        Assert.DoesNotContain("txn_01secret", message);
+    }
+
+    [UnitFact]
     public async Task GivenATransaction_WhenCanceled_ThenItPatchesItsStatusToCanceled()
     {
         var stub = new PaddleStub(response: "{\"data\":{\"id\":\"txn_01\",\"status\":\"canceled\"}}");
