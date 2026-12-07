@@ -26,6 +26,7 @@ public static class QueryServiceCollectionExtensions
         services
             .AddScoped<IQueryHandlerAsync<GetHeimdallRegistrationModeQuery, HeimdallRegistrationModeOutput>,
                 GetHeimdallRegistrationModeQueryHandler>();
+        services.AddScoped<IQueryHandlerAsync<ListPlansQuery, PlanListOutput>, ListPlansQueryHandler>();
         services
             .AddScoped<IQueryHandlerAsync<GetPersonByIdQuery, PersonOutput>, GetPersonByIdQueryHandler>();
         services

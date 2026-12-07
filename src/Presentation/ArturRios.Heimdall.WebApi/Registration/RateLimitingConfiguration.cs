@@ -32,6 +32,15 @@ public static class RateLimitingConfiguration
     public const int AccountCreationPermitLimit = 30;
 
     /// <summary>
+    ///     Rate-limiting policy name for the payment provider's webhook (<c>POST /api/billing/{provider}/webhook</c>),
+    ///     partitioned by address (see <see cref="AddBillingWebhookRateLimiting" />).
+    /// </summary>
+    public const string BillingWebhookRateLimitPolicy = "BillingWebhook";
+
+    /// <summary>Requests per minute one address may make to the payment provider's webhook.</summary>
+    public const int BillingWebhookPermitLimit = 300;
+
+    /// <summary>
     ///     Length, in seconds, of the <c>AuthAnonymous</c> fixed window. One value for the limiter's
     ///     <c>Window</c> and for the <c>Retry-After</c> a rejection falls back to, so the two cannot
     ///     drift apart.
@@ -157,6 +166,25 @@ public static class RateLimitingConfiguration
     }
 
     /// <summary>
+    ///     Throttles the payment provider's webhook to <see cref="BillingWebhookPermitLimit" /> requests a minute per
+    ///     address, partitioned as the credential endpoints are (<see cref="AuthRateLimitPartition" />). The route is
+    ///     anonymous, and every refusal — billing off, an unknown provider, a refused signature — writes an audit row
+    ///     and a Warning, so without a bound anyone could fill the audit log by looping it (Threat Model TH-60).
+    ///     Three hundred a minute is far above what a provider delivers from one address, and a provider that is
+    ///     turned away retries later.
+    /// </summary>
+    private static void AddBillingWebhookRateLimiting(RateLimiterOptions options, TrustedCallerOptions callers) =>
+        options.AddPolicy(BillingWebhookRateLimitPolicy, httpContext =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: AuthRateLimitPartition.KeyFor(httpContext, callers),
+                factory: _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = BillingWebhookPermitLimit,
+                    Window = TimeSpan.FromSeconds(AuthEndpointRateLimitWindowSeconds),
+                    QueueLimit = 0
+                }));
+
+    /// <summary>
     ///     Throttles the credential-checking endpoints (login, password recovery/reset, email
     ///     verification, Google sign-in, 2FA challenge verification and resend) per calling IP
     ///     address. None of these require a bearer token, so nothing else stops a caller from firing
@@ -228,6 +256,7 @@ public static class RateLimitingConfiguration
                     }));
 
             AddAccountCreationRateLimiting(options, callers);
+            AddBillingWebhookRateLimiting(options, callers);
         });
 
         return services;

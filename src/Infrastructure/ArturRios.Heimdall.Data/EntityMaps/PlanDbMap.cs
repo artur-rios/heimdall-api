@@ -20,7 +20,7 @@ internal static class PlanDbMap
         plan.HasIndex(x => x.Code).IsUnique();
         plan.Property(x => x.Name).IsRequired().HasMaxLength(64);
 
-        // The three plans of the paid-service design (FR-BI-01); prices and Paddle ids come with billing.
+        // The three plans of the paid-service design (FR-BI-01); prices come from the payment provider.
         plan.HasData(
             new Plan { Id = Plan.StarterId, Code = "starter", Name = "Starter", MaxScopes = 1, MaxUsers = 1000, IsPublic = true },
             new Plan { Id = Plan.GrowthId, Code = "growth", Name = "Growth", MaxScopes = 5, MaxUsers = 10000, IsPublic = true },

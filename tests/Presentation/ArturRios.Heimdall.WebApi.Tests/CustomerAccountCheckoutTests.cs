@@ -1,0 +1,337 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using ArturRios.Heimdall.Command.Input;
+using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Shared.Billing;
+using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.WebApi.Tests.Support;
+using ArturRios.Util.Test.Attributes;
+using ArturRios.Util.Test.Functional;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace ArturRios.Heimdall.WebApi.Tests;
+
+// Functional tests for POST /api/customer-account/checkout (UC-76, FR-BI-14): a Scope Admin asks for a checkout of
+// a plan and cycle; the provider answers its address. The price is the provider's configuration, never the
+// caller's: only the plan code and the cycle are read. Nothing of ours changes, and no test reaches a provider.
+[Collection(nameof(FunctionalCollection))]
+public class CustomerAccountCheckoutTests(PostgresFixture db)
+{
+    private const string Route = "/api/customer-account/checkout";
+
+    private static WebApiHost<Program> StartHost(FakeBillingProvider fake, bool billingOn = true)
+    {
+        var options = new WebApiHostOptions
+        {
+            EnvironmentName = "local",
+            ConfigureServices = services => services.AddSingleton<IBillingProvider>(fake)
+        };
+
+        return WebApiHost<Program>.Start(billingOn ? options.Enable() : options);
+    }
+
+    private static async Task<(HttpStatusCode Status, JsonElement Body)> PostAsync(
+        WebApiHost<Program> host, string token, string json)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, Route)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json")
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var response = await host.Client.SendAsync(request);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+        return (response.StatusCode, document.RootElement.Clone());
+    }
+
+    private static string Body(string plan, string cycle) => $$"""{"plan":"{{plan}}","cycle":"{{cycle}}"}""";
+
+    private static string[] Errors(JsonElement body) =>
+        [.. body.GetProperty("errors").EnumerateArray().Select(x => x.GetString()!)];
+
+    private async Task<(CustomerAccount Account, string Token)> HolderAsync(
+        Action<CustomerAccount>? change = null, long? planId = null,
+        CustomerAccountStatuses status = CustomerAccountStatuses.NoPlan)
+    {
+        var account = await CustomerSeeds.AccountAsync(db, planId, status);
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+
+        if (change is not null)
+        {
+            await using var context = db.CreateContext();
+            context.Attach(account);
+            change(account);
+            await context.SaveChangesAsync();
+        }
+
+        return (account, TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin));
+    }
+
+    private async Task<CustomerAccount> ReloadAsync(CustomerAccount account)
+    {
+        await using var context = db.CreateContext();
+        return await context.CustomerAccounts.AsNoTracking().SingleAsync(x => x.Id == account.Id);
+    }
+
+    [FunctionalFact]
+    public async Task GivenANoPlanAccount_WhenCheckingOutGrowthYearly_ThenTheProviderIsAskedForGrowthYearlyForThisAccount()
+    {
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (account, token) = await HolderAsync();
+
+        var (status, body) = await PostAsync(host, token, Body("growth", "yearly"));
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var request = Assert.Single(fake.Checkouts);
+        Assert.Equal("growth", request.PlanCode);
+        Assert.Equal(BillingCycles.Yearly, request.Cycle);
+        Assert.Equal(account.PublicId, request.AccountId);
+        Assert.Null(request.CustomerId);
+        var data = body.GetProperty("data");
+        Assert.Equal("https://checkout.test/checkout?_ptxn=txn_test", data.GetProperty("checkoutUrl").GetString());
+        Assert.Equal(account.PublicId, data.GetProperty("id").GetGuid());
+        Assert.Equal(account.Id, (await ReloadAsync(account)).Id);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAKnownBillingCustomer_WhenCheckingOut_ThenTheCustomerIdIsSent()
+    {
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (_, token) = await HolderAsync(a =>
+        {
+            a.BillingCustomerId = "ctm_known";
+            a.BillingProvider = fake.Name;
+        });
+
+        var (status, _) = await PostAsync(host, token, Body("starter", "monthly"));
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("ctm_known", Assert.Single(fake.Checkouts).CustomerId);
+    }
+
+    [FunctionalFact]
+    public async Task GivenIdsAProviderNoLongerConfiguredGave_WhenCheckingOut_ThenAllowedAndNoCustomerIdIsSent()
+    {
+        // Given a customer and a subscription the previous provider gave, which the configured one knows nothing of
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (_, token) = await HolderAsync(
+            a =>
+            {
+                a.BillingCustomerId = "ctm_retired";
+                a.BillingSubscriptionId = $"sub_retired_{Guid.NewGuid():N}";
+                a.BillingProvider = "retired";
+            },
+            Plan.StarterId, CustomerAccountStatuses.Active);
+
+        // When
+        var (status, _) = await PostAsync(host, token, Body("starter", "monthly"));
+
+        // Then — not SubscriptionExists, and the old customer id is not sent to the new provider
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Null(Assert.Single(fake.Checkouts).CustomerId);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPastDueAccountWithoutSubscription_WhenCheckingOut_ThenAllowed()
+    {
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (_, token) = await HolderAsync(planId: Plan.StarterId, status: CustomerAccountStatuses.PastDue);
+
+        var (status, _) = await PostAsync(host, token, Body("starter", "monthly"));
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Single(fake.Checkouts);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAComplimentaryAccountWithAnEndDate_WhenCheckingOut_ThenAllowed()
+    {
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (_, token) = await HolderAsync(
+            a =>
+            {
+                a.IsComplimentary = true;
+                a.ComplimentaryUntil = DateTime.UtcNow.AddDays(30);
+            },
+            Plan.StarterId, CustomerAccountStatuses.Active);
+
+        var (status, _) = await PostAsync(host, token, Body("scale", "yearly"));
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Single(fake.Checkouts);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAComplimentaryAccountWithNoEnd_WhenCheckingOut_Then409NothingToPay()
+    {
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (_, token) = await HolderAsync(
+            a => a.IsComplimentary = true, Plan.StarterId, CustomerAccountStatuses.Active);
+
+        var (status, body) = await PostAsync(host, token, Body("starter", "monthly"));
+
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.Equal([CustomerAccountMessages.NothingToPay], Errors(body));
+        Assert.Empty(fake.Checkouts);
+    }
+
+    [FunctionalFact]
+    public async Task GivenALiveSubscription_WhenCheckingOut_Then409SubscriptionExists()
+    {
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (_, token) = await HolderAsync(
+            a =>
+            {
+                a.BillingSubscriptionId = $"sub_live_{Guid.NewGuid():N}";
+                a.BillingProvider = fake.Name;
+            },
+            Plan.StarterId, CustomerAccountStatuses.Active);
+
+        var (status, body) = await PostAsync(host, token, Body("starter", "monthly"));
+
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.Equal([CustomerAccountMessages.SubscriptionExists], Errors(body));
+        Assert.Empty(fake.Checkouts);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAScopeAdminWithoutAnAccount_WhenCheckingOut_Then404NoCustomerAccount()
+    {
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin);
+
+        var (status, body) = await PostAsync(
+            host, TestTokens.For(person.PublicId, (int)Roles.ScopeAdmin), Body("starter", "monthly"));
+
+        Assert.Equal(HttpStatusCode.NotFound, status);
+        Assert.Equal([CustomerAccountMessages.NoCustomerAccount], Errors(body));
+        Assert.Empty(fake.Checkouts);
+    }
+
+    [FunctionalTheory]
+    [InlineData("""{"plan":"platinum","cycle":"monthly"}""", CustomerAccountMessages.PlanUnknown)]
+    [InlineData("""{"cycle":"monthly"}""", CustomerAccountMessages.PlanUnknown)]
+    [InlineData("""{"plan":"starter","cycle":"weekly"}""", CustomerAccountMessages.CycleUnknown)]
+    [InlineData("""{"plan":"starter"}""", CustomerAccountMessages.CycleUnknown)]
+    public async Task GivenAnUnknownPlanOrCycle_WhenCheckingOut_Then400(string json, string message)
+    {
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (_, token) = await HolderAsync();
+
+        var (status, body) = await PostAsync(host, token, json);
+
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Contains(message, Errors(body));
+        Assert.Empty(fake.Checkouts);
+    }
+
+    [FunctionalFact]
+    public async Task GivenExtraBodyFields_WhenCheckingOut_ThenTheyAreIgnored()
+    {
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (account, token) = await HolderAsync();
+        var json = $$"""
+            {"plan":" Starter ","cycle":" Monthly","priceId":"pri_cheap","amount":1,"customerId":"ctm_other",
+             "accountId":"{{Guid.NewGuid()}}","actingPersonId":"{{Guid.NewGuid()}}","actingRole":1}
+            """;
+
+        var (status, _) = await PostAsync(host, token, json);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var request = Assert.Single(fake.Checkouts);
+        Assert.Equal("starter", request.PlanCode);
+        Assert.Equal(BillingCycles.Monthly, request.Cycle);
+        Assert.Equal(account.PublicId, request.AccountId);
+        Assert.Null(request.CustomerId);
+    }
+
+    [FunctionalFact]
+    public async Task GivenBillingOff_WhenCheckingOut_Then503AndTheProviderIsNotCalled()
+    {
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake, billingOn: false);
+        var (_, token) = await HolderAsync();
+
+        var (status, body) = await PostAsync(host, token, Body("starter", "monthly"));
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+        Assert.Equal([CustomerAccountMessages.BillingUnavailable], Errors(body));
+        Assert.Empty(fake.Checkouts);
+    }
+
+    [FunctionalTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GivenTheProviderUnavailableOrRejecting_WhenCheckingOut_Then503AndTheAccountIsUnchanged(bool rejects)
+    {
+        var fake = new FakeBillingProvider
+        {
+            CheckoutResult = rejects
+                ? BillingResult<Uri>.Rejected("forbidden")
+                : BillingResult<Uri>.Unavailable()
+        };
+        using var host = StartHost(fake);
+        var (account, token) = await HolderAsync(a =>
+        {
+            a.BillingCustomerId = "ctm_known";
+            a.BillingProvider = fake.Name;
+        });
+        var before = await ReloadAsync(account);
+
+        var (status, body) = await PostAsync(host, token, Body("starter", "monthly"));
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+        Assert.Equal([CustomerAccountMessages.BillingUnavailable], Errors(body));
+        Assert.Single(fake.Checkouts);
+        var after = await ReloadAsync(account);
+        Assert.Equal(before.Status, after.Status);
+        Assert.Equal(before.PlanId, after.PlanId);
+        Assert.Equal(before.BillingCustomerId, after.BillingCustomerId);
+        Assert.Equal(before.BillingSubscriptionId, after.BillingSubscriptionId);
+        Assert.Equal(before.UpdatedAt, after.UpdatedAt);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAUser_WhenCheckingOut_Then403()
+    {
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var person = await Seeds.PersonAsync(db, Roles.User);
+
+        var (status, _) = await PostAsync(
+            host, TestTokens.For(person.PublicId, (int)Roles.User), Body("starter", "monthly"));
+
+        Assert.Equal(HttpStatusCode.Forbidden, status);
+        Assert.Empty(fake.Checkouts);
+    }
+
+    [FunctionalFact]
+    public async Task GivenACheckout_WhenAudited_ThenTheEntryTargetsTheAccount()
+    {
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (account, token) = await HolderAsync();
+
+        var (status, _) = await PostAsync(host, token, Body("starter", "yearly"));
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        await using var context = db.CreateContext();
+        var entry = await context.AuditLogs.AsNoTracking().SingleAsync(
+            a => a.Action == nameof(StartCheckoutCommand) && a.TargetId == account.PublicId);
+        Assert.True(entry.Succeeded);
+    }
+}

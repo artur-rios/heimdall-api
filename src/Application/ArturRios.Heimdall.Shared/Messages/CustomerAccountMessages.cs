@@ -7,6 +7,10 @@ public static class CustomerAccountMessages
     public const string AccountNotActive = "Your account has no active plan.";
     public const string UserLimitReached = "Your plan's user limit is reached.";
     public const string ScopeLimitReached = "Your plan's scope limit is reached.";
+    public const string PaymentOverdue = "Your account's payment is overdue.";
+
+    // UC-09, UC-10, UC-42 (FR-BI-18): a live subscription keeps its holder from being deleted.
+    public const string SubscriptionBlocksDeletion = "The customer account's subscription must be canceled first.";
 
     // UC-22 AF-22d (FR-BI-08).
     public const string PayerCannotBeRemoved = "The account paying for this scope can't be removed.";
@@ -42,4 +46,22 @@ public static class CustomerAccountMessages
     // UC-01 AF-01e (ruling 2).
     public const string OwnersNotAllowedForCustomer =
         "A customer's new scope is owned by the customer; invite co-owners afterwards.";
+
+    // UC-76 (FR-BI-14): starting a checkout with the payment provider.
+    public const string BillingUnavailable = "Billing isn't available right now. Try again later.";
+    public const string SubscriptionExists =
+        "Your account already has a subscription: change its plan, or update its payment method.";
+    public const string NothingToPay = "Your free plan has no end date, so there's nothing to pay for.";
+    public const string CycleUnknown = "Choose a billing cycle: monthly or yearly.";
+
+    // UC-77 (FR-BI-15): changing a subscription's plan or cycle.
+    public const string NoSubscription = "Your account has no subscription. Choose a plan to subscribe.";
+    public const string PlanUnchanged = "Your subscription is already on this plan and cycle.";
+    public const string PlanChangeRequested =
+        "Your plan change was sent; it shows on your account once the payment is confirmed.";
+    public const string PlanChangeRefused =
+        "The payment provider refused the change. Check your payment method and try again.";
+
+    // UC-78 (FR-BI-16): the billing portal.
+    public const string NoBillingCustomer = "Your account has no payments yet.";
 }

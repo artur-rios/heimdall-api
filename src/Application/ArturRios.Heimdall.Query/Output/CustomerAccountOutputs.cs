@@ -19,6 +19,10 @@ internal static class CustomerAccountOutputs
         Users = view.Users,
         Complimentary = view.Complimentary,
         ComplimentaryUntil = view.ComplimentaryUntil,
-        CreatedAt = view.CreatedAt
+        CreatedAt = view.CreatedAt,
+        BillingCycle = view.BillingCycle,
+        CurrentPeriodEndsAt = view.CurrentPeriodEndsAt,
+        GraceEndsAt = view.GraceEndsAt,
+        Subscribed = view.Subscribed
     };
 }

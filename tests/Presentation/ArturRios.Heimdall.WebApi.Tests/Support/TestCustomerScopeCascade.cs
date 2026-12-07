@@ -3,6 +3,7 @@ using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Data.Persistence;
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.Shared.Services;
 
 namespace ArturRios.Heimdall.WebApi.Tests.Support;
@@ -11,7 +12,8 @@ namespace ArturRios.Heimdall.WebApi.Tests.Support;
 public static class TestCustomerScopeCascade
 {
     public static CustomerScopeCascade For(AppDbContext context) => new(
-        new DeletionImpactReader(new EfRepository<Scope, long>(context), new EfRepository<Person, long>(context)),
+        new DeletionImpactReader(new EfRepository<Scope, long>(context), new EfRepository<Person, long>(context),
+            new EfRepository<CustomerAccount, long>(context), new BillingOptions(), new NullBillingProvider()),
         new EfRepository<Scope, long>(context),
         new EfRepository<Scope, long>(context),
         new EfRepository<Person, long>(context),

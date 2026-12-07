@@ -505,4 +505,57 @@ public class CustomerAccountControllerTests(PostgresFixture db) : WebApiTest<Pro
         var stored = await context.CustomerAccounts.AsNoTracking().SingleAsync(x => x.PersonId == person.Id);
         Assert.Equal(new DateTime(2099, 1, 31, 23, 59, 59, DateTimeKind.Utc), stored.ComplimentaryUntil!.Value.ToUniversalTime());
     }
+
+    [FunctionalFact]
+    public async Task GivenASubscribedAccount_WhenRead_ThenCycleAndPeriodAndSubscribedAreAnswered()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db, Plan.GrowthId);
+        var periodEnd = DateTime.UtcNow.AddDays(20);
+        var graceEnd = DateTime.UtcNow.AddDays(5);
+        await SetAsync(account, x =>
+        {
+            x.BillingSubscriptionId = $"sub_{Guid.NewGuid():N}";
+            x.BillingCycle = BillingCycles.Yearly;
+            x.CurrentPeriodEndsAt = periodEnd;
+            x.GraceEndsAt = graceEnd;
+        });
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        Authorize(TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var mine = await Gateway.GetAsync<DataOutput<CustomerAccountOutput?>>("/api/customer-account");
+        var listed = (await ListAllAsync()).Single(x => x.Id == account.PublicId);
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, mine.StatusCode);
+        foreach (var output in new[] { mine.Body!.Data!, listed })
+        {
+            Assert.Equal("yearly", output.BillingCycle);
+            Assert.True(output.Subscribed);
+            Assert.NotNull(output.CurrentPeriodEndsAt);
+            Assert.Equal(periodEnd, output.CurrentPeriodEndsAt!.Value, TimeSpan.FromSeconds(1));
+            Assert.NotNull(output.GraceEndsAt);
+            Assert.Equal(graceEnd, output.GraceEndsAt!.Value, TimeSpan.FromSeconds(1));
+        }
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnAccountWithoutASubscription_WhenRead_ThenNotSubscribedAndNoCycle()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db, Plan.GrowthId);
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        Authorize(TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var response = await Gateway.GetAsync<DataOutput<CustomerAccountOutput?>>("/api/customer-account");
+
+        // Then
+        var output = response.Body!.Data!;
+        Assert.False(output.Subscribed);
+        Assert.Null(output.BillingCycle);
+        Assert.Null(output.CurrentPeriodEndsAt);
+        Assert.Null(output.GraceEndsAt);
+    }
 }

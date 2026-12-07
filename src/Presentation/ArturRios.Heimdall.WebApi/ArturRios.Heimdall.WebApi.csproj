@@ -41,6 +41,7 @@
     <ProjectReference Include="..\..\Application\ArturRios.Heimdall.Command\ArturRios.Heimdall.Command.csproj" />
     <ProjectReference Include="..\..\Application\ArturRios.Heimdall.Query\ArturRios.Heimdall.Query.csproj" />
     <ProjectReference Include="..\..\Application\ArturRios.Heimdall.Shared\ArturRios.Heimdall.Shared.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\ArturRios.Heimdall.Billing.Paddle\ArturRios.Heimdall.Billing.Paddle.csproj" />
     <ProjectReference Include="..\..\Infrastructure\ArturRios.Heimdall.Data\ArturRios.Heimdall.Data.csproj" />
   </ItemGroup>
 

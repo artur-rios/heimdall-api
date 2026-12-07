@@ -39,5 +39,17 @@ public class CustomerAccountOutput : QueryOutput
 
     public DateTime? ComplimentaryUntil { get; init; }
 
+    /// <summary>The subscription's billing cycle, <c>monthly</c> or <c>yearly</c>; <c>null</c> without one.</summary>
+    public string? BillingCycle { get; init; }
+
+    /// <summary>When the period paid for ends (UTC); <c>null</c> without a subscription.</summary>
+    public DateTime? CurrentPeriodEndsAt { get; init; }
+
+    /// <summary>When the grace after a failed payment ends (UTC); <c>null</c> when none runs.</summary>
+    public DateTime? GraceEndsAt { get; init; }
+
+    /// <summary>Whether the account has a subscription with the payment provider.</summary>
+    public bool Subscribed { get; init; }
+
     public DateTime CreatedAt { get; init; }
 }

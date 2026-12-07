@@ -3,6 +3,7 @@ using System.Text.Json;
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Shared.Billing;
 using Microsoft.EntityFrameworkCore;
 
 namespace ArturRios.Heimdall.Shared.Services;
@@ -26,12 +27,18 @@ public sealed record CustomerAccountView(
     int Users,
     bool Complimentary,
     DateTime? ComplimentaryUntil,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    string? BillingCycle,
+    DateTime? CurrentPeriodEndsAt,
+    DateTime? GraceEndsAt,
+    bool Subscribed);
 
 /// <summary>Reads <see cref="CustomerAccountView" />s, one rule for every endpoint that shows an account.</summary>
 public class CustomerAccountViews(
     IAsyncReadOnlyRepository<CustomerAccount, long> accountReader,
-    ICustomerLimits limits)
+    ICustomerLimits limits,
+    BillingOptions billing,
+    IBillingProvider provider)
 {
     private static readonly IReadOnlyDictionary<string, CustomerAccountStatuses> s_statuses =
         Enum.GetValues<CustomerAccountStatuses>().ToDictionary(Name, status => status);
@@ -105,6 +112,10 @@ public class CustomerAccountViews(
             usage.Users,
             account.IsComplimentary,
             account.ComplimentaryUntil,
-            account.CreatedAt);
+            account.CreatedAt,
+            account.BillingCycle is { } cycle ? JsonNamingPolicy.CamelCase.ConvertName(cycle.ToString()) : null,
+            account.CurrentPeriodEndsAt,
+            account.GraceEndsAt,
+            account.HasSubscriptionAt(billing.ConfiguredProviderName(provider)));
     }
 }

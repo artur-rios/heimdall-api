@@ -24,6 +24,8 @@ public static class ErasureMessageMap
             [ErasureMessages.NotEligible] = HttpStatusCodes.Forbidden,
             // AF-42c — already requested.
             [ErasureMessages.ErasureAlreadyRequested] = HttpStatusCodes.Conflict,
+            // AF-42g (FR-BI-18) — a live subscription.
+            [CustomerAccountMessages.SubscriptionBlocksDeletion] = HttpStatusCodes.Conflict,
             // UC-41 — the copy was produced.
             [ErasureMessages.DataExported] = HttpStatusCodes.Ok,
             // UC-44 — restriction imposed.

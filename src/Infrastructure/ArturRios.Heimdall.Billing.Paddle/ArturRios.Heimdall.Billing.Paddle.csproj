@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <ItemGroup>
+      <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+      <PackageReference Include="Microsoft.Extensions.Http" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <ProjectReference Include="..\..\Application\ArturRios.Heimdall.Shared\ArturRios.Heimdall.Shared.csproj" />
+      <ProjectReference Include="..\..\Domain\ArturRios.Heimdall.Domain\ArturRios.Heimdall.Domain.csproj" />
+    </ItemGroup>
+
+</Project>

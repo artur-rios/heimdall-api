@@ -260,6 +260,183 @@ them, and until then an environment runs as one login, as before.
 The step-by-step setup of each environment is on the documentation site, under
 [Environments and deployment](https://docs.artur-rios.tech/heimdall-docs/docs/installation/environments-and-deployment/).
 
+## 0.3 Payments through a provider
+
+Customers pay for a plan through a **payment provider** that acts as merchant of record: it takes the
+payment, collects the tax and tells Heimdall of the result with signed events (FR-BI-13 to FR-BI-19,
+UC-76 to UC-79). **Paddle** is the current provider. Heimdall chooses it by configuration, reaches it
+only through a provider-neutral port, and keeps its code in one project, so replacing it later is a bounded
+piece of work (see *Changing the payment provider*, below).
+
+### The variables
+
+Billing is off until `HEIMDALL_BILLING_PROVIDER` names a provider. Off, the customer endpoints and the
+webhook answer `503 Service Unavailable`, and `GET /api/plans` answers the plans' limits with no prices; the
+rest of Heimdall is unaffected. The development and homologation environments share one Paddle **sandbox**;
+production uses Paddle's **live** account. Their values differ, so each environment's env file holds its own.
+
+| Variable | Required | Meaning |
+| --- | --- | --- |
+| `HEIMDALL_BILLING_PROVIDER` | No | Empty turns billing off; `paddle` selects Paddle. Any other value fails startup |
+| `HEIMDALL_BILLING_GRACE_DAYS` | No | Days a `PastDue` account's grace period lasts (FR-BI-17). Default 14. Provider-neutral |
+| `HEIMDALL_PADDLE_ENVIRONMENT` | With `paddle` | `sandbox` or `production`; chooses Paddle's API address |
+| `HEIMDALL_PADDLE_API_KEY` | With `paddle` | Paddle's server-side API key. A secret. Its prefix must agree with the environment: `pdl_sdbx_` for `sandbox`, `pdl_live_` for `production`; a mismatch fails startup |
+| `HEIMDALL_PADDLE_WEBHOOK_SECRET` | With `paddle` | The notification destination's secret key, which verifies each event's signature. A secret |
+| `HEIMDALL_PADDLE_PRICE_IDS` | With `paddle` | Paddle's price identifiers, as `code:monthlyPriceId:yearlyPriceId` entries separated by commas, for example `starter:pri_a:pri_b,growth:pri_c:pri_d,scale:pri_e:pri_f`. Every seeded plan code (`starter`, `growth`, `scale`) must appear exactly once, and no price identifier may appear twice; startup fails otherwise |
+| `HEIMDALL_PADDLE_CHECKOUT_URL` | With `paddle` | The address of heimdall-ui's `/checkout` page in this environment, sent to Paddle as the transaction's checkout address. It is a setting of its own because development and homologation share one sandbox, whose single default payment link cannot serve both |
+
+With `paddle`, startup fails naming each of the five Paddle variables that is missing, and an API key whose prefix contradicts the environment. The API key and the webhook secret are never logged, never returned and never written to the database: only the request's path, as a template without customer or subscription identifiers (`subscriptions/{id}`), its status and the provider's error code reach the logs.
+
+heimdall-ui has its own build arguments for the checkout page (`HEIMDALL_BILLING_PROVIDER`,
+`HEIMDALL_PADDLE_CLIENT_TOKEN`, `HEIMDALL_PADDLE_ENVIRONMENT`); the client token is public by Paddle's design and
+is set in yggdrasil's configuration for heimdall-ui, not here.
+
+### What the owner sets up in Paddle
+
+Once, for the sandbox, and again for the live account when production goes live. These steps are in
+Paddle's dashboard, which has no commands; its menus may be named differently from the names used here.
+
+1. **Account.** Create the Paddle account (sandbox first). Submit the live account's domain for Paddle's review
+   once the public page and the legal pages are live; Paddle will not take live payments before it.
+2. **Products and prices.** Create three products, `Starter`, `Growth` and `Scale`, each with two recurring
+   prices in USD, one monthly and one yearly: $9 and $90, $29 and $290, $79 and $790. Note the six price
+   identifiers (`pri_...`). The amounts live only in Paddle: Heimdall reads them (FR-BI-13).
+3. **Checkout.** In the checkout settings, set the default payment link to heimdall-ui's `/checkout` page for
+   the environment, and approve that domain.
+4. **Retry period.** Set Paddle's payment-retry (dunning) period to at least 14 days, so a failed card is
+   retried for as long as the grace period lasts.
+5. **API key.** Under developer tools, create a server-side API key for the environment. Its prefix shows its
+   environment. Grant it only what Heimdall uses: **Transactions** (write), **Subscriptions** (write),
+   **Customer portal sessions** (write) and **Prices** (read). Anything more is what a leaked key could do
+   (Threat Model TH-63).
+6. **Webhook destination.** Under developer tools, create a notification destination at
+   `https://<api host>/api/billing/paddle/webhook`, subscribed to the subscription events
+   (`subscription.created`, `.activated`, `.updated`, `.past_due`, `.paused`, `.resumed` and `.canceled`).
+   Copy its secret key.
+7. **Client-side token.** Create a client-side token for heimdall-ui's checkout page; it goes to yggdrasil's
+   configuration for heimdall-ui, not to the API's.
+
+Then, on the Application Server, as the `ygg` user, set the variables of the environment. `ygg vars set
+heimdall-api@<env> KEY=value` stores one; `KEY=-` asks for the value typed hidden, which is how the two secrets
+are set so that they never appear on a command line or in a shell's history. For development:
+
+```bash
+ygg vars set heimdall-api@development HEIMDALL_BILLING_PROVIDER=paddle
+ygg vars set heimdall-api@development HEIMDALL_PADDLE_ENVIRONMENT=sandbox
+ygg vars set heimdall-api@development HEIMDALL_PADDLE_API_KEY=-
+ygg vars set heimdall-api@development HEIMDALL_PADDLE_WEBHOOK_SECRET=-
+ygg vars set heimdall-api@development HEIMDALL_PADDLE_PRICE_IDS=starter:pri_a:pri_b,growth:pri_c:pri_d,scale:pri_e:pri_f
+ygg vars set heimdall-api@development HEIMDALL_PADDLE_CHECKOUT_URL=https://heimdall-dev.example.com/checkout
+ygg vars set heimdall-api@development HEIMDALL_BILLING_GRACE_DAYS=14
+```
+
+Homologation takes the same commands with `heimdall-api@homologation` and its own checkout address, on the
+same sandbox; production takes `heimdall-api@production`, `HEIMDALL_PADDLE_ENVIRONMENT=production`, the
+live key, destination secret, price identifiers and checkout address. The variables take effect at the next
+deploy. The sandbox identifiers shown are placeholders.
+
+**Checking it.** Start a checkout in the sandbox with Paddle's test card, and watch the account become
+`Active` once the subscription event arrives. A destination that Heimdall cannot verify shows in Paddle's
+notification log as a `401`, and in Heimdall's log as an invalid signature, which usually means the wrong
+secret for that environment.
+
+### Billing warnings and what to do
+
+Billing logs a Warning (an Error for a rejected checkout) whenever something needs the operator's eye. None of
+them carries a secret, a body or a customer's or subscription's identifier: they name the provider, the event's
+identifier and type, and the account's public identifier. Find the event in Paddle's dashboard (the notification
+log, by its `evt_...` identifier) to reach its subscription and customer. Where the table says to cancel or refund,
+do it in Paddle; the subscription's own cancellation event then reaches Heimdall and the next pass of anything
+waiting on it (deletion, anonymisation) goes ahead.
+
+| Log message (abridged) | What it means | What to do |
+| --- | --- | --- |
+| `… event … names no known account: recorded without one.` (AF-79j) | A subscription Heimdall can attach to no account: a checkout whose account proof was missing or wrong (someone's own checkout naming an account that isn't theirs), a checkout opened before the webhook secret was rotated and paid after it, or a subscription whose account is gone | In Paddle, open the event's subscription and its customer. If it is one of your customers whose checkout lost its link (a rotation), cancel the subscription with a full refund and ask them to check out again; otherwise cancel and refund it. Nothing in Heimdall changed |
+| `… names a subscription other than account …'s: recorded, not applied.` (AF-79g) | A second subscription for an account that already has one: stacked, or another account's | Cancel the extra subscription in Paddle and refund it; the account keeps its first |
+| `… names a subscription another account holds, not account …'s: recorded, not applied.` (AF-79g) | The event names one account but its subscription belongs to another | Compare the two accounts with Paddle's subscription and customer; cancel and refund whichever subscription is not where it belongs |
+| `… names a plan its settings don't know, for account …: recorded, not applied.` (AF-79h) | A first subscription on a price missing from `HEIMDALL_PADDLE_PRICE_IDS`: the customer paid, but the account was not activated | Fix `HEIMDALL_PADDLE_PRICE_IDS` if it is wrong and deploy; then, in Paddle, move the subscription to a configured price (its update event applies it) or cancel and refund it |
+| `… names a price its settings don't have, for account …: applied on the account's current plan and cycle.` (AF-79h) | The account's own subscription is on a price no longer configured (a price change left it there) | Nothing is wrong for the customer. Move the subscription to a configured price in Paddle when convenient, or add the price back to the configuration |
+| `… is older than the newest applied to account …: recorded, not applied.` (AF-79f) | Paddle delivered events out of order | Usually nothing. If the account's status disagrees with the subscription's in Paddle, any change to the subscription in Paddle sends a fresh event |
+| `Anonymising person … is skipped: their customer account still has a subscription` / `Suspending person … for their erasure is skipped: …` | A person due for deletion or erasure still pays (FR-BI-18) | Cancel the subscription in Paddle (refund the unused period as your policy says); the next pass proceeds |
+| `The payment provider rejected a checkout for plan … (…): <code>.` (**Error**) | Paddle refused to create a transaction: a configuration problem, and every customer's checkout answers `503` until it is fixed | Read the code: a price identifier unknown or archived in this Paddle environment, a checkout address whose domain is not approved, or an API key without the **Transactions** permission. Fix it and deploy |
+| `The payment provider refused a change to plan … (…): <code>.` | Paddle refused a plan change, most often over the customer's payment method; the customer was told to check it | Nothing, unless it repeats for many customers: then read the code as above (**Subscriptions** permission) |
+| `The payment provider refused a portal session: <code>.` | Paddle refused to open the portal | Check that the customer exists in this Paddle environment (sandbox and live are separate) and that the key has **Customer portal sessions** |
+| `Paddle refused …`, `Paddle failed …`, `Paddle timed out …`, `Paddle was unreachable …`, `Paddle answered … but not what was asked` | The detail behind the lines above, with the templated path and status; a 5xx, a timeout or no connection is Paddle being unavailable | For refusals, the code says what to fix. For failures, check Paddle's status page; customers get `503` meanwhile and nothing in Heimdall changes |
+| `The payment provider did not answer the plan prices (…)` / `Reading the plan prices failed.` | The public page shows "Price shown at checkout" until the next successful read (a minute later at most) | If it lasts, check the price identifiers and the key's **Prices** read permission |
+| `A … webhook request was refused: its signature is invalid.` | A request with a wrong, stale or missing signature (AF-79c); nothing recorded | If Paddle's notification log shows `401`s, the destination's secret and `HEIMDALL_PADDLE_WEBHOOK_SECRET` differ for this environment: fix the variable. Otherwise someone is posting forged events; the route allows 300 requests a minute per address and answers `429` beyond |
+| `A … webhook request was authentic but its event couldn't be read.` | Paddle sent a body Heimdall cannot read (AF-79d) | Check the destination's API version against the fields this document lists; report it as a defect |
+
+**Rotating the webhook secret.** Heimdall derives the proof each checkout carries (FR-BI-17) from
+`HEIMDALL_PADDLE_WEBHOOK_SECRET`, so a new secret changes every proof. A checkout opened before the new value is
+deployed and paid after it arrives with a proof the new secret does not verify: the subscription is recorded with
+no account and the customer's account is not activated (the first row of the table). Rotate when few checkouts are
+open — a quiet hour — and watch for that Warning for the rest of the day; each one found is a paying customer to
+refund and send back to checkout. Events Paddle signs while its secret and the variable disagree are answered
+`401`; Paddle retries undelivered events, so set the variable as soon as the destination's secret changes.
+
+### Changing the payment provider
+
+The provider is replaceable, and every place a second provider touches is listed here. Replacing Paddle, or
+preparing a second provider, means:
+
+1. **Its project.** A new project, `src/Infrastructure/ArturRios.Heimdall.Billing.<Provider>`, referencing only
+   `ArturRios.Heimdall.Shared` and `ArturRios.Heimdall.Domain`, that implements the provider port (FR-BI-19):
+   checkout, plan change, portal, prices, and reading its own webhook. Its `Name` is the `{provider}` segment of
+   its webhook (`/api/billing/<provider>/webhook`) and what the accounts' `BillingProvider` holds, so keep it
+   short and lowercase. It must prove the account identifier its checkout carries, as Paddle's does (FR-BI-17),
+   or read none and resolve every event by its subscription. It holds its own settings and a registration
+   method, `Add<Provider>Billing`, with a `ProviderName` constant. Its tests go under
+   `tests/Presentation/ArturRios.Heimdall.WebApi.Tests/Billing/<Provider>/`. `BillingProviderIsolationTests`
+   finds the new project and holds it to the same rules as Paddle without being edited; removing Paddle does mean
+   editing it, since `GivenTheSources_WhenScanned_ThenPaddleIsAmongTheProviders` pins Paddle's project.
+2. **Its registration.** In `src/Presentation/ArturRios.Heimdall.WebApi/Registration/BillingRegistrationExtensions.cs`:
+   its `using`, its `ProviderName` in the list of known providers handed to `BillingOptions.From`, and the branch
+   that calls `Add<Provider>Billing` when `HEIMDALL_BILLING_PROVIDER` names it.
+3. **The build.** A `ProjectReference` to it in `ArturRios.Heimdall.WebApi.csproj` (the only project that may
+   reference it), the project in `src/ArturRios.Heimdall.sln`, and its `.csproj` in the `Dockerfile`'s list of
+   project files copied before `dotnet restore`: the image publishes with `--no-restore`, so a project missing
+   there fails the `docker` check.
+4. **Its variables.** Every setting it reads goes in `docker-compose.yml` (under the API service's
+   `environment`, or the container never sees it), in the template `src/Presentation/ArturRios.Heimdall.WebApi/Environments/.env`,
+   as a commented placeholder in each `docker/*.env.example`, in `DeploymentVariablesTests.BillingVariables`, in the
+   variables table above, and in yggdrasil's variables for each environment (`ygg vars set heimdall-api@<env> …`).
+5. **The column limits its identifiers must fit.** `customer_account.billing_customer_id` and
+   `billing_subscription_id` hold 64 characters, `billing_provider` and `billing_event.provider` 32,
+   `billing_event.provider_event_id` 128 and `billing_event.event_type` 64. An identifier that does not fit needs a
+   migration first.
+6. **heimdall-ui.** A new implementation of the `HostedCheckout` interface for the provider's checkout page, its
+   build arguments in yggdrasil, and the provider's sources in `/checkout`'s content-security policy, which is the
+   only page that allows them. Billing and the public page need no change.
+7. **The existing subscriptions.** A subscription lives at the provider that took it; Heimdall can neither move
+   it nor read it from another provider. Every account stores which provider gave its identifiers, so from the
+   moment `HEIMDALL_BILLING_PROVIDER` names the new provider the old one's are ignored without any data step: the
+   customer may check out again with the new provider (UC-76), the portal answers "Your account has no payments
+   yet." until they do, the account no longer reads as subscribed, and the old subscription no longer blocks the
+   holder's deletion (FR-BI-18). But the old provider keeps charging, and its webhook now answers `404`, so
+   Heimdall never sees those subscriptions end: **cancel every live subscription at the old provider** (or agree
+   with each customer to move them), and expect each moved account to need the new provider's checkout. Run the
+   query below and cancel what it lists **before the setting changes, or at that moment**: once a customer
+   subscribes with the new provider, their account's subscription identifier is the new one, so the query no longer
+   lists the old subscription, which the old provider keeps charging. The accounts holding the old provider's
+   subscription are, through the read-only database access:
+
+   ```sql
+   SELECT public_id, billing_subscription_id
+   FROM heimdall.customer_account
+   WHERE billing_provider = 'paddle' AND billing_subscription_id IS NOT NULL;
+   ```
+
+   Keep that list: it is the only record of which old subscriptions must end. Heimdall's billing events record each
+   event's provider (FR-BI-17), so the history stays attributable.
+8. **The legal texts.** The provider is the merchant of record and a processor, and these documents name it:
+   the [Privacy Notice](Privacy%20Notice.md) (a new version, which heimdall-ui then bundles with
+   `tool/refresh_privacy_notice.dart`, and `LegalBasisRecorder`'s version with it), the
+   [Data Processing Agreement](Data%20Processing%20Agreement.md), the
+   [Data Protection Document](Data%20Protection%20Document.md), the
+   [Data Protection Impact Assessment](Data%20Protection%20Impact%20Assessment.md) and the
+   [Threat Model Document](Threat%20Model%20Document.md) (TB-6). heimdall-ui's own terms and refund policy name
+   it too; its Operations document lists them.
+
 ## 1. Introduction
 
 ### 1.1 Purpose

@@ -109,6 +109,9 @@ public static class PersonMessageMap
             // UC-06 into a billed scope (FR-BI-05), as CustomerAccountMessageMap maps them.
             [CustomerAccountMessages.AccountNotActive] = HttpStatusCodes.Forbidden,
             [CustomerAccountMessages.UserLimitReached] = HttpStatusCodes.Forbidden,
+            [CustomerAccountMessages.PaymentOverdue] = HttpStatusCodes.Forbidden,
+            // UC-09 AF-09h, UC-10 AF-10f (FR-BI-18).
+            [CustomerAccountMessages.SubscriptionBlocksDeletion] = HttpStatusCodes.Conflict,
             // UC-22: the live holder of the account paying for the scope.
             [CustomerAccountMessages.PayerCannotBeRemoved] = HttpStatusCodes.Conflict
         });
