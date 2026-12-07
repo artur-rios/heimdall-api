@@ -162,6 +162,87 @@ public class BillingWebhookTests(PostgresFixture db)
     }
 
     [FunctionalFact]
+    public async Task GivenAPendingCheckout_WhenItsSubscriptionArrives_ThenTheCheckoutIsForgotten()
+    {
+        // Given — the checkout UC-76 remembered (AF-76j), paid, and its subscription's event
+        var account = await AccountAsync(CustomerAccountStatuses.NoPlan, null);
+        await using (var context = db.CreateContext())
+        {
+            context.Attach(account);
+            account.RecordCheckout(BillingOptions.FakeProvider, "txn_paid");
+            await context.SaveChangesAsync();
+        }
+
+        var providerEvent = Event(SubscriptionStates.Active, NewId("sub"), account.PublicId,
+            new DateTime(2026, 12, 5, 10, 0, 0, DateTimeKind.Utc));
+        var fake = new FakeBillingProvider { WebhookResult = Reading(providerEvent) };
+        using var host = StartHost(fake);
+
+        // When
+        var (status, _) = await PostAsync(host);
+
+        // Then — nothing is left to guard: a later checkout is refused by the subscription itself (AF-76d)
+        Assert.Equal(HttpStatusCode.OK, status);
+        var stored = await ReadAccountAsync(account.Id);
+        Assert.Null(stored.PendingCheckoutId);
+        Assert.Null(stored.PendingCheckoutProvider);
+    }
+
+    private async Task<CustomerAccount> AccountWithPendingCheckoutAsync()
+    {
+        var account = await AccountAsync(CustomerAccountStatuses.NoPlan, null);
+        await using var context = db.CreateContext();
+        context.Attach(account);
+        account.RecordCheckout(BillingOptions.FakeProvider, "txn_paid");
+        await context.SaveChangesAsync();
+
+        return account;
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPendingCheckout_WhenAnActivationOnAnUnknownPriceIsRecorded_ThenTheCheckoutIsKept()
+    {
+        // Given — paid on a price the settings don't know (AF-79h): the payment is still being sorted out
+        var account = await AccountWithPendingCheckoutAsync();
+        var providerEvent = Event(SubscriptionStates.Active, NewId("sub"), account.PublicId,
+            new DateTime(2026, 12, 5, 10, 0, 0, DateTimeKind.Utc), planCode: "enterprise");
+        var fake = new FakeBillingProvider { WebhookResult = Reading(providerEvent) };
+        using var host = StartHost(fake);
+
+        // When
+        var (status, _) = await PostAsync(host);
+
+        // Then — a new checkout is still refused as being confirmed (AF-76j)
+        Assert.Equal(HttpStatusCode.OK, status);
+        var stored = await ReadAccountAsync(account.Id);
+        Assert.Equal("txn_paid", stored.PendingCheckoutId);
+        Assert.Equal(CustomerAccountStatuses.NoPlan, stored.Status);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPendingCheckout_WhenItsSubscriptionEndsOnAnUnknownPrice_ThenTheCheckoutIsForgotten()
+    {
+        // Given — the operator canceled and refunded the AF-79h subscription; its end still names the unknown price
+        var account = await AccountWithPendingCheckoutAsync();
+        var providerEvent = Event(SubscriptionStates.Ended, NewId("sub"), account.PublicId,
+            new DateTime(2026, 12, 5, 10, 0, 0, DateTimeKind.Utc), planCode: "enterprise");
+        var fake = new FakeBillingProvider { WebhookResult = Reading(providerEvent) };
+        using var host = StartHost(fake);
+
+        // When
+        var (status, _) = await PostAsync(host);
+
+        // Then — the customer may check out again; nothing else of the account moves
+        Assert.Equal(HttpStatusCode.OK, status);
+        var stored = await ReadAccountAsync(account.Id);
+        Assert.Null(stored.PendingCheckoutId);
+        Assert.Null(stored.PendingCheckoutProvider);
+        Assert.Equal(CustomerAccountStatuses.NoPlan, stored.Status);
+        Assert.Null(stored.PlanId);
+        Assert.Null(stored.BillingSubscriptionId);
+    }
+
+    [FunctionalFact]
     public async Task GivenActive_WhenPastDueArrives_ThenPastDueWithGraceFourteenDaysFromNow()
     {
         var subscription = NewId("sub");

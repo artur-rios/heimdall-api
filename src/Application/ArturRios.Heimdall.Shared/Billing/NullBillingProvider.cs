@@ -7,8 +7,14 @@ public sealed class NullBillingProvider : IBillingProvider
 {
     public string Name => "none";
 
-    public Task<BillingResult<Uri>> CreateCheckoutAsync(CheckoutRequest request, CancellationToken ct) =>
-        Task.FromResult(BillingResult<Uri>.Unavailable());
+    public Task<BillingResult<CheckoutSession>> CreateCheckoutAsync(CheckoutRequest request, CancellationToken ct) =>
+        Task.FromResult(BillingResult<CheckoutSession>.Unavailable());
+
+    public Task<BillingResult<CheckoutStates>> GetCheckoutStateAsync(string checkoutId, CancellationToken ct) =>
+        Task.FromResult(BillingResult<CheckoutStates>.Unavailable());
+
+    public Task<BillingResult<bool>> CancelCheckoutAsync(string checkoutId, CancellationToken ct) =>
+        Task.FromResult(BillingResult<bool>.Unavailable());
 
     public Task<BillingResult<bool>> ChangePlanAsync(
         string subscriptionId, string planCode, BillingCycles cycle, CancellationToken ct) =>

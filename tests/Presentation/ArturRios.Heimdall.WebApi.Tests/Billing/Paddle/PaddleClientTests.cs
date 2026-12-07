@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 
 namespace ArturRios.Heimdall.WebApi.Tests.Billing.Paddle;
 
-// Paddle's four calls, over a stub handler: no test reaches Paddle.
+// Paddle's calls, over a stub handler: no test reaches Paddle.
 public class PaddleClientTests
 {
     private const string CheckoutResponse =
@@ -145,7 +145,93 @@ public class PaddleClientTests
             .CreateCheckoutAsync("pri_a", s_account, null, CancellationToken.None);
 
         Assert.Equal(BillingOutcomes.Ok, result.Outcome);
-        Assert.Equal("https://checkout.example.com/checkout?_ptxn=txn_01", result.Value?.ToString());
+        Assert.Equal("txn_01", result.Value?.Id);
+        Assert.Equal("https://checkout.example.com/checkout?_ptxn=txn_01", result.Value?.Url.ToString());
+    }
+
+    [UnitFact]
+    public async Task GivenATransactionResponseWithoutAnId_WhenCheckingOut_ThenUnavailable()
+    {
+        // Given — without the id, a later checkout could not ask about this one
+        var stub = new PaddleStub(response:
+            "{\"data\":{\"checkout\":{\"url\":\"https://checkout.example.com/checkout?_ptxn=txn_01\"}}}");
+
+        var result = await stub.Client().CreateCheckoutAsync("pri_a", s_account, null, CancellationToken.None);
+
+        Assert.Equal(BillingOutcomes.Unavailable, result.Outcome);
+    }
+
+    [UnitFact]
+    public async Task GivenATransaction_WhenItsStateIsRead_ThenItCallsPaddleWithTheIdAndKey()
+    {
+        var stub = new PaddleStub(response: "{\"data\":{\"id\":\"txn_01\",\"status\":\"ready\"}}");
+
+        await stub.Client().GetCheckoutStateAsync("txn_01", CancellationToken.None);
+
+        Assert.Equal(HttpMethod.Get, stub.Method);
+        Assert.Equal("https://sandbox-api.paddle.com/transactions/txn_01", stub.Uri?.ToString());
+        Assert.Equal($"Bearer {PaddleStub.ApiKey}", stub.Authorization);
+        Assert.Null(stub.Content);
+    }
+
+    [UnitTheory]
+    [InlineData("draft", CheckoutStates.Open)]
+    [InlineData("ready", CheckoutStates.Open)]
+    [InlineData("billed", CheckoutStates.Paid)]
+    [InlineData("paid", CheckoutStates.Paid)]
+    [InlineData("completed", CheckoutStates.Paid)]
+    [InlineData("past_due", CheckoutStates.Paid)]
+    [InlineData("canceled", CheckoutStates.Closed)]
+    public async Task GivenATransactionStatus_WhenRead_ThenItIsTheNeutralState(string status, CheckoutStates expected)
+    {
+        var stub = new PaddleStub(response: $"{{\"data\":{{\"id\":\"txn_01\",\"status\":\"{status}\"}}}}");
+
+        var result = await stub.Client().GetCheckoutStateAsync("txn_01", CancellationToken.None);
+
+        Assert.Equal(BillingOutcomes.Ok, result.Outcome);
+        Assert.Equal(expected, result.Value);
+    }
+
+    [UnitTheory]
+    [InlineData("{\"data\":{\"id\":\"txn_01\",\"status\":\"refunded_somehow\"}}")]
+    [InlineData("{\"data\":{\"id\":\"txn_01\"}}")]
+    public async Task GivenATransactionStatusHeimdallDoesNotKnow_WhenRead_ThenUnavailable(string response)
+    {
+        // Given — a status read as closed could let a paid checkout be paid twice, so an unknown one is not guessed at
+        var result = await new PaddleStub(response: response).Client()
+            .GetCheckoutStateAsync("txn_01", CancellationToken.None);
+
+        Assert.Equal(BillingOutcomes.Unavailable, result.Outcome);
+    }
+
+    [UnitFact]
+    public async Task GivenAnUnknownTransactionStatus_WhenLogged_ThenTheStatusIsNamedAndTheIdIsNot()
+    {
+        var logger = new CapturingLogger();
+        var client = new PaddleStub(response: "{\"data\":{\"id\":\"txn_01secret\",\"status\":\"on_hold\"}}")
+            .Client(logger);
+
+        await client.GetCheckoutStateAsync("txn_01secret", CancellationToken.None);
+
+        var message = Assert.Single(logger.Messages);
+        Assert.Contains("on_hold", message);
+        Assert.Contains("/transactions/{id}", message);
+        Assert.DoesNotContain("txn_01secret", message);
+    }
+
+    [UnitFact]
+    public async Task GivenATransaction_WhenCanceled_ThenItPatchesItsStatusToCanceled()
+    {
+        var stub = new PaddleStub(response: "{\"data\":{\"id\":\"txn_01\",\"status\":\"canceled\"}}");
+
+        var result = await stub.Client().CancelCheckoutAsync("txn_01", CancellationToken.None);
+
+        Assert.Equal(BillingOutcomes.Ok, result.Outcome);
+        Assert.Equal(HttpMethod.Patch, stub.Method);
+        Assert.Equal("https://sandbox-api.paddle.com/transactions/txn_01", stub.Uri?.ToString());
+        Assert.Equal($"Bearer {PaddleStub.ApiKey}", stub.Authorization);
+        using var body = JsonDocument.Parse(stub.Content!);
+        Assert.Equal("canceled", body.RootElement.GetProperty("status").GetString());
     }
 
     [UnitFact]
@@ -268,6 +354,8 @@ public class PaddleClientTests
     [UnitTheory]
     [InlineData("subscription")]
     [InlineData("portal")]
+    [InlineData("transaction-read")]
+    [InlineData("transaction-cancel")]
     public async Task GivenAFailureOnACallNamingAnId_WhenLogged_ThenThePathIsTemplatedWithoutTheId(string call)
     {
         // Given — a customer's or a subscription's id identifies a paying person, so it stays out of the logs
@@ -275,13 +363,20 @@ public class PaddleClientTests
         var client = new PaddleStub(HttpStatusCode.BadRequest, "{\"error\":{\"code\":\"bad_thing\"}}").Client(logger);
 
         // When
-        if (call == "subscription")
+        switch (call)
         {
-            await client.ChangePlanAsync("sub_01secret", "pri_b", CancellationToken.None);
-        }
-        else
-        {
-            await client.CreatePortalSessionAsync("ctm_01secret", "sub_01secret", CancellationToken.None);
+            case "subscription":
+                await client.ChangePlanAsync("sub_01secret", "pri_b", CancellationToken.None);
+                break;
+            case "portal":
+                await client.CreatePortalSessionAsync("ctm_01secret", "sub_01secret", CancellationToken.None);
+                break;
+            case "transaction-read":
+                await client.GetCheckoutStateAsync("txn_01secret", CancellationToken.None);
+                break;
+            default:
+                await client.CancelCheckoutAsync("txn_01secret", CancellationToken.None);
+                break;
         }
 
         // Then
@@ -290,10 +385,15 @@ public class PaddleClientTests
         {
             Assert.DoesNotContain("sub_01secret", message);
             Assert.DoesNotContain("ctm_01secret", message);
+            Assert.DoesNotContain("txn_01secret", message);
         });
-        Assert.Contains(
-            logger.Messages,
-            message => message.Contains(call == "subscription" ? "/subscriptions/{id}" : "/customers/{id}/portal-sessions"));
+        var path = call switch
+        {
+            "subscription" => "/subscriptions/{id}",
+            "portal" => "/customers/{id}/portal-sessions",
+            _ => "/transactions/{id}"
+        };
+        Assert.Contains(logger.Messages, message => message.Contains(path));
     }
 
     private sealed class ThrowingHandler : HttpMessageHandler

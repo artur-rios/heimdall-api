@@ -313,4 +313,42 @@ public class CustomerAccountSubscriptionTests
         Assert.False(account.HasSubscriptionAt("acme"));
         Assert.False(account.HasSubscriptionAt(null));
     }
+
+    [UnitTheory]
+    [InlineData(SubscriptionStates.Active)]
+    [InlineData(SubscriptionStates.PastDue)]
+    [InlineData(SubscriptionStates.Ended)]
+    public void GivenAPendingCheckout_WhenASubscriptionIsApplied_ThenItIsForgotten(SubscriptionStates state)
+    {
+        var account = Account(CustomerAccountStatuses.Active, 1);
+        account.RecordCheckout(Provider, "txn_1");
+
+        account.ApplySubscription(Snapshot(state), s_now, s_grace);
+
+        Assert.Null(account.PendingCheckoutId);
+        Assert.Null(account.PendingCheckoutProvider);
+    }
+
+    [UnitFact]
+    public void GivenACheckout_WhenRecorded_ThenItIsReadOnlyForItsProvider()
+    {
+        var account = Account();
+
+        account.RecordCheckout(Provider, "txn_1");
+
+        Assert.Equal("txn_1", account.PendingCheckoutIdAt(Provider));
+        Assert.Null(account.PendingCheckoutIdAt("other"));
+    }
+
+    [UnitFact]
+    public void GivenAPendingCheckout_WhenAnotherIsRecorded_ThenOnlyTheNewOneIsKept()
+    {
+        var account = Account();
+        account.RecordCheckout("other", "txn_old");
+
+        account.RecordCheckout(Provider, "txn_new");
+
+        Assert.Equal("txn_new", account.PendingCheckoutId);
+        Assert.Equal(Provider, account.PendingCheckoutProvider);
+    }
 }

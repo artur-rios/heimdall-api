@@ -372,6 +372,16 @@ namespace ArturRios.Heimdall.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_billing_event_at");
 
+                    b.Property<string>("PendingCheckoutId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("pending_checkout_id");
+
+                    b.Property<string>("PendingCheckoutProvider")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("pending_checkout_provider");
+
                     b.Property<long?>("PersonId")
                         .HasColumnType("bigint")
                         .HasColumnName("person_id");

@@ -28,6 +28,8 @@ internal static class CustomerAccountDbMap
 
         account.Property(x => x.BillingCustomerId).HasMaxLength(64);
         account.Property(x => x.BillingSubscriptionId).HasMaxLength(64);
+        account.Property(x => x.PendingCheckoutId).HasMaxLength(64);
+        account.Property(x => x.PendingCheckoutProvider).HasMaxLength(32);
         account.Property(x => x.BillingProvider).HasMaxLength(32);
 
         // A provider's subscription pays for one account (stage 2b).

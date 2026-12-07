@@ -12,10 +12,16 @@ public sealed class PaddleBillingProvider(PaddleClient client, PaddleOptions opt
 
     public string Name => PaddleBillingRegistration.ProviderName;
 
-    public Task<BillingResult<Uri>> CreateCheckoutAsync(CheckoutRequest request, CancellationToken ct) =>
+    public Task<BillingResult<CheckoutSession>> CreateCheckoutAsync(CheckoutRequest request, CancellationToken ct) =>
         PriceId(request.PlanCode, request.Cycle) is { } priceId
             ? client.CreateCheckoutAsync(priceId, request.AccountId, request.CustomerId, ct)
-            : Task.FromResult(BillingResult<Uri>.Rejected(UnknownPlan));
+            : Task.FromResult(BillingResult<CheckoutSession>.Rejected(UnknownPlan));
+
+    public Task<BillingResult<CheckoutStates>> GetCheckoutStateAsync(string checkoutId, CancellationToken ct) =>
+        client.GetCheckoutStateAsync(checkoutId, ct);
+
+    public Task<BillingResult<bool>> CancelCheckoutAsync(string checkoutId, CancellationToken ct) =>
+        client.CancelCheckoutAsync(checkoutId, ct);
 
     public Task<BillingResult<bool>> ChangePlanAsync(
         string subscriptionId, string planCode, BillingCycles cycle, CancellationToken ct) =>

@@ -3707,8 +3707,8 @@ sequenceDiagram
 | **Name** | Start a Checkout |
 | **Actors** | Scope Admin holding a customer account; Payment Provider |
 | **Description** | Subscribe to a plan, via `POST /api/customer-account/checkout` `{ plan, cycle }`, where `plan` is a plan code and `cycle` is `monthly` or `yearly`. The system asks the payment provider (currently Paddle) for a checkout and answers its address; the customer pays on that page, not in Heimdall |
-| **Preconditions** | The caller is authenticated and holds a customer account; billing is on (`HEIMDALL_BILLING_PROVIDER` names a provider); the account has no subscription, and is `NoPlan`, `PastDue`, or `Active` on a free grant that has an end |
-| **Postconditions** | A transaction for the plan's price exists at the payment provider, carrying the account's public identifier. Heimdall's own data is unchanged: the account moves only when the provider's event arrives (UC-79). The request is audited with the account as target |
+| **Preconditions** | The caller is authenticated and holds a customer account; billing is on (`HEIMDALL_BILLING_PROVIDER` names a provider); the account has no subscription, and is `NoPlan`, `PastDue`, or `Active` on a free grant that has an end; the last checkout it started, if any, is not paid |
+| **Postconditions** | A transaction for the plan's price exists at the payment provider, carrying the account's public identifier, and the account remembers its identifier, with the provider that gave it, in place of any earlier checkout's; an earlier checkout still open is canceled at the provider. The account's plan and status are unchanged: they move only when the provider's event arrives (UC-79), which also forgets the checkout. The request is audited with the account as target |
 
 **Main Flow:**
 
@@ -3722,16 +3722,22 @@ sequenceDiagram
     C->>API: POST /api/customer-account/checkout { plan, cycle }
     API->>API: Validate the plan code and the cycle
     API->>DB: Read the caller's account
+    opt The account remembers an earlier checkout
+        API->>PP: Where does it stand?
+        PP-->>API: Open (then cancel it), closed, or paid (409, AF-76j)
+    end
     API->>PP: Create a transaction for the plan's price, tagged with the account's PublicId
-    PP-->>API: The checkout address
+    PP-->>API: The transaction's id and checkout address
+    API->>DB: Remember the checkout's id
     API-->>C: 200 OK { checkoutUrl }
 ```
 
 1. The customer sends a plan code and a billing cycle. Any other field of the body is ignored: the price is never taken from the caller.
 2. The system validates the code against the plans and the cycle against `monthly` and `yearly` (AF-76a, AF-76b).
-3. The system reads the caller's account, and refuses it when it already has a subscription (AF-76d) or is on a free grant with no end (AF-76e). Identifiers a payment provider no longer configured gave are none to the configured one: they neither refuse the checkout nor are sent to the provider.
+3. The system reads the caller's account, and refuses it when it already has a subscription (AF-76d) or is on a free grant with no end (AF-76e). When the account remembers an earlier checkout, the system asks the provider where it stands: paid, it refuses (AF-76j); still open, it cancels it at the provider, so that it can no longer be paid; closed, it goes on. Identifiers a payment provider no longer configured gave are none to the configured one: they neither refuse the checkout nor are sent to the provider.
 4. The system asks the payment provider to create a transaction for the price the provider's configuration holds for that plan and cycle, tagged with the account's public identifier and a proof of it only Heimdall can compute (UC-79 step 4), with the provider's customer when the account already has one, and to return the checkout's address (FR-BI-14). That address points to heimdall-ui's `/checkout` page, which hosts the provider's checkout.
-5. The system answers `200 OK` with `{ checkoutUrl }` and audits the request with the account as target.
+5. The system stores the new checkout's identifier on the account, with the provider's name, in place of any earlier one, by a write of those columns alone that takes only while the account is as read in step 3 (AF-76k); applying any subscription event to the account later forgets it (UC-79), and so does the end of a subscription on a price the settings don't know.
+6. The system answers `200 OK` with `{ checkoutUrl }` and audits the request with the account as target.
 
 **Alternative Flows:**
 
@@ -3742,10 +3748,12 @@ sequenceDiagram
 | AF-76c | The caller holds no customer account | `404 Not Found` — "You don't have a customer account." |
 | AF-76d | The account already has a subscription at the configured provider, whatever its status | `409 Conflict` — "Your account already has a subscription: change its plan, or update its payment method." A second subscription is never started; UC-77 and UC-78 serve it |
 | AF-76e | The account is on a free grant with no end date | `409 Conflict` — "Your free plan has no end date, so there's nothing to pay for." |
-| AF-76f | Billing is off, or the payment provider is unreachable, answers with a server error or times out | `503 Service Unavailable` — "Billing isn't available right now. Try again later." Nothing is changed |
-| AF-76g | The payment provider rejects the request (a client error) | `503 Service Unavailable`, as AF-76f; the provider's error code is logged, never sent |
+| AF-76f | Billing is off, or the payment provider is unreachable, answers with a server error or times out — when creating the checkout, or when reading or canceling the earlier one (step 3) | `503 Service Unavailable` — "Billing isn't available right now. Try again later." No checkout is created and the account is unchanged; an earlier checkout already canceled at step 3 stays canceled, which costs nothing, since its page could no longer be paid anyway. An earlier checkout's status the system does not know counts as unreachable: it is never guessed to be closed |
+| AF-76g | The payment provider rejects the request (a client error) — including a refusal to cancel an earlier checkout that was paid in the meantime | `503 Service Unavailable`, as AF-76f; the provider's error code is logged, never sent. A retry then finds the earlier checkout paid (AF-76j) |
 | AF-76h | The caller is not authenticated | `401 Unauthorized` |
 | AF-76i | The caller is not a Scope Admin | `403 Forbidden` |
+| AF-76j | The last checkout the account started is paid (or billed) at the provider, and its subscription's event has not been applied yet | `409 Conflict` — "Your payment is being confirmed. Check Billing again in a few minutes." No checkout is created, so the customer cannot pay twice. The event, when it is applied, forgets the checkout, and the subscription then refuses a new one (AF-76d). A paid checkout whose event is never applied (UC-79 AF-79h) keeps refusing until the operator resolves it at the provider: moving the subscription to a configured price applies it, and canceling it forgets the checkout |
+| AF-76k | The account changes while the checkout is being created — the earlier checkout's subscription is applied, or another checkout of the account is recorded first (a double click, another tab) | `409 Conflict` — "Your account changed while the checkout was opening. Reload Billing and try again." The new checkout is canceled at the provider and its address never given out; the account keeps what the other change wrote. The checkout is recorded by one conditional write of its own columns alone, which takes only while the account's pending checkout, subscription and newest applied event are as read |
 
 ---
 

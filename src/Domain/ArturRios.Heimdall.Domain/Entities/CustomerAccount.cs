@@ -45,6 +45,16 @@ public class CustomerAccount : Entity<long>
     /// </summary>
     public string? BillingProvider { get; set; }
 
+    /// <summary>
+    ///     The provider's id for the last checkout started (UC-76), until a subscription event is applied; <c>null</c>
+    ///     for none. A new checkout asks the provider where it stands, so a paid one is not paid twice and an open one
+    ///     is canceled (AF-76j).
+    /// </summary>
+    public string? PendingCheckoutId { get; set; }
+
+    /// <summary>The name of the payment provider that gave <see cref="PendingCheckoutId" />.</summary>
+    public string? PendingCheckoutProvider { get; set; }
+
     public BillingCycles? BillingCycle { get; set; }
 
     /// <summary>When the period paid for ends (UTC).</summary>
@@ -85,6 +95,27 @@ public class CustomerAccount : Entity<long>
     public CustomerAccountStatuses EffectiveStatusAt(DateTime now) =>
         Status == CustomerAccountStatuses.Active && !IsActiveAt(now) ? CustomerAccountStatuses.NoPlan : Status;
 
+    /// <summary>
+    ///     The last checkout's id, or <c>null</c> when there is none or another provider gave it: another provider's
+    ///     id names nothing at this one.
+    /// </summary>
+    public string? PendingCheckoutIdAt(string provider) =>
+        string.Equals(PendingCheckoutProvider, provider, StringComparison.Ordinal) ? PendingCheckoutId : null;
+
+    /// <summary>Forgets the last checkout: a subscription event has settled it.</summary>
+    public void ForgetCheckout()
+    {
+        PendingCheckoutId = null;
+        PendingCheckoutProvider = null;
+    }
+
+    /// <summary>Remembers the checkout just started, in place of any earlier one.</summary>
+    public void RecordCheckout(string provider, string checkoutId)
+    {
+        PendingCheckoutId = checkoutId;
+        PendingCheckoutProvider = provider;
+    }
+
     /// <summary>The customer id <paramref name="provider" /> gave, or <c>null</c> when another provider gave it.</summary>
     public string? BillingCustomerIdAt(string provider) => IsBilledBy(provider) ? BillingCustomerId : null;
 
@@ -114,11 +145,15 @@ public class CustomerAccount : Entity<long>
     ///     <c>Active</c> puts the account on the plan and ends a free grant; <c>PastDue</c> starts the grace
     ///     period unless one runs; <c>Ended</c> forgets the subscription and, unless a free grant is in force,
     ///     puts an <c>Active</c> account in grace. The ids are stored with the provider that gave them, and a customer id
-    ///     another provider gave is not kept. It leaves <see cref="LastBillingEventAt" /> to the caller.
+    ///     another provider gave is not kept. Any pending checkout is forgotten. It leaves
+    ///     <see cref="LastBillingEventAt" /> to the caller.
     /// </summary>
     public CustomerAccountStatuses ApplySubscription(SubscriptionSnapshot snapshot, DateTime now, TimeSpan grace)
     {
         var previous = Status;
+
+        // The checkout has turned into a subscription the provider now speaks of: nothing is left to guard.
+        ForgetCheckout();
 
         if (snapshot.State != SubscriptionStates.Ended)
         {
