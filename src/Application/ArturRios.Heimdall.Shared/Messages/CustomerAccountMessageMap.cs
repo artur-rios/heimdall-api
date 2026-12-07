@@ -35,6 +35,8 @@ public static class CustomerAccountMessageMap
             [CustomerAccountMessages.BillingUnavailable] = HttpStatusCodes.ServiceUnavailable,
             [CustomerAccountMessages.SubscriptionExists] = HttpStatusCodes.Conflict,
             [CustomerAccountMessages.NothingToPay] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.PaymentBeingConfirmed] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.CheckoutInterrupted] = HttpStatusCodes.Conflict,
             [CustomerAccountMessages.CycleUnknown] = HttpStatusCodes.BadRequest,
             // UC-77: changing the plan.
             [CustomerAccountMessages.NoSubscription] = HttpStatusCodes.Conflict,

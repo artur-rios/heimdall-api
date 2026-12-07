@@ -485,6 +485,15 @@ public sealed class InMemoryAtomicWrites : IAtomicWrites
         SetScopeAsync(scope, now, () => scope.GoogleSignInEnabled = enabled,
             () => !enabled || scope.RegistrationMode != RegistrationModes.Closed);
 
+    // One copy of the account, so nothing can change between the handler's read and this write.
+    public Task<bool> TryRecordCheckoutAsync(CustomerAccount account, string provider, string checkoutId, DateTime now)
+    {
+        account.RecordCheckout(provider, checkoutId);
+        account.UpdatedAt = now;
+
+        return Task.FromResult(true);
+    }
+
     public Task<bool> TrySetRegistrationModeAsync(Scope scope, RegistrationModes mode, DateTime now) =>
         SetScopeAsync(scope, now, () => scope.RegistrationMode = mode,
             () => mode != RegistrationModes.Closed || !scope.GoogleSignInEnabled);

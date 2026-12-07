@@ -2,6 +2,7 @@ using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Mediator.Command.Interfaces;
@@ -14,12 +15,14 @@ namespace ArturRios.Heimdall.Command.Handlers;
 
 /// <summary>
 ///     Handles <see cref="StartCheckoutCommand" /> (UC-76): asks the payment provider for a checkout of the plan and
-///     cycle, for the caller's own account, and answers its address. The account is read, never written: it moves
-///     only when the provider's event arrives (UC-79).
+///     cycle, for the caller's own account, and answers its address. The account moves only when the provider's event
+///     arrives (UC-79); what is written here is the checkout's id, so the next checkout can ask where this one stands
+///     (AF-76j): a paid one refuses a second payment, and an open one is canceled so it can no longer be paid.
 /// </summary>
 public class StartCheckoutCommandHandler(
     IValidator<StartCheckoutCommand> validator,
     IAsyncReadOnlyRepository<CustomerAccount, long> accountReader,
+    IAtomicWrites atomicWrites,
     BillingOptions billing,
     IBillingProvider provider,
     ILogger<StartCheckoutCommandHandler> logger)
@@ -64,6 +67,13 @@ public class StartCheckoutCommandHandler(
             return output.WithError(CustomerAccountMessages.NothingToPay);
         }
 
+        // AF-76j: the previous checkout decides whether this one may start. Another provider's id is none of this one's.
+        if (account.PendingCheckoutIdAt(provider.Name) is { } previous
+            && await SettlePreviousAsync(previous, cancellationToken) is { } refusal)
+        {
+            return output.WithError(refusal);
+        }
+
         // The plan code is lowercase for the provider, whose lookup is exact; the price is its configuration's.
         var request = new CheckoutRequest(
             BillingChoice.NormalisePlan(command.Plan)!, BillingChoice.ParseCycle(command.Cycle)!.Value,
@@ -84,6 +94,70 @@ public class StartCheckoutCommandHandler(
             return output.WithError(CustomerAccountMessages.BillingUnavailable);
         }
 
-        return output.WithData(new CheckoutCommandOutput { Id = account.PublicId, CheckoutUrl = result.Value.AbsoluteUri });
+        // AF-76k: only the pending checkout's columns, and only while the account is as read above. A subscription
+        // applied meanwhile is never written over, and of two checkouts started together only one is kept.
+        if (!await atomicWrites.TryRecordCheckoutAsync(account, provider.Name, result.Value.Id, DateTime.UtcNow))
+        {
+            var cancel = await provider.CancelCheckoutAsync(result.Value.Id, cancellationToken);
+
+            if (cancel.Outcome != BillingOutcomes.Ok)
+            {
+                // Its address was never given out, so nobody can reach it to pay it.
+                logger.LogWarning(
+                    "A checkout created while account {AccountId} changed could not be canceled: {Outcome} {ErrorCode}.",
+                    account.PublicId, cancel.Outcome, cancel.ErrorCode);
+            }
+
+            return output.WithError(CustomerAccountMessages.CheckoutInterrupted);
+        }
+
+        return output.WithData(new CheckoutCommandOutput { Id = account.PublicId, CheckoutUrl = result.Value.Url.AbsoluteUri });
+    }
+
+    /// <summary>
+    ///     Asks where the previous checkout stands and settles it: <c>null</c> when a new one may start (it was closed,
+    ///     or open and is now canceled), else the refusal. A provider that cannot answer refuses, rather than risk a
+    ///     second payment.
+    /// </summary>
+    private async Task<string?> SettlePreviousAsync(string checkoutId, CancellationToken ct)
+    {
+        var state = await provider.GetCheckoutStateAsync(checkoutId, ct);
+
+        if (state.Outcome != BillingOutcomes.Ok)
+        {
+            LogRejection(state.Outcome, "read the previous checkout", state.ErrorCode);
+
+            return CustomerAccountMessages.BillingUnavailable;
+        }
+
+        switch (state.Value)
+        {
+            case CheckoutStates.Paid:
+                return CustomerAccountMessages.PaymentBeingConfirmed;
+
+            case CheckoutStates.Open:
+                var cancel = await provider.CancelCheckoutAsync(checkoutId, ct);
+
+                if (cancel.Outcome != BillingOutcomes.Ok)
+                {
+                    // Paid between the read and the cancel, most likely: the next attempt reads it as paid.
+                    LogRejection(cancel.Outcome, "cancel the previous checkout", cancel.ErrorCode);
+
+                    return CustomerAccountMessages.BillingUnavailable;
+                }
+
+                return null;
+
+            default:
+                return null;
+        }
+    }
+
+    private void LogRejection(BillingOutcomes outcome, string action, string? errorCode)
+    {
+        if (outcome == BillingOutcomes.Rejected)
+        {
+            logger.LogWarning("The payment provider refused to {Action}: {ErrorCode}.", action, errorCode);
+        }
     }
 }

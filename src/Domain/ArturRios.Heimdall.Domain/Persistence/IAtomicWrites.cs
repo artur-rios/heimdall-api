@@ -377,6 +377,15 @@ public interface IAtomicWrites
     Task<bool> TrySetGoogleSignInAsync(Scope scope, bool enabled, DateTime now);
 
     /// <summary>
+    ///     UC-76, AF-76j/k: stores the checkout just created as the account's pending one, with
+    ///     <c>UpdatedAt</c>, and no other column, while the account's pending checkout, subscription and newest
+    ///     applied event are still as <paramref name="account" /> read them. <c>false</c> means the account changed
+    ///     meanwhile — its subscription arrived, or another checkout was recorded — and nothing was written: a
+    ///     whole-row save would have written an activation back as it was read.
+    /// </summary>
+    Task<bool> TryRecordCheckoutAsync(CustomerAccount account, string provider, string checkoutId, DateTime now);
+
+    /// <summary>
     ///     UC-62, FR-SR-02: sets the scope's <c>RegistrationMode</c> and <c>UpdatedAt</c>, and no other
     ///     column, while it is not logically deleted and, when <paramref name="mode" /> is <c>Closed</c>,
     ///     while Google sign-in is off (FR-RI-03). <c>false</c> means no row matched, and nothing was written.

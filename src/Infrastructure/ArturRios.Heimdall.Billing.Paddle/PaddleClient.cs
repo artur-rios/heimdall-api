@@ -12,7 +12,7 @@ namespace ArturRios.Heimdall.Billing.Paddle;
 public sealed record PaddlePrice(string PriceId, long Amount, string CurrencyCode);
 
 /// <summary>
-///     Paddle's REST API: the four calls billing makes. A 2xx is <c>Ok</c>, a 4xx <c>Rejected</c> with Paddle's error
+///     Paddle's REST API: the calls billing makes. A 2xx is <c>Ok</c>, a 4xx <c>Rejected</c> with Paddle's error
 ///     code, and a 5xx, a timeout or a network failure <c>Unavailable</c>. The key, the secrets and the bodies are never
 ///     logged: only the status, the error code and the request path, templated without ids, are.
 /// </summary>
@@ -23,14 +23,16 @@ public sealed class PaddleClient(HttpClient http, PaddleOptions options, ILogger
 
     private const int PriceCount = 50;
 
+    private const string TransactionPath = "transactions/{id}";
+
     /// <summary>The address the calls go to.</summary>
     public Uri? BaseAddress => http.BaseAddress;
 
     /// <summary>
     ///     Opens a transaction for a price, carrying the account's id and its proof (<see cref="PaddleAccountProof" />),
-    ///     and returns its checkout address.
+    ///     and returns its id and checkout address.
     /// </summary>
-    public Task<BillingResult<Uri>> CreateCheckoutAsync(
+    public Task<BillingResult<CheckoutSession>> CreateCheckoutAsync(
         string priceId, Guid accountId, string? customerId, CancellationToken ct)
     {
         var body = new Dictionary<string, object?>
@@ -49,8 +51,58 @@ public sealed class PaddleClient(HttpClient http, PaddleOptions options, ILogger
             body["customer_id"] = customerId;
         }
 
-        return SendAsync(HttpMethod.Post, "transactions", "transactions", body, root => Url(root, "data", "checkout", "url"), ct);
+        return SendAsync(HttpMethod.Post, "transactions", "transactions", body, ReadSession, ct);
     }
+
+    /// <summary>
+    ///     Reads where a transaction stands. An unknown status is <c>Unavailable</c>: read as closed, it could let a
+    ///     paid checkout be paid twice.
+    /// </summary>
+    public async Task<BillingResult<CheckoutStates>> GetCheckoutStateAsync(string transactionId, CancellationToken ct)
+    {
+        var result = await SendAsync(
+            HttpMethod.Get,
+            $"transactions/{Uri.EscapeDataString(transactionId)}",
+            TransactionPath,
+            null,
+            root => Text(root, "data", "status"),
+            ct);
+
+        if (result.Outcome != BillingOutcomes.Ok)
+        {
+            return result.Outcome == BillingOutcomes.Rejected
+                ? BillingResult<CheckoutStates>.Rejected(result.ErrorCode)
+                : BillingResult<CheckoutStates>.Unavailable();
+        }
+
+        CheckoutStates? state = result.Value switch
+        {
+            "draft" or "ready" => CheckoutStates.Open,
+            "billed" or "paid" or "completed" or "past_due" => CheckoutStates.Paid,
+            "canceled" => CheckoutStates.Closed,
+            _ => null
+        };
+
+        if (state is { } known)
+        {
+            return BillingResult<CheckoutStates>.Ok(known);
+        }
+
+        // A status is Paddle's word, not the customer's: it is safe to log.
+        logger.LogWarning("Paddle answered /{Path} with a status Heimdall does not know: {Status}", TransactionPath, result.Value);
+
+        return BillingResult<CheckoutStates>.Unavailable();
+    }
+
+    /// <summary>Cancels a transaction, which Paddle allows only while it is not paid.</summary>
+    public Task<BillingResult<bool>> CancelCheckoutAsync(string transactionId, CancellationToken ct) =>
+        SendAsync(
+            HttpMethod.Patch,
+            $"transactions/{Uri.EscapeDataString(transactionId)}",
+            TransactionPath,
+            new Dictionary<string, object?> { ["status"] = "canceled" },
+            _ => true,
+            ct);
 
     /// <summary>Moves a subscription to another price, prorated immediately.</summary>
     public Task<BillingResult<bool>> ChangePlanAsync(string subscriptionId, string priceId, CancellationToken ct) =>
@@ -99,6 +151,26 @@ public sealed class PaddleClient(HttpClient http, PaddleOptions options, ILogger
 
     private static Dictionary<string, object> Item(string priceId) =>
         new() { ["price_id"] = priceId, ["quantity"] = 1 };
+
+    private static CheckoutSession? ReadSession(JsonElement root) =>
+        Text(root, "data", "id") is { Length: > 0 } id && Url(root, "data", "checkout", "url") is { } url
+            ? new CheckoutSession(id, url)
+            : null;
+
+    private static string? Text(JsonElement root, params string[] path)
+    {
+        var element = root;
+
+        foreach (var name in path)
+        {
+            if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(name, out element))
+            {
+                return null;
+            }
+        }
+
+        return element.ValueKind == JsonValueKind.String ? element.GetString() : null;
+    }
 
     private static Uri? Url(JsonElement root, params string[] path)
     {

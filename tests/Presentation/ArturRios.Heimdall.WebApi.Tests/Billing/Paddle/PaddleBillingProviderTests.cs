@@ -23,14 +23,37 @@ public class PaddleBillingProviderTests
     public async Task GivenGrowthYearly_WhenCheckingOut_ThenGrowthsYearlyPriceIsSent()
     {
         var stub = new PaddleStub(response:
-            "{\"data\":{\"checkout\":{\"url\":\"https://checkout.example.com/checkout?_ptxn=txn_01\"}}}");
+            "{\"data\":{\"id\":\"txn_01\",\"checkout\":{\"url\":\"https://checkout.example.com/checkout?_ptxn=txn_01\"}}}");
 
         var result = await Provider(stub).CreateCheckoutAsync(
             new CheckoutRequest("growth", BillingCycles.Yearly, PaddleEvents.AccountId, null), CancellationToken.None);
 
         Assert.Equal(BillingOutcomes.Ok, result.Outcome);
+        Assert.Equal("txn_01", result.Value?.Id);
         using var body = JsonDocument.Parse(stub.Content!);
         Assert.Equal(PaddleEvents.GrowthYearly, body.RootElement.GetProperty("items")[0].GetProperty("price_id").GetString());
+    }
+
+    [UnitFact]
+    public async Task GivenAPaidTransaction_WhenItsCheckoutStateIsRead_ThenPaid()
+    {
+        var stub = new PaddleStub(response: "{\"data\":{\"id\":\"txn_01\",\"status\":\"completed\"}}");
+
+        var result = await Provider(stub).GetCheckoutStateAsync("txn_01", CancellationToken.None);
+
+        Assert.Equal(CheckoutStates.Paid, result.Value);
+        Assert.Equal("https://sandbox-api.paddle.com/transactions/txn_01", stub.Uri?.ToString());
+    }
+
+    [UnitFact]
+    public async Task GivenAnOpenTransaction_WhenItsCheckoutIsCanceled_ThenPaddleIsAskedToCancelIt()
+    {
+        var stub = new PaddleStub(response: "{\"data\":{\"id\":\"txn_01\",\"status\":\"canceled\"}}");
+
+        var result = await Provider(stub).CancelCheckoutAsync("txn_01", CancellationToken.None);
+
+        Assert.Equal(BillingOutcomes.Ok, result.Outcome);
+        Assert.Equal(HttpMethod.Patch, stub.Method);
     }
 
     [UnitFact]

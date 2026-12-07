@@ -15,8 +15,22 @@ public sealed class FakeBillingProvider : IBillingProvider
 
     public string Name { get; set; } = "fake";
 
-    public BillingResult<Uri> CheckoutResult { get; set; } =
-        BillingResult<Uri>.Ok(new Uri("https://checkout.test/checkout?_ptxn=txn_test"));
+    public BillingResult<CheckoutSession> CheckoutResult { get; set; } =
+        BillingResult<CheckoutSession>.Ok(
+            new CheckoutSession("txn_test", new Uri("https://checkout.test/checkout?_ptxn=txn_test")));
+
+    /// <summary>What <see cref="GetCheckoutStateAsync" /> answers; <c>Closed</c> by default.</summary>
+    public BillingResult<CheckoutStates> CheckoutStateResult { get; set; } =
+        BillingResult<CheckoutStates>.Ok(CheckoutStates.Closed);
+
+    public BillingResult<bool> CancelCheckoutResult { get; set; } = BillingResult<bool>.Ok(true);
+
+    public List<string> CheckoutStateReads { get; } = [];
+
+    public List<string> CanceledCheckouts { get; } = [];
+
+    /// <summary>Runs while a checkout is being created, before it is answered: what changes meanwhile, elsewhere.</summary>
+    public Func<Task>? WhileCreatingCheckout { get; set; }
 
     public BillingResult<bool> ChangePlanResult { get; set; } = BillingResult<bool>.Ok(true);
 
@@ -40,11 +54,30 @@ public sealed class FakeBillingProvider : IBillingProvider
 
     private readonly List<(IReadOnlyDictionary<string, string> Headers, string Body)> _webhooks = [];
 
-    public Task<BillingResult<Uri>> CreateCheckoutAsync(CheckoutRequest request, CancellationToken ct)
+    public async Task<BillingResult<CheckoutSession>> CreateCheckoutAsync(CheckoutRequest request, CancellationToken ct)
     {
         _checkouts.Add(request);
 
-        return Task.FromResult(CheckoutResult);
+        if (WhileCreatingCheckout is not null)
+        {
+            await WhileCreatingCheckout();
+        }
+
+        return CheckoutResult;
+    }
+
+    public Task<BillingResult<CheckoutStates>> GetCheckoutStateAsync(string checkoutId, CancellationToken ct)
+    {
+        CheckoutStateReads.Add(checkoutId);
+
+        return Task.FromResult(CheckoutStateResult);
+    }
+
+    public Task<BillingResult<bool>> CancelCheckoutAsync(string checkoutId, CancellationToken ct)
+    {
+        CanceledCheckouts.Add(checkoutId);
+
+        return Task.FromResult(CancelCheckoutResult);
     }
 
     public Task<BillingResult<bool>> ChangePlanAsync(
