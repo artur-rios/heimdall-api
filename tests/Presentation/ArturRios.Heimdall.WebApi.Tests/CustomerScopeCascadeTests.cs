@@ -100,6 +100,64 @@ public class CustomerScopeCascadeTests(PostgresFixture db) : WebApiTest<Program>
         Assert.Equal(customer.Holder.Id, account.PersonId);
     }
 
+    // L1: the holder's deletion takes the account's row lock, as the provider's webhook, a grant and the billing pass
+    // do, and writes the account as the last of them committed it. Here the webhook (an AF-79h ended event) forgets the
+    // account's pending checkout and moves its newest event's time while the deletion waits. (A subscription id can't
+    // stand in: with billing off, as here, any subscription refuses the deletion, AF-09h.)
+    [FunctionalTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GivenTheAccountsRowHeld_WhenTheHolderIsDeleted_ThenTheDeletionWaitsAndKeepsWhatTheHolderCommitted(
+        bool hard)
+    {
+        // Given — a customer with a pending checkout, and, for UC-10, a co-owned scope that keeps the account
+        var customer = await CustomerAsync();
+
+        if (hard)
+        {
+            await CoOwnedScopeAsync(customer.Account);
+        }
+
+        var lastEventAt = DateTime.UtcNow.AddDays(-2);
+        await using (var context = db.CreateContext())
+        {
+            await context.CustomerAccounts.Where(x => x.Id == customer.Account.Id).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.PendingCheckoutId, "txn_open")
+                .SetProperty(x => x.PendingCheckoutProvider, "fake")
+                .SetProperty(x => x.LastBillingEventAt, lastEventAt));
+        }
+
+        var newestEventAt = DateTime.UtcNow.AddMinutes(-1);
+        var (webhook, transaction, holderPid) = await LockWaits.HoldAccountLockAsync(db, customer.Account.Id);
+        Task<HttpStatusCode> deletion;
+
+        await using (webhook)
+        await using (transaction)
+        {
+            deletion = hard ? HardDeleteAsync(customer.Holder) : DeleteAsync(customer.Holder);
+            await LockWaits.WaitForLockWaitersAsync(db, holderPid, 1, deletion);
+
+            // When — the webhook forgets the checkout and commits
+            await webhook.CustomerAccounts.Where(x => x.Id == customer.Account.Id).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.PendingCheckoutId, (string?)null)
+                .SetProperty(x => x.PendingCheckoutProvider, (string?)null)
+                .SetProperty(x => x.LastBillingEventAt, newestEventAt));
+            await transaction.CommitAsync();
+        }
+
+        var status = await deletion.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Then — the account loses its plan, and keeps what the webhook wrote
+        Assert.Equal(HttpStatusCode.OK, status);
+        var account = (await AccountAsync(customer.Account))!;
+        Assert.Equal(CustomerAccountStatuses.NoPlan, account.Status);
+        Assert.False(account.IsComplimentary);
+        Assert.Equal(hard ? null : customer.Holder.Id, account.PersonId);
+        Assert.Null(account.PendingCheckoutId);
+        Assert.Null(account.PendingCheckoutProvider);
+        Assert.Equal(newestEventAt, account.LastBillingEventAt!.Value, TimeSpan.FromMilliseconds(1));
+    }
+
     /// <summary>Puts <paramref name="account" /> in a suspension, with its grace, deletion date and cause.</summary>
     private async Task SuspendAsync(CustomerAccount account)
     {

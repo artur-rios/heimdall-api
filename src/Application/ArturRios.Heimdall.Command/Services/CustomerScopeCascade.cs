@@ -11,7 +11,10 @@ namespace ArturRios.Heimdall.Command.Services;
 ///     The cascade of a person's deletion to the billed scopes they alone own (the owner's ruling, 2026-12-04):
 ///     deleted with them, where an unbilled scope they alone own still refuses the deletion (NFR-12). Every
 ///     method runs inside the caller's transaction, under the locks of the person's scopes
-///     (<see cref="LockedPerson.LockAsync" />), so "alone" is still true when it is acted on.
+///     (<see cref="LockedPerson.LockAsync" />), so "alone" is still true when it is acted on. The person's own
+///     account is then written under its row lock (<see cref="IInvariantLocks.LockCustomerAccountAsync" />), taken
+///     after the scope locks, the order the billing pass takes them, and read again under it, so the write keeps what
+///     the provider's webhook, a grant or the pass committed while it waited.
 /// </summary>
 public interface ICustomerScopeCascade
 {
@@ -95,7 +98,7 @@ public class CustomerScopeCascade(
             await scopeCascades.MarkMembersDeletedAsync(scope.Id, now);
         }
 
-        if (await accountReader.Query().FirstOrDefaultAsync(x => x.PersonId == personId) is { } account)
+        if (await LockedAccountOfAsync(personId) is { } account)
         {
             await WithoutPlanAsync(account, now, holderless: false);
         }
@@ -116,14 +119,25 @@ public class CustomerScopeCascade(
             }
         }
 
-        if (await accountReader.Query().FirstOrDefaultAsync(x => x.PersonId == personId) is { } account)
+        // Every account written below — the person's, and those the purged scopes were billed to, which go if left
+        // empty and holderless — is locked first, in ascending id order, as a scope's move locks its two.
+        var ownId = await AccountIdOfAsync(personId);
+        var othersIds = scopes.Select(scope => scope.CustomerAccountId).OfType<long>().Distinct().ToList();
+        var written = ownId is { } own ? othersIds.Append(own) : othersIds;
+
+        foreach (var accountId in written.Distinct().Order())
+        {
+            await locks.LockCustomerAccountAsync(accountId);
+        }
+
+        if (ownId is not null && await LockedAccountAsync(ownId.Value, personId) is { } account)
         {
             await WithoutPlanAsync(account, now, holderless: true);
             await DeleteIfOrphanedAsync(account.Id);
         }
 
         // An account of somebody else's, already holderless, whose last scope this person kept alive.
-        foreach (var accountId in scopes.Select(scope => scope.CustomerAccountId).Distinct())
+        foreach (var accountId in othersIds)
         {
             await DeleteIfOrphanedAsync(accountId);
         }
@@ -195,6 +209,37 @@ public class CustomerScopeCascade(
             ScopeIds = [.. scopes.Select(scope => scope.PublicId)]
         };
     }
+
+    /// <summary>
+    ///     The person's account, read under its row lock: the provider's webhook (UC-79), a grant (UC-80) and the
+    ///     billing pass change it under the same lock, and a write from a copy read before it would put back what they
+    ///     changed meanwhile. Taken after the caller's scope locks (ruling 7's order). <c>null</c> when the person holds
+    ///     none.
+    /// </summary>
+    private async Task<CustomerAccount?> LockedAccountOfAsync(long personId)
+    {
+        if (await AccountIdOfAsync(personId) is not { } accountId)
+        {
+            return null;
+        }
+
+        await locks.LockCustomerAccountAsync(accountId);
+
+        return await LockedAccountAsync(accountId, personId);
+    }
+
+    private Task<long?> AccountIdOfAsync(long personId) => accountReader.Query()
+        .Where(x => x.PersonId == personId)
+        .Select(x => (long?)x.Id)
+        .FirstOrDefaultAsync();
+
+    /// <summary>
+    ///     The account <paramref name="accountId" />, read again once its lock is held, past any copy the context
+    ///     tracks: the write takes this one's place. <c>null</c> if it is no longer <paramref name="personId" />'s.
+    /// </summary>
+    private Task<CustomerAccount?> LockedAccountAsync(long accountId, long personId) => accountReader.Query()
+        .AsNoTracking()
+        .FirstOrDefaultAsync(x => x.Id == accountId && x.PersonId == personId);
 
     private async Task<List<Scope>> ScopesAsync(IReadOnlyList<long> ids) =>
         ids.Count == 0 ? [] : await scopeReader.Query().Where(scope => ids.Contains(scope.Id)).ToListAsync();
