@@ -143,8 +143,9 @@ public class CustomerAccountSubscriptionTests
     }
 
     [UnitFact]
-    public void GivenSuspended_WhenEnded_ThenOnlyTheSubscriptionIsForgotten()
+    public void GivenSuspended_WhenEnded_ThenNothingChanges()
     {
+        // Only an active state changes a suspended account (FR-BI-17): suspension already forgot the subscription.
         var account = Account(CustomerAccountStatuses.Suspended, 2);
         account.BillingSubscriptionId = "sub_1";
         account.BillingCycle = BillingCycles.Monthly;
@@ -153,8 +154,8 @@ public class CustomerAccountSubscriptionTests
 
         Assert.Equal(CustomerAccountStatuses.Suspended, account.Status);
         Assert.Null(account.GraceEndsAt);
-        Assert.Null(account.BillingSubscriptionId);
-        Assert.Null(account.BillingCycle);
+        Assert.Equal("sub_1", account.BillingSubscriptionId);
+        Assert.Equal(BillingCycles.Monthly, account.BillingCycle);
     }
 
     [UnitFact]

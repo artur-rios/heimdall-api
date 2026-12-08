@@ -217,16 +217,31 @@ public class CustomerAccount : Entity<long>
     private bool IsBilledBy(string provider) => string.Equals(BillingProvider, provider, StringComparison.Ordinal);
 
     /// <summary>
+    ///     Whether a subscription in <paramref name="state" /> changes the account. A <c>Suspended</c> account is changed
+    ///     only by an <c>Active</c> one, which restores it: any other is the late event of the subscription the billing
+    ///     pass canceled (its canceled event lost, or overtaken), and re-attaching that subscription would refuse the
+    ///     customer the checkout that pays and restores (FR-BI-17).
+    /// </summary>
+    public bool TakesSubscriptionState(SubscriptionStates state) =>
+        Status != CustomerAccountStatuses.Suspended || state == SubscriptionStates.Active;
+
+    /// <summary>
     ///     Moves the account to what the provider says about its subscription, and returns the status it had.
     ///     <c>Active</c> puts the account on the plan and ends a free grant; <c>PastDue</c> starts the grace
     ///     period unless one runs; <c>Ended</c> forgets the subscription and, unless a free grant is in force,
     ///     puts an <c>Active</c> account in grace. The ids are stored with the provider that gave them, and a customer id
     ///     another provider gave is not kept. Any pending checkout is forgotten. It leaves
-    ///     <see cref="LastBillingEventAt" /> to the caller.
+    ///     <see cref="LastBillingEventAt" /> to the caller. A <c>Suspended</c> account is changed only by an
+    ///     <c>Active</c> state (<see cref="TakesSubscriptionState" />).
     /// </summary>
     public CustomerAccountStatuses ApplySubscription(SubscriptionSnapshot snapshot, DateTime now, TimeSpan grace)
     {
         var previous = Status;
+
+        if (!TakesSubscriptionState(snapshot.State))
+        {
+            return previous;
+        }
 
         // The checkout has turned into a subscription the provider now speaks of: nothing is left to guard.
         ForgetCheckout();

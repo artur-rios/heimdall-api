@@ -166,6 +166,33 @@ public class CustomerAccountLapseTests
         Assert.Equal(LapseCauses.SubscriptionEnded, account.LapseCause);
     }
 
+    [UnitTheory]
+    [InlineData(SubscriptionStates.PastDue)]
+    [InlineData(SubscriptionStates.Ended)]
+    public void GivenSuspended_WhenANonActiveStateIsApplied_ThenTheAccountIsUntouched(SubscriptionStates state)
+    {
+        // Given — suspended, its subscription canceled and forgotten, with a checkout open to pay again
+        var account = Account(CustomerAccountStatuses.PastDue);
+        account.StartGrace(s_now, s_grace, LapseCauses.PaymentFailed);
+        account.Suspend(s_now, s_deletion);
+        account.RecordCheckout("acme", "txn_new");
+        var before = (account.BillingSubscriptionId, account.BillingProvider, account.BillingCustomerId,
+            account.BillingCycle, account.PendingCheckoutId, account.PendingCheckoutProvider);
+
+        // When — the canceled subscription's late event, its canceled event lost
+        account.ApplySubscription(Snapshot(state), s_now.AddDays(1), s_grace);
+
+        // Then — the subscription is not re-attached, so the customer may still check out
+        Assert.Equal(CustomerAccountStatuses.Suspended, account.Status);
+        Assert.Null(account.BillingSubscriptionId);
+        Assert.Equal(
+            before,
+            (account.BillingSubscriptionId, account.BillingProvider, account.BillingCustomerId, account.BillingCycle,
+                account.PendingCheckoutId, account.PendingCheckoutProvider));
+        Assert.Equal(s_now, account.SuspendedAt);
+        Assert.Equal(s_now + s_deletion, account.DeletionDueAt);
+    }
+
     [UnitFact]
     public void GivenALapsedGrant_WhenTheEffectiveStatusIsRead_ThenPastDue()
     {

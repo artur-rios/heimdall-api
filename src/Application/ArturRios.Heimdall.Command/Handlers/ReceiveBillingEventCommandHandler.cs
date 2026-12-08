@@ -114,7 +114,7 @@ public class ReceiveBillingEventCommandHandler(
     ///     account must not take (ruling 9): one with no subscription (AF-79i), a subscription other than the account's
     ///     current one (AF-79g: a customer can't stack a second subscription or move another's), or, for an account
     ///     taking its first subscription, a plan the provider's settings don't know (AF-79h: there is no plan to put it
-    ///     on).
+    ///     on), or, for a suspended account, any subscription that is not active (FR-BI-17).
     /// </summary>
     /// <remarks>
     ///     An unknown plan on the account's own subscription is still applied, on the plan and cycle the account
@@ -179,6 +179,17 @@ public class ReceiveBillingEventCommandHandler(
         {
             logger.LogWarning(
                 "A {Provider} event {EventId} ({EventType}) names a plan its settings don't know, for account {AccountId}: recorded, not applied.",
+                provider, providerEvent.EventId, providerEvent.EventType, account.PublicId);
+
+            return false;
+        }
+
+        // FR-BI-17: a suspended account is restored by paying, and changed by nothing else. Recorded, not applied, so
+        // the account, its ordering time included, stays exactly as the suspension left it.
+        if (!account.TakesSubscriptionState(subscription.State))
+        {
+            logger.LogWarning(
+                "A {Provider} event {EventId} ({EventType}) is not an active subscription, and account {AccountId} is suspended: recorded, not applied.",
                 provider, providerEvent.EventId, providerEvent.EventType, account.PublicId);
 
             return false;

@@ -188,6 +188,56 @@ public class BillingWebhookTests(PostgresFixture db)
         Assert.Null(stored.PendingCheckoutProvider);
     }
 
+    [FunctionalFact]
+    public async Task GivenASuspendedAccount_WhenAPastDueEventArrives_ThenNothingChangesAndCheckoutIsAllowed()
+    {
+        // Given — suspended by the pass, which canceled and forgot its subscription; the canceled event was lost
+        var canceled = NewId("sub");
+        var lastEventAt = new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc);
+        var account = await AccountAsync(CustomerAccountStatuses.Suspended, Plan.StarterId, lastEventAt: lastEventAt);
+        var suspendedAt = new DateTime(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc);
+        await using (var context = db.CreateContext())
+        {
+            context.Attach(account);
+            account.SuspendedAt = suspendedAt;
+            account.DeletionDueAt = suspendedAt.AddDays(90);
+            account.LapseCause = LapseCauses.PaymentFailed;
+            await context.SaveChangesAsync();
+        }
+
+        var providerEvent = Event(SubscriptionStates.PastDue, canceled, account.PublicId,
+            new DateTime(2026, 12, 3, 10, 0, 0, DateTimeKind.Utc), planCode: "starter");
+        var fake = new FakeBillingProvider { WebhookResult = Reading(providerEvent) };
+        using var host = StartHost(fake);
+
+        // When — the canceled subscription's late past-due event
+        var (status, _) = await PostAsync(host);
+
+        // Then — recorded, not applied: the subscription is not re-attached and the suspension is untouched
+        Assert.Equal(HttpStatusCode.OK, status);
+        var stored = await ReadAccountAsync(account.Id);
+        Assert.Equal(CustomerAccountStatuses.Suspended, stored.Status);
+        Assert.Null(stored.BillingSubscriptionId);
+        Assert.Null(stored.BillingProvider);
+        Assert.Equal(suspendedAt, stored.SuspendedAt);
+        Assert.Equal(suspendedAt.AddDays(90), stored.DeletionDueAt);
+        Assert.Null(stored.GraceEndsAt);
+        Assert.Equal(lastEventAt, stored.LastBillingEventAt);
+        Assert.False(Assert.Single(await ReadEventsAsync(providerEvent.EventId)).Applied);
+        Assert.Empty(await StatusChangesAsync(account.PublicId));
+
+        // Then — the holder may still check out, to pay and be restored
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        var (checkout, body) = await PostAsync(
+            host, "/api/customer-account/checkout", """{"plan":"starter","cycle":"monthly"}""",
+            headers: new Dictionary<string, string>
+            {
+                ["Authorization"] = $"Bearer {TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin)}"
+            });
+        Assert.Equal(HttpStatusCode.OK, checkout);
+        Assert.DoesNotContain(CustomerAccountMessages.SubscriptionExists, Errors(body));
+    }
+
     private async Task<CustomerAccount> AccountWithPendingCheckoutAsync()
     {
         var account = await AccountAsync(CustomerAccountStatuses.NoPlan, null);
