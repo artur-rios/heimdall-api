@@ -3,6 +3,7 @@ using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Mediator.Command.Interfaces;
 using ArturRios.Output;
 using Microsoft.EntityFrameworkCore;
@@ -21,7 +22,8 @@ namespace ArturRios.Heimdall.Command.Handlers;
 /// </summary>
 public class DeleteApplicationCommandHandler(
     IAsyncReadOnlyRepository<Application, long> applicationReader,
-    IAsyncRepository<Application, long> applicationWriter)
+    IAsyncRepository<Application, long> applicationWriter,
+    IScopeOwnershipChecker scopeOwnership)
     : ICommandHandlerAsync<DeleteApplicationCommand, DeleteApplicationCommandOutput>
 {
     public async Task<DataOutput<DeleteApplicationCommandOutput?>> HandleAsync(DeleteApplicationCommand command, CancellationToken cancellationToken = default)
@@ -56,6 +58,18 @@ public class DeleteApplicationCommandHandler(
              application.Owner.ScopeOwnerships.All(ownership => ownership.ScopeId != application.ScopeId)))
         {
             return output.WithError(ApplicationMessages.NotAuthorizedToDeleteApplication);
+        }
+
+        // Ruling 11: the application's owner still owns its scope here, so the check only answers whether the
+        // scope's account is suspended, and for this intent refuses the owner.
+        var scopeAccess = await scopeOwnership.CheckAsync(
+            command.ActingRole, command.ActingPersonId, application.ScopeId, ScopeIntents.Delete, cancellationToken);
+
+        if (scopeAccess != ScopeAccess.Allowed)
+        {
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : ApplicationMessages.NotAuthorizedToDeleteApplication);
         }
 
         // AF-19b: already deleted — whether directly or by UC-04's cascade from its scope — so there

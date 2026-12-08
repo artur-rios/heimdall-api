@@ -29,8 +29,8 @@ public class GetGoogleUserByIdQueryHandlerTests
     {
         var checker = new Mock<IScopeOwnershipChecker>();
         checker
-            .Setup(x => x.ActorMayManageScopeAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>()))
-            .ReturnsAsync(mayManage);
+            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<ScopeIntents>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(mayManage ? ScopeAccess.Allowed : ScopeAccess.Denied);
         return checker.Object;
     }
 
@@ -103,8 +103,8 @@ public class GetGoogleUserByIdQueryHandlerTests
         var googleUser = await SeedGoogleUserAsync(googleUsers);
         var checker = new Mock<IScopeOwnershipChecker>();
         checker
-            .Setup(x => x.ActorMayManageScopeAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>()))
-            .ReturnsAsync(true);
+            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<ScopeIntents>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ScopeAccess.Allowed);
         var handler = new GetGoogleUserByIdQueryHandler(googleUsers, checker.Object);
         var actingId = Guid.NewGuid();
 
@@ -114,7 +114,8 @@ public class GetGoogleUserByIdQueryHandlerTests
         // Then — and the ownership was asked about the Google User's own scope, by internal id
         Assert.True(output.Success);
         checker.Verify(
-            x => x.ActorMayManageScopeAsync((int)Roles.ScopeAdmin, actingId, ScopeInternalId), Times.Once);
+            x => x.CheckAsync((int)Roles.ScopeAdmin, actingId, ScopeInternalId, ScopeIntents.Read, It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [UnitFact]
@@ -125,8 +126,8 @@ public class GetGoogleUserByIdQueryHandlerTests
         var googleUser = await SeedGoogleUserAsync(googleUsers);
         var checker = new Mock<IScopeOwnershipChecker>();
         checker
-            .Setup(x => x.ActorMayManageScopeAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>()))
-            .ReturnsAsync(false);
+            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<ScopeIntents>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ScopeAccess.Denied);
         var handler = new GetGoogleUserByIdQueryHandler(googleUsers, checker.Object);
 
         // When
@@ -137,7 +138,8 @@ public class GetGoogleUserByIdQueryHandlerTests
         Assert.True(output.Success);
         Assert.Equal(googleUser.PublicId, output.Data!.Id);
         checker.Verify(
-            x => x.ActorMayManageScopeAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>()), Times.Never);
+            x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<ScopeIntents>(),
+                It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [UnitFact]

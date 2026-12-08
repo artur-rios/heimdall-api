@@ -3,6 +3,7 @@ using ArturRios.Configuration.Enums;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Output;
 using ArturRios.Util.Test.Attributes;
@@ -247,5 +248,25 @@ public class ApplicationControllerDeleteTests(PostgresFixture db) : WebApiTest<P
 
         // Then
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedScope_WhenACoOwnerDeletesAnApplication_Then402()
+    {
+        // Given a scope billed to a suspended account, and a co-owner (not the holder) who owns an application in it
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        var coOwner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "coowner", Owns = [scope] });
+        var application = await SeedApplicationAsync(scope, coOwner);
+        Authorize(TestTokens.For(coOwner.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var response = await Gateway.DeleteAsync<DataOutput<DeleteApplicationCommandOutput?>>(
+            Route(scope.PublicId, application.PublicId));
+
+        // Then — a co-owner is refused everything there, deleting included
+        Assert.Equal(HttpStatusCode.PaymentRequired, response.StatusCode);
+        Assert.Contains(CustomerAccountMessages.AccountSuspended, response.Body!.Errors);
+        Assert.False((await StoredAsync(application.PublicId)).IsDeleted);
     }
 }

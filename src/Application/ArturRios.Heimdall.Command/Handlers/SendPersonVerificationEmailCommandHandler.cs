@@ -56,10 +56,14 @@ public class SendPersonVerificationEmailCommandHandler(
         }
 
         // AF-51b.
-        if (!await PersonEmailAuthorization.ActorMayEmailAsync(
-                scopeOwnership, command.ActingRole, command.ActingPersonId, person))
+        var scopeAccess = await PersonEmailAuthorization.ActorMayEmailAsync(
+            scopeOwnership, command.ActingRole, command.ActingPersonId, person);
+
+        if (scopeAccess != ScopeAccess.Allowed)
         {
-            return output.WithError(PersonMessages.NotAuthorizedToEmailPerson);
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : PersonMessages.NotAuthorizedToEmailPerson);
         }
 
         // AF-51c. The restriction first, as UC-12/UC-52 check it (NFR-24).

@@ -51,10 +51,17 @@ public class ListScopeOwnerInvitationsQueryHandler(
         }
 
         // AF-58b.
-        if (!await scopeOwnership.ActorMayManageScopeAsync(
-                query.ActingRole, query.ActingPersonId, scope.Id, cancellationToken))
+        var scopeAccess = await scopeOwnership.CheckAsync(
+            query.ActingRole,
+            query.ActingPersonId,
+            scope.Id,
+            ScopeIntents.Read,
+            cancellationToken);
+        if (scopeAccess != ScopeAccess.Allowed)
         {
-            return output.WithError(ScopeMessages.NotScopeOwner);
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : ScopeMessages.NotScopeOwner);
         }
 
         var now = DateTime.UtcNow;

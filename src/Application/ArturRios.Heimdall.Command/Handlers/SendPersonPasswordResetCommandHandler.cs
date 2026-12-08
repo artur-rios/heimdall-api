@@ -58,10 +58,14 @@ public class SendPersonPasswordResetCommandHandler(
         }
 
         // AF-52b.
-        if (!await PersonEmailAuthorization.ActorMayEmailAsync(
-                scopeOwnership, command.ActingRole, command.ActingPersonId, person))
+        var scopeAccess = await PersonEmailAuthorization.ActorMayEmailAsync(
+            scopeOwnership, command.ActingRole, command.ActingPersonId, person);
+
+        if (scopeAccess != ScopeAccess.Allowed)
         {
-            return output.WithError(PersonMessages.NotAuthorizedToEmailPerson);
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : PersonMessages.NotAuthorizedToEmailPerson);
         }
 
         // AF-52c and AF-52d: UC-12's rule, reported rather than silently applied.

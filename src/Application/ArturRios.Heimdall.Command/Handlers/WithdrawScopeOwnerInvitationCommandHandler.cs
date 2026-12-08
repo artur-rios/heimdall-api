@@ -45,9 +45,17 @@ public class WithdrawScopeOwnerInvitationCommandHandler(
         }
 
         // AF-58b.
-        if (!await scopeOwnership.ActorMayManageScopeAsync(command.ActingRole, command.ActingPersonId, scope.Id, cancellationToken))
+        var scopeAccess = await scopeOwnership.CheckAsync(
+            command.ActingRole,
+            command.ActingPersonId,
+            scope.Id,
+            ScopeIntents.Delete,
+            cancellationToken);
+        if (scopeAccess != ScopeAccess.Allowed)
         {
-            return output.WithError(ScopeMessages.NotScopeOwner);
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : ScopeMessages.NotScopeOwner);
         }
 
         var now = DateTime.UtcNow;

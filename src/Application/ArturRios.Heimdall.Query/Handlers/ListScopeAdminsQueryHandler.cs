@@ -68,9 +68,17 @@ public class ListScopeAdminsQueryHandler(
 
             // AF-07b: only an owner of the named scope (or a System Admin) may subtract its owners,
             // since a with/without diff would otherwise reveal them.
-            if (!await scopeOwnership.ActorMayManageScopeAsync(query.ActingRole, query.ActingPersonId, scope.Id, cancellationToken))
+            var scopeAccess = await scopeOwnership.CheckAsync(
+                query.ActingRole,
+                query.ActingPersonId,
+                scope.Id,
+                ScopeIntents.Read,
+                cancellationToken);
+            if (scopeAccess != ScopeAccess.Allowed)
             {
-                return output.WithError(PersonMessages.NotScopeOwner);
+                return output.WithError(scopeAccess == ScopeAccess.Suspended
+                    ? CustomerAccountMessages.AccountSuspended
+                    : PersonMessages.NotScopeOwner);
             }
 
             excludedScopeId = scope.Id;

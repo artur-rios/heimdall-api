@@ -4,6 +4,7 @@ using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Mediator.Command.Interfaces;
 using ArturRios.Output;
 using FluentValidation;
@@ -23,7 +24,8 @@ public class UpdateApplicationCommandHandler(
     IValidator<UpdateApplicationCommand> validator,
     IAsyncReadOnlyRepository<Application, long> applicationReader,
     IAsyncReadOnlyRepository<Person, long> personReader,
-    IAsyncRepository<Application, long> applicationWriter)
+    IAsyncRepository<Application, long> applicationWriter,
+    IScopeOwnershipChecker scopeOwnership)
     : ICommandHandlerAsync<UpdateApplicationCommand, UpdateApplicationCommandOutput>
 {
     public async Task<DataOutput<UpdateApplicationCommandOutput?>> HandleAsync(UpdateApplicationCommand command, CancellationToken cancellationToken = default)
@@ -69,6 +71,18 @@ public class UpdateApplicationCommandHandler(
              application.Owner.ScopeOwnerships.All(ownership => ownership.ScopeId != application.ScopeId)))
         {
             return output.WithError(ApplicationMessages.NotAuthorizedToUpdateApplication);
+        }
+
+        // Ruling 11: the application's owner still owns its scope here, so the check only answers whether the
+        // scope's account is suspended, and for this intent refuses the owner.
+        var scopeAccess = await scopeOwnership.CheckAsync(
+            command.ActingRole, command.ActingPersonId, application.ScopeId, ScopeIntents.Change, cancellationToken);
+
+        if (scopeAccess != ScopeAccess.Allowed)
+        {
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : ApplicationMessages.NotAuthorizedToUpdateApplication);
         }
 
         var newOwnerId = currentOwnerId;

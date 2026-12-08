@@ -43,6 +43,8 @@ public static class ScopePermissionMessageMap
             // UC-32 read b (NFR-10) — invalid pagination or an over-length name filter.
             [PaginationMessages.InvalidPageNumber] = HttpStatusCodes.BadRequest,
             [PaginationMessages.InvalidPageSize] = HttpStatusCodes.BadRequest,
-            [PaginationMessages.FilterTooLong] = HttpStatusCodes.BadRequest
+            [PaginationMessages.FilterTooLong] = HttpStatusCodes.BadRequest,
+            // A suspended account's scope refuses its owners, but the holder reading or deleting (FR-BI-20..24).
+            [CustomerAccountMessages.AccountSuspended] = BillingStatusCodes.PaymentRequired
         });
 }

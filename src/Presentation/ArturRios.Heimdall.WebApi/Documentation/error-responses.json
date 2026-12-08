@@ -4,6 +4,9 @@
       "ApplicationCredentialMessages.ExpiryNotInFuture",
       "IValidator"
     ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "ApplicationCredentialMessages.NotAuthorizedToManageCredentials"
     ],
@@ -15,6 +18,9 @@
     ]
   },
   "ApplicationCredential_List": {
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "ApplicationCredentialMessages.NotAuthorizedToManageCredentials"
     ],
@@ -23,6 +29,9 @@
     ]
   },
   "ApplicationCredential_Revoke": {
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "ApplicationCredentialMessages.NotAuthorizedToManageCredentials"
     ],
@@ -59,6 +68,9 @@
       "ApplicationMessages.OwnerRequired",
       "IValidator"
     ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "ApplicationMessages.CannotSetAnotherOwner",
       "ApplicationMessages.NotScopeOwner"
@@ -76,6 +88,9 @@
     ]
   },
   "Application_Delete": {
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "ApplicationMessages.NotAuthorizedToDeleteApplication"
     ],
@@ -116,6 +131,9 @@
     "400": [
       "IValidator"
     ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "ApplicationMessages.NotScopeOwner"
     ],
@@ -130,6 +148,9 @@
       "ApplicationMessages.OwnerNotValidForScope",
       "ApplicationMessages.OwnerRequired",
       "IValidator"
+    ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
     ],
     "403": [
       "ApplicationMessages.NotAuthorizedToUpdateApplication"
@@ -631,6 +652,9 @@
     ]
   },
   "GoogleUser_Delete": {
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "GoogleUserMessages.NotAuthorizedToDeleteGoogleUser"
     ],
@@ -639,6 +663,9 @@
     ]
   },
   "GoogleUser_GetById": {
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "GoogleUserMessages.NotAuthorizedToViewGoogleUser"
     ],
@@ -663,6 +690,9 @@
     "400": [
       "IValidator"
     ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "GoogleUserMessages.NotScopeOwner"
     ],
@@ -673,6 +703,9 @@
   "Person_AddScopeOwner": {
     "400": [
       "PersonMessages.PersonNotValidScopeAdmin"
+    ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
     ],
     "403": [
       "PersonMessages.NotScopeOwner"
@@ -706,6 +739,9 @@
       "PersonMessages.PasswordRequired",
       "PersonMessages.PasswordTooShort"
     ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "PersonMessages.NotScopeOwner"
     ],
@@ -726,6 +762,9 @@
   "Person_CreateUser": {
     "400": [
       "IValidator"
+    ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
     ],
     "403": [
       "CustomerAccountMessages.AccountNotActive",
@@ -748,6 +787,9 @@
     ]
   },
   "Person_Delete": {
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "PersonMessages.CannotDeleteSelf",
       "PersonMessages.NotAuthorizedToDeletePerson"
@@ -802,6 +844,9 @@
     "400": [
       "IValidator"
     ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "PersonMessages.NotScopeOwner"
     ],
@@ -813,6 +858,9 @@
     "400": [
       "IValidator"
     ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "PersonMessages.NotScopeOwner"
     ],
@@ -823,6 +871,9 @@
   "Person_ListScopePersons": {
     "400": [
       "IValidator"
+    ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
     ],
     "403": [
       "PersonMessages.NotScopeOwner"
@@ -840,6 +891,9 @@
     "400": [
       "PersonMessages.PersonNotScopeUser"
     ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "PersonMessages.NotScopeOwner"
     ],
@@ -854,6 +908,9 @@
     ]
   },
   "Person_RemoveScopeOwner": {
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "PersonMessages.NotScopeOwner"
     ],
@@ -867,6 +924,9 @@
     ]
   },
   "Person_SendPasswordReset": {
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "PersonMessages.NotAuthorizedToEmailPerson"
     ],
@@ -885,6 +945,9 @@
   "Person_SendVerificationEmail": {
     "400": [
       "AuthMessages.EmailAlreadyVerified"
+    ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
     ],
     "403": [
       "PersonMessages.NotAuthorizedToEmailPerson"
@@ -910,6 +973,9 @@
     ],
     "401": [
       "AuthMessages.PasswordOrCodeIncorrect"
+    ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
     ],
     "403": [
       "PersonMessages.NotAuthorizedToUpdatePerson",
@@ -937,6 +1003,9 @@
     "400": [
       "IValidator"
     ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "ScopeMessages.NotScopeOwner"
     ],
@@ -948,6 +1017,9 @@
     "400": [
       "IValidator"
     ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "ScopeMessages.NotScopeOwner"
     ],
@@ -956,6 +1028,9 @@
     ]
   },
   "RegistrationInvitation_RevokeForHeimdall": {
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "ScopeMessages.NotScopeOwner"
     ],
@@ -970,6 +1045,9 @@
     ]
   },
   "RegistrationInvitation_RevokeForScope": {
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "ScopeMessages.NotScopeOwner"
     ],
@@ -995,6 +1073,9 @@
       "RegistrationInvitationMessages.PlanUnknown",
       "RegistrationInvitationMessages.TooManyEmails"
     ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "ScopeMessages.NotScopeOwner"
     ],
@@ -1016,6 +1097,9 @@
       "RegistrationInvitationMessages.LifetimeOutOfRange",
       "RegistrationInvitationMessages.PlanUnknown",
       "RegistrationInvitationMessages.TooManyEmails"
+    ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
     ],
     "403": [
       "ScopeMessages.NotScopeOwner"
@@ -1041,6 +1125,9 @@
     "400": [
       "IValidator"
     ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "ScopeMessages.NotScopeOwner"
     ],
@@ -1054,6 +1141,9 @@
     ]
   },
   "ScopeInvitation_Withdraw": {
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "ScopeMessages.NotScopeOwner"
     ],
@@ -1068,6 +1158,9 @@
       "ScopePermissionMessages.DescriptionTooLong",
       "ScopePermissionMessages.NameRequired",
       "ScopePermissionMessages.NameTooLong"
+    ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
     ],
     "403": [
       "ScopePermissionMessages.NotScopeOwner"
@@ -1085,6 +1178,9 @@
     ]
   },
   "ScopePermission_Delete": {
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "ScopePermissionMessages.NotScopeOwner"
     ],
@@ -1101,6 +1197,9 @@
     ]
   },
   "ScopePermission_GetById": {
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "ScopePermissionMessages.NotScopeOwner"
     ],
@@ -1125,6 +1224,9 @@
     "400": [
       "IValidator"
     ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "ScopePermissionMessages.NotScopeOwner"
     ],
@@ -1138,6 +1240,9 @@
       "ScopePermissionMessages.DescriptionTooLong",
       "ScopePermissionMessages.NameRequired",
       "ScopePermissionMessages.NameTooLong"
+    ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
     ],
     "403": [
       "ScopePermissionMessages.NotScopeOwner"
@@ -1161,6 +1266,9 @@
       "ScopeMessages.AtLeastOneOwnerRequired",
       "ScopeMessages.NameRequired",
       "ScopeMessages.OwnerNotValidScopeAdmin"
+    ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
     ],
     "403": [
       "CustomerAccountMessages.AccountNotActive",
@@ -1187,6 +1295,9 @@
     ]
   },
   "Scope_DiscardPendingRegistration": {
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "ScopeMessages.NotScopeOwner"
     ],
@@ -1236,6 +1347,9 @@
     "400": [
       "IValidator"
     ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "ScopeMessages.NotScopeOwner"
     ],
@@ -1247,6 +1361,9 @@
     "400": [
       "CustomerAccountMessages.AccountRequired",
       "IValidator"
+    ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
     ],
     "403": [
       "CustomerAccountMessages.AccountNotActive",
@@ -1269,6 +1386,9 @@
       "IValidator",
       "ScopeMessages.EmailLinkInvalid"
     ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "ScopeMessages.NotScopeOwner"
     ],
@@ -1280,6 +1400,9 @@
     "400": [
       "IValidator",
       "ScopeMessages.EnabledRequired"
+    ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
     ],
     "403": [
       "ScopeMessages.NotScopeOwner"
@@ -1296,6 +1419,9 @@
       "IValidator",
       "ScopeMessages.RegistrationModeRequired"
     ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "ScopeMessages.NotScopeOwner"
     ],
@@ -1310,6 +1436,9 @@
     "400": [
       "IValidator",
       "ScopeMessages.EnabledRequired"
+    ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
     ],
     "403": [
       "ScopeMessages.NotScopeOwner"

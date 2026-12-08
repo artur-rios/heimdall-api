@@ -50,10 +50,17 @@ public class CreateScopePermissionCommandHandler(
 
         // AF-31e: a Scope Admin actor may only act on a scope they own; a System Admin bypasses the
         // check inside the checker.
-        if (!await scopeOwnership.ActorMayManageScopeAsync(
-                command.ActingRole, command.ActingPersonId, scope.Id, cancellationToken))
+        var scopeAccess = await scopeOwnership.CheckAsync(
+            command.ActingRole,
+            command.ActingPersonId,
+            scope.Id,
+            ScopeIntents.Change,
+            cancellationToken);
+        if (scopeAccess != ScopeAccess.Allowed)
         {
-            return output.WithError(ScopePermissionMessages.NotScopeOwner);
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : ScopePermissionMessages.NotScopeOwner);
         }
 
         // FR-SP-01/02: create the permission in the scope, active.

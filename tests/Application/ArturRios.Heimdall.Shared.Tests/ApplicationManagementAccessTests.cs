@@ -14,9 +14,17 @@ namespace ArturRios.Heimdall.Shared.Tests;
 public class ApplicationManagementAccessTests
 {
     private static async Task<(AsyncFakeRepository<Application, long> Applications, Application Application, Person Owner, Scope Scope)>
-        SeedAsync(bool applicationDeleted = false, bool scopeDeleted = false, bool ownerStillOwnsScope = true)
+        SeedAsync(bool applicationDeleted = false, bool scopeDeleted = false, bool ownerStillOwnsScope = true,
+        CustomerAccount? account = null)
     {
-        var scope = new Scope { Id = 1, PublicId = Guid.NewGuid(), Name = "Acme", IsDeleted = scopeDeleted };
+        var scope = new Scope
+        {
+            Id = 1,
+            PublicId = Guid.NewGuid(),
+            Name = "Acme",
+            IsDeleted = scopeDeleted,
+            CustomerAccount = account
+        };
         var owner = new Person
         {
             Id = 1,
@@ -51,7 +59,7 @@ public class ApplicationManagementAccessTests
 
         // When
         var result = await ApplicationManagementAccess.ResolveAsync(
-            applications.Query(), scope.PublicId, application.PublicId, (int)Roles.SystemAdmin, Guid.NewGuid());
+            applications.Query(), scope.PublicId, application.PublicId, (int)Roles.SystemAdmin, Guid.NewGuid(), ScopeIntents.Change);
 
         // Then
         Assert.Equal(ApplicationAccess.Granted, result.Access);
@@ -66,7 +74,7 @@ public class ApplicationManagementAccessTests
 
         // When
         var result = await ApplicationManagementAccess.ResolveAsync(
-            applications.Query(), scope.PublicId, application.PublicId, (int)Roles.ScopeAdmin, owner.PublicId);
+            applications.Query(), scope.PublicId, application.PublicId, (int)Roles.ScopeAdmin, owner.PublicId, ScopeIntents.Change);
 
         // Then
         Assert.Equal(ApplicationAccess.Granted, result.Access);
@@ -80,7 +88,7 @@ public class ApplicationManagementAccessTests
 
         // When
         var result = await ApplicationManagementAccess.ResolveAsync(
-            applications.Query(), scope.PublicId, application.PublicId, (int)Roles.ScopeAdmin, Guid.NewGuid());
+            applications.Query(), scope.PublicId, application.PublicId, (int)Roles.ScopeAdmin, Guid.NewGuid(), ScopeIntents.Change);
 
         // Then
         Assert.Equal(ApplicationAccess.Forbidden, result.Access);
@@ -95,7 +103,7 @@ public class ApplicationManagementAccessTests
 
         // When
         var result = await ApplicationManagementAccess.ResolveAsync(
-            applications.Query(), scope.PublicId, application.PublicId, (int)Roles.ScopeAdmin, owner.PublicId);
+            applications.Query(), scope.PublicId, application.PublicId, (int)Roles.ScopeAdmin, owner.PublicId, ScopeIntents.Change);
 
         // Then
         Assert.Equal(ApplicationAccess.Forbidden, result.Access);
@@ -114,10 +122,76 @@ public class ApplicationManagementAccessTests
 
         // When — even a System Admin
         var result = await ApplicationManagementAccess.ResolveAsync(
-            applications.Query(), routeScope, application.PublicId, (int)Roles.SystemAdmin, Guid.NewGuid());
+            applications.Query(), routeScope, application.PublicId, (int)Roles.SystemAdmin, Guid.NewGuid(), ScopeIntents.Change);
 
         // Then
         Assert.Equal(ApplicationAccess.NotFound, result.Access);
         Assert.Null(result.Application);
+    }
+
+    private static async Task<(AsyncFakeRepository<Application, long> Applications, Application Application, Person Owner, Scope Scope)>
+        SeedSuspendedAsync(bool ownerIsHolder)
+    {
+        // The owner SeedAsync makes has Id 1.
+        return await SeedAsync(account: new CustomerAccount
+        {
+            Id = 5,
+            PersonId = ownerIsHolder ? 1 : 101,
+            Status = CustomerAccountStatuses.Suspended
+        });
+    }
+
+    [UnitTheory]
+    [InlineData(ScopeIntents.Read)]
+    [InlineData(ScopeIntents.Delete)]
+    public async Task GivenTheHolderOwningTheApplication_WhenReadingOrDeletingInASuspendedScope_ThenAccessIsGranted(
+        ScopeIntents intent)
+    {
+        var (applications, application, owner, scope) = await SeedSuspendedAsync(ownerIsHolder: true);
+
+        var result = await ApplicationManagementAccess.ResolveAsync(
+            applications.Query(), scope.PublicId, application.PublicId, (int)Roles.ScopeAdmin, owner.PublicId, intent);
+
+        Assert.Equal(ApplicationAccess.Granted, result.Access);
+    }
+
+    [UnitFact]
+    public async Task GivenTheHolderOwningTheApplication_WhenChangingInASuspendedScope_ThenAccessIsSuspended()
+    {
+        var (applications, application, owner, scope) = await SeedSuspendedAsync(ownerIsHolder: true);
+
+        var result = await ApplicationManagementAccess.ResolveAsync(
+            applications.Query(), scope.PublicId, application.PublicId, (int)Roles.ScopeAdmin, owner.PublicId,
+            ScopeIntents.Change);
+
+        Assert.Equal(ApplicationAccess.Suspended, result.Access);
+        Assert.Null(result.Application);
+    }
+
+    [UnitTheory]
+    [InlineData(ScopeIntents.Read)]
+    [InlineData(ScopeIntents.Change)]
+    [InlineData(ScopeIntents.Delete)]
+    public async Task GivenACoOwningApplicationOwner_WhenAnyIntentInASuspendedScope_ThenAccessIsSuspended(
+        ScopeIntents intent)
+    {
+        var (applications, application, owner, scope) = await SeedSuspendedAsync(ownerIsHolder: false);
+
+        var result = await ApplicationManagementAccess.ResolveAsync(
+            applications.Query(), scope.PublicId, application.PublicId, (int)Roles.ScopeAdmin, owner.PublicId, intent);
+
+        Assert.Equal(ApplicationAccess.Suspended, result.Access);
+    }
+
+    [UnitFact]
+    public async Task GivenASystemAdmin_WhenChangingInASuspendedScope_ThenAccessIsGranted()
+    {
+        var (applications, application, _, scope) = await SeedSuspendedAsync(ownerIsHolder: false);
+
+        var result = await ApplicationManagementAccess.ResolveAsync(
+            applications.Query(), scope.PublicId, application.PublicId, (int)Roles.SystemAdmin, Guid.NewGuid(),
+            ScopeIntents.Change);
+
+        Assert.Equal(ApplicationAccess.Granted, result.Access);
     }
 }

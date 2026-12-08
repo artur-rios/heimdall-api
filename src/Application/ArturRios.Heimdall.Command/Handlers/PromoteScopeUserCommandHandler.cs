@@ -46,9 +46,17 @@ public class PromoteScopeUserCommandHandler(
         // AF-23c: a Scope Admin actor may only act on a scope they own; a System Admin bypasses.
         // Checked before the person is looked up so a caller who fails here learns nothing about
         // which person ids exist, what roles they hold, or which scope they belong to.
-        if (!await scopeOwnership.ActorMayManageScopeAsync(command.ActingRole, command.ActingPersonId, scope.Id, cancellationToken))
+        var scopeAccess = await scopeOwnership.CheckAsync(
+            command.ActingRole,
+            command.ActingPersonId,
+            scope.Id,
+            ScopeIntents.Change,
+            cancellationToken);
+        if (scopeAccess != ScopeAccess.Allowed)
         {
-            return output.WithError(PersonMessages.NotScopeOwner);
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : PersonMessages.NotScopeOwner);
         }
 
         // The person must exist and not be logically deleted (AF-23b): a deleted person can no longer

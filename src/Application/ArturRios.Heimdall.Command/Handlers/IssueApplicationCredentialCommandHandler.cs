@@ -44,7 +44,8 @@ public class IssueApplicationCredentialCommandHandler(
 
         // AF-53a, then AF-53b.
         var access = await ApplicationManagementAccess.ResolveAsync(
-            applicationReader.Query(), command.ScopeId, command.Id, command.ActingRole, command.ActingPersonId, cancellationToken);
+            applicationReader.Query(), command.ScopeId, command.Id, command.ActingRole, command.ActingPersonId,
+            ScopeIntents.Change, cancellationToken);
 
         switch (access.Access)
         {
@@ -52,6 +53,8 @@ public class IssueApplicationCredentialCommandHandler(
                 return output.WithError(ApplicationMessages.ApplicationNotFound);
             case ApplicationAccess.Forbidden:
                 return output.WithError(ApplicationCredentialMessages.NotAuthorizedToManageCredentials);
+            case ApplicationAccess.Suspended:
+                return output.WithError(CustomerAccountMessages.AccountSuspended);
         }
 
         var now = DateTime.UtcNow;

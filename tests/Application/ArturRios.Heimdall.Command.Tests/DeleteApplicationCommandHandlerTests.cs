@@ -3,8 +3,10 @@ using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
+using Moq;
 using Application = ArturRios.Heimdall.Domain.Entities.Application;
 
 namespace ArturRios.Heimdall.Command.Tests;
@@ -73,8 +75,18 @@ public class DeleteApplicationCommandHandlerTests
             ActingPersonId = actingPersonId
         };
 
+    private static IScopeOwnershipChecker Ownership(ScopeAccess access)
+    {
+        var checker = new Mock<IScopeOwnershipChecker>();
+        checker
+            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<ScopeIntents>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(access);
+        return checker.Object;
+    }
+
     private static DeleteApplicationCommandHandler Handler(AsyncFakeRepository<Application, long> applications) =>
-        new(applications, applications);
+        new(applications, applications, Ownership(ScopeAccess.Allowed));
 
     private static async Task<Application> StoredAsync(AsyncFakeRepository<Application, long> applications, Guid publicId) =>
         (await applications.GetAllAsync()).Data!.Single(a => a.PublicId == publicId);

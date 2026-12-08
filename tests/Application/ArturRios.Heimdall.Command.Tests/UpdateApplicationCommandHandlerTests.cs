@@ -3,6 +3,7 @@ using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
 using FluentValidation;
@@ -115,11 +116,22 @@ public class UpdateApplicationCommandHandlerTests
             ActingPersonId = actingPersonId
         };
 
+    private static IScopeOwnershipChecker Ownership(ScopeAccess access)
+    {
+        var checker = new Mock<IScopeOwnershipChecker>();
+        checker
+            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<ScopeIntents>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(access);
+        return checker.Object;
+    }
+
     private static UpdateApplicationCommandHandler Handler(
         AsyncFakeRepository<Application, long> applications,
         AsyncFakeRepository<Person, long> persons,
-        Mock<IValidator<UpdateApplicationCommand>>? validator = null) =>
-        new((validator ?? ValidValidator()).Object, applications, persons, applications);
+        Mock<IValidator<UpdateApplicationCommand>>? validator = null,
+        ScopeAccess scopeAccess = ScopeAccess.Allowed) =>
+        new((validator ?? ValidValidator()).Object, applications, persons, applications, Ownership(scopeAccess));
 
     [UnitFact]
     public async Task GivenSystemAdmin_WhenHandlingUpdateApplication_ThenApplicationIsUpdated()

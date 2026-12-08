@@ -28,8 +28,8 @@ public class DeleteGoogleUserCommandHandlerTests
     {
         var checker = new Mock<IScopeOwnershipChecker>();
         checker
-            .Setup(x => x.ActorMayManageScopeAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>()))
-            .ReturnsAsync(mayManage);
+            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<ScopeIntents>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(mayManage ? ScopeAccess.Allowed : ScopeAccess.Denied);
         return checker.Object;
     }
 
@@ -94,8 +94,8 @@ public class DeleteGoogleUserCommandHandlerTests
         var googleUser = await SeedGoogleUserAsync(googleUsers);
         var checker = new Mock<IScopeOwnershipChecker>();
         checker
-            .Setup(x => x.ActorMayManageScopeAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>()))
-            .ReturnsAsync(true);
+            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<ScopeIntents>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ScopeAccess.Allowed);
         var handler = new DeleteGoogleUserCommandHandler(googleUsers, InMemoryAtomicWrites.Instance, checker.Object);
         var command = Command(googleUser.PublicId, Roles.ScopeAdmin);
 
@@ -105,8 +105,9 @@ public class DeleteGoogleUserCommandHandlerTests
         // Then — and the ownership was asked about the Google User's own scope, by internal id
         Assert.True(output.Success);
         checker.Verify(
-            x => x.ActorMayManageScopeAsync(
-                (int)Roles.ScopeAdmin, command.ActingPersonId, ScopeInternalId),
+            x => x.CheckAsync(
+                (int)Roles.ScopeAdmin, command.ActingPersonId, ScopeInternalId, ScopeIntents.Delete,
+                It.IsAny<CancellationToken>()),
             Times.Once);
     }
 

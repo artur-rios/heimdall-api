@@ -66,10 +66,17 @@ public class DeleteGoogleUserCommandHandler(
         // of the scopes they own — which is what the checker decides, along with its guard that a
         // logically deleted actor owns nothing. Runs before AF-28b so an already-deleted Google User
         // cannot be used to probe for records outside the caller's reach.
-        if (!await scopeOwnership.ActorMayManageScopeAsync(
-                command.ActingRole, command.ActingPersonId, googleUser.ScopeId, cancellationToken))
+        var scopeAccess = await scopeOwnership.CheckAsync(
+            command.ActingRole,
+            command.ActingPersonId,
+            googleUser.ScopeId,
+            ScopeIntents.Delete,
+            cancellationToken);
+        if (scopeAccess != ScopeAccess.Allowed)
         {
-            return output.WithError(GoogleUserMessages.NotAuthorizedToDeleteGoogleUser);
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : GoogleUserMessages.NotAuthorizedToDeleteGoogleUser);
         }
 
         // AF-28b: already deleted — whether directly or by UC-04's cascade from its scope — so there
