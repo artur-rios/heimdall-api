@@ -1,3 +1,4 @@
+using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Input.Validation;
@@ -26,7 +27,8 @@ public class GrantComplimentaryPlanCommandHandlerTests
     private readonly RecordingLogger<GrantComplimentaryPlanCommandHandler> _logs = new();
 
     private GrantComplimentaryPlanCommandHandler Handler(
-        InMemoryWriteTransactions? transactions = null, InMemoryInvariantLocks? locks = null, bool billingOn = true)
+        InMemoryWriteTransactions? transactions = null, InMemoryInvariantLocks? locks = null, bool billingOn = true,
+        IAsyncRepository<CustomerAccount, long>? accounts = null)
     {
         var limits = new Mock<ICustomerLimits>();
         limits.Setup(x => x.UsageAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
@@ -43,7 +45,7 @@ public class GrantComplimentaryPlanCommandHandlerTests
 
         return new GrantComplimentaryPlanCommandHandler(
             new GrantComplimentaryPlanCommandValidator(),
-            _accounts,
+            accounts ?? _accounts,
             new CustomerAccountViews(_accounts, limits.Object, billing, provider),
             transactions ?? InMemoryWriteTransactions.Instance,
             locks ?? InMemoryInvariantLocks.Instance,
@@ -251,6 +253,62 @@ public class GrantComplimentaryPlanCommandHandlerTests
         Assert.Contains(account.PublicId.ToString(), warning.Text);
         Assert.Contains("sub_elsewhere", warning.Text);
         Assert.Contains(provider, warning.Text);
+        Assert.Contains("billing is off, or that provider isn't configured", warning.Text);
+    }
+
+    // A refusal or a failed write grants nothing, so it has nothing to warn of: the Warning is only for a grant made.
+    [UnitTheory]
+    [InlineData("liveSubscription")]
+    [InlineData("frozen")]
+    [InlineData("failedUpdate")]
+    public async Task GivenAGrantNotMade_WhenGranting_ThenNoWarning(string why)
+    {
+        // Given — a subscription at the configured provider (the 409), or a retired provider's on an account whose
+        // holder is deleted, or whose write fails
+        var account = await SeedAsync(x =>
+        {
+            x.Status = CustomerAccountStatuses.PastDue;
+            x.PlanId = Plan.GrowthId;
+            x.BillingSubscriptionId = "sub_elsewhere";
+            x.BillingProvider = why == "liveSubscription" ? Configured : "retired";
+            x.Person!.IsDeleted = why == "frozen";
+        });
+        var accounts = new ScriptedRepository<CustomerAccount, long>(_accounts)
+        {
+            UpdateError = why == "failedUpdate" ? "The write failed." : null
+        };
+
+        // When
+        var output = await Handler(accounts: accounts).HandleAsync(Command(account));
+
+        // Then
+        Assert.False(output.Success);
+        Assert.Equal(
+            why switch
+            {
+                "liveSubscription" => CustomerAccountMessages.HasLiveSubscription,
+                "frozen" => CustomerAccountMessages.AccountFrozen,
+                _ => "The write failed."
+            },
+            Assert.Single(output.Errors));
+        Assert.DoesNotContain(_logs.Entries, x => x.Level >= LogLevel.Warning);
+    }
+
+    [UnitFact]
+    public async Task GivenTheAccountDeletedRightAfterTheCommit_WhenGranting_ThenAccountNotFound()
+    {
+        // Given — the holder's deletion removed the account between the grant's commit and its answer
+        var account = await SeedAsync();
+        var accounts = new ScriptedRepository<CustomerAccount, long>(_accounts)
+        {
+            AfterUpdate = async x => await _accounts.DeleteAsync(x)
+        };
+
+        // When
+        var output = await Handler(accounts: accounts).HandleAsync(Command(account));
+
+        // Then — answered as not found, not thrown
+        Assert.Equal([CustomerAccountMessages.AccountNotFound], output.Errors);
     }
 
     [UnitFact]

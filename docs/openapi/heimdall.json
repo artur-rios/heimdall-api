@@ -8078,7 +8078,7 @@
         "tags": [
           "CustomerAccount"
         ],
-        "summary": "Ends an account's free plan now (UC-80), which leaves it without a plan. 409 for an account with no free\nplan. System Admin only.",
+        "summary": "Ends an account's free plan now (UC-80): the account becomes `PastDue` on the plan it had, and its grace\nperiod starts (FR-BI-24). 409 for an account with no free plan. System Admin only.",
         "description": "**Requires role:** System Admin.",
         "operationId": "CustomerAccount_EndComplimentary",
         "parameters": [

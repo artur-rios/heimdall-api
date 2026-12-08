@@ -88,8 +88,8 @@ public class CustomerAccountController(CommandMediator commandMediator, QueryMed
     }
 
     /// <summary>
-    ///     Ends an account's free plan now (UC-80), which leaves it without a plan. 409 for an account with no free
-    ///     plan. System Admin only.
+    ///     Ends an account's free plan now (UC-80): the account becomes <c>PastDue</c> on the plan it had, and its grace
+    ///     period starts (FR-BI-24). 409 for an account with no free plan. System Admin only.
     /// </summary>
     [HttpDelete("customer-accounts/{accountId:guid}/complimentary")]
     [RoleRequirement((int)Roles.SystemAdmin)]

@@ -130,12 +130,18 @@ public class GrantComplimentaryPlanCommandHandler(
             // The grant keeps the id: this line and the account are the operator's only record of what to cancel, and
             // where. The provider adapter's own request logs keep it out; the operator lines name it, as the pass's do.
             logger.LogWarning(
-                "Account {AccountId} was granted a free plan while its subscription {SubscriptionId} is held at {Provider}, not the configured provider: it is not canceled here, and the operator cancels it there.",
+                "Account {AccountId} was granted a free plan while its subscription {SubscriptionId} is held at {Provider}, which Heimdall can't reach (billing is off, or that provider isn't configured): it is not canceled here, and the operator cancels it there.",
                 command.AccountId, elsewhere, elsewhereProvider);
         }
 
+        // Deleted with its holder between the commit and this read: answered as it would be a moment later.
+        if (await views.ByIdAsync(accountId.Value, cancellationToken) is not { } view)
+        {
+            return output.WithError(CustomerAccountMessages.AccountNotFound);
+        }
+
         return output
-            .WithData(CustomerAccountCommandOutputs.Of((await views.ByIdAsync(accountId.Value, cancellationToken))!))
+            .WithData(CustomerAccountCommandOutputs.Of(view))
             .WithMessage(CustomerAccountMessages.ComplimentaryGranted);
     }
 }

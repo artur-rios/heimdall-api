@@ -1,3 +1,4 @@
+using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Tests.Support;
@@ -22,7 +23,8 @@ public class EndComplimentaryPlanCommandHandlerTests
     private readonly AsyncFakeRepository<CustomerAccount, long> _accounts = new();
 
     private EndComplimentaryPlanCommandHandler Handler(
-        InMemoryWriteTransactions? transactions = null, InMemoryInvariantLocks? locks = null)
+        InMemoryWriteTransactions? transactions = null, InMemoryInvariantLocks? locks = null,
+        IAsyncRepository<CustomerAccount, long>? accounts = null)
     {
         var limits = new Mock<ICustomerLimits>();
         limits.Setup(x => x.UsageAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
@@ -30,7 +32,7 @@ public class EndComplimentaryPlanCommandHandlerTests
         var billing = new BillingOptions();
 
         return new EndComplimentaryPlanCommandHandler(
-            _accounts,
+            accounts ?? _accounts,
             new CustomerAccountViews(_accounts, limits.Object, billing, new NullBillingProvider()),
             billing,
             new FixedClock(s_now),
@@ -100,6 +102,24 @@ public class EndComplimentaryPlanCommandHandlerTests
         Assert.Equal(passGrace, account.GraceEndsAt);
         Assert.Equal(0, transactions.Committed);
         Assert.Equal(1, transactions.RolledBack);
+    }
+
+    [UnitFact]
+    public async Task GivenTheAccountDeletedRightAfterTheCommit_WhenEndingIt_ThenAccountNotFound()
+    {
+        // Given — the holder's deletion removed the account between the end's commit and its answer
+        var account = await SeedGrantAsync();
+        var accounts = new ScriptedRepository<CustomerAccount, long>(_accounts)
+        {
+            AfterUpdate = async x => await _accounts.DeleteAsync(x)
+        };
+
+        // When
+        var output = await Handler(accounts: accounts).HandleAsync(
+            new EndComplimentaryPlanCommand { AccountId = account.PublicId });
+
+        // Then — answered as not found, not thrown
+        Assert.Equal([CustomerAccountMessages.AccountNotFound], output.Errors);
     }
 
     private sealed class FixedClock(DateTime now) : TimeProvider

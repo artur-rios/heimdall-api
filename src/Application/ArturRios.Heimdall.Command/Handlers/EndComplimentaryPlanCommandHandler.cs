@@ -84,8 +84,14 @@ public class EndComplimentaryPlanCommandHandler(
             await transaction.CommitAsync();
         }
 
+        // Deleted with its holder between the commit and this read: answered as it would be a moment later.
+        if (await views.ByIdAsync(accountId.Value, cancellationToken) is not { } view)
+        {
+            return output.WithError(CustomerAccountMessages.AccountNotFound);
+        }
+
         return output
-            .WithData(CustomerAccountCommandOutputs.Of((await views.ByIdAsync(accountId.Value, cancellationToken))!))
+            .WithData(CustomerAccountCommandOutputs.Of(view))
             .WithMessage(CustomerAccountMessages.ComplimentaryEnded);
     }
 }
