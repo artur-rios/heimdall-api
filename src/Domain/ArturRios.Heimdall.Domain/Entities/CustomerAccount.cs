@@ -63,6 +63,15 @@ public class CustomerAccount : Entity<long>
     /// <summary>When the grace after a failed payment ends (UTC); <c>null</c> when not running.</summary>
     public DateTime? GraceEndsAt { get; set; }
 
+    /// <summary>When the account was suspended (UTC); <c>null</c> when it is not.</summary>
+    public DateTime? SuspendedAt { get; set; }
+
+    /// <summary>When the scopes the account pays for are deleted if it is still suspended (UTC); <c>null</c> for none.</summary>
+    public DateTime? DeletionDueAt { get; set; }
+
+    /// <summary>Why the grace started; kept through suspension, <c>null</c> when there is no lapse.</summary>
+    public LapseCauses? LapseCause { get; set; }
+
     /// <summary>The time of the newest provider event applied (UTC).</summary>
     public DateTime? LastBillingEventAt { get; set; }
 
@@ -89,11 +98,78 @@ public class CustomerAccount : Entity<long>
         (!IsComplimentary || ComplimentaryUntil is null || ComplimentaryUntil > now);
 
     /// <summary>
-    ///     The status shown at <paramref name="now" />: an <c>Active</c> account that is not in force reads as
-    ///     <c>NoPlan</c>.
+    ///     The status shown at <paramref name="now" />: an <c>Active</c> account on a free grant that has ended reads as
+    ///     <c>PastDue</c> until the billing pass starts its grace; any other <c>Active</c> account that is not in force
+    ///     reads as <c>NoPlan</c>.
     /// </summary>
-    public CustomerAccountStatuses EffectiveStatusAt(DateTime now) =>
-        Status == CustomerAccountStatuses.Active && !IsActiveAt(now) ? CustomerAccountStatuses.NoPlan : Status;
+    public CustomerAccountStatuses EffectiveStatusAt(DateTime now)
+    {
+        if (Status != CustomerAccountStatuses.Active || IsActiveAt(now))
+        {
+            return Status;
+        }
+
+        return PlanId is not null && PersonId is not null && IsComplimentary && ComplimentaryUntil <= now
+            ? CustomerAccountStatuses.PastDue
+            : CustomerAccountStatuses.NoPlan;
+    }
+
+    /// <summary>
+    ///     Starts the grace period at <paramref name="start" />: the account is <c>PastDue</c>. A grace that runs, and
+    ///     the cause it began with, are kept.
+    /// </summary>
+    public void StartGrace(DateTime start, TimeSpan grace, LapseCauses cause)
+    {
+        Status = CustomerAccountStatuses.PastDue;
+        GraceEndsAt ??= start + grace;
+        LapseCause ??= cause;
+    }
+
+    /// <summary>
+    ///     Suspends the account at <paramref name="now" />, due for deletion after <paramref name="deletion" />. The
+    ///     subscription is forgotten: the pass cancels it at the provider first.
+    /// </summary>
+    public void Suspend(DateTime now, TimeSpan deletion)
+    {
+        Status = CustomerAccountStatuses.Suspended;
+        SuspendedAt = now;
+        DeletionDueAt = now + deletion;
+        GraceEndsAt = null;
+        BillingSubscriptionId = null;
+        BillingCycle = null;
+    }
+
+    /// <summary>
+    ///     Takes the account off its plan and ends any lapse. The provider's customer id is kept, so the portal still
+    ///     shows the invoices.
+    /// </summary>
+    public void ReturnToNoPlan()
+    {
+        Status = CustomerAccountStatuses.NoPlan;
+        PlanId = null;
+        BillingCycle = null;
+        CurrentPeriodEndsAt = null;
+        IsComplimentary = false;
+        ComplimentaryUntil = null;
+        ClearLapse();
+    }
+
+    /// <summary>Forgets the grace, the suspension and why they began.</summary>
+    public void ClearLapse()
+    {
+        GraceEndsAt = null;
+        SuspendedAt = null;
+        DeletionDueAt = null;
+        LapseCause = null;
+    }
+
+    /// <summary>Ends a free grant: the plan is kept and the account has its grace period to choose another.</summary>
+    public void EndGrant(DateTime start, TimeSpan grace)
+    {
+        IsComplimentary = false;
+        ComplimentaryUntil = null;
+        StartGrace(start, grace, LapseCauses.GrantEnded);
+    }
 
     /// <summary>
     ///     The last checkout's id, or <c>null</c> when there is none or another provider gave it: another provider's
@@ -169,16 +245,15 @@ public class CustomerAccount : Entity<long>
                 PlanId = snapshot.PlanId;
                 BillingCycle = snapshot.Cycle;
                 CurrentPeriodEndsAt = snapshot.PeriodEndsAt;
-                GraceEndsAt = null;
                 IsComplimentary = false;
                 ComplimentaryUntil = null;
+                ClearLapse();
                 break;
 
             case SubscriptionStates.PastDue:
                 if (Status is CustomerAccountStatuses.Active or CustomerAccountStatuses.PastDue)
                 {
-                    Status = CustomerAccountStatuses.PastDue;
-                    GraceEndsAt ??= now + grace;
+                    StartGrace(now, grace, LapseCauses.PaymentFailed);
                 }
 
                 break;
@@ -189,8 +264,7 @@ public class CustomerAccount : Entity<long>
 
                 if (Status == CustomerAccountStatuses.Active && !(IsComplimentary && IsActiveAt(now)))
                 {
-                    Status = CustomerAccountStatuses.PastDue;
-                    GraceEndsAt ??= now + grace;
+                    StartGrace(now, grace, LapseCauses.SubscriptionEnded);
                 }
 
                 break;

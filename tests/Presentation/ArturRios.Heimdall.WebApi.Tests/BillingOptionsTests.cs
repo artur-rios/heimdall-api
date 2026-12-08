@@ -99,4 +99,41 @@ public class BillingOptionsTests
         // Then
         Assert.Equal(TimeSpan.FromDays(7), options.GracePeriod);
     }
+
+    [UnitFact]
+    public void GivenNoDeletionDays_WhenRead_ThenNinetyDays()
+    {
+        // When
+        var options = BillingOptions.From(Reader(), "Production");
+
+        // Then
+        Assert.Equal(TimeSpan.FromDays(90), options.DeletionPeriod);
+        Assert.Null(options.RejectedDeletionDays);
+    }
+
+    [UnitFact]
+    public void GivenDeletionDays_WhenRead_ThenTheyAreUsed()
+    {
+        // When
+        var options = BillingOptions.From(Reader((BillingOptions.DeletionDaysVariable, "30")), "Production");
+
+        // Then
+        Assert.Equal(TimeSpan.FromDays(30), options.DeletionPeriod);
+        Assert.Null(options.RejectedDeletionDays);
+    }
+
+    [UnitTheory]
+    [InlineData("0")]
+    [InlineData("366")]
+    [InlineData("-3")]
+    [InlineData("many")]
+    public void GivenDeletionDaysOutOfRange_WhenRead_ThenTheDefaultWithAWarning(string days)
+    {
+        // When
+        var options = BillingOptions.From(Reader((BillingOptions.DeletionDaysVariable, days)), "Production");
+
+        // Then — the rejected text is kept so the host can warn
+        Assert.Equal(TimeSpan.FromDays(90), options.DeletionPeriod);
+        Assert.Equal(days, options.RejectedDeletionDays);
+    }
 }

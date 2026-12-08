@@ -1,6 +1,7 @@
 using ArturRios.Heimdall.Billing.Paddle;
 using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.WebApi.Billing;
+using Serilog;
 
 namespace ArturRios.Heimdall.WebApi;
 
@@ -20,6 +21,14 @@ public static class BillingRegistrationExtensions
     {
         Func<string, string?> read = key => configuration[key];
         var options = BillingOptions.From(read, environment.EnvironmentName, [PaddleBillingRegistration.ProviderName]);
+
+        if (options.RejectedDeletionDays is not null)
+        {
+            Log.Warning(
+                "Ignoring unusable {Variable}={Value}; using the default of {Default} days",
+                BillingOptions.DeletionDaysVariable, options.RejectedDeletionDays, BillingOptions.DefaultDeletionDays);
+        }
+
         services.AddSingleton(options);
         services.AddSingleton<IPlanPrices, CachedPlanPrices>();
 

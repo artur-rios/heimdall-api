@@ -64,7 +64,13 @@ public class CustomerAccountViews(
                 x.Status == CustomerAccountStatuses.NoPlan ||
                 (x.Status == CustomerAccountStatuses.Active &&
                  !(x.PlanId != null && x.PersonId != null &&
-                   (!x.IsComplimentary || x.ComplimentaryUntil == null || x.ComplimentaryUntil > now))),
+                   (!x.IsComplimentary || x.ComplimentaryUntil == null || x.ComplimentaryUntil > now)) &&
+                 !(x.PlanId != null && x.PersonId != null && x.IsComplimentary && x.ComplimentaryUntil <= now)),
+            // A lapsed grant reads as past due until the billing pass starts its grace.
+            CustomerAccountStatuses.PastDue => x =>
+                x.Status == CustomerAccountStatuses.PastDue ||
+                (x.Status == CustomerAccountStatuses.Active && x.PlanId != null && x.PersonId != null &&
+                 x.IsComplimentary && x.ComplimentaryUntil <= now),
             _ => x => x.Status == status
         };
 

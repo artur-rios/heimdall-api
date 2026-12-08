@@ -48,12 +48,12 @@ public class CustomerAccountTests
     }
 
     [UnitFact]
-    public void GivenAGrantThatEndedYesterday_WhenAsked_ThenNotInForceAndNoPlan()
+    public void GivenAGrantThatEndedYesterday_WhenAsked_ThenNotInForceAndPastDue()
     {
         var account = Account(complimentary: true, until: s_now.AddDays(-1));
 
         Assert.False(account.IsActiveAt(s_now));
-        Assert.Equal(CustomerAccountStatuses.NoPlan, account.EffectiveStatusAt(s_now));
+        Assert.Equal(CustomerAccountStatuses.PastDue, account.EffectiveStatusAt(s_now));
     }
 
     [UnitFact]
