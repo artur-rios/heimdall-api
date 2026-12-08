@@ -40,7 +40,19 @@ public interface ICustomerScopeCascade
 
     /// <summary>Deletes a holderless account no scope is billed to any more.</summary>
     Task DeleteIfOrphanedAsync(long? customerAccountId);
+
+    /// <summary>
+    ///     The billing pass's deletion (FR-BI-23, ruling 7): locks every scope billed to the account, live or logically
+    ///     deleted (<see cref="IInvariantLocks.LockAsync" />), reads the list again under the locks, and hard-deletes
+    ///     each scope on it through UC-05's purge (<see cref="ScopePurge" />), co-owned ones included. Runs inside the
+    ///     caller's transaction, before the caller locks the account's row: scope rows first, the order UC-05 takes
+    ///     them. Stops at the first purge that fails, and answers its errors: the caller rolls back.
+    /// </summary>
+    Task<ScopePurgeTotals> PurgeBilledScopesAsync(long customerAccountId);
 }
+
+/// <summary>What <see cref="ICustomerScopeCascade.PurgeBilledScopesAsync" /> deleted, or the errors that stopped it.</summary>
+public sealed record ScopePurgeTotals(int Scopes, int Users, int GoogleUsers, int Applications, IReadOnlyList<string> Errors);
 
 public class CustomerScopeCascade(
     DeletionImpactReader impacts,
@@ -53,7 +65,8 @@ public class CustomerScopeCascade(
     IAsyncRepository<CustomerAccount, long> accountWriter,
     IAtomicWrites atomicWrites,
     IScopeCascades scopeCascades,
-    IErasedSubjects erasedSubjects) : ICustomerScopeCascade
+    IErasedSubjects erasedSubjects,
+    IInvariantLocks locks) : ICustomerScopeCascade
 {
     public Task<DeletionImpact> ImpactAsync(long personId, CancellationToken cancellationToken = default) =>
         impacts.ImpactAsync(personId, cancellationToken: cancellationToken);
@@ -121,6 +134,55 @@ public class CustomerScopeCascade(
                 throw new InvalidOperationException(string.Join(" | ", deletion.Errors));
             }
         }
+    }
+
+    public async Task<ScopePurgeTotals> PurgeBilledScopesAsync(long customerAccountId)
+    {
+        // Lock what is billed, then read it again: a scope moved away before its lock is not deleted, and one billed
+        // meanwhile is locked in turn, until the list read under the locks holds no scope left unlocked. That second
+        // lock, rare, is the one place a transaction takes scope locks twice (IInvariantLocks takes them once): a
+        // cycle it closed would be broken by PostgreSQL's deadlock detection, which rolls this account back for the
+        // next run, never a half-done deletion.
+        HashSet<long> locked = [];
+        List<long> billed;
+
+        while (true)
+        {
+            billed = await scopeReader.Query()
+                .Where(scope => scope.CustomerAccountId == customerAccountId)
+                .Select(scope => scope.Id)
+                .ToListAsync();
+
+            var unlocked = billed.Where(id => !locked.Contains(id)).ToList();
+
+            if (unlocked.Count == 0)
+            {
+                break;
+            }
+
+            await locks.LockAsync(unlocked);
+            locked.UnionWith(unlocked);
+        }
+
+        int users = 0, googleUsers = 0, applications = 0;
+        var scopes = await ScopesAsync(billed);
+
+        foreach (var scope in scopes)
+        {
+            var purge = await ScopePurge.PurgeAsync(
+                scope, scopeWriter, personReader, googleUserReader, applicationReader, erasedSubjects, scopeCascades);
+
+            if (purge.Errors.Count > 0)
+            {
+                return new ScopePurgeTotals(0, 0, 0, 0, purge.Errors);
+            }
+
+            users += purge.UserCount;
+            googleUsers += purge.GoogleUserCount;
+            applications += purge.ApplicationCount;
+        }
+
+        return new ScopePurgeTotals(scopes.Count, users, googleUsers, applications, []);
     }
 
     private async Task<List<Scope>> ScopesAsync(IReadOnlyList<long> ids) =>

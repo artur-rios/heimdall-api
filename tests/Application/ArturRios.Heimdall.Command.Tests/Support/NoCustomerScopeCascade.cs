@@ -19,4 +19,7 @@ public sealed class NoCustomerScopeCascade : ICustomerScopeCascade
     public Task FinishAsync(long personId, DateTime now) => Task.CompletedTask;
 
     public Task DeleteIfOrphanedAsync(long? customerAccountId) => Task.CompletedTask;
+
+    public Task<ScopePurgeTotals> PurgeBilledScopesAsync(long customerAccountId) =>
+        Task.FromResult(new ScopePurgeTotals(0, 0, 0, 0, []));
 }

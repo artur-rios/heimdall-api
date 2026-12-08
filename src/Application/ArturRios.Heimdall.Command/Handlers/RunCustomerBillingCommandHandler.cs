@@ -7,6 +7,7 @@ using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Mediator.Command.Interfaces;
 using ArturRios.Output;
 using Microsoft.EntityFrameworkCore;
@@ -25,7 +26,6 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///         <item>the grace stage's notices (FR-BI-20);</item>
 ///         <item>the suspension stage's notices and "your plan is full" (FR-BI-20).</item>
 ///     </list>
-///     Steps 3 and 5 are stage 2c's Task 7.
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -42,6 +42,13 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///         only one cancels and suspends an account; the other skips it.
 ///     </para>
 ///     <para>
+///         <b>The deletion takes the scopes' locks first.</b> In one transaction: every scope billed to the account,
+///         live or logically deleted, is locked and purged (<see cref="ICustomerScopeCascade.PurgeBilledScopesAsync" />),
+///         then the account's row is locked, read again and checked again (ruling 7): the order UC-05 takes them, so the
+///         two never deadlock. An account restored meanwhile rolls the purge back, so nothing is deleted. A second
+///         instance waits on the scopes' locks, then finds them gone and the account no longer suspended.
+///     </para>
+///     <para>
 ///         <b>Failures.</b> An account whose step throws is logged at Error, counted, and skipped; one whose
 ///         subscription couldn't be canceled stays <c>PastDue</c> and is counted; one restored after the provider
 ///         canceled its subscription is logged at Error and counted (ruling G). Each fails the run, with the
@@ -54,11 +61,15 @@ public class RunCustomerBillingCommandHandler(
     IAsyncRepository<CustomerAccount, long> accounts,
     IAsyncReadOnlyRepository<Scope, long> scopes,
     IAsyncReadOnlyRepository<CustomerNotice, long> recordedNotices,
+    IAsyncReadOnlyRepository<Person, long> persons,
+    IAsyncReadOnlyRepository<GoogleUser, long> googleUsers,
     IWriteTransactions transactions,
     IInvariantLocks locks,
     ICustomerBillingClaims claims,
     ICustomerNotices notices,
     ICustomerNoticeSender noticeSender,
+    ICustomerScopeCascade customerCascade,
+    ICustomerLimits limits,
     IBillingProvider billingProvider,
     BillingOptions billing,
     TimeProvider clock,
@@ -70,6 +81,7 @@ public class RunCustomerBillingCommandHandler(
 
     private static readonly TimeSpan s_sevenDays = TimeSpan.FromDays(7);
     private static readonly TimeSpan s_twoDays = TimeSpan.FromDays(2);
+    private static readonly TimeSpan s_thirtyDays = TimeSpan.FromDays(30);
 
     public async Task<DataOutput<RunCustomerBillingCommandOutput?>> HandleAsync(
         RunCustomerBillingCommand command, CancellationToken cancellationToken = default)
@@ -82,7 +94,11 @@ public class RunCustomerBillingCommandHandler(
 
         stepFailed |= !await StepAsync("grants ended", () => EndGrantsAsync(result, now, cancellationToken));
         stepFailed |= !await StepAsync("grace ended", () => EndGracesAsync(result, now, cancellationToken));
+        stepFailed |= !await StepAsync("deletion", () => DeleteScopesAsync(result, now, cancellationToken));
         stepFailed |= !await StepAsync("grace notices", () => SendGraceNoticesAsync(result, now, cancellationToken));
+        stepFailed |= !await StepAsync("suspension notices",
+            () => SendSuspensionNoticesAsync(result, now, cancellationToken));
+        stepFailed |= !await StepAsync("plan full", () => SendPlanFullNoticesAsync(result, now, cancellationToken));
 
         var output = DataOutput<RunCustomerBillingCommandOutput?>.New
             .WithData(result)
@@ -310,7 +326,90 @@ public class RunCustomerBillingCommandHandler(
         return new CancelResult(false, null);
     }
 
-    // Step 3, the deletion of a suspended account's scopes (FR-BI-23), is stage 2c's Task 7.
+    /// <summary>
+    ///     Step 3 (FR-BI-23, ruling 7): a suspended account whose deletion date has come has every scope billed to it
+    ///     hard-deleted, and returns to <c>NoPlan</c>.
+    /// </summary>
+    private async Task DeleteScopesAsync(RunCustomerBillingCommandOutput result, DateTime now, CancellationToken ct)
+    {
+        var due = await accounts.Query().AsNoTracking()
+            .Where(x => x.Status == CustomerAccountStatuses.Suspended && x.SuspendedAt != null && x.DeletionDueAt <= now)
+            .OrderBy(x => x.DeletionDueAt).ThenBy(x => x.Id)
+            .Select(x => new DueAccount(x.Id, x.PublicId))
+            .Take(BatchSize)
+            .ToListAsync(ct);
+
+        foreach (var account in due)
+        {
+            await ForAccountAsync(result, "deletion", account, () => DeleteAccountScopesAsync(result, account, now, ct));
+        }
+    }
+
+    private async Task DeleteAccountScopesAsync(
+        RunCustomerBillingCommandOutput result, DueAccount due, DateTime now, CancellationToken ct)
+    {
+        // Restored since the batch was read (a payment or a grant): not worth a purge only to roll it back.
+        if (await ReadAsync(due.Id, ct) is not { } current || !DeletionDue(current, now))
+        {
+            return;
+        }
+
+        PendingNotice? notice;
+
+        // Leaving this block by any return or exception before the commit rolls the purge back: nothing is deleted.
+        await using (var transaction = await transactions.BeginAsync())
+        {
+            // The scope rows first, then the account's row: the order UC-05 takes them (ruling 7).
+            var purge = await customerCascade.PurgeBilledScopesAsync(due.Id);
+
+            if (purge.Errors.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    $"Deleting the account's scopes failed: {string.Join("; ", purge.Errors)}");
+            }
+
+            await locks.LockCustomerAccountAsync(due.Id);
+
+            var locked = await ReadAsync(due.Id, ct);
+
+            if (locked is null || !DeletionDue(locked, now))
+            {
+                logger.LogWarning(
+                    "Account {AccountId} was restored while its scopes were being deleted: nothing is deleted, and it is left {Status}.",
+                    due.PublicId, locked?.Status);
+
+                return;
+            }
+
+            // Under the account's lock no scope can be billed to it any more; one billed between the purge's last
+            // read and this lock would outlive the deletion, so the account is retried by the next run instead.
+            if (await scopes.Query().AnyAsync(x => x.CustomerAccountId == locked.Id, ct))
+            {
+                throw new InvalidOperationException(
+                    "A scope was billed to the account while its scopes were being deleted.");
+            }
+
+            var from = locked.Status;
+
+            // Keyed and dated by the suspension being ended (ruling 7).
+            var suspendedAt = locked.SuspendedAt!.Value;
+            notice = await RecordNoticeAsync(locked, CustomerNoticeKinds.ScopesDeleted, suspendedAt, suspendedAt, now);
+
+            // The provider's customer is kept, so the portal still shows the invoices.
+            locked.ReturnToNoPlan();
+            await SaveAsync(locked, now, ct);
+
+            // A holderless account with no scope left goes, as after UC-05 (UC-82).
+            await customerCascade.DeleteIfOrphanedAsync(locked.Id);
+            await transaction.CommitAsync();
+
+            result.ScopesDeleted += purge.Scopes;
+            result.DeletionsCompleted++;
+            result.Record(locked.PublicId, from, locked.Status);
+        }
+
+        await SendAsync(result, due, notice);
+    }
 
     /// <summary>
     ///     Step 4 (ruling 6): each account in its grace period with a live holder gets the latest grace notice due,
@@ -393,14 +492,190 @@ public class RunCustomerBillingCommandHandler(
             : CustomerNoticeKinds.GraceStarted;
     }
 
-    // Step 5, the suspension stage's notices and "your plan is full" (FR-BI-20), is stage 2c's Task 7.
+    /// <summary>
+    ///     Step 5, the suspension stage (ruling 6): each suspended account with a live holder, its deletion still to
+    ///     come, gets the latest suspension notice due, once per suspension. The <c>Suspended</c> notice step 2 sent
+    ///     has the same key, so it is never sent twice.
+    /// </summary>
+    private async Task SendSuspensionNoticesAsync(
+        RunCustomerBillingCommandOutput result, DateTime now, CancellationToken ct)
+    {
+        // DueSuspensionNotice, as SQL: kept beside it, and the same under the lock below.
+        var sevenDaysLeft = s_sevenDays < billing.DeletionPeriod;
+        var thirtyDaysLeft = s_thirtyDays < billing.DeletionPeriod;
+        var sevenDaysFrom = now + s_sevenDays;
+        var thirtyDaysFrom = now + s_thirtyDays;
+
+        var due = await accounts.Query().AsNoTracking()
+            .Where(x => x.Status == CustomerAccountStatuses.Suspended && x.SuspendedAt != null && x.DeletionDueAt > now
+                        && x.PersonId != null && !x.Person!.IsDeleted)
+            .Select(x => new
+            {
+                x.Id,
+                x.PublicId,
+                SuspendedAt = x.SuspendedAt!.Value,
+                DeletionDueAt = x.DeletionDueAt!.Value,
+                Kind = sevenDaysLeft && x.DeletionDueAt <= sevenDaysFrom
+                    ? CustomerNoticeKinds.DeletionSevenDaysLeft
+                    : thirtyDaysLeft && x.DeletionDueAt <= thirtyDaysFrom
+                        ? CustomerNoticeKinds.DeletionThirtyDaysLeft
+                        : CustomerNoticeKinds.Suspended
+            })
+            .Where(x => !recordedNotices.Query().Any(notice =>
+                notice.CustomerAccountId == x.Id && notice.Kind == x.Kind && notice.CycleKey == x.SuspendedAt))
+            .OrderBy(x => x.DeletionDueAt).ThenBy(x => x.Id)
+            .Take(BatchSize)
+            .ToListAsync(ct);
+
+        foreach (var account in due)
+        {
+            var dueAccount = new DueAccount(account.Id, account.PublicId);
+
+            await ForAccountAsync(result, "suspension notices", dueAccount,
+                () => SendSuspensionNoticeAsync(result, dueAccount, now, ct));
+        }
+    }
+
+    private async Task SendSuspensionNoticeAsync(
+        RunCustomerBillingCommandOutput result, DueAccount due, DateTime now, CancellationToken ct)
+    {
+        PendingNotice? notice;
+
+        await using (var transaction = await transactions.BeginAsync())
+        {
+            await locks.LockCustomerAccountAsync(due.Id);
+
+            var account = await ReadAsync(due.Id, ct);
+
+            // Restored, deleted or moved on since the batch was read: nothing of this stage is due.
+            if (account is not
+                {
+                    Status: CustomerAccountStatuses.Suspended, SuspendedAt: { } suspendedAt,
+                    DeletionDueAt: { } deletionDueAt
+                } || deletionDueAt <= now)
+            {
+                return;
+            }
+
+            notice = await RecordNoticeAsync(
+                account, DueSuspensionNotice(deletionDueAt, now), suspendedAt, deletionDueAt, now);
+            await transaction.CommitAsync();
+        }
+
+        await SendAsync(result, due, notice);
+    }
+
+    /// <summary>
+    ///     The latest suspension notice due at <paramref name="now" /> for a deletion due at
+    ///     <paramref name="deletionDueAt" /> (ruling 6). A reminder whose offset is at least the configured deletion
+    ///     period is never due.
+    /// </summary>
+    private CustomerNoticeKinds DueSuspensionNotice(DateTime deletionDueAt, DateTime now)
+    {
+        if (s_sevenDays < billing.DeletionPeriod && deletionDueAt <= now + s_sevenDays)
+        {
+            return CustomerNoticeKinds.DeletionSevenDaysLeft;
+        }
+
+        return s_thirtyDays < billing.DeletionPeriod && deletionDueAt <= now + s_thirtyDays
+            ? CustomerNoticeKinds.DeletionThirtyDaysLeft
+            : CustomerNoticeKinds.Suspended;
+    }
+
+    /// <summary>
+    ///     Step 5, "your plan is full" (ruling 8): an account in force with a live holder whose users are at or past
+    ///     its plan's <c>MaxUsers</c> is told once per billing period, or, on a free grant with no period, once per
+    ///     UTC month. An account already told for its period is not taken, so it never fills a batch.
+    /// </summary>
+    private async Task SendPlanFullNoticesAsync(
+        RunCustomerBillingCommandOutput result, DateTime now, CancellationToken ct)
+    {
+        var monthStart = MonthStart(now);
+
+        // CustomerLimits' count of the users in an account's live billed scopes, as SQL, so only full accounts are
+        // taken; the count is read again through CustomerLimits under the lock below.
+        var users = persons.Query().Where(Person.Active);
+        var liveGoogleUsers = googleUsers.Query();
+
+        var due = await accounts.Query().AsNoTracking()
+            .Where(x => x.Status == CustomerAccountStatuses.Active && x.PlanId != null
+                        && (!x.IsComplimentary || x.ComplimentaryUntil == null || x.ComplimentaryUntil > now)
+                        && x.PersonId != null && !x.Person!.IsDeleted)
+            .Select(x => new
+            {
+                x.Id,
+                x.PublicId,
+                CycleKey = x.CurrentPeriodEndsAt ?? monthStart,
+                x.Plan!.MaxUsers,
+                Users = users.Count(person => person.RoleId == (long)Roles.User && person.ScopeMembership != null
+                                              && person.ScopeMembership.Scope.CustomerAccountId == x.Id
+                                              && !person.ScopeMembership.Scope.IsDeleted)
+                        + liveGoogleUsers.Count(googleUser => !googleUser.IsDeleted
+                                                              && googleUser.Scope.CustomerAccountId == x.Id
+                                                              && !googleUser.Scope.IsDeleted)
+            })
+            .Where(x => x.Users >= x.MaxUsers)
+            .Where(x => !recordedNotices.Query().Any(notice =>
+                notice.CustomerAccountId == x.Id && notice.Kind == CustomerNoticeKinds.PlanFull
+                                                 && notice.CycleKey == x.CycleKey))
+            .OrderBy(x => x.CycleKey).ThenBy(x => x.Id)
+            .Take(BatchSize)
+            .ToListAsync(ct);
+
+        foreach (var account in due)
+        {
+            var dueAccount = new DueAccount(account.Id, account.PublicId);
+
+            await ForAccountAsync(result, "plan full", dueAccount,
+                () => SendPlanFullNoticeAsync(result, dueAccount, now, ct));
+        }
+    }
+
+    private async Task SendPlanFullNoticeAsync(
+        RunCustomerBillingCommandOutput result, DueAccount due, DateTime now, CancellationToken ct)
+    {
+        PendingNotice? notice;
+
+        await using (var transaction = await transactions.BeginAsync())
+        {
+            await locks.LockCustomerAccountAsync(due.Id);
+
+            var account = await accounts.Query().AsNoTracking()
+                .Include(x => x.Plan)
+                .FirstOrDefaultAsync(x => x.Id == due.Id, ct);
+
+            // No longer in force, or no longer full, since the batch was read.
+            if (account is null || !account.IsActiveAt(now) || account.Plan is null)
+            {
+                return;
+            }
+
+            var usage = await limits.UsageAsync(account.Id, ct);
+
+            if (usage.Users < account.Plan.MaxUsers)
+            {
+                return;
+            }
+
+            notice = await RecordNoticeAsync(
+                account, CustomerNoticeKinds.PlanFull, account.CurrentPeriodEndsAt ?? MonthStart(now), null, now,
+                usage.Users, account.Plan.MaxUsers);
+            await transaction.CommitAsync();
+        }
+
+        await SendAsync(result, due, notice);
+    }
+
+    /// <summary>The first instant of <paramref name="now" />'s UTC month: a free grant's "billing period".</summary>
+    private static DateTime MonthStart(DateTime now) => new(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
 
     /// <summary>
     ///     Records the notice in the open transaction, and answers what to send once it commits: <c>null</c> when the
     ///     account has no live holder (ruling 10) or the notice was already recorded.
     /// </summary>
     private async Task<PendingNotice?> RecordNoticeAsync(
-        CustomerAccount account, CustomerNoticeKinds kind, DateTime cycleKey, DateTime? date, DateTime now)
+        CustomerAccount account, CustomerNoticeKinds kind, DateTime cycleKey, DateTime? date, DateTime now,
+        int? users = null, int? maxUsers = null)
     {
         var holder = await accounts.Query()
             .Where(x => x.Id == account.Id && x.PersonId != null && !x.Person!.IsDeleted)
@@ -412,7 +687,8 @@ public class RunCustomerBillingCommandHandler(
             return null;
         }
 
-        return new PendingNotice(holder.Email, new CustomerNoticeContent(kind, holder.Name, account.LapseCause, date));
+        return new PendingNotice(holder.Email,
+            new CustomerNoticeContent(kind, holder.Name, account.LapseCause, date, users, maxUsers));
     }
 
     /// <summary>Sends a notice recorded and committed; a failed send is counted and not retried.</summary>
@@ -487,6 +763,10 @@ public class RunCustomerBillingCommandHandler(
 
     private static bool GraceEnded(CustomerAccount account, DateTime now) =>
         account is { Status: CustomerAccountStatuses.PastDue, GraceEndsAt: { } endsAt } && endsAt <= now;
+
+    private static bool DeletionDue(CustomerAccount account, DateTime now) =>
+        account is { Status: CustomerAccountStatuses.Suspended, SuspendedAt: not null, DeletionDueAt: { } dueAt }
+        && dueAt <= now;
 
     /// <summary>The account as stored now, untracked, so a copy read earlier in the run never answers for it.</summary>
     private Task<CustomerAccount?> ReadAsync(long accountId, CancellationToken ct) =>

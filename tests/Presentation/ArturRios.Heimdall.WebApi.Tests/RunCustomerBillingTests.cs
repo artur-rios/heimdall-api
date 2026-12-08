@@ -5,6 +5,8 @@ using ArturRios.Heimdall.Command.Auditing;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Data.Configuration;
+using ArturRios.Heimdall.Data.Persistence;
 using ArturRios.Heimdall.Domain.Billing;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
@@ -16,14 +18,17 @@ using ArturRios.Output;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Functional;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
-// Functional tests for the customer billing pass, part 1 (FR-BI-20, FR-BI-21, FR-BI-24): grants that ended start
-// their grace, grace that ended suspends (cancel first, write second) or returns an unbilled account to NoPlan, and
-// the grace stage's notices go out once, only the latest due. The pass is dispatched through the mediator with a
-// clock the test sets, never waited for as a hosted service; no test reaches a provider or a mail server.
+// Functional tests for the customer billing pass (FR-BI-20, FR-BI-21, FR-BI-23, FR-BI-24): grants that ended start
+// their grace, grace that ended suspends (cancel first, write second) or returns an unbilled account to NoPlan, a
+// deletion that fell due deletes every billed scope once, and the notices of each stage, and "your plan is full", go
+// out once, only the latest due. The pass is dispatched through the mediator with a clock the test sets, never
+// waited for as a hosted service; no test reaches a provider or a mail server.
 //
 // The database is the suite's shared one, so the pass sees every account other tests left behind. The tests run
 // far in the past (2001), where no other class's dates reach, so nothing of theirs is due and the accounts seeded
@@ -618,6 +623,452 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         Assert.True(second.Success, string.Join("; ", second.Errors));
         Assert.Single(sender.To(await HolderEmailAsync(account)));
         Assert.Equal([CustomerNoticeKinds.GraceStarted], await NoticesAsync(account.Id));
+    }
+
+    // Part 2 (FR-BI-20, FR-BI-23): the deletion of a suspended account's scopes, the suspension stage's reminders
+    // and "your plan is full".
+
+    /// <summary>When the deletion-due accounts were suspended: the deletion period ago, and an hour.</summary>
+    private static readonly DateTime s_suspendedAt = s_now.AddDays(-90).AddHours(-1);
+
+    /// <summary>A <c>Suspended</c> account whose deletion fell due an hour ago; the test adds its scopes.</summary>
+    private Task<CustomerAccount> DeletionDueAsync() =>
+        AccountAsync(account =>
+        {
+            account.Status = CustomerAccountStatuses.Suspended;
+            account.SuspendedAt = s_suspendedAt;
+            account.DeletionDueAt = s_now.AddHours(-1);
+            account.LapseCause = LapseCauses.PaymentFailed;
+            account.BillingCustomerId = "ctm_pass";
+            account.BillingProvider = "fake";
+        }, billedScope: false);
+
+    /// <summary>An <c>Active</c> account on a plan of one user, which one live <c>User</c> already takes.</summary>
+    private async Task<CustomerAccount> FullPlanAsync(Action<CustomerAccount> configure)
+    {
+        var (_, account) = await CustomerSeeds.ScopeAtUserLimitAsync(db);
+        await using var context = db.CreateContext();
+        context.Attach(account);
+        configure(account);
+        await context.SaveChangesAsync();
+
+        return account;
+    }
+
+    private async Task<GoogleUser> GoogleUserAsync(Scope scope)
+    {
+        await using var context = db.CreateContext();
+        var googleUser = new GoogleUser
+        {
+            PublicId = Guid.NewGuid(),
+            GoogleId = $"google-sub-{Guid.NewGuid():N}",
+            Name = "Google Signer",
+            Email = $"signer-{Guid.NewGuid():N}@gmail.test",
+            EmailVerified = true,
+            ScopeId = scope.Id,
+            UpdatedAt = s_now
+        };
+        context.GoogleUsers.Add(googleUser);
+        await context.SaveChangesAsync();
+
+        return googleUser;
+    }
+
+    private async Task<bool> ScopeExistsAsync(Scope scope)
+    {
+        await using var context = db.CreateContext();
+
+        return await context.Scopes.AsNoTracking().AnyAsync(x => x.Id == scope.Id);
+    }
+
+    private async Task<List<DateTime>> CycleKeysAsync(long accountId, CustomerNoticeKinds kind)
+    {
+        await using var context = db.CreateContext();
+
+        return await context.CustomerNotices.AsNoTracking()
+            .Where(x => x.CustomerAccountId == accountId && x.Kind == kind)
+            .OrderBy(x => x.Id)
+            .Select(x => x.CycleKey)
+            .ToListAsync();
+    }
+
+    /// <summary>
+    ///     Holds the account's row lock, as the provider's webhook or a grant would, in a transaction of the test's own,
+    ///     so a run of the pass that reaches its own lock of the row waits there.
+    /// </summary>
+    private async Task<(AppDbContext Context, IDbContextTransaction Transaction)> HoldAccountLockAsync(long accountId)
+    {
+        var context = db.CreateContext();
+        var transaction = await context.Database.BeginTransactionAsync();
+        await new InvariantLocks(context).LockCustomerAccountAsync(accountId);
+
+        return (context, transaction);
+    }
+
+    /// <summary>
+    ///     Waits until <paramref name="count" /> database sessions are waiting on a lock, watching
+    ///     <c>pg_stat_activity</c> rather than sleeping a guess; fails if a run finishes first.
+    /// </summary>
+    private async Task WaitForLockWaitersAsync(int count, params Task[] runs)
+    {
+        await using var connection = new NpgsqlConnection(db.ConnectionString);
+        await connection.OpenAsync();
+
+        await Poll.UntilAsync(async () =>
+        {
+            if (runs.FirstOrDefault(run => run.IsCompleted) is { } finished)
+            {
+                await finished;
+
+                throw new InvalidOperationException("A run finished before it waited on a lock.");
+            }
+
+            await using var command = new NpgsqlCommand(
+                "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'", connection);
+
+            return (long)(await command.ExecuteScalarAsync())! >= count;
+        }, $"{count} sessions never waited on a lock.");
+    }
+
+    [FunctionalFact]
+    public async Task GivenDeletionDue_WhenThePassRuns_ThenEveryBilledScopeIsDeletedAndTheAccountIsNoPlan()
+    {
+        // Given — a live billed scope with a User, a Google user and an application; a logically deleted one with a
+        // logically deleted User; and one a co-owner still owns, with a User
+        var account = await DeletionDueAsync();
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        var live = await CustomerSeeds.BilledScopeAsync(db, account);
+        var deleted = await CustomerSeeds.BilledScopeAsync(db, account, new ScopeOptions { IsDeleted = true });
+        var coOwned = await CustomerSeeds.BilledScopeAsync(db, account);
+        var coOwner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Owns = [coOwned] });
+        Person[] users =
+        [
+            await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = live }),
+            await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = deleted, IsDeleted = true }),
+            await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = coOwned })
+        ];
+        var googleUser = await GoogleUserAsync(live);
+        var application = await ApplicationSeeds.SeedApplicationAsync(db, live, holder);
+        using var host = StartHost(new FakeBillingProvider(), new RecordingNoticeSender(), new SettableClock(s_now));
+
+        // When
+        var result = await RunAsync(host);
+
+        // Then — every billed scope is gone, with everyone and everything in it, the people tombstoned
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.True(result.Data!.DeletionsCompleted >= 1);
+        Assert.True(result.Data.ScopesDeleted >= 3);
+        Assert.False(await ScopeExistsAsync(live));
+        Assert.False(await ScopeExistsAsync(deleted));
+        Assert.False(await ScopeExistsAsync(coOwned));
+
+        await using (var context = db.CreateContext())
+        {
+            var userIds = users.Select(x => x.Id).ToList();
+            Assert.False(await context.Persons.AnyAsync(x => userIds.Contains(x.Id)));
+            Assert.False(await context.GoogleUsers.AnyAsync(x => x.Id == googleUser.Id));
+            Assert.False(await context.Applications.AnyAsync(x => x.Id == application.Id));
+            var tombstones = await context.ErasedSubjects.AsNoTracking().Select(x => x.Id).ToListAsync();
+            Assert.All(users.Select(x => x.PublicId).Append(googleUser.PublicId), id => Assert.Contains(id, tombstones));
+            Assert.True(await context.Persons.AnyAsync(x => x.Id == coOwner.Id && !x.IsDeleted));
+        }
+
+        // and the account is back to NoPlan, its lapse cleared and the provider's customer kept
+        var stored = await ReadAccountAsync(account.Id);
+        Assert.Equal(CustomerAccountStatuses.NoPlan, stored.Status);
+        Assert.Null(stored.PlanId);
+        Assert.Null(stored.BillingCycle);
+        Assert.Null(stored.CurrentPeriodEndsAt);
+        Assert.Null(stored.SuspendedAt);
+        Assert.Null(stored.DeletionDueAt);
+        Assert.Null(stored.LapseCause);
+        Assert.Equal("ctm_pass", stored.BillingCustomerId);
+        Assert.Equal(["CustomerAccountStatusChanged:suspended->noPlan"], await StatusChangesAsync(account.PublicId));
+    }
+
+    [FunctionalFact]
+    public async Task GivenDeletionDue_WhenThePassRuns_ThenTheHolderAndTheAccountRemainAndTheEmailIsSent()
+    {
+        // Given
+        var account = await DeletionDueAsync();
+        await CustomerSeeds.BilledScopeAsync(db, account);
+        var sender = new RecordingNoticeSender();
+        using var host = StartHost(new FakeBillingProvider(), sender, new SettableClock(s_now));
+
+        // When — two runs
+        var first = await RunAsync(host);
+        var second = await RunAsync(host);
+
+        // Then — the holder and the account remain, and the holder is told once, dated by the suspension
+        Assert.True(first.Success, string.Join("; ", first.Errors));
+        Assert.True(second.Success, string.Join("; ", second.Errors));
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        Assert.False(holder.IsDeleted);
+        Assert.Equal(holder.Id, (await ReadAccountAsync(account.Id)).PersonId);
+        var sent = Assert.Single(sender.To(holder.Email));
+        Assert.Equal(CustomerNoticeKinds.ScopesDeleted, sent.Kind);
+        Assert.Equal(s_suspendedAt, sent.Date);
+        Assert.Equal([CustomerNoticeKinds.ScopesDeleted], await NoticesAsync(account.Id));
+        Assert.Equal([s_suspendedAt], await CycleKeysAsync(account.Id, CustomerNoticeKinds.ScopesDeleted));
+    }
+
+    [FunctionalFact]
+    public async Task GivenDeletionDue_WhenTheAccountWasRestoredFirst_ThenNothingIsDeleted()
+    {
+        // Given — the customer pays while the pass deletes: the payment holds the account's row, and the pass, its
+        // scopes already purged in its transaction, waits for it
+        var account = await DeletionDueAsync();
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        var user = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope });
+        var sender = new RecordingNoticeSender();
+        using var host = StartHost(new FakeBillingProvider(), sender, new SettableClock(s_now));
+        var (payment, transaction) = await HoldAccountLockAsync(account.Id);
+        Task<DataOutput<RunCustomerBillingCommandOutput?>> run;
+
+        await using (payment)
+        await using (transaction)
+        {
+            run = RunAsync(host);
+            await WaitForLockWaitersAsync(1, run);
+
+            // When — the payment restores the account and commits
+            await payment.CustomerAccounts.Where(x => x.Id == account.Id).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.Status, CustomerAccountStatuses.Active)
+                .SetProperty(x => x.SuspendedAt, (DateTime?)null)
+                .SetProperty(x => x.DeletionDueAt, (DateTime?)null)
+                .SetProperty(x => x.LapseCause, (LapseCauses?)null));
+            await transaction.CommitAsync();
+        }
+
+        var result = await run.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Then — the pass reads the account restored under its lock and rolls its purge back: nothing is deleted
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.True(await ScopeExistsAsync(scope));
+        await using (var context = db.CreateContext())
+        {
+            Assert.True(await context.Persons.AnyAsync(x => x.Id == user.Id));
+            Assert.False(await context.ErasedSubjects.AnyAsync(x => x.Id == user.PublicId));
+        }
+
+        var stored = await ReadAccountAsync(account.Id);
+        Assert.Equal(CustomerAccountStatuses.Active, stored.Status);
+        Assert.Equal(Plan.StarterId, stored.PlanId);
+        Assert.Empty(sender.To(await HolderEmailAsync(account)));
+        Assert.Empty(await NoticesAsync(account.Id));
+        Assert.Empty(await StatusChangesAsync(account.PublicId));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnUnbilledScopeAndAnotherAccountsScope_WhenTheDeletionRuns_ThenBothRemain()
+    {
+        // Given — the holder also owns an unbilled scope, and another account, in force, has its own scope
+        var account = await DeletionDueAsync();
+        var billed = await CustomerSeeds.BilledScopeAsync(db, account);
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        var unbilled = await Seeds.ScopeAsync(db);
+        await using (var context = db.CreateContext())
+        {
+            context.ScopeOwners.Add(new ScopeOwner { ScopeId = unbilled.Id, PersonId = holder.Id });
+            await context.SaveChangesAsync();
+        }
+
+        var other = await AccountAsync(_ => { });
+        var othersScope = await CustomerSeeds.BilledScopeAsync(db, other);
+        using var host = StartHost(new FakeBillingProvider(), new RecordingNoticeSender(), new SettableClock(s_now));
+
+        // When
+        var result = await RunAsync(host);
+
+        // Then
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.False(await ScopeExistsAsync(billed));
+        Assert.True(await ScopeExistsAsync(unbilled));
+        Assert.True(await ScopeExistsAsync(othersScope));
+        Assert.Equal(CustomerAccountStatuses.Active, (await ReadAccountAsync(other.Id)).Status);
+    }
+
+    [FunctionalFact]
+    public async Task GivenTwoRunsAtOnce_WhenDeletionIsDue_ThenTheScopesAreDeletedOnceAndOneEmail()
+    {
+        // Given — two instances both read the account as due before either deletes: the account's row is held, so
+        // the first to lock its scopes waits on the row and the other waits on the scopes
+        var account = await DeletionDueAsync();
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope });
+        var sender = new RecordingNoticeSender();
+        using var host = StartHost(new FakeBillingProvider(), sender, new SettableClock(s_now));
+        var (holding, transaction) = await HoldAccountLockAsync(account.Id);
+        Task<DataOutput<RunCustomerBillingCommandOutput?>> first;
+        Task<DataOutput<RunCustomerBillingCommandOutput?>> second;
+
+        await using (holding)
+        await using (transaction)
+        {
+            first = RunAsync(host);
+            second = RunAsync(host);
+            await WaitForLockWaitersAsync(2, first, second);
+
+            // When — the row is let go
+            await transaction.RollbackAsync();
+        }
+
+        var results = await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Then — one deletion, one transition, one email
+        Assert.All(results, result => Assert.True(result.Success, string.Join("; ", result.Errors)));
+        Assert.Equal(1, results.Sum(result => result.Data!.DeletionsCompleted));
+        Assert.False(await ScopeExistsAsync(scope));
+        Assert.Equal(CustomerAccountStatuses.NoPlan, (await ReadAccountAsync(account.Id)).Status);
+        Assert.Equal(["CustomerAccountStatusChanged:suspended->noPlan"], await StatusChangesAsync(account.PublicId));
+        Assert.Single(sender.To(await HolderEmailAsync(account)));
+        Assert.Equal([CustomerNoticeKinds.ScopesDeleted], await NoticesAsync(account.Id));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAHolderlessAccountDeletionDue_WhenThePassRuns_ThenTheAccountIsDeletedToo()
+    {
+        // Given — its holder was deleted while a co-owner kept the scope (FR-BI-07)
+        var account = await DeletionDueAsync();
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        await using (var context = db.CreateContext())
+        {
+            await context.CustomerAccounts.Where(x => x.Id == account.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.PersonId, (long?)null));
+        }
+
+        using var host = StartHost(new FakeBillingProvider(), new RecordingNoticeSender(), new SettableClock(s_now));
+
+        // When
+        var result = await RunAsync(host);
+
+        // Then — as UC-05 does for a holderless account's last scope, the account goes with it, untold
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.False(await ScopeExistsAsync(scope));
+        await using (var context = db.CreateContext())
+        {
+            Assert.False(await context.CustomerAccounts.AnyAsync(x => x.Id == account.Id));
+        }
+    }
+
+    [FunctionalFact]
+    public async Task GivenSuspendedForSixtyDays_WhenThePassRuns_ThenTheThirtyDaysLeftEmailIsSent()
+    {
+        // Given — suspended sixty days ago, its Suspended notice never sent (the pass was down)
+        var account = await AccountAsync(x =>
+        {
+            x.Status = CustomerAccountStatuses.Suspended;
+            x.SuspendedAt = s_now.AddDays(-60);
+            x.DeletionDueAt = s_now.AddDays(30);
+            x.LapseCause = LapseCauses.PaymentFailed;
+        });
+        var sender = new RecordingNoticeSender();
+        using var host = StartHost(new FakeBillingProvider(), sender, new SettableClock(s_now));
+
+        // When — two runs
+        var first = await RunAsync(host);
+        var second = await RunAsync(host);
+
+        // Then — only the latest due, once, keyed by the suspension
+        Assert.True(first.Success, string.Join("; ", first.Errors));
+        Assert.True(second.Success, string.Join("; ", second.Errors));
+        var sent = Assert.Single(sender.To(await HolderEmailAsync(account)));
+        Assert.Equal(CustomerNoticeKinds.DeletionThirtyDaysLeft, sent.Kind);
+        Assert.Equal(s_now.AddDays(30), sent.Date);
+        Assert.Equal([CustomerNoticeKinds.DeletionThirtyDaysLeft], await NoticesAsync(account.Id));
+        Assert.Equal([s_now.AddDays(-60)], await CycleKeysAsync(account.Id, CustomerNoticeKinds.DeletionThirtyDaysLeft));
+        Assert.Equal(CustomerAccountStatuses.Suspended, (await ReadAccountAsync(account.Id)).Status);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAFullPlan_WhenThePassRunsTwiceInAPeriod_ThenOnePlanFullEmail()
+    {
+        // Given
+        var account = await FullPlanAsync(x =>
+        {
+            x.BillingCycle = BillingCycles.Monthly;
+            x.CurrentPeriodEndsAt = s_now.AddDays(20);
+        });
+        var sender = new RecordingNoticeSender();
+        var clock = new SettableClock(s_now);
+        using var host = StartHost(new FakeBillingProvider(), sender, clock);
+
+        // When — a run now, and one a day later
+        var first = await RunAsync(host);
+        clock.Now = s_now.AddDays(1);
+        var second = await RunAsync(host);
+
+        // Then
+        Assert.True(first.Success, string.Join("; ", first.Errors));
+        Assert.True(second.Success, string.Join("; ", second.Errors));
+        var sent = Assert.Single(sender.To(await HolderEmailAsync(account)));
+        Assert.Equal(CustomerNoticeKinds.PlanFull, sent.Kind);
+        Assert.Equal(1, sent.Users);
+        Assert.Equal(1, sent.MaxUsers);
+        Assert.Equal([s_now.AddDays(20)], await CycleKeysAsync(account.Id, CustomerNoticeKinds.PlanFull));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAFullPlan_WhenTheNextPeriodStarts_ThenAnotherPlanFullEmail()
+    {
+        // Given — told once in this period
+        var account = await FullPlanAsync(x =>
+        {
+            x.BillingCycle = BillingCycles.Monthly;
+            x.CurrentPeriodEndsAt = s_now.AddDays(20);
+        });
+        var sender = new RecordingNoticeSender();
+        var clock = new SettableClock(s_now);
+        using var host = StartHost(new FakeBillingProvider(), sender, clock);
+        await RunAsync(host);
+
+        // When — the subscription renews, and the pass runs in the new period
+        await using (var context = db.CreateContext())
+        {
+            await context.CustomerAccounts.Where(x => x.Id == account.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.CurrentPeriodEndsAt, s_now.AddDays(51)));
+        }
+
+        clock.Now = s_now.AddDays(21);
+        var result = await RunAsync(host);
+
+        // Then
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(
+            [CustomerNoticeKinds.PlanFull, CustomerNoticeKinds.PlanFull],
+            sender.To(await HolderEmailAsync(account)).Select(x => x.Kind));
+        Assert.Equal(
+            [s_now.AddDays(20), s_now.AddDays(51)], await CycleKeysAsync(account.Id, CustomerNoticeKinds.PlanFull));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAFreeAccountWithAFullPlan_WhenTheMonthTurns_ThenAnotherPlanFullEmail()
+    {
+        // Given — a free grant with no end and no billing period
+        var account = await FullPlanAsync(x => x.IsComplimentary = true);
+        var sender = new RecordingNoticeSender();
+        var clock = new SettableClock(s_now);
+        using var host = StartHost(new FakeBillingProvider(), sender, clock);
+
+        // When — runs on 1 March, at the end of March, and as April starts
+        foreach (var at in new[]
+                 {
+                     s_now, new DateTime(2001, 3, 31, 23, 0, 0, DateTimeKind.Utc),
+                     new DateTime(2001, 4, 1, 0, 0, 0, DateTimeKind.Utc)
+                 })
+        {
+            clock.Now = at;
+            var result = await RunAsync(host);
+            Assert.True(result.Success, string.Join("; ", result.Errors));
+        }
+
+        // Then — one email a month, keyed by the month's first instant
+        Assert.Equal(
+            [CustomerNoticeKinds.PlanFull, CustomerNoticeKinds.PlanFull],
+            sender.To(await HolderEmailAsync(account)).Select(x => x.Kind));
+        Assert.Equal(
+            [new DateTime(2001, 3, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2001, 4, 1, 0, 0, 0, DateTimeKind.Utc)],
+            await CycleKeysAsync(account.Id, CustomerNoticeKinds.PlanFull));
     }
 
     /// <summary>A clock the test moves.</summary>

@@ -23,5 +23,6 @@ public static class TestCustomerScopeCascade
         new EfRepository<CustomerAccount, long>(context),
         new AtomicWrites(context),
         new ScopeCascades(context),
-        new ErasedSubjects(context));
+        new ErasedSubjects(context),
+        new InvariantLocks(context));
 }
