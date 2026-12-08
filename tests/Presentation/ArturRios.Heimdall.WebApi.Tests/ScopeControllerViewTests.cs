@@ -264,4 +264,56 @@ public class ScopeControllerViewTests(PostgresFixture db) : WebApiTest<Program>(
             Assert.False(data.GetProperty("selfRegistrationEnabled").GetBoolean());
         }
     }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedScope_WhenACoOwnerReadsTheScope_Then402()
+    {
+        // Given a scope billed to a suspended account, and a co-owner who is not the holder
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        var coOwner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "coowner", Owns = [scope] });
+        Authorize(TestTokens.For(coOwner.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var response = await Gateway.GetAsync<DataOutput<ScopeOutput?>>($"/api/scopes/{scope.PublicId}");
+
+        // Then
+        Assert.Equal(HttpStatusCode.PaymentRequired, response.StatusCode);
+        Assert.Contains(CustomerAccountMessages.AccountSuspended, response.Body!.Errors);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedScope_WhenTheHolderReadsTheScope_ThenAnswered()
+    {
+        // Given the holder of an account whose scope is suspended
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        Authorize(TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var response = await Gateway.GetAsync<DataOutput<ScopeOutput?>>($"/api/scopes/{scope.PublicId}");
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(scope.PublicId, response.Body!.Data!.Id);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedScope_WhenListed_ThenItIsListed()
+    {
+        // Given the holder of an account whose scope is suspended, and a co-owner
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account, new ScopeOptions { Name = UniqueName() });
+        var coOwner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "coowner", Owns = [scope] });
+        Authorize(TestTokens.For(coOwner.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var response = await Gateway.GetAsync<PaginatedOutput<ScopeOutput>>(
+            $"/api/scopes?name={scope.Name}&pageNumber=1&pageSize=10");
+
+        // Then - listings are untouched: the suspended scope is listed
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(scope.PublicId, Assert.Single(response.Body!.Data!).Id);
+    }
 }

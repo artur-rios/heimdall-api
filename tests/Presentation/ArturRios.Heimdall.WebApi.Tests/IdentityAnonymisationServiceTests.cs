@@ -59,6 +59,30 @@ public class IdentityAnonymisationServiceTests
     }
 
     [UnitFact]
+    public async Task GivenARunThatOnlyFoundPersonsHeldBySubscription_WhenReported_ThenTheSummaryCountsThem()
+    {
+        // FR-BI-18: persons a subscription holds back are neither anonymised nor in the backlog, and the operator acts
+        // on them, so a run that found only them still reports
+        var data = new AnonymiseExpiredDeletionsCommandOutput { Backlog = 0, HeldBySubscription = 3 };
+
+        var result = await RunAsync(DataOutput<AnonymiseExpiredDeletionsCommandOutput?>.New.WithData(data));
+
+        Assert.False(result.Failed);
+        Assert.Contains("3 persons held by a live subscription", result.Summary);
+    }
+
+    [UnitFact]
+    public async Task GivenARunWhoseHeldCountFailed_WhenReported_ThenItIsNotQuietAndSaysTheNumberIsUnknown()
+    {
+        var data = new AnonymiseExpiredDeletionsCommandOutput { Backlog = 0, HeldBySubscription = null };
+
+        var result = await RunAsync(DataOutput<AnonymiseExpiredDeletionsCommandOutput?>.New.WithData(data));
+
+        Assert.False(result.Failed);
+        Assert.Contains("an unknown number of persons held by a live subscription", result.Summary);
+    }
+
+    [UnitFact]
     public async Task GivenAFailedRunWithNothingAnonymised_WhenReported_ThenThereIsNoLedger()
     {
         var result = await RunAsync(DataOutput<AnonymiseExpiredDeletionsCommandOutput?>.New.WithError("boom"));

@@ -278,14 +278,15 @@ production uses Paddle's **live** account. Their values differ, so each environm
 | Variable | Required | Meaning |
 | --- | --- | --- |
 | `HEIMDALL_BILLING_PROVIDER` | No | Empty turns billing off; `paddle` selects Paddle. Any other value fails startup |
-| `HEIMDALL_BILLING_GRACE_DAYS` | No | Days a `PastDue` account's grace period lasts (FR-BI-17). Default 14. Provider-neutral |
+| `HEIMDALL_BILLING_GRACE_DAYS` | No | Days a `PastDue` account's grace period lasts (FR-BI-17, FR-BI-24). Default 14. Provider-neutral |
+| `HEIMDALL_BILLING_DELETION_DAYS` | No | Days a `Suspended` account has to pay before every scope it pays for is deleted (FR-BI-21, FR-BI-23). Default 90. A whole number from 1 to 365; any other value fails startup, as an invalid `HEIMDALL_BILLING_GRACE_DAYS` does. Provider-neutral, and read whether billing is on or off |
 | `HEIMDALL_PADDLE_ENVIRONMENT` | With `paddle` | `sandbox` or `production`; chooses Paddle's API address |
 | `HEIMDALL_PADDLE_API_KEY` | With `paddle` | Paddle's server-side API key. A secret. Its prefix must agree with the environment: `pdl_sdbx_` for `sandbox`, `pdl_live_` for `production`; a mismatch fails startup |
 | `HEIMDALL_PADDLE_WEBHOOK_SECRET` | With `paddle` | The notification destination's secret key, which verifies each event's signature. A secret |
 | `HEIMDALL_PADDLE_PRICE_IDS` | With `paddle` | Paddle's price identifiers, as `code:monthlyPriceId:yearlyPriceId` entries separated by commas, for example `starter:pri_a:pri_b,growth:pri_c:pri_d,scale:pri_e:pri_f`. Every seeded plan code (`starter`, `growth`, `scale`) must appear exactly once, and no price identifier may appear twice; startup fails otherwise |
 | `HEIMDALL_PADDLE_CHECKOUT_URL` | With `paddle` | The address of heimdall-ui's `/checkout` page in this environment, sent to Paddle as the transaction's checkout address. It is a setting of its own because development and homologation share one sandbox, whose single default payment link cannot serve both |
 
-With `paddle`, startup fails naming each of the five Paddle variables that is missing, and an API key whose prefix contradicts the environment. The API key and the webhook secret are never logged, never returned and never written to the database: only the request's path, as a template without customer or subscription identifiers (`subscriptions/{id}`), its status and the provider's error code reach the logs.
+With `paddle`, startup fails naming each of the five Paddle variables that is missing, and an API key whose prefix contradicts the environment. The API key and the webhook secret are never logged, never returned and never written to the database. The adapter's request logs carry only the request's path, as a template without customer or subscription identifiers (`subscriptions/{id}`), its status and the provider's error code; the billing pass's lines for the operator may name a subscription, which the operator needs to cancel or refund it (*The customer-billing pass*, below).
 
 heimdall-ui has its own build arguments for the checkout page (`HEIMDALL_BILLING_PROVIDER`,
 `HEIMDALL_PADDLE_CLIENT_TOKEN`, `HEIMDALL_PADDLE_ENVIRONMENT`); the client token is public by Paddle's design and
@@ -303,11 +304,17 @@ Paddle's dashboard, which has no commands; its menus may be named differently fr
    identifiers (`pri_...`). The amounts live only in Paddle: Heimdall reads them (FR-BI-13).
 3. **Checkout.** In the checkout settings, set the default payment link to heimdall-ui's `/checkout` page for
    the environment, and approve that domain.
-4. **Retry period.** Set Paddle's payment-retry (dunning) period to at least 14 days, so a failed card is
-   retried for as long as the grace period lasts.
+4. **Retry period.** Set Paddle's payment-retry (dunning) period to at least `HEIMDALL_BILLING_GRACE_DAYS`
+   (14 by default), so Paddle keeps retrying a failed card through the whole grace period. This is the owner's
+   prerequisite for the missed-payments stage: when the grace period ends, Heimdall cancels the subscription in
+   Paddle and then suspends the account (FR-BI-21), and the cancel stops every further charge, so a longer retry
+   period costs nothing; a shorter one would let Paddle give up on the card, and end the subscription, while
+   Heimdall still waits. Set it before the stage's release is deployed, in the sandbox and again in the live
+   account.
 5. **API key.** Under developer tools, create a server-side API key for the environment. Its prefix shows its
-   environment. Grant it only what Heimdall uses: **Transactions** (write), **Subscriptions** (write),
-   **Customer portal sessions** (write) and **Prices** (read). Anything more is what a leaked key could do
+   environment. Grant it only what Heimdall uses: **Transactions** (write), **Subscriptions** (write, which also
+   reads a subscription: the billing pass reads one whose cancel Paddle refused, to see whether it is already
+   canceled), **Customer portal sessions** (write) and **Prices** (read). Anything more is what a leaked key could do
    (Threat Model TH-63).
 6. **Webhook destination.** Under developer tools, create a notification destination at
    `https://<api host>/api/billing/paddle/webhook`, subscribed to the subscription events
@@ -328,6 +335,7 @@ ygg vars set heimdall-api@development HEIMDALL_PADDLE_WEBHOOK_SECRET=-
 ygg vars set heimdall-api@development HEIMDALL_PADDLE_PRICE_IDS=starter:pri_a:pri_b,growth:pri_c:pri_d,scale:pri_e:pri_f
 ygg vars set heimdall-api@development HEIMDALL_PADDLE_CHECKOUT_URL=https://heimdall-dev.example.com/checkout
 ygg vars set heimdall-api@development HEIMDALL_BILLING_GRACE_DAYS=14
+ygg vars set heimdall-api@development HEIMDALL_BILLING_DELETION_DAYS=90
 ```
 
 Homologation takes the same commands with `heimdall-api@homologation` and its own checkout address, on the
@@ -340,11 +348,63 @@ deploy. The sandbox identifiers shown are placeholders.
 notification log as a `401`, and in Heimdall's log as an invalid signature, which usually means the wrong
 secret for that environment.
 
+### The customer-billing pass
+
+`CustomerBillingService` is a scheduled pass, named `customer-billing` in its metrics and its failure log, like
+the anonymisation pass. It runs every hour, the first time one hour after start, and does everything that depends
+on time (FR-BI-20):
+
+- an ended free grant starts its grace period (FR-BI-24);
+- an account whose grace period has ended is suspended (FR-BI-21), after Heimdall cancels its subscription in
+  the payment provider; an account billed for no scope returns to `NoPlan` instead, its subscription canceled the same way;
+- an account whose deletion date (`HEIMDALL_BILLING_DELETION_DAYS` after its suspension) has come has every
+  scope it pays for hard-deleted (FR-BI-23);
+- the account holder is emailed at each step, once (`CustomerNotice`), and when the plan's users are used up
+  (`PlanFull`).
+
+**With billing off it holds every account.** The pass is scheduled whether billing is on or off, but while
+`HEIMDALL_BILLING_PROVIDER` is empty a run does nothing at all: the customer can't pay (the checkout answers
+`503`), so a grace email would ask the impossible and a deletion couldn't be prevented. No grant ends, no grace
+starts or ends, nothing is suspended or deleted, and no email goes out, until a provider is configured; the
+startup line ends "billing is off, so it holds every account until a provider is configured". The dates are not
+moved: one that passed while billing was off is acted on at the first run after it is turned back on, so a grace
+period that ended suspends its account at once, and a deletion date that came deletes its scopes at once. Before
+turning billing back on after a long pause, list the `PastDue` and `Suspended` accounts (UC-81) and grant time
+(UC-80) to those that should have it. While billing is off a grant isn't refused for a subscription the account
+still has: it is granted, keeps the subscription's id, and logs the Warning below. The grant holds once billing is
+back on: a *past due* event for that subscription is recorded, not applied, while the grant is in force, so the
+account is not put in grace and the pass never cancels and suspends it (FR-BI-17). Cancel the subscription in the
+provider's dashboard anyway, so the customer isn't charged on a free plan.
+
+When the deletion step deletes an account's scopes, it logs at Information the account and the public ids of
+the scopes it deleted (no names, no emails), for the record of what went.
+
+Each step takes at most 100 accounts per run, oldest first, so a backlog is worked off over a few hours. A run
+that finds nothing logs nothing. Each account is handled alone: one that fails is retried by the next run and
+does not hold up the others. Two instances running at once do no step twice. Nothing is deleted by this pass
+without the account having been `Suspended` for the whole deletion period, and the account is read again under
+its lock first, so a customer who pays, or is granted a plan, during the run is not touched.
+
+A run that could not finish a step logs at Error a line starting `SCHEDULED_PASS_FAILED customer-billing`; alert
+on the marker, not on the prose. The one the operator can
+expect is a cancel the provider did not accept (below): the pass never suspends an account without the
+cancel, so the account stays `PastDue` and its grace period keeps its date.
+
+| What you see | What it means | What to do |
+| --- | --- | --- |
+| `SCHEDULED_PASS_FAILED customer-billing` naming accounts whose subscription could not be canceled | The grace period of an account ended, and Paddle refused or did not answer the cancel. Paddle refuses every cancel with a 4xx, a canceled subscription's too, so after a refusal the pass reads the subscription: one already canceled (an earlier run's cancel whose write was lost) is not a failure, and the account is suspended. Otherwise the account stays `PastDue`; the next hourly run retries. A run moves at most 100 accounts in this step but reads up to 300, so up to 200 accounts stuck on a refused cancel hold up no newer one; once a cancel goes unanswered (Paddle down), the run stops at the first 100, so an outage costs at most 100 timed-out cancels a run | Check Paddle's status page and the key's **Subscriptions** permission; the next run then cancels and suspends. The account is refused as `PastDue` meanwhile, and its scopes keep working: nothing is lost by the delay |
+| `SCHEDULED_PASS_FAILED customer-billing` reporting "A subscription was canceled while its account was restored." | The pass canceled an account's subscription at Paddle, but when it read the account again under its lock the account had been restored (a payment or a grant). The account was left as it was, yet the subscription is canceled, and its canceled event may put the account back in grace | In Paddle, find the account's customer: if they had just paid, refund that transaction and ask them to check out again; if the account was restored by a grant, nothing to refund, and the grant keeps the account `Active` |
+| A customer says they paid, and the account was suspended anyway | They paid in the seconds between Heimdall's cancel and its write. The *active* event of that payment restores the account if it arrives after the suspension (FR-BI-17), but the subscription it names was canceled | In Paddle, find the customer's last transaction and refund it, and ask them to check out again; do not restore the account by hand unless they cannot |
+| A suspended customer asks for their account back without paying, or the owner agrees to give them time | Nothing in Heimdall lifts a suspension but paying or a grant, so the deletion date stays | As a System Admin, grant the account a free plan (UC-80, `PUT /api/customer-accounts/{accountId}/complimentary`, with an end date if it is to be temporary). That makes it `Active` at once, clears the suspension and its deletion date, and serves every scope again. When the grant ends, a new grace period starts (FR-BI-24). Only a System Admin may do this |
+| A suspended customer's scopes were deleted and they want them back | The deletion is a hard deletion (FR-BI-23); Heimdall holds no copy except backups | Restoring from a backup restores every customer's data to that day and is the owner's decision, not a runbook step; see *Restoring without undoing an erasure*, above |
+| Warning `Account …'s subscription <id> is held at <provider>, no longer configured: it is not canceled here, and the operator cancels it there.`, or `Account … was granted a free plan while its subscription <id> is held at <provider>, which Heimdall can't reach (billing is off, or that provider isn't configured): it is not canceled here, and the operator cancels it there.`, or `A <provider> event … says subscription <id> is past due, and account … is on a free plan: recorded, not applied; the operator cancels the subscription at the provider.` | The pass suspended, or a System Admin granted a free plan to (UC-80), an account whose subscription Heimdall can't reach — at a retired provider, or any while billing is off (FR-BI-18, FR-BI-21, FR-BI-09) — or, once billing is back on, that subscription's provider says it is past due while the grant is in force (FR-BI-17). The subscription may still be charging the customer. The suspension forgets the id, so the pass's line is its only record; a grant keeps it on the account, and the grant stands | Cancel subscription `<id>` in that provider's dashboard |
+
 ### Billing warnings and what to do
 
 Billing logs a Warning (an Error for a rejected checkout) whenever something needs the operator's eye. None of
-them carries a secret, a body or a customer's or subscription's identifier: they name the provider, the event's
-identifier and type, and the account's public identifier. Find the event in Paddle's dashboard (the notification
+them carries a secret or a body. They name the provider, the event's identifier and type, and the account's public
+identifier, never a customer's identifier. Only the billing pass's lines name a subscription, because the operator
+needs it to cancel or refund it at the provider. Find the event in Paddle's dashboard (the notification
 log, by its `evt_...` identifier) to reach its subscription and customer. Where the table says to cancel or refund,
 do it in Paddle; the subscription's own cancellation event then reaches Heimdall and the next pass of anything
 waiting on it (deletion, anonymisation) goes ahead.
@@ -356,8 +416,9 @@ waiting on it (deletion, anonymisation) goes ahead.
 | `… names a subscription another account holds, not account …'s: recorded, not applied.` (AF-79g) | The event names one account but its subscription belongs to another | Compare the two accounts with Paddle's subscription and customer; cancel and refund whichever subscription is not where it belongs |
 | `… names a plan its settings don't know, for account …: recorded, not applied.` (AF-79h) | A first subscription on a price missing from `HEIMDALL_PADDLE_PRICE_IDS`: the customer paid, but the account was not activated | Fix `HEIMDALL_PADDLE_PRICE_IDS` if it is wrong and deploy; then, in Paddle, move the subscription to a configured price (its update event applies it) or cancel and refund it. Until one of those events is applied, the customer's checkouts answer "Your payment is being confirmed" (AF-76j) |
 | `… names a price its settings don't have, for account …: applied on the account's current plan and cycle.` (AF-79h) | The account's own subscription is on a price no longer configured (a price change left it there) | Nothing is wrong for the customer. Move the subscription to a configured price in Paddle when convenient, or add the price back to the configuration |
+| `… is not an active subscription, and account … is suspended: recorded, not applied.` (FR-BI-17) | A *past due* event for a suspended account. The pass canceled the account's subscription before suspending it, so this is a late event or a subscription Heimdall doesn't know of. The same line for an *ended* event is the pass's own cancellation coming back, and is logged at Information: nothing to do | In Paddle, open the event's subscription: if it is still live, cancel it (the account stays suspended until the customer checks out again); if it is canceled, nothing to do |
 | `… is older than the newest applied to account …: recorded, not applied.` (AF-79f) | Paddle delivered events out of order | Usually nothing. If the account's status disagrees with the subscription's in Paddle, any change to the subscription in Paddle sends a fresh event |
-| `Anonymising person … is skipped: their customer account still has a subscription` / `Suspending person … for their erasure is skipped: …` | A person due for deletion or erasure still pays (FR-BI-18) | Cancel the subscription in Paddle (refund the unused period as your policy says); the next pass proceeds |
+| `… persons past their retention window are not anonymised: their customer account still has a subscription (oldest: …)`, the pass's summary `… persons held by a live subscription`, or `Anonymising person … is skipped: …` (a subscription that landed during the run) / `Suspending person … for their erasure is skipped: …` | A person due for deletion or erasure still pays (FR-BI-18) | Cancel the subscription in Paddle (refund the unused period as your policy says); the next pass proceeds |
 | `The payment provider rejected a checkout for plan … (…): <code>.` (**Error**) | Paddle refused to create a transaction: a configuration problem, and every customer's checkout answers `503` until it is fixed | Read the code: a price identifier unknown or archived in this Paddle environment, a checkout address whose domain is not approved, or an API key without the **Transactions** permission. Fix it and deploy |
 | `The payment provider refused to read the previous checkout: <code>.` / `… to cancel the previous checkout: <code>.` | Before a new checkout, Paddle would not say where the account's last one stands, or would not cancel it (AF-76f, AF-76g). A cancel refused once is usually a payment that landed in the meantime: the customer's retry is told the payment is being confirmed | Nothing for a single cancel. If reads are refused for every customer, the API key has lost the **Transactions** permission |
 | `… ends a subscription on a plan its settings don't know, for account …: its checkout is forgotten.` (AF-79h) | The subscription the table's AF-79h row says to cancel has ended at Paddle | Nothing: the customer may check out again |
@@ -386,8 +447,9 @@ preparing a second provider, means:
 1. **Its project.** A new project, `src/Infrastructure/ArturRios.Heimdall.Billing.<Provider>`, referencing only
    `ArturRios.Heimdall.Shared` and `ArturRios.Heimdall.Domain`, that implements the provider port (FR-BI-19):
    checkout (returning the checkout's id with its address), a checkout's state (open, paid or closed — an unknown
-   status is unavailable, never closed) and its cancellation, plan change, portal, prices, and reading its own
-   webhook. Its `Name` is the `{provider}` segment of
+   status is unavailable, never closed) and its cancellation, a subscription's cancellation and its state
+   (canceled or not — an unknown status or a failed read is unavailable, never canceled), plan change, portal,
+   prices, and reading its own webhook. Its `Name` is the `{provider}` segment of
    its webhook (`/api/billing/<provider>/webhook`) and what the accounts' `BillingProvider` holds, so keep it
    short and lowercase. It must prove the account identifier its checkout carries, as Paddle's does (FR-BI-17),
    or read none and resolve every event by its subscription. It holds its own settings and a registration

@@ -2,6 +2,8 @@ using System.Net;
 using ArturRios.Configuration.Enums;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
+using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.Shared.Security;
 using ArturRios.Heimdall.WebApi.Tests.Support;
@@ -201,5 +203,35 @@ public class ApplicationTokenControllerIssueTests(PostgresFixture db) : WebApiTe
 
         // Then
         Assert.Equal(HttpStatusCode.BadRequest, status);
+    }
+
+    // FR-BI-22 (AF-56c): an application in a scope billed to a Suspended account.
+
+    private static async Task SuspendAsync(PostgresFixture db, Scope scope)
+    {
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        await using var context = db.CreateContext();
+        await context.Scopes.Where(x => x.Id == scope.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.CustomerAccountId, account.Id));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnApplicationInASuspendedScope_WhenRequestingAToken_Then402AppUnavailable()
+    {
+        // Given
+        var (scope, _, application) = await SeedOwnedApplicationAsync(db);
+        var (_, secret) = await SeedCredentialAsync(db, application);
+        await SuspendAsync(db, scope);
+
+        // When
+        var response = await ExchangeAsync(application.PublicId, scope.PublicId, secret);
+        var wrongSecret = await ExchangeAsync(application.PublicId, scope.PublicId, "hds_" + new string('x', 43));
+
+        // Then — the credential's holder is told the app is unavailable; anyone else, as before
+        Assert.Equal(HttpStatusCode.PaymentRequired, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.AppUnavailable], response.Body!.Errors);
+        Assert.Null(Assert.Single(await CredentialsOfAsync(db, application)).LastUsedAt);
+        Assert.Equal(HttpStatusCode.Unauthorized, wrongSecret.StatusCode);
+        Assert.Equal([ApplicationTokenMessages.CredentialsNotAccepted], wrongSecret.Body!.Errors);
     }
 }

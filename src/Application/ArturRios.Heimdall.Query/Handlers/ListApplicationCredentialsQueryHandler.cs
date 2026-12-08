@@ -24,7 +24,8 @@ public class ListApplicationCredentialsQueryHandler(
 
         // AF-54a, then AF-54b.
         var access = await ApplicationManagementAccess.ResolveAsync(
-            applicationReader.Query(), query.ScopeId, query.Id, query.ActingRole, query.ActingPersonId, cancellationToken);
+            applicationReader.Query(), query.ScopeId, query.Id, query.ActingRole, query.ActingPersonId,
+            ScopeIntents.Read, cancellationToken);
 
         switch (access.Access)
         {
@@ -32,6 +33,8 @@ public class ListApplicationCredentialsQueryHandler(
                 return output.WithError(ApplicationMessages.ApplicationNotFound);
             case ApplicationAccess.Forbidden:
                 return output.WithError(ApplicationCredentialMessages.NotAuthorizedToManageCredentials);
+            case ApplicationAccess.Suspended:
+                return output.WithError(CustomerAccountMessages.AccountSuspended);
         }
 
         var applicationId = access.Application!.Id;

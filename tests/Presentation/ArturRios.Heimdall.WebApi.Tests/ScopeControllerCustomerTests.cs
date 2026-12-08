@@ -311,4 +311,19 @@ public class ScopeControllerCustomerTests(PostgresFixture db) : WebApiTest<Progr
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Contains(CustomerAccountMessages.PaymentOverdue, response.Body!.Errors);
     }
+
+    [FunctionalFact]
+    public async Task GivenSuspended_WhenTheCustomerCreatesAScope_Then402AccountSuspended()
+    {
+        // Given
+        var (holder, _) = await CustomerAsync(status: CustomerAccountStatuses.Suspended);
+        ActAs(holder);
+
+        // When
+        var response = await CreateAsync(UniqueName());
+
+        // Then
+        Assert.Equal(HttpStatusCode.PaymentRequired, response.StatusCode);
+        Assert.Contains(CustomerAccountMessages.AccountSuspended, response.Body!.Errors);
+    }
 }

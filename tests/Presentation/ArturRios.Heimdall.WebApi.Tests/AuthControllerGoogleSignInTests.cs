@@ -947,4 +947,52 @@ public class AuthControllerGoogleSignInTests(PostgresFixture db) : WebApiTest<Pr
         // Then
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
+
+    // FR-BI-22 (AF-25k): a scope billed to a Suspended account signs nobody in with Google, new or returning.
+
+    private async Task<Scope> SuspendedScopeAsync(RegistrationModes mode = RegistrationModes.OpenWithoutInvites)
+    {
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        return await CustomerSeeds.BilledScopeAsync(db, account, new ScopeOptions
+        {
+            RegistrationMode = mode,
+            GoogleSignInEnabled = true
+        });
+    }
+
+    [FunctionalFact]
+    public async Task GivenAGoogleUserInASuspendedScope_WhenSigningIn_Then402AppUnavailable()
+    {
+        // Given
+        var scope = await SuspendedScopeAsync();
+        var subject = $"google-sub-{Guid.NewGuid():N}";
+        var email = UniqueEmail("returning");
+        await SeedGoogleUserAsync(scope, subject, email);
+
+        // When
+        var response = await SignInAsync(scope.PublicId, TestGoogleTokens.For(subject, email));
+
+        // Then
+        Assert.Equal(HttpStatusCode.PaymentRequired, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.AppUnavailable], response.Body!.Errors);
+        Assert.Null(response.Body.Data);
+    }
+
+    [FunctionalFact]
+    public async Task GivenANewGoogleSignUpInASuspendedScope_WhenSigningIn_Then402AndTheCodeIsNotSpent()
+    {
+        // Given a valid invitation to the scope
+        var scope = await SuspendedScopeAsync(RegistrationModes.InviteOnly);
+        var email = UniqueEmail("newcomer");
+        var (invitation, code) = await InviteAsync(scope, email);
+
+        // When
+        var response = await SignInWithCodeAsync(scope, TestGoogleTokens.For(email: email), code.Display);
+
+        // Then — the end user's answer, not the owner-facing limit; nothing created, nothing spent
+        Assert.Equal(HttpStatusCode.PaymentRequired, response.Status);
+        Assert.Equal([CustomerAccountMessages.AppUnavailable], Strings(response.Body, "errors"));
+        Assert.Empty(await StoredAsync(scope));
+        AssertNeitherSpentNorCharged(await InvitationAsync(invitation));
+    }
 }

@@ -37,8 +37,8 @@ public class SendRegistrationInvitationsCommandHandlerTests
     {
         var ownership = new Mock<IScopeOwnershipChecker>();
         ownership
-            .Setup(c => c.ActorMayManageScopeAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(owner);
+            .Setup(c => c.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), ScopeIntents.Change, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(owner ? ScopeAccess.Allowed : ScopeAccess.Denied);
 
         return new SendRegistrationInvitationsCommandHandler(
             new SendRegistrationInvitationsCommandValidator(), _scopes, _settings, _persons, _googleUsers, _invitations,

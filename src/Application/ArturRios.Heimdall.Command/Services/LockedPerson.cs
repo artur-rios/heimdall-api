@@ -27,9 +27,10 @@ namespace ArturRios.Heimdall.Command.Services;
 ///     </para>
 ///     <para>
 ///         <b>An ownership gained after the locks</b> — a scope created naming the person (UC-03), an owner
-///         added (UC-21, UC-23) — is neither locked nor checked: the writers that add owners take no lock, since
-///         adding one can never leave a scope ownerless on its own. The System Requirements record that
-///         residual.
+///         added (UC-21, UC-23) — is not locked: the writers that add owners take no lock, since adding one can
+///         never leave a scope ownerless on its own. The System Requirements record that residual. Where it would
+///         matter, the cascade refuses it: a billed scope or an account the deletion didn't lock fails the
+///         transaction, which rolls back and can be retried (<see cref="ICustomerScopeCascade" />).
 ///     </para>
 /// </remarks>
 /// <param name="RoleId">The person's role under the locks.</param>

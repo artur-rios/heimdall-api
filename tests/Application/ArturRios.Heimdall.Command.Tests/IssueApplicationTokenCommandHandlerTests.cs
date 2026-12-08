@@ -3,6 +3,7 @@ using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Util.Test.Attributes;
@@ -42,9 +43,16 @@ public class IssueApplicationTokenCommandHandlerTests
 
     private async Task<(ApplicationCredential Credential, string Secret)> SeedAsync(
         bool applicationDeleted = false, bool scopeDeleted = false,
-        DateTime? expiresAt = null, DateTime? revokedAt = null)
+        DateTime? expiresAt = null, DateTime? revokedAt = null, CustomerAccountStatuses? accountStatus = null)
     {
-        var scope = new Scope { Id = 1, PublicId = Guid.NewGuid(), Name = "Acme", IsDeleted = scopeDeleted };
+        var scope = new Scope
+        {
+            Id = 1,
+            PublicId = Guid.NewGuid(),
+            Name = "Acme",
+            IsDeleted = scopeDeleted,
+            CustomerAccount = accountStatus is { } status ? new CustomerAccount { Id = 1, PersonId = 999, Status = status } : null
+        };
         var application = new Application
         {
             Id = 1,
@@ -166,5 +174,49 @@ public class IssueApplicationTokenCommandHandlerTests
         Assert.Equal([ApplicationTokenMessages.CredentialsNotAccepted], output.Errors);
         Assert.Null(output.Data);
         _issuer.Verify(i => i.IssueAsync(It.IsAny<ApplicationTokenSubject>()), Times.Never);
+    }
+
+    // FR-BI-22 (AF-56c): an application in a scope billed to a Suspended account gets no token.
+
+    [UnitFact]
+    public async Task GivenAnApplicationInASuspendedScope_WhenRequestingAToken_Then402AppUnavailable()
+    {
+        // Given
+        var (credential, secret) = await SeedAsync(accountStatus: CustomerAccountStatuses.Suspended);
+
+        // When
+        var output = await Handler().HandleAsync(Command(credential, secret));
+
+        // Then — no token, and the use is not stamped
+        Assert.Equal([CustomerAccountMessages.AppUnavailable], output.Errors);
+        Assert.Null(output.Data);
+        _issuer.Verify(i => i.IssueAsync(It.IsAny<ApplicationTokenSubject>()), Times.Never);
+        Assert.Null(Assert.Single(_credentials.Query()).LastUsedAt);
+    }
+
+    [UnitFact]
+    public async Task GivenAnApplicationInASuspendedScope_WhenTheWrongSecretIsGiven_ThenTheUsual401()
+    {
+        // Given
+        var (credential, _) = await SeedAsync(accountStatus: CustomerAccountStatuses.Suspended);
+
+        // When
+        var output = await Handler().HandleAsync(Command(credential, ApplicationCredentialSecret.New()));
+
+        // Then
+        Assert.Equal([ApplicationTokenMessages.CredentialsNotAccepted], output.Errors);
+    }
+
+    [UnitFact]
+    public async Task GivenAnApplicationInAPastDueScope_WhenRequestingAToken_ThenATokenIsIssued()
+    {
+        // Given
+        var (credential, secret) = await SeedAsync(accountStatus: CustomerAccountStatuses.PastDue);
+
+        // When
+        var output = await Handler().HandleAsync(Command(credential, secret));
+
+        // Then
+        Assert.True(output.Success);
     }
 }

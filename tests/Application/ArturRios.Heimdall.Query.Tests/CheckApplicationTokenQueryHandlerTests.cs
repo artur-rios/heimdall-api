@@ -1,4 +1,5 @@
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Query.Handlers;
 using ArturRios.Heimdall.Query.Input;
 using ArturRios.Heimdall.Shared.Messages;
@@ -22,9 +23,17 @@ public class CheckApplicationTokenQueryHandlerTests
     private CheckApplicationTokenQueryHandler Handler() => new(_validator.Object, _credentials);
 
     private async Task<ApplicationCredential> SeedAsync(
-        bool applicationDeleted = false, bool scopeDeleted = false, DateTime? expiresAt = null, DateTime? revokedAt = null)
+        bool applicationDeleted = false, bool scopeDeleted = false, DateTime? expiresAt = null, DateTime? revokedAt = null,
+        CustomerAccountStatuses? accountStatus = null)
     {
-        var scope = new Scope { Id = 1, PublicId = Guid.NewGuid(), Name = "Acme", IsDeleted = scopeDeleted };
+        var scope = new Scope
+        {
+            Id = 1,
+            PublicId = Guid.NewGuid(),
+            Name = "Acme",
+            IsDeleted = scopeDeleted,
+            CustomerAccount = accountStatus is { } status ? new CustomerAccount { Id = 1, PersonId = 999, Status = status } : null
+        };
         var application = new Application
         {
             Id = 1,
@@ -108,5 +117,36 @@ public class CheckApplicationTokenQueryHandlerTests
         // Then
         Assert.Equal([ApplicationTokenMessages.TokenNotAccepted], output.Errors);
         Assert.Null(output.Data);
+    }
+
+    // FR-BI-22 (AF-57b): the token of an application in a scope billed to a Suspended account is inactive.
+
+    [UnitFact]
+    public async Task GivenATokenIssuedBeforeTheSuspension_WhenChecked_ThenInactive()
+    {
+        // Given
+        var credential = await SeedAsync(accountStatus: CustomerAccountStatuses.Suspended);
+        TokenSays(credential);
+
+        // When
+        var output = await Handler().HandleAsync(new CheckApplicationTokenQuery { Token = "token" });
+
+        // Then — the same answer as any inactive token
+        Assert.Equal([ApplicationTokenMessages.TokenNotAccepted], output.Errors);
+        Assert.Null(output.Data);
+    }
+
+    [UnitFact]
+    public async Task GivenATokenOfAnApplicationInAPastDueScope_WhenChecked_ThenAccepted()
+    {
+        // Given
+        var credential = await SeedAsync(accountStatus: CustomerAccountStatuses.PastDue);
+        TokenSays(credential);
+
+        // When
+        var output = await Handler().HandleAsync(new CheckApplicationTokenQuery { Token = "token" });
+
+        // Then
+        Assert.True(output.Success);
     }
 }

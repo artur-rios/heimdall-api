@@ -3,6 +3,7 @@ using ArturRios.Configuration.Enums;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Output;
 using ArturRios.Util.Test.Attributes;
@@ -139,5 +140,44 @@ public class ScopeControllerUpdateTests(PostgresFixture db) : WebApiTest<Program
 
         // Then
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedScope_WhenTheHolderUpdatesIt_Then402()
+    {
+        // Given the holder of an account whose scope is suspended
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account, new ScopeOptions { Name = UniqueName() });
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        Authorize(TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var response = await Gateway.PutAsync<DataOutput<UpdateScopeCommandOutput?>>(
+            $"/api/scopes/{scope.PublicId}", new UpdateScopeCommand { Name = UniqueName(), Description = "Changed" });
+
+        // Then
+        Assert.Equal(HttpStatusCode.PaymentRequired, response.StatusCode);
+        Assert.Contains(CustomerAccountMessages.AccountSuspended, response.Body!.Errors);
+        await using var context = db.CreateContext();
+        Assert.Equal(scope.Name, (await context.Scopes.AsNoTracking().SingleAsync(x => x.Id == scope.Id)).Name);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedScope_WhenACoOwnerWhoHoldsAnActiveAccountUpdatesIt_Then402()
+    {
+        // Given a co-owner of a suspended scope who also holds a different, Active account
+        var suspended = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, suspended, new ScopeOptions { Name = UniqueName() });
+        var coOwner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "coowner", Owns = [scope] });
+        await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Active, holder: coOwner);
+        Authorize(TestTokens.For(coOwner.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var response = await Gateway.PutAsync<DataOutput<UpdateScopeCommandOutput?>>(
+            $"/api/scopes/{scope.PublicId}", new UpdateScopeCommand { Name = UniqueName() });
+
+        // Then - holding another account gives no right over this one
+        Assert.Equal(HttpStatusCode.PaymentRequired, response.StatusCode);
+        Assert.Contains(CustomerAccountMessages.AccountSuspended, response.Body!.Errors);
     }
 }

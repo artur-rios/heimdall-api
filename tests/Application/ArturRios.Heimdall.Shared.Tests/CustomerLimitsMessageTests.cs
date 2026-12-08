@@ -32,4 +32,15 @@ public class CustomerLimitsMessageTests
         Assert.Equal("This app isn't accepting new accounts right now.", AuthMessages.ScopeNotAcceptingAccounts);
         Assert.Equal(403, AuthMessageMap.StatusCodes[AuthMessages.ScopeNotAcceptingAccounts]);
     }
+
+    [UnitFact]
+    public void GivenTheSuspendedMessages_WhenLookedUp_Then402InThePersonAndScopeMaps()
+    {
+        Assert.Equal("This account is suspended.", CustomerAccountMessages.AccountSuspended);
+        Assert.Equal("This app isn't available right now.", CustomerAccountMessages.AppUnavailable);
+        Assert.Equal(402, PersonMessageMap.StatusCodes[CustomerAccountMessages.AccountSuspended]);
+        Assert.Equal(402, PersonMessageMap.StatusCodes[CustomerAccountMessages.AppUnavailable]);
+        Assert.Equal(402, ScopeMessageMap.StatusCodes[CustomerAccountMessages.AccountSuspended]);
+        Assert.Equal(402, ScopeMessageMap.StatusCodes[CustomerAccountMessages.AppUnavailable]);
+    }
 }

@@ -69,6 +69,14 @@ public class BillingOptionsTests
     }
 
     [UnitFact]
+    public async Task GivenBillingOff_WhenCanceling_ThenUnavailable()
+    {
+        var result = await new NullBillingProvider().CancelSubscriptionAsync("sub_01", CancellationToken.None);
+
+        Assert.Equal(BillingOutcomes.Unavailable, result.Outcome);
+    }
+
+    [UnitFact]
     public void GivenNoGraceDays_WhenRead_ThenFourteenDays()
     {
         // When
@@ -98,5 +106,42 @@ public class BillingOptionsTests
 
         // Then
         Assert.Equal(TimeSpan.FromDays(7), options.GracePeriod);
+    }
+
+    [UnitFact]
+    public void GivenNoDeletionDays_WhenRead_ThenNinetyDays()
+    {
+        // When
+        var options = BillingOptions.From(Reader(), "Production");
+
+        // Then
+        Assert.Equal(TimeSpan.FromDays(90), options.DeletionPeriod);
+    }
+
+    [UnitTheory]
+    [InlineData("1", 1)]
+    [InlineData("30", 30)]
+    [InlineData("365", 365)]
+    public void GivenDeletionDays_WhenRead_ThenTheyAreUsed(string text, int days)
+    {
+        // When
+        var options = BillingOptions.From(Reader((BillingOptions.DeletionDaysVariable, text)), "Production");
+
+        // Then
+        Assert.Equal(TimeSpan.FromDays(days), options.DeletionPeriod);
+    }
+
+    [UnitTheory]
+    [InlineData("0")]
+    [InlineData("366")]
+    [InlineData("-3")]
+    [InlineData("many")]
+    public void GivenDeletionDaysOutOfRange_WhenRead_ThenItThrows(string days)
+    {
+        // Then — refused at startup, as the grace days are (ruling K)
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            BillingOptions.From(Reader((BillingOptions.DeletionDaysVariable, days)), "Production"));
+        Assert.Equal(
+            $"{BillingOptions.DeletionDaysVariable} must be a whole number of days from 1 to 365.", exception.Message);
     }
 }

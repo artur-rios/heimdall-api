@@ -62,10 +62,17 @@ public class ListPendingRegistrationsQueryHandler(
         }
 
         // AF-49b: a System Admin bypasses; anyone else must own the scope.
-        if (!await scopeOwnership.ActorMayManageScopeAsync(
-                query.ActingRole, query.ActingPersonId, scope.Id, cancellationToken))
+        var scopeAccess = await scopeOwnership.CheckAsync(
+            query.ActingRole,
+            query.ActingPersonId,
+            scope.Id,
+            ScopeIntents.Read,
+            cancellationToken);
+        if (scopeAccess != ScopeAccess.Allowed)
         {
-            return output.WithError(ScopeMessages.NotScopeOwner);
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : ScopeMessages.NotScopeOwner);
         }
 
         // One reading of the clock for every row, so "expired" means the same thing across a page.

@@ -76,11 +76,18 @@ public class GetGoogleUserByIdQueryHandler(
         // check — which also inherits its guard that a logically deleted actor owns nothing. A
         // password User matches neither half, which is correct: the authorization matrix grants a
         // User this read only as self, and a person is never a Google User's self.
-        if (query.ActingPersonId != googleUser.Output.Id &&
-            !await scopeOwnership.ActorMayManageScopeAsync(
-                query.ActingRole, query.ActingPersonId, googleUser.ScopeInternalId, cancellationToken))
+        if (query.ActingPersonId != googleUser.Output.Id)
         {
-            return output.WithError(GoogleUserMessages.NotAuthorizedToViewGoogleUser);
+            var scopeAccess = await scopeOwnership.CheckAsync(
+                query.ActingRole, query.ActingPersonId, googleUser.ScopeInternalId, ScopeIntents.Read,
+                cancellationToken);
+
+            if (scopeAccess != ScopeAccess.Allowed)
+            {
+                return output.WithError(scopeAccess == ScopeAccess.Suspended
+                    ? CustomerAccountMessages.AccountSuspended
+                    : GoogleUserMessages.NotAuthorizedToViewGoogleUser);
+            }
         }
 
         // UC-27 step 4.

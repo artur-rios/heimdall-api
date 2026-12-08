@@ -3,6 +3,7 @@ using ArturRios.Configuration.Enums;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Output;
 using ArturRios.Util.Test.Attributes;
@@ -146,5 +147,42 @@ public class ScopeControllerDeleteTests(PostgresFixture db) : WebApiTest<Program
 
         // Then
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedScope_WhenTheHolderLogicallyDeletesIt_ThenDeleted()
+    {
+        // Given the holder of an account whose scope is suspended
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account, new ScopeOptions { Name = UniqueName() });
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        Authorize(TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var response = await Gateway.DeleteAsync<DataOutput<DeleteScopeCommandOutput?>>($"/api/scopes/{scope.PublicId}");
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await using var context = db.CreateContext();
+        Assert.True((await context.Scopes.AsNoTracking().SingleAsync(x => x.Id == scope.Id)).IsDeleted);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedScope_WhenACoOwnerDeletesIt_Then402()
+    {
+        // Given a co-owner of a suspended scope
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account, new ScopeOptions { Name = UniqueName() });
+        var coOwner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "coowner", Owns = [scope] });
+        Authorize(TestTokens.For(coOwner.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var response = await Gateway.DeleteAsync<DataOutput<DeleteScopeCommandOutput?>>($"/api/scopes/{scope.PublicId}");
+
+        // Then
+        Assert.Equal(HttpStatusCode.PaymentRequired, response.StatusCode);
+        Assert.Contains(CustomerAccountMessages.AccountSuspended, response.Body!.Errors);
+        await using var context = db.CreateContext();
+        Assert.False((await context.Scopes.AsNoTracking().SingleAsync(x => x.Id == scope.Id)).IsDeleted);
     }
 }

@@ -38,4 +38,12 @@ public interface IAuditedSideEffects
     /// </summary>
     IEnumerable<AuditedSideEffect> AuditedSideEffectEntries(Guid? commandTargetId) =>
         AuditedSideEffects().Select(action => new AuditedSideEffect(action, commandTargetId));
+
+    /// <summary>
+    ///     Whether the side effects stand even when the command answers a failure: by default not, since a refusal
+    ///     changed nothing. An output whose side effects were each committed on their own before another part of the
+    ///     command failed — a scheduled pass that moves one account and fails on the next (ruling 9) — answers
+    ///     <c>true</c>, so what was kept is still in the audit trail (NFR-09).
+    /// </summary>
+    bool SideEffectsStandOnFailure() => false;
 }

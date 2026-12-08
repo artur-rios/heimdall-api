@@ -16,21 +16,21 @@ public static class PersonEmailAuthorization
     ///     <c>User</c> is refused without a database read; for a <c>User</c>, ownership of
     ///     <c>Person.ScopeId</c> is asked of <paramref name="scopeOwnership" />.
     /// </summary>
-    public static async Task<bool> ActorMayEmailAsync(
+    public static async Task<ScopeAccess> ActorMayEmailAsync(
         IScopeOwnershipChecker scopeOwnership, int actingRole, Guid actingPersonId, Person person)
     {
         if (actingRole == (int)Roles.SystemAdmin)
         {
-            return true;
+            return ScopeAccess.Allowed;
         }
 
         if (actingRole != (int)Roles.ScopeAdmin
             || person.RoleId != (long)Roles.User
             || person.ScopeId is not { } scopeId)
         {
-            return false;
+            return ScopeAccess.Denied;
         }
 
-        return await scopeOwnership.ActorMayManageScopeAsync(actingRole, actingPersonId, scopeId);
+        return await scopeOwnership.CheckAsync(actingRole, actingPersonId, scopeId, ScopeIntents.Change);
     }
 }

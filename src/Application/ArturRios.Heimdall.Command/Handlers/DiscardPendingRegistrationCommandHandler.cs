@@ -50,9 +50,17 @@ public class DiscardPendingRegistrationCommandHandler(
         }
 
         // AF-50b. Before the registration lookup, so a non-owner cannot learn which ids exist.
-        if (!await scopeOwnership.ActorMayManageScopeAsync(command.ActingRole, command.ActingPersonId, scope.Id, cancellationToken))
+        var scopeAccess = await scopeOwnership.CheckAsync(
+            command.ActingRole,
+            command.ActingPersonId,
+            scope.Id,
+            ScopeIntents.Delete,
+            cancellationToken);
+        if (scopeAccess != ScopeAccess.Allowed)
         {
-            return output.WithError(ScopeMessages.NotScopeOwner);
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : ScopeMessages.NotScopeOwner);
         }
 
         // AF-50c: looked up within the scope, so another scope's registration is simply not found.

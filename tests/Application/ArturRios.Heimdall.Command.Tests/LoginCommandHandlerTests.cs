@@ -897,4 +897,139 @@ public class LoginCommandHandlerTests
         Assert.True(output.Success);
         Assert.False(issuer.Subject!.HoldsCustomerAccount);
     }
+
+    // FR-BI-22 (AF-11e, AF-11j): a scope billed to a Suspended account.
+
+    private static Scope BilledScope(long id, CustomerAccountStatuses status)
+    {
+        var account = new CustomerAccount { Id = id, PersonId = 999, Status = status };
+        return new Scope
+        {
+            Id = id,
+            PublicId = Guid.NewGuid(),
+            Name = $"scope-{id}",
+            CustomerAccountId = account.Id,
+            CustomerAccount = account
+        };
+    }
+
+    [UnitFact]
+    public async Task GivenAUserInASuspendedScope_WhenSigningIn_Then402AppUnavailable()
+    {
+        // Given
+        var scope = BilledScope(1, CustomerAccountStatuses.Suspended);
+        var fixture = FixtureFor(await PersonsWith(User(10, "user@test.local", scope)));
+
+        // When
+        var output = await fixture.Handler().HandleAsync(Command("user@test.local", scopeId: scope.PublicId));
+
+        // Then — no token, and the answer says nothing of billing
+        Assert.Equal([CustomerAccountMessages.AppUnavailable], output.Errors);
+        Assert.Null(output.Data);
+        Assert.Null(fixture.TokenIssuer.Subject);
+    }
+
+    [UnitFact]
+    public async Task GivenAUserInASuspendedScope_WhenTheWrongPasswordIsGiven_ThenTheUsual401()
+    {
+        // Given
+        var scope = BilledScope(1, CustomerAccountStatuses.Suspended);
+        var person = User(10, "user@test.local", scope);
+        var fixture = FixtureFor(await PersonsWith(person));
+
+        // When
+        var output = await fixture.Handler()
+            .HandleAsync(Command("user@test.local", password: "Wr0ngPass!", scopeId: scope.PublicId));
+
+        // Then — AF-11b as before, the attempt counted
+        Assert.Equal([AuthMessages.InvalidCredentials], output.Errors);
+        Assert.Equal(1, fixture.Persons.Query().Single(x => x.Id == person.Id).FailedLoginAttempts);
+    }
+
+    [UnitFact]
+    public async Task GivenAUserInASuspendedScopeWithTwoFactor_WhenSigningIn_ThenTheChallengeIsIssuedAsToday()
+    {
+        // Given — the decision waits for the second factor (UC-38's AF-38e)
+        var scope = BilledScope(1, CustomerAccountStatuses.Suspended);
+        var person = User(10, "user@test.local", scope);
+        var fixture = FixtureFor(await PersonsWith(person));
+        await fixture.TwoFactorAuths.CreateAsync(new TwoFactorAuth { PersonId = person.Id, IsActive = true, AppEnabled = true });
+
+        // When
+        var output = await fixture.Handler().HandleAsync(Command("user@test.local", scopeId: scope.PublicId));
+
+        // Then
+        Assert.True(output.Success);
+        Assert.True(output.Data!.RequiresTwoFactor);
+        Assert.Null(fixture.TokenIssuer.Subject);
+    }
+
+    [UnitFact]
+    public async Task GivenTheHolder_WhenSigningIn_ThenTheSuspendedScopesAreClaimed()
+    {
+        // Given
+        var suspended = BilledScope(1, CustomerAccountStatuses.Suspended);
+        var holder = ScopeAdmin(10, "holder@test.local", suspended);
+        holder.CustomerAccount = suspended.CustomerAccount;
+        var fixture = FixtureFor(await PersonsWith(holder));
+        // The fake store assigns the id, so the account names its holder once it is known.
+        suspended.CustomerAccount!.PersonId = holder.Id;
+
+        // When
+        var output = await fixture.Handler().HandleAsync(Command("holder@test.local"));
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Equal([suspended.PublicId], fixture.TokenIssuer.Subject!.OwnedScopeIds);
+        Assert.True(fixture.TokenIssuer.Subject.HoldsCustomerAccount);
+    }
+
+    [UnitFact]
+    public async Task GivenACoOwnerWithAnotherScope_WhenSigningIn_ThenOnlyTheOtherScopeIsClaimed()
+    {
+        // Given
+        var suspended = BilledScope(1, CustomerAccountStatuses.Suspended);
+        var other = Scope(2);
+        var fixture = FixtureFor(await PersonsWith(ScopeAdmin(10, "coowner@test.local", suspended, other)));
+
+        // When
+        var output = await fixture.Handler().HandleAsync(Command("coowner@test.local"));
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Equal([other.PublicId], fixture.TokenIssuer.Subject!.OwnedScopeIds);
+    }
+
+    [UnitFact]
+    public async Task GivenACoOwnerWithOnlySuspendedScopes_WhenSigningIn_ThenAF11e()
+    {
+        // Given
+        var fixture = FixtureFor(await PersonsWith(
+            ScopeAdmin(10, "coowner@test.local", BilledScope(1, CustomerAccountStatuses.Suspended))));
+
+        // When
+        var output = await fixture.Handler().HandleAsync(Command("coowner@test.local"));
+
+        // Then — the uniform 401
+        Assert.Equal([AuthMessages.InvalidCredentials], output.Errors);
+        Assert.Null(fixture.TokenIssuer.Subject);
+    }
+
+    [UnitFact]
+    public async Task GivenAPastDueAccount_WhenItsUsersSignIn_ThenTheyAreServed()
+    {
+        // Given
+        var scope = BilledScope(1, CustomerAccountStatuses.PastDue);
+        var fixture = FixtureFor(await PersonsWith(
+            User(10, "user@test.local", scope), ScopeAdmin(11, "coowner@test.local", scope)));
+
+        // When
+        var user = await fixture.Handler().HandleAsync(Command("user@test.local", scopeId: scope.PublicId));
+        var coOwner = await fixture.Handler().HandleAsync(Command("coowner@test.local"));
+
+        // Then
+        Assert.True(user.Success);
+        Assert.True(coOwner.Success);
+        Assert.Equal([scope.PublicId], fixture.TokenIssuer.Subject!.OwnedScopeIds);
+    }
 }

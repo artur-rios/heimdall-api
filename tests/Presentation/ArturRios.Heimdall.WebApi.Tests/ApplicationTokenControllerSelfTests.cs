@@ -191,4 +191,28 @@ public class ApplicationTokenControllerSelfTests(PostgresFixture db) : WebApiTes
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Equal([ApplicationTokenMessages.TokenNotAccepted], response.Body!.Errors);
     }
+
+    // FR-BI-22 (AF-57b): a token issued before the suspension is not revoked, but the check answers it inactive.
+
+    [FunctionalFact]
+    public async Task GivenATokenIssuedBeforeTheSuspension_WhenChecked_ThenInactive()
+    {
+        // Given
+        var (scope, _, application) = await SeedOwnedApplicationAsync(db);
+        var (_, secret) = await SeedCredentialAsync(db, application);
+        var token = await TokenForAsync(scope, application, secret);
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        await using (var context = db.CreateContext())
+        {
+            await context.Scopes.Where(x => x.Id == scope.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.CustomerAccountId, account.Id));
+        }
+
+        // When
+        var response = await SelfAsync(token);
+
+        // Then — as any inactive token
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal([ApplicationTokenMessages.TokenNotAccepted], response.Body!.Errors);
+    }
 }

@@ -1,4 +1,8 @@
 using ArturRios.Heimdall.Billing.Paddle;
+using ArturRios.Heimdall.Command.Auditing;
+using ArturRios.Heimdall.Command.Handlers;
+using ArturRios.Heimdall.Command.Input;
+using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.WebApi.Billing;
 
@@ -20,8 +24,16 @@ public static class BillingRegistrationExtensions
     {
         Func<string, string?> read = key => configuration[key];
         var options = BillingOptions.From(read, environment.EnvironmentName, [PaddleBillingRegistration.ProviderName]);
+
         services.AddSingleton(options);
         services.AddSingleton<IPlanPrices, CachedPlanPrices>();
+
+        // FR-BI-20: the customer billing pass is scheduled whether billing is on or off; off, each run does nothing
+        // (ruling J), since the customer can't pay.
+        services
+            .AddAuditedCommandHandler<RunCustomerBillingCommand, RunCustomerBillingCommandOutput,
+                RunCustomerBillingCommandHandler>();
+        services.AddHostedService<CustomerBillingService>();
 
         if (options.Provider == PaddleBillingRegistration.ProviderName)
         {

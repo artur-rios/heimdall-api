@@ -631,4 +631,118 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
         // Then
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
+
+    // FR-BI-22: a scope billed to a Suspended account (AF-11e, AF-11j).
+
+    private async Task<(CustomerAccount Account, Scope Scope)> SuspendedScopeAsync()
+    {
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        return (account, await CustomerSeeds.BilledScopeAsync(db, account));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAUserInASuspendedScope_WhenSigningIn_Then402AppUnavailable()
+    {
+        // Given
+        var (_, scope) = await SuspendedScopeAsync();
+        var email = UniqueEmail("user");
+        await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = scope });
+
+        // When
+        var response = await LoginAsync(email, scopeId: scope.PublicId);
+
+        // Then — no token, and no word of billing
+        Assert.Equal(HttpStatusCode.PaymentRequired, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.AppUnavailable], response.Body!.Errors);
+        Assert.Null(response.Body.Data);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAUserInASuspendedScope_WhenTheWrongPasswordIsGiven_ThenTheUsual401()
+    {
+        // Given
+        var (_, scope) = await SuspendedScopeAsync();
+        var email = UniqueEmail("user");
+        var person = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = scope });
+
+        // When
+        var response = await LoginAsync(email, password: "Wr0ng-Pass!", scopeId: scope.PublicId);
+
+        // Then — AF-11b, the attempt counted as any other
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal([AuthMessages.InvalidCredentials], response.Body!.Errors);
+        await using var context = db.CreateContext();
+        Assert.Equal(1, (await context.Persons.AsNoTracking().SingleAsync(x => x.Id == person.Id)).FailedLoginAttempts);
+    }
+
+    [FunctionalFact]
+    public async Task GivenTheHolder_WhenSigningIn_ThenTheSuspendedScopesAreClaimed()
+    {
+        // Given
+        var (account, scope) = await SuspendedScopeAsync();
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+
+        // When
+        var response = await LoginAsync(holder.Email);
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var claims = ClaimsOf(response.Body!.Data!.Token!);
+        Assert.Equal([scope.PublicId], claims.OwnedScopeIds);
+        Assert.True(claims.HoldsCustomerAccount);
+    }
+
+    [FunctionalFact]
+    public async Task GivenACoOwnerWithAnotherScope_WhenSigningIn_ThenOnlyTheOtherScopeIsClaimed()
+    {
+        // Given
+        var (_, suspended) = await SuspendedScopeAsync();
+        var other = await Seeds.ScopeAsync(db);
+        var email = UniqueEmail("coowner");
+        await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email, Owns = [suspended, other] });
+
+        // When
+        var response = await LoginAsync(email);
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal([other.PublicId], ClaimsOf(response.Body!.Data!.Token!).OwnedScopeIds);
+    }
+
+    [FunctionalFact]
+    public async Task GivenACoOwnerWithOnlySuspendedScopes_WhenSigningIn_ThenAF11e()
+    {
+        // Given
+        var (_, suspended) = await SuspendedScopeAsync();
+        var email = UniqueEmail("coowner");
+        await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email, Owns = [suspended] });
+
+        // When
+        var response = await LoginAsync(email);
+
+        // Then — the uniform 401
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal([AuthMessages.InvalidCredentials], response.Body!.Errors);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPastDueAccount_WhenItsUsersSignIn_ThenTheyAreServed()
+    {
+        // Given — only Suspended refuses
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.PastDue);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        var userEmail = UniqueEmail("user");
+        await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = userEmail, MemberOf = scope });
+        var coOwnerEmail = UniqueEmail("coowner");
+        await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = coOwnerEmail, Owns = [scope] });
+
+        // When
+        var user = await LoginAsync(userEmail, scopeId: scope.PublicId);
+        var coOwner = await LoginAsync(coOwnerEmail);
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, user.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, coOwner.StatusCode);
+        Assert.Equal([scope.PublicId], ClaimsOf(coOwner.Body!.Data!.Token!).OwnedScopeIds);
+    }
 }

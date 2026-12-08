@@ -87,6 +87,8 @@ public class ListScopesQueryHandler(
                                     (x.CustomerAccount.PersonId == null || x.CustomerAccount.Person!.IsDeleted ||
                                      (x.CustomerAccount.Person.ErasureRequestedAt != null &&
                                       x.CustomerAccount.Person.ErasureBlockedReason == null)),
+            CustomerAccountSuspended = x.CustomerAccount != null &&
+                                          x.CustomerAccount.Status == CustomerAccountStatuses.Suspended,
             CreatedAt = x.CreatedAt,
             UpdatedAt = x.UpdatedAt
         });

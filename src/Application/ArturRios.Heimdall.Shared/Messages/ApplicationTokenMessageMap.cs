@@ -18,6 +18,9 @@ public static class ApplicationTokenMessageMap
             // AF-56b — any refusal: unknown, revoked or expired secret, another application's, a
             // deleted application or scope, or the wrong scope. One status, one message.
             [ApplicationTokenMessages.CredentialsNotAccepted] = HttpStatusCodes.Unauthorized,
+            // AF-56c (FR-BI-22) — the credential checked out, and the application's scope is billed to a
+            // Suspended account. Says nothing of billing.
+            [CustomerAccountMessages.AppUnavailable] = BillingStatusCodes.PaymentRequired,
             // UC-57 main flow — the token stands.
             [ApplicationTokenMessages.TokenAccepted] = HttpStatusCodes.Ok,
             // AF-57a — any refusal: no or malformed token, wrong signature, issuer, audience or kind,

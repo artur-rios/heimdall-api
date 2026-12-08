@@ -14,6 +14,8 @@ internal static class CustomerAccountDbMap
             table.HasCheckConstraint("ck_customer_account_status_known", "status BETWEEN 0 AND 3");
             table.HasCheckConstraint("ck_customer_account_billing_cycle_known",
                 "billing_cycle IS NULL OR billing_cycle BETWEEN 0 AND 1");
+            table.HasCheckConstraint("ck_customer_account_lapse_cause_known",
+                "lapse_cause IS NULL OR lapse_cause BETWEEN 0 AND 2");
         });
 
         account.HasKey(x => x.Id);
@@ -31,6 +33,10 @@ internal static class CustomerAccountDbMap
         account.Property(x => x.PendingCheckoutId).HasMaxLength(64);
         account.Property(x => x.PendingCheckoutProvider).HasMaxLength(32);
         account.Property(x => x.BillingProvider).HasMaxLength(32);
+
+        // The pass finds the accounts whose grace ended or whose deletion is due.
+        account.HasIndex(x => x.GraceEndsAt).HasFilter("grace_ends_at IS NOT NULL");
+        account.HasIndex(x => x.DeletionDueAt).HasFilter("deletion_due_at IS NOT NULL");
 
         // A provider's subscription pays for one account (stage 2b).
         account.HasIndex(x => x.BillingSubscriptionId)

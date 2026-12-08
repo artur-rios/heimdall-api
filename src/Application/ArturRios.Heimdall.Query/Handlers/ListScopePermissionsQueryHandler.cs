@@ -52,10 +52,17 @@ public class ListScopePermissionsQueryHandler(
         // checker. The gate is not redundant with the empty-page outcome: without it, an actor
         // probing an unrelated scope would get an empty 200, indistinguishable from a scope that is
         // genuinely empty.
-        if (!await scopeOwnership.ActorMayManageScopeAsync(
-                query.ActingRole, query.ActingPersonId, scope.Id, cancellationToken))
+        var scopeAccess = await scopeOwnership.CheckAsync(
+            query.ActingRole,
+            query.ActingPersonId,
+            scope.Id,
+            ScopeIntents.Read,
+            cancellationToken);
+        if (scopeAccess != ScopeAccess.Allowed)
         {
-            return output.WithError(ScopePermissionMessages.NotScopeOwner);
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : ScopePermissionMessages.NotScopeOwner);
         }
 
         var permissions = permissionReader.Query().Where(x => x.ScopeId == scope.Id);

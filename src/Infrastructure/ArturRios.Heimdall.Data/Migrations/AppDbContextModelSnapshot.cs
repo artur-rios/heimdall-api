@@ -358,6 +358,10 @@ namespace ArturRios.Heimdall.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("current_period_ends_at");
 
+                    b.Property<DateTime?>("DeletionDueAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deletion_due_at");
+
                     b.Property<DateTime?>("GraceEndsAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("grace_ends_at");
@@ -367,6 +371,10 @@ namespace ArturRios.Heimdall.Data.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(false)
                         .HasColumnName("is_complimentary");
+
+                    b.Property<int?>("LapseCause")
+                        .HasColumnType("integer")
+                        .HasColumnName("lapse_cause");
 
                     b.Property<DateTime?>("LastBillingEventAt")
                         .HasColumnType("timestamp with time zone")
@@ -400,6 +408,10 @@ namespace ArturRios.Heimdall.Data.Migrations
                         .HasDefaultValue(0)
                         .HasColumnName("status");
 
+                    b.Property<DateTime?>("SuspendedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("suspended_at");
+
                     b.Property<DateTime>("UpdatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -413,6 +425,14 @@ namespace ArturRios.Heimdall.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("ux_customer_account_billing_subscription_id")
                         .HasFilter("billing_subscription_id IS NOT NULL");
+
+                    b.HasIndex("DeletionDueAt")
+                        .HasDatabaseName("ix_customer_account_deletion_due_at")
+                        .HasFilter("deletion_due_at IS NOT NULL");
+
+                    b.HasIndex("GraceEndsAt")
+                        .HasDatabaseName("ix_customer_account_grace_ends_at")
+                        .HasFilter("grace_ends_at IS NOT NULL");
 
                     b.HasIndex("PersonId")
                         .IsUnique()
@@ -430,7 +450,48 @@ namespace ArturRios.Heimdall.Data.Migrations
                         {
                             t.HasCheckConstraint("ck_customer_account_billing_cycle_known", "billing_cycle IS NULL OR billing_cycle BETWEEN 0 AND 1");
 
+                            t.HasCheckConstraint("ck_customer_account_lapse_cause_known", "lapse_cause IS NULL OR lapse_cause BETWEEN 0 AND 2");
+
                             t.HasCheckConstraint("ck_customer_account_status_known", "status BETWEEN 0 AND 3");
+                        });
+                });
+
+            modelBuilder.Entity("ArturRios.Heimdall.Domain.Entities.CustomerNotice", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasColumnOrder(1);
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("CustomerAccountId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("customer_account_id");
+
+                    b.Property<DateTime>("CycleKey")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cycle_key");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTime>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_customer_notice");
+
+                    b.HasIndex("CustomerAccountId", "Kind", "CycleKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_customer_notice_customer_account_id_kind_cycle_key");
+
+                    b.ToTable("customer_notice", "heimdall", t =>
+                        {
+                            t.HasCheckConstraint("ck_customer_notice_kind_known", "kind BETWEEN 0 AND 7");
                         });
                 });
 
@@ -1826,6 +1887,16 @@ namespace ArturRios.Heimdall.Data.Migrations
                     b.Navigation("Person");
 
                     b.Navigation("Plan");
+                });
+
+            modelBuilder.Entity("ArturRios.Heimdall.Domain.Entities.CustomerNotice", b =>
+                {
+                    b.HasOne("ArturRios.Heimdall.Domain.Entities.CustomerAccount", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerAccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_customer_notice_customer_account_customer_account_id");
                 });
 
             modelBuilder.Entity("ArturRios.Heimdall.Domain.Entities.EmailVerificationToken", b =>

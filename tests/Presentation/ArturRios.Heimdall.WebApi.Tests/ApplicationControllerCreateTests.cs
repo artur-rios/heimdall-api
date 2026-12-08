@@ -3,6 +3,7 @@ using ArturRios.Configuration.Enums;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Output;
 using ArturRios.Util.Test.Attributes;
@@ -284,5 +285,26 @@ public class ApplicationControllerCreateTests(PostgresFixture db) : WebApiTest<P
 
         await using var context = db.CreateContext();
         Assert.Equal(2, await context.Applications.CountAsync(a => a.Name == command.Name));
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedScope_WhenTheHolderCreatesAnApplication_Then402()
+    {
+        // Given a scope billed to a suspended account, and its holder (who owns it) creating for themself
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        Authorize(TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin));
+        var command = Command(holder.PublicId);
+
+        // When
+        var response = await Gateway.PostAsync<DataOutput<CreateApplicationCommandOutput?>>(
+            Route(scope.PublicId), command);
+
+        // Then — a change is refused, and nothing is written
+        Assert.Equal(HttpStatusCode.PaymentRequired, response.StatusCode);
+        Assert.Contains(CustomerAccountMessages.AccountSuspended, response.Body!.Errors);
+        await using var context = db.CreateContext();
+        Assert.False(await context.Applications.AnyAsync(a => a.Name == command.Name));
     }
 }

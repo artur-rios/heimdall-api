@@ -348,4 +348,23 @@ public class AuthControllerConfirmRegistrationTests(PostgresFixture db) : WebApi
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Empty(await PersonsAsync(scope, email));
     }
+
+    [FunctionalFact]
+    public async Task GivenAScopeSuspendedAfterTheRequest_WhenAPendingRegistrationIsConfirmed_ThenNoPersonIsCreated()
+    {
+        // Given — the scope's account was suspended after the request was accepted (FR-BI-22)
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(
+            db, account, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites });
+        var email = UniqueEmail("suspended");
+        var token = await SeedPendingAsync(scope, email);
+
+        // When
+        var response = await VerifyAsync(token);
+
+        // Then — refused as a scope at its limit is (AF-14c's invalid link), and nobody joins it
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal([AuthMessages.TokenInvalid], response.Body!.Errors);
+        Assert.Empty(await PersonsAsync(scope, email));
+    }
 }

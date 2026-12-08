@@ -63,6 +63,15 @@ public class CustomerAccount : Entity<long>
     /// <summary>When the grace after a failed payment ends (UTC); <c>null</c> when not running.</summary>
     public DateTime? GraceEndsAt { get; set; }
 
+    /// <summary>When the account was suspended (UTC); <c>null</c> when it is not.</summary>
+    public DateTime? SuspendedAt { get; set; }
+
+    /// <summary>When the scopes the account pays for are deleted if it is still suspended (UTC); <c>null</c> for none.</summary>
+    public DateTime? DeletionDueAt { get; set; }
+
+    /// <summary>Why the grace started; kept through suspension, <c>null</c> when there is no lapse.</summary>
+    public LapseCauses? LapseCause { get; set; }
+
     /// <summary>The time of the newest provider event applied (UTC).</summary>
     public DateTime? LastBillingEventAt { get; set; }
 
@@ -81,6 +90,14 @@ public class CustomerAccount : Entity<long>
         (account.Person.ErasureRequestedAt != null && account.Person.ErasureBlockedReason == null);
 
     /// <summary>
+    ///     Has a live holder: exactly when the account is not <see cref="Frozen" />. Its holder is there, not logically
+    ///     deleted, and not suspended for their erasure. The billing pass emails only such a holder (ruling 10).
+    /// </summary>
+    public static Expression<Func<CustomerAccount, bool>> LiveHolder { get; } = account =>
+        account.PersonId != null && !account.Person!.IsDeleted &&
+        (account.Person.ErasureRequestedAt == null || account.Person.ErasureBlockedReason != null);
+
+    /// <summary>
     ///     In force at <paramref name="now" /> (FR-BI-02): <c>Active</c>, on a plan, with a holder, and not on a free
     ///     grant that has ended.
     /// </summary>
@@ -89,11 +106,78 @@ public class CustomerAccount : Entity<long>
         (!IsComplimentary || ComplimentaryUntil is null || ComplimentaryUntil > now);
 
     /// <summary>
-    ///     The status shown at <paramref name="now" />: an <c>Active</c> account that is not in force reads as
-    ///     <c>NoPlan</c>.
+    ///     The status shown at <paramref name="now" />: an <c>Active</c> account on a free grant that has ended reads as
+    ///     <c>PastDue</c> until the billing pass starts its grace; any other <c>Active</c> account that is not in force
+    ///     reads as <c>NoPlan</c>.
     /// </summary>
-    public CustomerAccountStatuses EffectiveStatusAt(DateTime now) =>
-        Status == CustomerAccountStatuses.Active && !IsActiveAt(now) ? CustomerAccountStatuses.NoPlan : Status;
+    public CustomerAccountStatuses EffectiveStatusAt(DateTime now)
+    {
+        if (Status != CustomerAccountStatuses.Active || IsActiveAt(now))
+        {
+            return Status;
+        }
+
+        return PlanId is not null && PersonId is not null && IsComplimentary && ComplimentaryUntil <= now
+            ? CustomerAccountStatuses.PastDue
+            : CustomerAccountStatuses.NoPlan;
+    }
+
+    /// <summary>
+    ///     Starts the grace period at <paramref name="start" />: the account is <c>PastDue</c>. A grace that runs, and
+    ///     the cause it began with, are kept.
+    /// </summary>
+    public void StartGrace(DateTime start, TimeSpan grace, LapseCauses cause)
+    {
+        Status = CustomerAccountStatuses.PastDue;
+        GraceEndsAt ??= start + grace;
+        LapseCause ??= cause;
+    }
+
+    /// <summary>
+    ///     Suspends the account at <paramref name="now" />, due for deletion after <paramref name="deletion" />. The
+    ///     subscription is forgotten: the pass cancels it at the provider first.
+    /// </summary>
+    public void Suspend(DateTime now, TimeSpan deletion)
+    {
+        Status = CustomerAccountStatuses.Suspended;
+        SuspendedAt = now;
+        DeletionDueAt = now + deletion;
+        GraceEndsAt = null;
+        BillingSubscriptionId = null;
+        BillingCycle = null;
+    }
+
+    /// <summary>
+    ///     Takes the account off its plan and ends any lapse. The provider's customer id is kept, so the portal still
+    ///     shows the invoices.
+    /// </summary>
+    public void ReturnToNoPlan()
+    {
+        Status = CustomerAccountStatuses.NoPlan;
+        PlanId = null;
+        BillingCycle = null;
+        CurrentPeriodEndsAt = null;
+        IsComplimentary = false;
+        ComplimentaryUntil = null;
+        ClearLapse();
+    }
+
+    /// <summary>Forgets the grace, the suspension and why they began.</summary>
+    public void ClearLapse()
+    {
+        GraceEndsAt = null;
+        SuspendedAt = null;
+        DeletionDueAt = null;
+        LapseCause = null;
+    }
+
+    /// <summary>Ends a free grant: the plan is kept and the account has its grace period to choose another.</summary>
+    public void EndGrant(DateTime start, TimeSpan grace)
+    {
+        IsComplimentary = false;
+        ComplimentaryUntil = null;
+        StartGrace(start, grace, LapseCauses.GrantEnded);
+    }
 
     /// <summary>
     ///     The last checkout's id, or <c>null</c> when there is none or another provider gave it: another provider's
@@ -138,7 +222,36 @@ public class CustomerAccount : Entity<long>
             ? account => account.BillingSubscriptionId != null
             : account => account.BillingSubscriptionId != null && account.BillingProvider == configuredProvider;
 
+    /// <summary>
+    ///     <see cref="HasSubscriptionAtProvider" /> asked of a person: whether they hold an account with such a
+    ///     subscription. The one predicate FR-BI-18's refusals, the anonymisation pass's selection and its skip ask, so
+    ///     they can't drift apart.
+    /// </summary>
+    public static Expression<Func<Person, bool>> HolderHasSubscriptionAtProvider(string? configuredProvider) =>
+        configuredProvider is null
+            ? person => person.CustomerAccount != null && person.CustomerAccount.BillingSubscriptionId != null
+            : person => person.CustomerAccount != null && person.CustomerAccount.BillingSubscriptionId != null &&
+                        person.CustomerAccount.BillingProvider == configuredProvider;
+
     private bool IsBilledBy(string provider) => string.Equals(BillingProvider, provider, StringComparison.Ordinal);
+
+    /// <summary>
+    ///     Whether a subscription in <paramref name="state" /> changes the account at <paramref name="now" /> (FR-BI-17).
+    ///     A <c>Suspended</c> account is changed only by an <c>Active</c> one, which restores it: any other is the late
+    ///     event of the subscription the billing pass canceled (its canceled event lost, or overtaken), and re-attaching
+    ///     that subscription would refuse the customer the checkout that pays and restores. An account whose free grant
+    ///     is in force (<see cref="GrantInForceAt" />) is not changed by a <c>PastDue</c> one (ruling AD): a grant kept
+    ///     the subscription it was made over (one at a provider since retired, or any while billing was off), and its
+    ///     grace would end in the pass cancelling it and suspending the account, undoing the grant. An <c>Ended</c> one
+    ///     is still taken, and leaves the grant as it is; an <c>Active</c> one replaces the grant with the paid plan.
+    /// </summary>
+    public bool TakesSubscriptionState(SubscriptionStates state, DateTime now) =>
+        Status == CustomerAccountStatuses.Suspended
+            ? state == SubscriptionStates.Active
+            : state != SubscriptionStates.PastDue || !GrantInForceAt(now);
+
+    /// <summary>Whether a free grant keeps the account in force at <paramref name="now" />.</summary>
+    public bool GrantInForceAt(DateTime now) => IsComplimentary && IsActiveAt(now);
 
     /// <summary>
     ///     Moves the account to what the provider says about its subscription, and returns the status it had.
@@ -146,11 +259,18 @@ public class CustomerAccount : Entity<long>
     ///     period unless one runs; <c>Ended</c> forgets the subscription and, unless a free grant is in force,
     ///     puts an <c>Active</c> account in grace. The ids are stored with the provider that gave them, and a customer id
     ///     another provider gave is not kept. Any pending checkout is forgotten. It leaves
-    ///     <see cref="LastBillingEventAt" /> to the caller.
+    ///     <see cref="LastBillingEventAt" /> to the caller. A <c>Suspended</c> account is changed only by an
+    ///     <c>Active</c> state, and one whose free grant is in force not by a <c>PastDue</c> one
+    ///     (<see cref="TakesSubscriptionState" />).
     /// </summary>
     public CustomerAccountStatuses ApplySubscription(SubscriptionSnapshot snapshot, DateTime now, TimeSpan grace)
     {
         var previous = Status;
+
+        if (!TakesSubscriptionState(snapshot.State, now))
+        {
+            return previous;
+        }
 
         // The checkout has turned into a subscription the provider now speaks of: nothing is left to guard.
         ForgetCheckout();
@@ -169,16 +289,15 @@ public class CustomerAccount : Entity<long>
                 PlanId = snapshot.PlanId;
                 BillingCycle = snapshot.Cycle;
                 CurrentPeriodEndsAt = snapshot.PeriodEndsAt;
-                GraceEndsAt = null;
                 IsComplimentary = false;
                 ComplimentaryUntil = null;
+                ClearLapse();
                 break;
 
             case SubscriptionStates.PastDue:
                 if (Status is CustomerAccountStatuses.Active or CustomerAccountStatuses.PastDue)
                 {
-                    Status = CustomerAccountStatuses.PastDue;
-                    GraceEndsAt ??= now + grace;
+                    StartGrace(now, grace, LapseCauses.PaymentFailed);
                 }
 
                 break;
@@ -187,10 +306,9 @@ public class CustomerAccount : Entity<long>
                 BillingSubscriptionId = null;
                 BillingCycle = null;
 
-                if (Status == CustomerAccountStatuses.Active && !(IsComplimentary && IsActiveAt(now)))
+                if (Status == CustomerAccountStatuses.Active && !GrantInForceAt(now))
                 {
-                    Status = CustomerAccountStatuses.PastDue;
-                    GraceEndsAt ??= now + grace;
+                    StartGrace(now, grace, LapseCauses.SubscriptionEnded);
                 }
 
                 break;

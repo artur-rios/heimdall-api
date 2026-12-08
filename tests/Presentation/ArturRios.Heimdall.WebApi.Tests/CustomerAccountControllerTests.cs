@@ -159,7 +159,7 @@ public class CustomerAccountControllerTests(PostgresFixture db) : WebApiTest<Pro
     }
 
     [FunctionalFact]
-    public async Task GivenALapsedGrant_WhenListed_ThenItShowsNoPlan()
+    public async Task GivenALapsedGrant_WhenListed_ThenItShowsPastDue()
     {
         // Given a free plan whose end date passed
         var account = await CustomerSeeds.AccountAsync(db, Plan.ScaleId);
@@ -172,14 +172,13 @@ public class CustomerAccountControllerTests(PostgresFixture db) : WebApiTest<Pro
         // When
         var listed = await ListAllAsync();
         var activeOnly = await ListAllAsync("active");
-        var noPlanOnly = await ListAllAsync("noPlan");
+        var pastDueOnly = await ListAllAsync("pastDue");
 
         // Then
         var output = listed.Single(x => x.Id == account.PublicId);
-        Assert.Equal("noPlan", output.Status);
-        Assert.Null(output.Plan);
+        Assert.Equal("pastDue", output.Status);
         Assert.DoesNotContain(activeOnly, x => x.Id == account.PublicId);
-        Assert.Contains(noPlanOnly, x => x.Id == account.PublicId);
+        Assert.Contains(pastDueOnly, x => x.Id == account.PublicId);
     }
 
     [FunctionalFact]
@@ -311,12 +310,13 @@ public class CustomerAccountControllerTests(PostgresFixture db) : WebApiTest<Pro
     }
 
     [FunctionalFact]
-    public async Task GivenAGrant_WhenEnded_ThenNoPlan()
+    public async Task GivenAGrant_WhenASystemAdminEndsIt_ThenPastDueWithGraceAndTheNewMessage()
     {
         // Given
         var account = await CustomerSeeds.AccountAsync(db, Plan.GrowthId);
         await SetAsync(account, x => x.IsComplimentary = true);
         AsSystemAdmin();
+        var before = DateTime.UtcNow;
 
         // When
         var response = await Gateway.DeleteAsync<DataOutput<CustomerAccountCommandOutput?>>(
@@ -324,14 +324,47 @@ public class CustomerAccountControllerTests(PostgresFixture db) : WebApiTest<Pro
 
         // Then
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains(CustomerAccountMessages.ComplimentaryEnded, response.Body!.Messages);
-        Assert.Equal("noPlan", response.Body.Data!.Status);
+        Assert.Contains(
+            "The free plan was ended. The account has its grace period to choose a plan.", response.Body!.Messages);
+        Assert.Equal("pastDue", response.Body.Data!.Status);
         var stored = await ReloadAsync(account);
-        Assert.Equal(CustomerAccountStatuses.NoPlan, stored.Status);
-        Assert.Null(stored.PlanId);
+        Assert.Equal(CustomerAccountStatuses.PastDue, stored.Status);
+        Assert.Equal(Plan.GrowthId, stored.PlanId);
         Assert.False(stored.IsComplimentary);
         Assert.Null(stored.ComplimentaryUntil);
+        Assert.Equal(LapseCauses.GrantEnded, stored.LapseCause);
+        Assert.NotNull(stored.GraceEndsAt);
+        Assert.True(stored.GraceEndsAt >= before.AddDays(14).AddMinutes(-1) &&
+                    stored.GraceEndsAt <= DateTime.UtcNow.AddDays(14).AddMinutes(1));
         Assert.NotNull(await AuditAsync(nameof(EndComplimentaryPlanCommand), account.PublicId));
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedAccount_WhenGranted_ThenActiveAndTheLapseCleared()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db, Plan.GrowthId, status: CustomerAccountStatuses.Suspended);
+        await SetAsync(account, x =>
+        {
+            x.SuspendedAt = DateTime.UtcNow.AddDays(-3);
+            x.DeletionDueAt = DateTime.UtcNow.AddDays(87);
+            x.LapseCause = LapseCauses.PaymentFailed;
+        });
+        AsSystemAdmin();
+
+        // When
+        var response = await Gateway.PutAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            $"{Route}/{account.PublicId}/complimentary", new { plan = "scale" });
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var stored = await ReloadAsync(account);
+        Assert.Equal(CustomerAccountStatuses.Active, stored.Status);
+        Assert.Equal(Plan.ScaleId, stored.PlanId);
+        Assert.Null(stored.SuspendedAt);
+        Assert.Null(stored.DeletionDueAt);
+        Assert.Null(stored.GraceEndsAt);
+        Assert.Null(stored.LapseCause);
     }
 
     [FunctionalFact]
@@ -488,6 +521,128 @@ public class CustomerAccountControllerTests(PostgresFixture db) : WebApiTest<Pro
             (await ReloadAsync(account)).ComplimentaryUntil!.Value.ToUniversalTime());
     }
 
+    // Ruling AC: with billing off no provider is configured, so no subscription can be canceled through Heimdall and
+    // none blocks a grant (AF-80g blocks only one at the configured provider, BillingProviderSwitchTests). The grant goes
+    // ahead and keeps the id, the operator's only record of what to cancel at the provider by hand.
+    [FunctionalFact]
+    public async Task GivenBillingOffAndAPastDueAccountWithASubscription_WhenGranted_ThenGrantedAndTheIdKept()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db, Plan.GrowthId, CustomerAccountStatuses.PastDue);
+        var subscription = $"sub_{Guid.NewGuid():N}";
+        await SetAsync(account, x =>
+        {
+            x.BillingSubscriptionId = subscription;
+            x.BillingCustomerId = "ctm_grant";
+            x.BillingProvider = "fake";
+            x.BillingCycle = BillingCycles.Monthly;
+            x.GraceEndsAt = DateTime.UtcNow.AddDays(5);
+            x.LapseCause = LapseCauses.PaymentFailed;
+        });
+        AsSystemAdmin();
+
+        // When
+        var response = await Gateway.PutAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            $"{Route}/{account.PublicId}/complimentary", new { plan = "scale" });
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var stored = await ReloadAsync(account);
+        Assert.Equal(CustomerAccountStatuses.Active, stored.Status);
+        Assert.Equal(Plan.ScaleId, stored.PlanId);
+        Assert.True(stored.IsComplimentary);
+        Assert.Null(stored.GraceEndsAt);
+        Assert.Equal(subscription, stored.BillingSubscriptionId);
+        Assert.Equal("fake", stored.BillingProvider);
+    }
+
+    // G1: a grant and its ending take the account's row lock, as the provider's webhook and the billing pass do, and
+    // decide on what they read under it, so neither writes back what another committed while they waited.
+    [FunctionalFact]
+    public async Task GivenTheAccountsRowHeld_WhenGranted_ThenTheGrantWaitsAndKeepsWhatTheHolderCommitted()
+    {
+        // Given — a past-due paid account; the provider's canceled event holds its row
+        var account = await CustomerSeeds.AccountAsync(db, Plan.GrowthId, CustomerAccountStatuses.PastDue);
+        var graceEndsAt = DateTime.UtcNow.AddDays(5);
+        await SetAsync(account, x =>
+        {
+            x.BillingSubscriptionId = $"sub_{Guid.NewGuid():N}";
+            x.BillingCustomerId = "ctm_grant";
+            x.BillingProvider = "fake";
+            x.BillingCycle = BillingCycles.Monthly;
+            x.GraceEndsAt = graceEndsAt;
+            x.LapseCause = LapseCauses.PaymentFailed;
+        });
+        AsSystemAdmin();
+        var (webhook, transaction, holderPid) = await LockWaits.HoldAccountLockAsync(db, account.Id);
+        Task<HttpOutput<DataOutput<CustomerAccountCommandOutput?>?>> grant;
+
+        await using (webhook)
+        await using (transaction)
+        {
+            grant = Gateway.PutAsync<DataOutput<CustomerAccountCommandOutput?>>(
+                $"{Route}/{account.PublicId}/complimentary", new { plan = "scale" });
+            await LockWaits.WaitForLockWaitersAsync(db, holderPid, 1, grant);
+
+            // When — the event forgets the subscription and commits
+            await webhook.CustomerAccounts.Where(x => x.Id == account.Id).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.BillingSubscriptionId, (string?)null)
+                .SetProperty(x => x.BillingCycle, (BillingCycles?)null));
+            await transaction.CommitAsync();
+        }
+
+        var response = await grant.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Then — the grant read the account under its lock: the subscription stays forgotten
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("active", response.Body!.Data!.Status);
+        var stored = await ReloadAsync(account);
+        Assert.Equal(CustomerAccountStatuses.Active, stored.Status);
+        Assert.Equal(Plan.ScaleId, stored.PlanId);
+        Assert.True(stored.IsComplimentary);
+        Assert.Null(stored.BillingSubscriptionId);
+        Assert.Null(stored.BillingCycle);
+        Assert.Null(stored.GraceEndsAt);
+    }
+
+    [FunctionalFact]
+    public async Task GivenTheAccountsRowHeld_WhenTheGrantIsEnded_ThenTheEndWaitsAndReadsWhatTheHolderCommitted()
+    {
+        // Given — a free grant; the billing pass, ending it as it lapsed, holds its row
+        var account = await CustomerSeeds.AccountAsync(db, Plan.GrowthId);
+        await SetAsync(account, x => x.IsComplimentary = true);
+        var graceEndsAt = DateTime.UtcNow.AddDays(3);
+        AsSystemAdmin();
+        var (pass, transaction, holderPid) = await LockWaits.HoldAccountLockAsync(db, account.Id);
+        Task<HttpOutput<DataOutput<CustomerAccountCommandOutput?>?>> end;
+
+        await using (pass)
+        await using (transaction)
+        {
+            end = Gateway.DeleteAsync<DataOutput<CustomerAccountCommandOutput?>>(
+                $"{Route}/{account.PublicId}/complimentary");
+            await LockWaits.WaitForLockWaitersAsync(db, holderPid, 1, end);
+
+            // When — the pass ends the grant, starting its grace, and commits
+            await pass.CustomerAccounts.Where(x => x.Id == account.Id).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.IsComplimentary, false)
+                .SetProperty(x => x.Status, CustomerAccountStatuses.PastDue)
+                .SetProperty(x => x.GraceEndsAt, graceEndsAt)
+                .SetProperty(x => x.LapseCause, LapseCauses.GrantEnded));
+            await transaction.CommitAsync();
+        }
+
+        var response = await end.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Then — the end read the account under its lock: no grant is left to end, and the pass's grace stands
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.NoComplimentaryPlan], response.Body!.Errors);
+        var stored = await ReloadAsync(account);
+        Assert.Equal(CustomerAccountStatuses.PastDue, stored.Status);
+        Assert.False(stored.IsComplimentary);
+        Assert.Equal(graceEndsAt, stored.GraceEndsAt!.Value, TimeSpan.FromMilliseconds(1));
+    }
+
     [FunctionalFact]
     public async Task GivenAnEndWithNoOffset_WhenOpeningAnAccount_ThenItIsStoredAsUtc()
     {
@@ -557,5 +712,74 @@ public class CustomerAccountControllerTests(PostgresFixture db) : WebApiTest<Pro
         Assert.Null(output.BillingCycle);
         Assert.Null(output.CurrentPeriodEndsAt);
         Assert.Null(output.GraceEndsAt);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedAccount_WhenRead_ThenSuspendedAtDeletionDueAtAndCauseAreAnswered()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db, Plan.GrowthId);
+        var suspendedAt = DateTime.UtcNow.AddDays(-2);
+        var deletionDue = DateTime.UtcNow.AddDays(28);
+        await SetAsync(account, x =>
+        {
+            x.Status = CustomerAccountStatuses.Suspended;
+            x.SuspendedAt = suspendedAt;
+            x.DeletionDueAt = deletionDue;
+            x.LapseCause = LapseCauses.SubscriptionEnded;
+        });
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        Authorize(TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var mine = await Gateway.GetAsync<DataOutput<CustomerAccountOutput?>>("/api/customer-account");
+        var listed = (await ListAllAsync()).Single(x => x.Id == account.PublicId);
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, mine.StatusCode);
+        foreach (var output in new[] { mine.Body!.Data!, listed })
+        {
+            Assert.Equal("suspended", output.Status);
+            Assert.Equal(suspendedAt, output.SuspendedAt!.Value, TimeSpan.FromSeconds(1));
+            Assert.Equal(deletionDue, output.DeletionDueAt!.Value, TimeSpan.FromSeconds(1));
+            Assert.Equal("subscriptionEnded", output.LapseCause);
+        }
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPastDueAccount_WhenListed_ThenItsCauseIsAnswered()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db, Plan.GrowthId);
+        await SetAsync(account, x =>
+        {
+            x.Status = CustomerAccountStatuses.PastDue;
+            x.GraceEndsAt = DateTime.UtcNow.AddDays(5);
+            x.LapseCause = LapseCauses.PaymentFailed;
+        });
+
+        // When
+        var listed = (await ListAllAsync()).Single(x => x.Id == account.PublicId);
+
+        // Then
+        Assert.Equal("pastDue", listed.Status);
+        Assert.Equal("paymentFailed", listed.LapseCause);
+        Assert.Null(listed.SuspendedAt);
+        Assert.Null(listed.DeletionDueAt);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnAccountWithoutALapse_WhenListed_ThenNoLapseIsAnswered()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db, Plan.GrowthId);
+
+        // When
+        var listed = (await ListAllAsync()).Single(x => x.Id == account.PublicId);
+
+        // Then
+        Assert.Null(listed.LapseCause);
+        Assert.Null(listed.SuspendedAt);
+        Assert.Null(listed.DeletionDueAt);
     }
 }

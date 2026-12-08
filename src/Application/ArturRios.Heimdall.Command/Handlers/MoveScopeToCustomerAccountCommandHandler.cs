@@ -20,9 +20,20 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///     leaves is deleted if it is holderless and left with no scope. The route admits System Admins only.
 /// </summary>
 /// <remarks>
-///     The whole move runs under the scope's lock, in one transaction. The scope is billed by a targeted write that
-///     holds only while it is still billed to the account it was read with, so a move or deletion that landed since
-///     answers as it would have a moment later.
+///     <para>
+///         The whole move runs under the scope's lock, in one transaction. The scope is billed by a targeted write that
+///         holds only while it is still billed to the account it was read with, so a move or deletion that landed since
+///         answers as it would have a moment later.
+///     </para>
+///     <para>
+///         <b>The accounts are locked too</b>, after the scope (scope rows first, then accounts, as every writer
+///         takes them), and both in ascending id order: the account the scope leaves, whose holder decides whether it is frozen and which
+///         is deleted if left empty, and the target, whose state and limits decide the move. The billing pass, the
+///         provider's webhook and a grant change an account under the same lock, so the move checks each as the last of
+///         them committed it, and never bills a scope to an account suspended or deleted meanwhile. Every other writer
+///         holds one account's lock, or takes several in the same ascending order (a holder's hard deletion, UC-10), so
+///         no two of them wait on each other's account.
+///     </para>
 /// </remarks>
 public class MoveScopeToCustomerAccountCommandHandler(
     IValidator<MoveScopeToCustomerAccountCommand> validator,
@@ -74,15 +85,27 @@ public class MoveScopeToCustomerAccountCommandHandler(
             return output.WithError(CustomerAccountMessages.ScopeNotBilled);
         }
 
+        var targetId = await accountReader.Query()
+            .Where(x => x.PublicId == command.AccountId)
+            .Select(x => (long?)x.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        // The two accounts' rows, in ascending id order, after the scope's.
+        foreach (var accountId in new[] { sourceId, targetId }.OfType<long>().Distinct().Order())
+        {
+            await locks.LockCustomerAccountAsync(accountId);
+        }
+
         // AF-82b: only a frozen scope moves; while its account has its holder, the scope is theirs to pay for.
         if (!await accountReader.Query().Where(x => x.Id == sourceId).AnyAsync(CustomerAccount.Frozen, cancellationToken))
         {
             return output.WithError(CustomerAccountMessages.ScopeNotFrozen);
         }
 
+        // Read under its lock.
         var target = await accountReader.Query()
             .AsNoTracking()
-            .FirstOrDefaultAsync(x => x.PublicId == command.AccountId, cancellationToken);
+            .FirstOrDefaultAsync(x => x.Id == targetId, cancellationToken);
 
         if (target is null)
         {

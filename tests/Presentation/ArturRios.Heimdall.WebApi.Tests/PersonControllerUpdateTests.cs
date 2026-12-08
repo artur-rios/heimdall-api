@@ -307,4 +307,30 @@ public class PersonControllerUpdateTests(PostgresFixture db) : WebApiTest<Progra
         // Then
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedScope_WhenTheHolderUpdatesAPerson_Then402()
+    {
+        // Given a User in a scope billed to a suspended account, and the holder (who owns the scope)
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        var person = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Name = "Member", EmailPrefix = "user", MemberOf = scope });
+        Authorize(TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var response = await Gateway.PutAsync<DataOutput<UpdatePersonCommandOutput?>>(
+            $"/api/persons/{person.PublicId}", Body("Holder Renamed", person.Email));
+
+        // Then — a change is refused
+        Assert.Equal(HttpStatusCode.PaymentRequired, response.StatusCode);
+        Assert.Contains(CustomerAccountMessages.AccountSuspended, response.Body!.Errors);
+
+        // and nothing was written
+        await using var context = db.CreateContext();
+        var stored = await context.Persons.AsNoTracking().SingleAsync(x => x.Id == person.Id);
+        Assert.Equal("Member", stored.Name);
+        Assert.Equal(person.Email, stored.Email);
+        Assert.Equal(person.UpdatedAt, stored.UpdatedAt);
+    }
 }

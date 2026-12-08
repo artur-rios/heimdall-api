@@ -51,9 +51,17 @@ public class CreateScopeOwnerCommandHandler(
         }
 
         // AF-06e: a Scope Admin actor may only act on a scope they own; a System Admin bypasses.
-        if (!await scopeOwnership.ActorMayManageScopeAsync(command.ActingRole, command.ActingPersonId, scope.Id, cancellationToken))
+        var scopeAccess = await scopeOwnership.CheckAsync(
+            command.ActingRole,
+            command.ActingPersonId,
+            scope.Id,
+            ScopeIntents.Change,
+            cancellationToken);
+        if (scopeAccess != ScopeAccess.Allowed)
         {
-            return output.WithError(PersonMessages.NotScopeOwner);
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : PersonMessages.NotScopeOwner);
         }
 
         // AF-06a: admin emails are unique system-wide, compared case-insensitively (LOWER() in SQL).

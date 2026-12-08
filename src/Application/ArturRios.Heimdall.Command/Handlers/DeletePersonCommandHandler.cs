@@ -65,9 +65,13 @@ public class DeletePersonCommandHandler(
 
         // UC-09 step 2 (AF-09c). Runs before AF-09b so an already-deleted person cannot be used to
         // probe for the existence of persons outside the actor's scopes.
-        if (!await MayDeleteAsync(command, person))
+        var scopeAccess = await MayDeleteAsync(command, person);
+
+        if (scopeAccess != ScopeAccess.Allowed)
         {
-            return output.WithError(PersonMessages.NotAuthorizedToDeletePerson);
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : PersonMessages.NotAuthorizedToDeletePerson);
         }
 
         // AF-09b: already deleted, so there is nothing to write. Checked before the last-owner guard —
@@ -103,8 +107,8 @@ public class DeletePersonCommandHandler(
         }
 
         // AF-09h (FR-BI-18): a live subscription must be canceled first, so the provider keeps no charge on a
-        // person who is gone. Asked under the locks, before anything is written.
-        if (await customerCascade.SubscriptionBlocksAsync(person.Id, cancellationToken))
+        // person who is gone. Asked under the locks, the account's included, before anything is written.
+        if (await customerCascade.SubscriptionBlocksUnderLockAsync(person.Id, permanent: false, cancellationToken))
         {
             return output.WithError(CustomerAccountMessages.SubscriptionBlocksDeletion);
         }
@@ -163,22 +167,22 @@ public class DeletePersonCommandHandler(
     ///     UC-09 step 2. A System Admin may delete any person; a Scope Admin may delete only a
     ///     <c>User</c> belonging to a scope they own. Everything else is denied.
     /// </summary>
-    private async Task<bool> MayDeleteAsync(DeletePersonCommand command, Person person)
+    private async Task<ScopeAccess> MayDeleteAsync(DeletePersonCommand command, Person person)
     {
         if (command.ActingRole == (int)Roles.SystemAdmin)
         {
-            return true;
+            return ScopeAccess.Allowed;
         }
 
         if (command.ActingRole != (int)Roles.ScopeAdmin ||
             person.RoleId != (long)Roles.User ||
             person.ScopeMembership is null)
         {
-            return false;
+            return ScopeAccess.Denied;
         }
 
-        return await scopeOwnership.ActorMayManageScopeAsync(
-            command.ActingRole, command.ActingPersonId, person.ScopeMembership.ScopeId);
+        return await scopeOwnership.CheckAsync(
+            command.ActingRole, command.ActingPersonId, person.ScopeMembership.ScopeId, ScopeIntents.Delete);
     }
 
 }

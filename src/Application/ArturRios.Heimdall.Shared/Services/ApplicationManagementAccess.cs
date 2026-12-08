@@ -4,17 +4,23 @@ using Application = ArturRios.Heimdall.Domain.Entities.Application;
 
 namespace ArturRios.Heimdall.Shared.Services;
 
-/// <summary>The outcome of <see cref="ApplicationManagementAccess.ResolveAsync" />.</summary>
+/// <summary>
+///     The outcome of <see cref="ApplicationManagementAccess.ResolveAsync" />. Its zero value refuses, so an outcome
+///     nobody set never grants.
+/// </summary>
 public enum ApplicationAccess
 {
+    /// <summary>The application exists, but the actor may not manage it.</summary>
+    Forbidden = 0,
+
     /// <summary>The actor may manage the application.</summary>
-    Granted,
+    Granted = 1,
 
     /// <summary>No live application with that id lives in the addressed, live scope.</summary>
-    NotFound,
+    NotFound = 2,
 
-    /// <summary>The application exists, but the actor may not manage it.</summary>
-    Forbidden
+    /// <summary>The actor owns the application, but the scope's account is suspended and refuses this intent.</summary>
+    Suspended = 3
 }
 
 /// <summary>The resolved application — only when <see cref="Access" /> is <see cref="ApplicationAccess.Granted" />.</summary>
@@ -45,10 +51,12 @@ public static class ApplicationManagementAccess
         Guid applicationId,
         int actingRole,
         Guid actingPersonId,
+        ScopeIntents intent,
         CancellationToken cancellationToken = default)
     {
         var application = await applications
             .Include(x => x.Scope)
+            .ThenInclude(scope => scope.CustomerAccount)
             .Include(x => x.Owner)
             .ThenInclude(owner => owner.ScopeOwnerships)
             .FirstOrDefaultAsync(x => x.PublicId == applicationId && x.Scope.PublicId == scopeId &&
@@ -68,8 +76,17 @@ public static class ApplicationManagementAccess
             application.Owner.PublicId == actingPersonId &&
             application.Owner.ScopeOwnerships.Any(ownership => ownership.ScopeId == application.ScopeId);
 
-        return ownsApplicationAndScope
-            ? new ApplicationAccessResult(ApplicationAccess.Granted, application)
-            : new ApplicationAccessResult(ApplicationAccess.Forbidden, null);
+        if (!ownsApplicationAndScope)
+        {
+            return new ApplicationAccessResult(ApplicationAccess.Forbidden, null);
+        }
+
+        // A suspended account's scope refuses its owners, except the holder reading or deleting (ruling 11).
+        var account = application.Scope.CustomerAccount;
+        var access = ScopeAccessRule.Decide(account?.Status, account?.PersonId == application.Owner.Id, intent);
+
+        return access == ScopeAccess.Suspended
+            ? new ApplicationAccessResult(ApplicationAccess.Suspended, null)
+            : new ApplicationAccessResult(ApplicationAccess.Granted, application);
     }
 }

@@ -64,6 +64,7 @@ public static class EmailRegistrationExtensions
             services.AddScoped<IScopeInvitationNoticeSender, LoggingScopeInvitationNoticeSender>();
             services.AddScoped<IRegistrationInvitationSender, LoggingRegistrationInvitationSender>();
             services.AddScoped<IWaitingListConfirmationSender, LoggingWaitingListConfirmationSender>();
+            services.AddScoped<ICustomerNoticeSender, LoggingCustomerNoticeSender>();
 
             return services;
         }
@@ -81,6 +82,7 @@ public static class EmailRegistrationExtensions
         services.AddScoped<IScopeInvitationNoticeSender, MailgunScopeInvitationNoticeSender>();
         services.AddScoped<IRegistrationInvitationSender, MailgunRegistrationInvitationSender>();
         services.AddScoped<IWaitingListConfirmationSender, MailgunWaitingListConfirmationSender>();
+        services.AddScoped<ICustomerNoticeSender, MailgunCustomerNoticeSender>();
 
         return services;
     }

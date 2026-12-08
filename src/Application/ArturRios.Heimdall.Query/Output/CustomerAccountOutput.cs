@@ -51,5 +51,17 @@ public class CustomerAccountOutput : QueryOutput
     /// <summary>Whether the account has a subscription with the payment provider.</summary>
     public bool Subscribed { get; init; }
 
+    /// <summary>When the account was suspended for the lapse (UTC); <c>null</c> unless it is suspended.</summary>
+    public DateTime? SuspendedAt { get; init; }
+
+    /// <summary>When the suspended account and its scopes are deleted (UTC); <c>null</c> unless it is suspended.</summary>
+    public DateTime? DeletionDueAt { get; init; }
+
+    /// <summary>
+    ///     Why the account lapsed, camelCase: <c>paymentFailed</c>, <c>subscriptionEnded</c> or <c>grantEnded</c>; the
+    ///     stored value, <c>null</c> when none was recorded.
+    /// </summary>
+    public string? LapseCause { get; init; }
+
     public DateTime CreatedAt { get; init; }
 }

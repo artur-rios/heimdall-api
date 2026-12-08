@@ -3,6 +3,7 @@ using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Mediator.Command.Interfaces;
@@ -64,6 +65,7 @@ public class IssueApplicationTokenCommandHandler(
         var credential = await credentialReader.Query()
             .Include(x => x.Application)
             .ThenInclude(application => application.Scope)
+            .ThenInclude(scope => scope.CustomerAccount)
             .Where(ApplicationCredential.LiveAt(now))
             .FirstOrDefaultAsync(x => x.SecretHash == hash, cancellationToken);
 
@@ -75,6 +77,14 @@ public class IssueApplicationTokenCommandHandler(
             credential.Application.Scope.IsDeleted)
         {
             return output.WithError(ApplicationTokenMessages.CredentialsNotAccepted);
+        }
+
+        // AF-56c (FR-BI-22): the application's scope is billed to a Suspended account. Told only to a
+        // caller whose credential checked out above — anyone else had AF-56b — and with no word of
+        // billing. Before the stamp: no token is issued, so the credential was not used.
+        if (credential.Application.Scope.CustomerAccount?.Status == CustomerAccountStatuses.Suspended)
+        {
+            return output.WithError(CustomerAccountMessages.AppUnavailable);
         }
 
         // AF-56b again: revoked or expired since the read above.

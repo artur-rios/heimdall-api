@@ -270,6 +270,27 @@ behalf unless instructed in writing.
   was taken, from a ledger kept outside the database; the mechanism is implemented and tested
   (NFR-25), and the retention figure awaits the Controller's confirmation.
 
+9.4 **When the Controller's account is suspended for non-payment.** A Controller that pays for its scopes
+through a customer account (the paid service) and does not pay is, after a grace period of 14 days
+(`HEIMDALL_BILLING_GRACE_DAYS`), suspended; if it has not paid or been granted a plan within **90 days**
+of the suspension (`HEIMDALL_BILLING_DELETION_DAYS`), the Processor **deletes** every scope the account pays
+for, as 9.1 describes, without waiting for an election and so without the 30 days of 9.2. The Controller
+is emailed when the grace period starts, 7 and 2 days before it ends, at the suspension, and 30 and 7 days
+before the deletion, and is told the date.
+
+- **What the Controller keeps meanwhile.** While the account is suspended the Controller can still sign
+  in and **view, export and delete** the people, Google Users and applications in its scopes, and delete
+  the scopes themselves, so that it can answer the people in them (Art. 28(3)(e)) and take the data it
+  needs before the deletion. It cannot create or change anything there, and a co-owner of the scope
+  other than the account's holder can do none of it; a System Admin, who is the Processor's operator, is
+  not refused. The apps that use the scopes cannot sign anyone in, and say only that they are unavailable.
+- **Paying restores everything.** Paying, or a System Admin's grant of a plan, before the deletion restores
+  the account and every scope as it was; nothing is deleted.
+- **After the deletion.** The Controller's own Heimdall account remains, so it can choose a plan again, but
+  the scopes and everything in them are gone, and 9.3 applies: the audit entries and the backups are
+  retained as it says. The people in them are the Controller's to tell (Data Protection Document §3).
+- **The Privacy Notice says so** to the people concerned (version 1.7).
+
 ---
 
 ## 10. Audit — Art. 28(3)(h)

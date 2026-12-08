@@ -90,9 +90,13 @@ public class UpdatePersonCommandHandler(
 
         // UC-08 step 3: a System Admin may update anyone; anyone may update themselves; a Scope Admin
         // may update a User of a scope they own.
-        if (!await MayUpdateAsync(command, person))
+        var scopeAccess = await MayUpdateAsync(command, person);
+
+        if (scopeAccess != ScopeAccess.Allowed)
         {
-            return output.WithError(PersonMessages.NotAuthorizedToUpdatePerson);
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : PersonMessages.NotAuthorizedToUpdatePerson);
         }
 
         // UC-08 step 5, decided but not yet applied: every refusal below has to leave the loaded
@@ -418,22 +422,22 @@ public class UpdatePersonCommandHandler(
     ///     a Scope Admin may update a <c>User</c> belonging to a scope they own. Everything else is
     ///     denied.
     /// </summary>
-    private async Task<bool> MayUpdateAsync(UpdatePersonCommand command, Person person)
+    private async Task<ScopeAccess> MayUpdateAsync(UpdatePersonCommand command, Person person)
     {
         if (command.ActingRole == (int)Roles.SystemAdmin || command.ActingPersonId == person.PublicId)
         {
-            return true;
+            return ScopeAccess.Allowed;
         }
 
         if (command.ActingRole != (int)Roles.ScopeAdmin ||
             person.RoleId != (long)Roles.User ||
             person.ScopeMembership is null)
         {
-            return false;
+            return ScopeAccess.Denied;
         }
 
-        return await scopeOwnership.ActorMayManageScopeAsync(
-            command.ActingRole, command.ActingPersonId, person.ScopeMembership.ScopeId);
+        return await scopeOwnership.CheckAsync(
+            command.ActingRole, command.ActingPersonId, person.ScopeMembership.ScopeId, ScopeIntents.Change);
     }
 
     /// <summary>

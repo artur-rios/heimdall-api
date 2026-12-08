@@ -34,6 +34,8 @@ public static class RegistrationInvitationMessageMap
             [RegistrationInvitationMessages.InvitationRevoked] = HttpStatusCodes.Ok,
             // A scope's invitations: the scope is unknown or logically deleted, or the actor is not an owner.
             [ScopeMessages.ScopeNotFound] = HttpStatusCodes.NotFound,
-            [ScopeMessages.NotScopeOwner] = HttpStatusCodes.Forbidden
+            [ScopeMessages.NotScopeOwner] = HttpStatusCodes.Forbidden,
+            // A suspended account's scope refuses its owners, but the holder reading or deleting (FR-BI-20..24).
+            [CustomerAccountMessages.AccountSuspended] = BillingStatusCodes.PaymentRequired
         });
 }

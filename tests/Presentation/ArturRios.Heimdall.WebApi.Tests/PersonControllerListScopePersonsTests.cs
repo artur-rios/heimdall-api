@@ -2,6 +2,7 @@ using System.Net;
 using ArturRios.Configuration.Enums;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Query.Output;
+using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Output;
 using ArturRios.Util.Test.Attributes;
@@ -186,5 +187,42 @@ public class PersonControllerListScopePersonsTests(PostgresFixture db) : WebApiT
 
         // Then
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedScope_WhenTheHolderReadsItsPersons_ThenAnswered()
+    {
+        // Given a User in a scope billed to a suspended account, and the holder (who owns the scope)
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { EmailPrefix = "user", MemberOf = scope });
+        Authorize(TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var response = await Gateway.GetAsync<PaginatedOutput<PersonOutput>>(
+            $"/api/scopes/{scope.PublicId}/persons?pageNumber=1&pageSize=10");
+
+        // Then - the holder may still read there
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(member.PublicId, Assert.Single(response.Body!.Data!).Id);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedScope_WhenACoOwnerReadsItsPersons_Then402()
+    {
+        // Given a scope billed to a suspended account, and a co-owner who is not the holder
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        var coOwner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "coowner", Owns = [scope] });
+        Authorize(TestTokens.For(coOwner.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var response = await Gateway.GetAsync<PaginatedOutput<PersonOutput>>(
+            $"/api/scopes/{scope.PublicId}/persons?pageNumber=1&pageSize=10");
+
+        // Then
+        Assert.Equal(HttpStatusCode.PaymentRequired, response.StatusCode);
+        Assert.Contains(CustomerAccountMessages.AccountSuspended, response.Body!.Errors);
     }
 }

@@ -22,6 +22,7 @@ public class SchemaTests(PostgresFixture fixture)
             "audit_log",
             "billing_event",
             "customer_account",
+            "customer_notice",
             "data_protection_keys",
             "email_verification_token",
             "erased_subject",

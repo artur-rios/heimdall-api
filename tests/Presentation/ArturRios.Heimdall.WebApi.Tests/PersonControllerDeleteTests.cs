@@ -237,4 +237,23 @@ public class PersonControllerDeleteTests(PostgresFixture db) : WebApiTest<Progra
         // Then
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedScope_WhenTheHolderDeletesAPerson_ThenDeleted()
+    {
+        // Given a User in a scope billed to a suspended account, and the holder (who owns the scope)
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        var person = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { EmailPrefix = "user", MemberOf = scope });
+        Authorize(TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var response = await Gateway.DeleteAsync<DataOutput<DeletePersonCommandOutput?>>(
+            $"/api/persons/{person.PublicId}");
+
+        // Then — the holder may still delete there
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True((await StoredAsync(person)).IsDeleted);
+    }
 }

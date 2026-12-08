@@ -1,5 +1,7 @@
 using ArturRios.Heimdall.Data.Configuration;
+using ArturRios.Heimdall.Data.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
 namespace ArturRios.Heimdall.WebApi.Tests.Support;
@@ -57,5 +59,55 @@ public static class LockWaits
         }
 
         return false;
+    }
+
+    /// <summary>
+    ///     Holds the customer account's row lock, as the provider's webhook, the billing pass or a grant would, in a
+    ///     transaction of the test's own, so a request that reaches its own lock of the row waits there. Answers the
+    ///     holding session's process id too, so a wait can be told apart from another class's.
+    /// </summary>
+    public static async Task<(AppDbContext Context, IDbContextTransaction Transaction, int Pid)> HoldAccountLockAsync(
+        PostgresFixture db, long accountId)
+    {
+        var context = db.CreateContext();
+        var transaction = await context.Database.BeginTransactionAsync();
+        await new InvariantLocks(context).LockCustomerAccountAsync(accountId);
+        var pid = await context.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").SingleAsync();
+
+        return (context, transaction, pid);
+    }
+
+    /// <summary>
+    ///     Waits until <paramref name="count" /> database sessions wait on <paramref name="holderPid" />'s locks, directly
+    ///     or behind another session that does, watching <c>pg_blocking_pids</c> rather than sleeping a guess, so a lock
+    ///     wait elsewhere in the shared database is never counted; fails if a run finishes first.
+    /// </summary>
+    public static async Task WaitForLockWaitersAsync(PostgresFixture db, int holderPid, int count, params Task[] runs)
+    {
+        await using var connection = new NpgsqlConnection(db.ConnectionString);
+        await connection.OpenAsync();
+
+        await Poll.UntilAsync(async () =>
+        {
+            if (runs.FirstOrDefault(run => run.IsCompleted) is { } finished)
+            {
+                await finished;
+
+                throw new InvalidOperationException("A run finished before it waited on a lock.");
+            }
+
+            await using var command = new NpgsqlCommand(
+                """
+                WITH RECURSIVE blocked(pid) AS (
+                    SELECT pid FROM pg_stat_activity WHERE @holder = ANY(pg_blocking_pids(pid))
+                    UNION
+                    SELECT waiting.pid FROM pg_stat_activity waiting
+                    JOIN blocked ON blocked.pid = ANY(pg_blocking_pids(waiting.pid)))
+                SELECT count(*) FROM blocked
+                """, connection);
+            command.Parameters.AddWithValue("holder", holderPid);
+
+            return (long)(await command.ExecuteScalarAsync())! >= count;
+        }, $"{count} sessions never waited on the holder's lock.");
     }
 }
