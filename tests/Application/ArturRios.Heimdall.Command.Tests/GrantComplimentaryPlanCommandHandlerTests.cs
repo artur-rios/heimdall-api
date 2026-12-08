@@ -1,0 +1,134 @@
+using ArturRios.Heimdall.Command.Handlers;
+using ArturRios.Heimdall.Command.Input;
+using ArturRios.Heimdall.Command.Input.Validation;
+using ArturRios.Heimdall.Command.Tests.Support;
+using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Shared.Billing;
+using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Services;
+using ArturRios.Util.Test.Attributes;
+using ArturRios.Util.Test.Mock;
+using Moq;
+
+namespace ArturRios.Heimdall.Command.Tests;
+
+// Unit tests for GrantComplimentaryPlanCommandHandler (UC-80): the grant takes the account's row lock in its own
+// transaction and decides on what it reads under it (G1). The lock itself, against PostgreSQL, is proven by
+// CustomerAccountControllerTests and RunCustomerBillingTests; the other flows by CustomerAccountControllerTests.
+public class GrantComplimentaryPlanCommandHandlerTests
+{
+    private readonly AsyncFakeRepository<CustomerAccount, long> _accounts = new();
+
+    private GrantComplimentaryPlanCommandHandler Handler(
+        InMemoryWriteTransactions? transactions = null, InMemoryInvariantLocks? locks = null)
+    {
+        var limits = new Mock<ICustomerLimits>();
+        limits.Setup(x => x.UsageAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CustomerUsage(0, 0));
+
+        return new GrantComplimentaryPlanCommandHandler(
+            new GrantComplimentaryPlanCommandValidator(),
+            _accounts,
+            new CustomerAccountViews(_accounts, limits.Object, new BillingOptions(), new NullBillingProvider()),
+            transactions ?? InMemoryWriteTransactions.Instance,
+            locks ?? InMemoryInvariantLocks.Instance);
+    }
+
+    private async Task<CustomerAccount> SeedAsync(Action<CustomerAccount>? configure = null)
+    {
+        var account = new CustomerAccount
+        {
+            PublicId = Guid.NewGuid(),
+            Person = new Person { PublicId = Guid.NewGuid(), Name = "Ada", Email = "ada@test.local" },
+            PersonId = Random.Shared.NextInt64(1, long.MaxValue),
+            Status = CustomerAccountStatuses.NoPlan,
+            CreatedAt = DateTime.UtcNow
+        };
+        configure?.Invoke(account);
+        await _accounts.CreateAsync(account);
+
+        return account;
+    }
+
+    private static GrantComplimentaryPlanCommand Command(CustomerAccount account) =>
+        new() { AccountId = account.PublicId, Plan = "scale" };
+
+    [UnitFact]
+    public async Task GivenAnAccount_WhenGranting_ThenItsRowIsLockedInATransactionThatCommits()
+    {
+        // Given
+        var account = await SeedAsync();
+        var transactions = new InMemoryWriteTransactions();
+        var locks = new InMemoryInvariantLocks();
+
+        // When
+        var output = await Handler(transactions, locks).HandleAsync(Command(account));
+
+        // Then
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        Assert.Equal([account.Id], locks.AccountLocks);
+        Assert.Equal(1, transactions.Begun);
+        Assert.Equal(1, transactions.Committed);
+        Assert.Equal(CustomerAccountStatuses.Active, account.Status);
+    }
+
+    [UnitFact]
+    public async Task GivenTheAccountDeletedWhileTheLockWasAwaited_WhenGranting_ThenAccountNotFoundAndNothingCommitted()
+    {
+        // Given — the holder's deletion removed the account while the grant waited for its row
+        var account = await SeedAsync();
+        var transactions = new InMemoryWriteTransactions();
+        var locks = new InMemoryInvariantLocks { OnAccountLock = async () => await _accounts.DeleteAsync(account) };
+
+        // When
+        var output = await Handler(transactions, locks).HandleAsync(Command(account));
+
+        // Then — the grant read the account again under the lock
+        Assert.False(output.Success);
+        Assert.Equal([CustomerAccountMessages.AccountNotFound], output.Errors);
+        Assert.Equal(0, transactions.Committed);
+        Assert.Equal(1, transactions.RolledBack);
+    }
+
+    [UnitFact]
+    public async Task GivenTheHolderDeletedWhileTheLockWasAwaited_WhenGranting_ThenFrozenAndNothingCommitted()
+    {
+        // Given
+        var account = await SeedAsync();
+        var transactions = new InMemoryWriteTransactions();
+        var locks = new InMemoryInvariantLocks
+        {
+            OnAccountLock = () =>
+            {
+                account.Person!.IsDeleted = true;
+                return Task.CompletedTask;
+            }
+        };
+
+        // When
+        var output = await Handler(transactions, locks).HandleAsync(Command(account));
+
+        // Then
+        Assert.Equal([CustomerAccountMessages.AccountFrozen], output.Errors);
+        Assert.Equal(CustomerAccountStatuses.NoPlan, account.Status);
+        Assert.Equal(0, transactions.Committed);
+    }
+
+    [UnitFact]
+    public async Task GivenAnUnknownAccount_WhenGranting_ThenAccountNotFoundAndNothingLocked()
+    {
+        // Given
+        var locks = new InMemoryInvariantLocks();
+        var transactions = new InMemoryWriteTransactions();
+
+        // When
+        var output = await Handler(transactions, locks).HandleAsync(
+            new GrantComplimentaryPlanCommand { AccountId = Guid.NewGuid(), Plan = "scale" });
+
+        // Then
+        Assert.Equal([CustomerAccountMessages.AccountNotFound], output.Errors);
+        Assert.Empty(locks.AccountLocks);
+        Assert.Equal(0, transactions.Committed);
+    }
+}

@@ -2,13 +2,12 @@ using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Domain.Entities;
-using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Mediator.Command.Interfaces;
 using ArturRios.Output;
-using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 
 namespace ArturRios.Heimdall.Command.Handlers;
@@ -18,11 +17,17 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///     period starts, on the plan it had. An account with no free plan is refused (ruling 4), so a paid plan is never
 ///     ended here.
 /// </summary>
+/// <remarks>
+///     As a grant does, the end runs in one transaction under the account's row lock and reads the account again under
+///     it, so a grant the billing pass ended while it waited is answered as having none, and the pass's grace stands.
+/// </remarks>
 public class EndComplimentaryPlanCommandHandler(
     IAsyncRepository<CustomerAccount, long> accounts,
     CustomerAccountViews views,
     BillingOptions billing,
-    TimeProvider clock)
+    TimeProvider clock,
+    IWriteTransactions transactions,
+    IInvariantLocks locks)
     : ICommandHandlerAsync<EndComplimentaryPlanCommand, CustomerAccountCommandOutput>
 {
     public async Task<DataOutput<CustomerAccountCommandOutput?>> HandleAsync(
@@ -30,38 +35,57 @@ public class EndComplimentaryPlanCommandHandler(
     {
         var output = DataOutput<CustomerAccountCommandOutput?>.New;
 
-        var account = await accounts.Query().FirstOrDefaultAsync(x => x.PublicId == command.AccountId, cancellationToken);
+        var accountId = await accounts.Query()
+            .Where(x => x.PublicId == command.AccountId)
+            .Select(x => (long?)x.Id)
+            .FirstOrDefaultAsync(cancellationToken);
 
-        if (account is null)
+        if (accountId is null)
         {
             return output.WithError(CustomerAccountMessages.AccountNotFound);
         }
 
-        // AF-80c: an account without a holder is never in force; its scopes are moved instead (UC-82).
-        if (account.PersonId is null)
+        // Leaving this block by any return before the commit rolls back: a refusal writes nothing.
+        await using (var transaction = await transactions.BeginAsync())
         {
-            return output.WithError(CustomerAccountMessages.AccountHolderless);
-        }
+            await locks.LockCustomerAccountAsync(accountId.Value);
 
-        if (!account.IsComplimentary)
-        {
-            return output.WithError(CustomerAccountMessages.NoComplimentaryPlan);
-        }
+            // Read again under the lock.
+            var account = await accounts.Query().FirstOrDefaultAsync(x => x.Id == accountId, cancellationToken);
 
-        // FR-BI-20: the plan is kept and the account has its grace period to choose another.
-        var now = clock.GetUtcNow().UtcDateTime;
-        account.EndGrant(now, billing.GracePeriod);
-        account.UpdatedAt = now;
+            if (account is null)
+            {
+                return output.WithError(CustomerAccountMessages.AccountNotFound);
+            }
 
-        var update = await accounts.UpdateAsync(account, cancellationToken);
+            // AF-80c: an account without a holder is never in force; its scopes are moved instead (UC-82).
+            if (account.PersonId is null)
+            {
+                return output.WithError(CustomerAccountMessages.AccountHolderless);
+            }
 
-        if (!update.Success)
-        {
-            return output.WithErrors(update.Errors);
+            if (!account.IsComplimentary)
+            {
+                return output.WithError(CustomerAccountMessages.NoComplimentaryPlan);
+            }
+
+            // FR-BI-20: the plan is kept and the account has its grace period to choose another.
+            var now = clock.GetUtcNow().UtcDateTime;
+            account.EndGrant(now, billing.GracePeriod);
+            account.UpdatedAt = now;
+
+            var update = await accounts.UpdateAsync(account, cancellationToken);
+
+            if (!update.Success)
+            {
+                return output.WithErrors(update.Errors);
+            }
+
+            await transaction.CommitAsync();
         }
 
         return output
-            .WithData(CustomerAccountCommandOutputs.Of((await views.ByIdAsync(account.Id, cancellationToken))!))
+            .WithData(CustomerAccountCommandOutputs.Of((await views.ByIdAsync(accountId.Value, cancellationToken))!))
             .WithMessage(CustomerAccountMessages.ComplimentaryEnded);
     }
 }

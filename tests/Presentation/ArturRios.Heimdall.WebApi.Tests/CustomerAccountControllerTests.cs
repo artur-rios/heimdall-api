@@ -521,6 +521,93 @@ public class CustomerAccountControllerTests(PostgresFixture db) : WebApiTest<Pro
             (await ReloadAsync(account)).ComplimentaryUntil!.Value.ToUniversalTime());
     }
 
+    // G1: a grant and its ending take the account's row lock, as the provider's webhook and the billing pass do, and
+    // decide on what they read under it, so neither writes back what another committed while they waited.
+    [FunctionalFact]
+    public async Task GivenTheAccountsRowHeld_WhenGranted_ThenTheGrantWaitsAndKeepsWhatTheHolderCommitted()
+    {
+        // Given — a past-due paid account; the provider's canceled event holds its row
+        var account = await CustomerSeeds.AccountAsync(db, Plan.GrowthId, CustomerAccountStatuses.PastDue);
+        var graceEndsAt = DateTime.UtcNow.AddDays(5);
+        await SetAsync(account, x =>
+        {
+            x.BillingSubscriptionId = $"sub_{Guid.NewGuid():N}";
+            x.BillingCustomerId = "ctm_grant";
+            x.BillingProvider = "fake";
+            x.BillingCycle = BillingCycles.Monthly;
+            x.GraceEndsAt = graceEndsAt;
+            x.LapseCause = LapseCauses.PaymentFailed;
+        });
+        AsSystemAdmin();
+        var (webhook, transaction, holderPid) = await LockWaits.HoldAccountLockAsync(db, account.Id);
+        Task<HttpOutput<DataOutput<CustomerAccountCommandOutput?>?>> grant;
+
+        await using (webhook)
+        await using (transaction)
+        {
+            grant = Gateway.PutAsync<DataOutput<CustomerAccountCommandOutput?>>(
+                $"{Route}/{account.PublicId}/complimentary", new { plan = "scale" });
+            await LockWaits.WaitForLockWaitersAsync(db, holderPid, 1, grant);
+
+            // When — the event forgets the subscription and commits
+            await webhook.CustomerAccounts.Where(x => x.Id == account.Id).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.BillingSubscriptionId, (string?)null)
+                .SetProperty(x => x.BillingCycle, (BillingCycles?)null));
+            await transaction.CommitAsync();
+        }
+
+        var response = await grant.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Then — the grant read the account under its lock: the subscription stays forgotten
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("active", response.Body!.Data!.Status);
+        var stored = await ReloadAsync(account);
+        Assert.Equal(CustomerAccountStatuses.Active, stored.Status);
+        Assert.Equal(Plan.ScaleId, stored.PlanId);
+        Assert.True(stored.IsComplimentary);
+        Assert.Null(stored.BillingSubscriptionId);
+        Assert.Null(stored.BillingCycle);
+        Assert.Null(stored.GraceEndsAt);
+    }
+
+    [FunctionalFact]
+    public async Task GivenTheAccountsRowHeld_WhenTheGrantIsEnded_ThenTheEndWaitsAndReadsWhatTheHolderCommitted()
+    {
+        // Given — a free grant; the billing pass, ending it as it lapsed, holds its row
+        var account = await CustomerSeeds.AccountAsync(db, Plan.GrowthId);
+        await SetAsync(account, x => x.IsComplimentary = true);
+        var graceEndsAt = DateTime.UtcNow.AddDays(3);
+        AsSystemAdmin();
+        var (pass, transaction, holderPid) = await LockWaits.HoldAccountLockAsync(db, account.Id);
+        Task<HttpOutput<DataOutput<CustomerAccountCommandOutput?>?>> end;
+
+        await using (pass)
+        await using (transaction)
+        {
+            end = Gateway.DeleteAsync<DataOutput<CustomerAccountCommandOutput?>>(
+                $"{Route}/{account.PublicId}/complimentary");
+            await LockWaits.WaitForLockWaitersAsync(db, holderPid, 1, end);
+
+            // When — the pass ends the grant, starting its grace, and commits
+            await pass.CustomerAccounts.Where(x => x.Id == account.Id).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.IsComplimentary, false)
+                .SetProperty(x => x.Status, CustomerAccountStatuses.PastDue)
+                .SetProperty(x => x.GraceEndsAt, graceEndsAt)
+                .SetProperty(x => x.LapseCause, LapseCauses.GrantEnded));
+            await transaction.CommitAsync();
+        }
+
+        var response = await end.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Then — the end read the account under its lock: no grant is left to end, and the pass's grace stands
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.NoComplimentaryPlan], response.Body!.Errors);
+        var stored = await ReloadAsync(account);
+        Assert.Equal(CustomerAccountStatuses.PastDue, stored.Status);
+        Assert.False(stored.IsComplimentary);
+        Assert.Equal(graceEndsAt, stored.GraceEndsAt!.Value, TimeSpan.FromMilliseconds(1));
+    }
+
     [FunctionalFact]
     public async Task GivenAnEndWithNoOffset_WhenOpeningAnAccount_ThenItIsStoredAsUtc()
     {

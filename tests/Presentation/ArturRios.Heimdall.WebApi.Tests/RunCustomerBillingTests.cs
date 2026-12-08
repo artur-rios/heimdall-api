@@ -24,7 +24,6 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
-using Npgsql;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
@@ -757,55 +756,12 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
             .ToListAsync();
     }
 
-    /// <summary>
-    ///     Holds the account's row lock, as the provider's webhook or a grant would, in a transaction of the test's own,
-    ///     so a run of the pass that reaches its own lock of the row waits there. Answers the holding session's process
-    ///     id too, so a wait can be told apart from another class's.
-    /// </summary>
-    private async Task<(AppDbContext Context, IDbContextTransaction Transaction, int Pid)> HoldAccountLockAsync(
-        long accountId)
-    {
-        var context = db.CreateContext();
-        var transaction = await context.Database.BeginTransactionAsync();
-        await new InvariantLocks(context).LockCustomerAccountAsync(accountId);
-        var pid = await context.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").SingleAsync();
+    private Task<(AppDbContext Context, IDbContextTransaction Transaction, int Pid)> HoldAccountLockAsync(
+        long accountId) =>
+        LockWaits.HoldAccountLockAsync(db, accountId);
 
-        return (context, transaction, pid);
-    }
-
-    /// <summary>
-    ///     Waits until <paramref name="count" /> database sessions wait on <paramref name="holderPid" />'s locks, directly
-    ///     or behind another session that does, watching <c>pg_blocking_pids</c> rather than sleeping a guess, so a lock
-    ///     wait elsewhere in the shared database is never counted; fails if a run finishes first.
-    /// </summary>
-    private async Task WaitForLockWaitersAsync(int holderPid, int count, params Task[] runs)
-    {
-        await using var connection = new NpgsqlConnection(db.ConnectionString);
-        await connection.OpenAsync();
-
-        await Poll.UntilAsync(async () =>
-        {
-            if (runs.FirstOrDefault(run => run.IsCompleted) is { } finished)
-            {
-                await finished;
-
-                throw new InvalidOperationException("A run finished before it waited on a lock.");
-            }
-
-            await using var command = new NpgsqlCommand(
-                """
-                WITH RECURSIVE blocked(pid) AS (
-                    SELECT pid FROM pg_stat_activity WHERE @holder = ANY(pg_blocking_pids(pid))
-                    UNION
-                    SELECT waiting.pid FROM pg_stat_activity waiting
-                    JOIN blocked ON blocked.pid = ANY(pg_blocking_pids(waiting.pid)))
-                SELECT count(*) FROM blocked
-                """, connection);
-            command.Parameters.AddWithValue("holder", holderPid);
-
-            return (long)(await command.ExecuteScalarAsync())! >= count;
-        }, $"{count} sessions never waited on the holder's lock.");
-    }
+    private Task WaitForLockWaitersAsync(int holderPid, int count, params Task[] runs) =>
+        LockWaits.WaitForLockWaitersAsync(db, holderPid, count, runs);
 
     [FunctionalFact]
     public async Task GivenDeletionDue_WhenThePassRuns_ThenEveryBilledScopeIsDeletedAndTheAccountIsNoPlan()
@@ -1032,6 +988,63 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         Assert.DoesNotContain(logs.Entries, x => x.Level >= LogLevel.Warning && x.Message.Contains(accountId));
         Assert.Single(logs.Entries, x => x.Level == LogLevel.Information && x.Message.Contains(accountId)
                                          && x.Message.Contains("already handled elsewhere"));
+    }
+
+    [FunctionalFact]
+    public async Task GivenDeletionDue_WhenAGrantWaitsBehindTheDeletion_ThenTheGrantIsAppliedOnWhatTheDeletionLeft()
+    {
+        // Given — a suspended account whose deletion is due, its last paid period's end still recorded; its row is
+        // held, so the pass, its scopes purged in its transaction, waits on it first and a System Admin's grant after
+        var account = await AccountAsync(x =>
+        {
+            x.Status = CustomerAccountStatuses.Suspended;
+            x.SuspendedAt = s_suspendedAt;
+            x.DeletionDueAt = s_now.AddHours(-1);
+            x.LapseCause = LapseCauses.PaymentFailed;
+            x.BillingCustomerId = "ctm_pass";
+            x.BillingProvider = "fake";
+            x.CurrentPeriodEndsAt = s_suspendedAt.AddDays(-14);
+        }, billedScope: false);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        using var host = StartHost(new FakeBillingProvider(), new RecordingNoticeSender(), new FakeTimeProvider(s_now));
+        var (holding, transaction, holderPid) = await HoldAccountLockAsync(account.Id);
+        Task<DataOutput<RunCustomerBillingCommandOutput?>> run;
+        Task<DataOutput<CustomerAccountCommandOutput?>> grant;
+
+        await using (holding)
+        await using (transaction)
+        {
+            run = RunAsync(host);
+            await WaitForLockWaitersAsync(holderPid, 1, run);
+            grant = host.Services.GetRequiredService<CommandMediator>()
+                .ExecuteCommandAsync<GrantComplimentaryPlanCommand, CustomerAccountCommandOutput>(
+                    new GrantComplimentaryPlanCommand { AccountId = account.PublicId, Plan = "scale" });
+            await WaitForLockWaitersAsync(holderPid, 2, run, grant);
+
+            // When — the row is let go: the deletion goes first, then the grant
+            await transaction.RollbackAsync();
+        }
+
+        var result = await run.WaitAsync(TimeSpan.FromSeconds(30));
+        var granted = await grant.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Then — the scopes are deleted, and the grant, read under the lock after the deletion, makes the account
+        // Active with no scope: its answer is the row, and nothing the deletion cleared is written back
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.True(granted.Success, string.Join("; ", granted.Errors));
+        Assert.False(await ScopeExistsAsync(scope));
+        var stored = await ReadAccountAsync(account.Id);
+        Assert.Equal(CustomerAccountStatuses.Active, stored.Status);
+        Assert.Equal(Plan.ScaleId, stored.PlanId);
+        Assert.True(stored.IsComplimentary);
+        Assert.Null(stored.SuspendedAt);
+        Assert.Null(stored.DeletionDueAt);
+        Assert.Null(stored.LapseCause);
+        Assert.Null(stored.CurrentPeriodEndsAt);
+        Assert.Equal("ctm_pass", stored.BillingCustomerId);
+        Assert.Equal("active", granted.Data!.Status);
+        Assert.Equal(0, granted.Data.Scopes);
+        Assert.Equal(["CustomerAccountStatusChanged:suspended->noPlan"], await StatusChangesAsync(account.PublicId));
     }
 
     [FunctionalFact]
