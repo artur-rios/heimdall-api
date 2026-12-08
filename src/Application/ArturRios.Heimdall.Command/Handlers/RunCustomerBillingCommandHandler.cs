@@ -407,6 +407,11 @@ public class RunCustomerBillingCommandHandler(
             await customerCascade.DeleteIfOrphanedAsync(locked.Id);
             await transaction.CommitAsync();
 
+            // Public ids only: a scope's name, or anyone's email, stays out of the log.
+            logger.LogInformation(
+                "Account {AccountId}'s deletion date had come: its {Count} billed scopes were deleted: {ScopeIds}.",
+                due.PublicId, purge.Scopes, string.Join(", ", purge.ScopeIds));
+
             result.ScopesDeleted += purge.Scopes;
             result.DeletionsCompleted++;
             result.Record(locked.PublicId, from, locked.Status);

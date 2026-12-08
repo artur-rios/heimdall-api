@@ -51,8 +51,16 @@ public interface ICustomerScopeCascade
     Task<ScopePurgeTotals> PurgeBilledScopesAsync(long customerAccountId);
 }
 
-/// <summary>What <see cref="ICustomerScopeCascade.PurgeBilledScopesAsync" /> deleted, or the errors that stopped it.</summary>
-public sealed record ScopePurgeTotals(int Scopes, int Users, int GoogleUsers, int Applications, IReadOnlyList<string> Errors);
+/// <summary>
+///     What <see cref="ICustomerScopeCascade.PurgeBilledScopesAsync" /> deleted, the public ids of the scopes among it, or
+///     the errors that stopped it.
+/// </summary>
+public sealed record ScopePurgeTotals(
+    int Scopes, int Users, int GoogleUsers, int Applications, IReadOnlyList<string> Errors)
+{
+    /// <summary>The <c>PublicId</c> of each scope deleted.</summary>
+    public IReadOnlyList<Guid> ScopeIds { get; init; } = [];
+}
 
 public class CustomerScopeCascade(
     DeletionImpactReader impacts,
@@ -182,7 +190,10 @@ public class CustomerScopeCascade(
             applications += purge.ApplicationCount;
         }
 
-        return new ScopePurgeTotals(scopes.Count, users, googleUsers, applications, []);
+        return new ScopePurgeTotals(scopes.Count, users, googleUsers, applications, [])
+        {
+            ScopeIds = [.. scopes.Select(scope => scope.PublicId)]
+        };
     }
 
     private async Task<List<Scope>> ScopesAsync(IReadOnlyList<long> ids) =>

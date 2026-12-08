@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using ArturRios.Heimdall.Command.Auditing;
+using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Command.Services;
@@ -20,6 +21,7 @@ using ArturRios.Util.Test.Functional;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
@@ -66,7 +68,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
 
     private static WebApiHost<Program> StartHost(
         FakeBillingProvider fake, RecordingNoticeSender sender, SettableClock clock, bool billingOn = true,
-        int? graceDays = null)
+        int? graceDays = null, RecordingLogger? logs = null)
     {
         var options = new WebApiHostOptions
         {
@@ -76,6 +78,11 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
             {
                 services.AddSingleton<IBillingProvider>(fake);
                 services.AddSingleton<ICustomerNoticeSender>(sender);
+
+                if (logs is not null)
+                {
+                    services.AddSingleton<ILogger<RunCustomerBillingCommandHandler>>(logs);
+                }
             }
         };
 
@@ -827,6 +834,31 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
     }
 
     [FunctionalFact]
+    public async Task GivenDeletionDue_WhenThePassRuns_ThenThePurgedScopesAreLoggedByPublicId()
+    {
+        // Given — two billed scopes, named, and a holder with an email
+        var account = await DeletionDueAsync();
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        var first = await CustomerSeeds.BilledScopeAsync(db, account, new ScopeOptions { Name = $"named-{Guid.NewGuid():N}" });
+        var second = await CustomerSeeds.BilledScopeAsync(db, account, new ScopeOptions { IsDeleted = true });
+        var logs = new RecordingLogger();
+        using var host = StartHost(
+            new FakeBillingProvider(), new RecordingNoticeSender(), new SettableClock(s_now), logs: logs);
+
+        // When
+        var result = await RunAsync(host);
+
+        // Then — one Information line names the account and its purged scopes by public id, and no name or email
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var line = Assert.Single(logs.Entries,
+            x => x.Level == LogLevel.Information && x.Message.Contains(account.PublicId.ToString()));
+        Assert.Contains(first.PublicId.ToString(), line.Message);
+        Assert.Contains(second.PublicId.ToString(), line.Message);
+        Assert.DoesNotContain(first.Name, line.Message);
+        Assert.DoesNotContain(holder.Email, line.Message);
+    }
+
+    [FunctionalFact]
     public async Task GivenDeletionDue_WhenThePassRuns_ThenTheHolderAndTheAccountRemainAndTheEmailIsSent()
     {
         // Given
@@ -1140,6 +1172,22 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         Assert.Equal(
             [new DateTime(2001, 3, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2001, 4, 1, 0, 0, 0, DateTimeKind.Utc)],
             await CycleKeysAsync(account.Id, CustomerNoticeKinds.PlanFull));
+    }
+
+    /// <summary>Records what the pass's handler logs, formatted.</summary>
+    private sealed class RecordingLogger : ILogger<RunCustomerBillingCommandHandler>
+    {
+        private readonly ConcurrentQueue<(LogLevel Level, string Message)> _entries = new();
+
+        public IReadOnlyCollection<(LogLevel Level, string Message)> Entries => _entries;
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) =>
+            _entries.Enqueue((logLevel, formatter(state, exception)));
     }
 
     /// <summary>A clock the test moves.</summary>
