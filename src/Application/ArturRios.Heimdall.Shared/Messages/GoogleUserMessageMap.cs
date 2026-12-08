@@ -38,6 +38,9 @@ public static class GoogleUserMessageMap
             [PaginationMessages.InvalidPageSize] = HttpStatusCodes.BadRequest,
             [PaginationMessages.FilterTooLong] = HttpStatusCodes.BadRequest,
             // A suspended account's scope refuses its owners, but the holder reading or deleting (FR-BI-20..24).
-            [CustomerAccountMessages.AccountSuspended] = BillingStatusCodes.PaymentRequired
+            [CustomerAccountMessages.AccountSuspended] = BillingStatusCodes.PaymentRequired,
+            // A Google User of a suspended scope is told the app is unavailable (FR-BI-22, UC-25's AF-25k).
+            // UC-25 answers through AuthMessageMap; held here too so the Google User's own maps agree.
+            [CustomerAccountMessages.AppUnavailable] = BillingStatusCodes.PaymentRequired
         });
 }

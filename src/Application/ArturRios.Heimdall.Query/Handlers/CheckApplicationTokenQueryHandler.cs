@@ -1,5 +1,6 @@
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Query.Input;
 using ArturRios.Heimdall.Query.Output;
 using ArturRios.Heimdall.Shared.Messages;
@@ -45,7 +46,12 @@ public class CheckApplicationTokenQueryHandler(
                         x.Application.PublicId == principal.ApplicationId &&
                         !x.Application.IsDeleted &&
                         x.Application.Scope.PublicId == principal.ScopeId &&
-                        !x.Application.Scope.IsDeleted)
+                        !x.Application.Scope.IsDeleted &&
+                        // AF-57b (FR-BI-22): an application in a scope billed to a Suspended account is
+                        // inactive. Its tokens are not revoked (ruling 13): this check refuses them until
+                        // the account is restored, and answers as for any other inactive token.
+                        (x.Application.Scope.CustomerAccount == null ||
+                         x.Application.Scope.CustomerAccount.Status != CustomerAccountStatuses.Suspended))
             .Select(x => new ApplicationTokenCheckOutput
             {
                 ApplicationId = x.Application.PublicId,

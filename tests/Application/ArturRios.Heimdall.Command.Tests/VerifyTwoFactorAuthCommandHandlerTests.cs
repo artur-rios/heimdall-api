@@ -603,6 +603,30 @@ public class VerifyTwoFactorAuthCommandHandlerTests
     }
 
     [UnitFact]
+    public async Task GivenAUserInASuspendedScope_WhenTheSecondFactorChecksOut_Then402AppUnavailable()
+    {
+        // Given — AF-38e (FR-BI-22): a User whose scope is billed to a Suspended account
+        var fixture = await FixtureAsync();
+        var scope = new Scope
+        {
+            PublicId = Guid.NewGuid(),
+            Name = "scope",
+            CustomerAccount = new CustomerAccount { PersonId = 999, Status = CustomerAccountStatuses.Suspended }
+        };
+        fixture.Person.RoleId = (long)Roles.User;
+        fixture.Person.ScopeMembership = new ScopeUser { Scope = scope, Person = fixture.Person };
+        var twoFactorAuth = await SeedActiveAsync(fixture, appEnabled: true, emailEnabled: false);
+
+        // When
+        var output = await fixture.Handler(null).HandleAsync(fixture.Command(CurrentTotpCode()));
+
+        // Then — no token, and the challenge is not redeemed by a refusal
+        Assert.Equal([CustomerAccountMessages.AppUnavailable], output.Errors);
+        Assert.Null(fixture.TokenIssuer.Subject);
+        Assert.Equal(s_outstandingChallenge, twoFactorAuth.ChallengeId);
+    }
+
+    [UnitFact]
     public async Task GivenWrongAppCode_WhenHandlingVerify_ThenReturnsFactorInvalidError()
     {
         // Given — AF-38b

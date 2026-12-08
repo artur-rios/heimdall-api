@@ -6,6 +6,7 @@ using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.Shared.Security;
+using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
 using Moq;
@@ -1318,5 +1319,70 @@ public class GoogleSignInCommandHandlerTests
 
         // Then
         Assert.Equal([AuthMessages.InvitationCodeInvalid], output.Errors);
+    }
+
+    // FR-BI-22 (AF-25k): a scope billed to a Suspended account signs nobody in, and takes no sign-up.
+
+    private static async Task<Scope> SeedSuspendedScopeAsync(AsyncFakeRepository<Scope, long> scopes)
+    {
+        var scope = new Scope
+        {
+            PublicId = Guid.NewGuid(),
+            Name = $"scope-{Guid.NewGuid():N}",
+            GoogleSignInEnabled = true,
+            RegistrationMode = RegistrationModes.OpenWithoutInvites,
+            CustomerAccountId = 7,
+            CustomerAccount = new CustomerAccount { Id = 7, PersonId = 999, Status = CustomerAccountStatuses.Suspended }
+        };
+
+        await scopes.CreateAsync(scope);
+
+        return scope;
+    }
+
+    [UnitFact]
+    public async Task GivenAGoogleUserInASuspendedScope_WhenSigningIn_Then402AppUnavailable()
+    {
+        // Given
+        var scopes = new AsyncFakeRepository<Scope, long>();
+        var scope = await SeedSuspendedScopeAsync(scopes);
+        var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
+        await SeedGoogleUserAsync(googleUsers, scope);
+        var (issuer, issuerMock) = TokenIssuer();
+        var handler = new GoogleSignInCommandHandler(
+            Verifier(Payload()), scopes, new AsyncFakeRepository<Person, long>(), googleUsers, googleUsers, issuer,
+            InMemoryAtomicWrites.Instance, s_noInvitations, NoCustomerLimits.Instance);
+
+        // When
+        var output = await handler.HandleAsync(Command(scope.PublicId));
+
+        // Then
+        Assert.Equal([CustomerAccountMessages.AppUnavailable], output.Errors);
+        issuerMock.Verify(i => i.IssueAsync(It.IsAny<AuthTokenSubject>()), Times.Never);
+    }
+
+    [UnitFact]
+    public async Task GivenANewGoogleSignUpInASuspendedScope_WhenSigningIn_Then402BeforeTheLimitsAreChecked()
+    {
+        // Given — limits that would answer the owner-facing refusal, were they asked
+        var scopes = new AsyncFakeRepository<Scope, long>();
+        var scope = await SeedSuspendedScopeAsync(scopes);
+        var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
+        var (issuer, issuerMock) = TokenIssuer();
+        var limits = new Mock<ICustomerLimits>();
+        limits.Setup(l => l.CheckNewUserAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(LimitRefusal.Suspended);
+        var handler = new GoogleSignInCommandHandler(
+            Verifier(Payload()), scopes, new AsyncFakeRepository<Person, long>(), googleUsers, googleUsers, issuer,
+            InMemoryAtomicWrites.Instance, s_noInvitations, limits.Object);
+
+        // When
+        var output = await handler.HandleAsync(Command(scope.PublicId));
+
+        // Then — nothing created, no token, and the limits never asked
+        Assert.Equal([CustomerAccountMessages.AppUnavailable], output.Errors);
+        Assert.Empty((await googleUsers.GetAllAsync()).Data!);
+        issuerMock.Verify(i => i.IssueAsync(It.IsAny<AuthTokenSubject>()), Times.Never);
+        limits.Verify(l => l.CheckNewUserAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

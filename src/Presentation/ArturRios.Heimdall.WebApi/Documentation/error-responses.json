@@ -53,6 +53,9 @@
     ],
     "401": [
       "ApplicationTokenMessages.CredentialsNotAccepted"
+    ],
+    "402": [
+      "CustomerAccountMessages.AppUnavailable"
     ]
   },
   "ApplicationToken_Self": {
@@ -254,6 +257,9 @@
     "401": [
       "AuthMessages.GoogleAuthenticationFailed"
     ],
+    "402": [
+      "CustomerAccountMessages.AppUnavailable"
+    ],
     "403": [
       "AuthMessages.GoogleEmailNotVerified",
       "AuthMessages.GoogleSignInUnavailable",
@@ -300,6 +306,9 @@
     ],
     "401": [
       "AuthMessages.InvalidCredentials"
+    ],
+    "402": [
+      "CustomerAccountMessages.AppUnavailable"
     ],
     "503": [
       "PasswordHashGate"
@@ -485,6 +494,9 @@
       "TwoFactorMessages.ChallengeTokenInvalid",
       "TwoFactorMessages.FactorInvalid",
       "TwoFactorMessages.ScopeNoLongerEligible"
+    ],
+    "402": [
+      "CustomerAccountMessages.AppUnavailable"
     ],
     "503": [
       "PasswordHashGate"

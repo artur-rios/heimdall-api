@@ -42,6 +42,9 @@ public static class TwoFactorMessageMap
             [TwoFactorMessages.ChallengeCodeResent] = HttpStatusCodes.Ok,
             // UC-38 step 5 — the second factor checked out but scope eligibility no longer holds.
             [TwoFactorMessages.ScopeNoLongerEligible] = HttpStatusCodes.Unauthorized,
+            // AF-38e (FR-BI-22) — the second factor checked out, and the User's scope is billed to a
+            // Suspended account. As UC-11's AF-11j.
+            [CustomerAccountMessages.AppUnavailable] = BillingStatusCodes.PaymentRequired,
             // AF-38b and AF-38c — collapsed to the same 401 so a wrong code, a reused recovery code and
             // a locked second factor (FR-AU-12) cannot be told apart.
             [TwoFactorMessages.FactorInvalid] = HttpStatusCodes.Unauthorized,

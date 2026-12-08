@@ -16,31 +16,50 @@ public class PersonAuthTokenService(IAuthTokenIssuer tokenIssuer)
 {
     /// <summary>
     ///     AF-11d/AF-11e: a <c>User</c> whose scope is logically deleted, or a <c>ScopeAdmin</c> with
-    ///     no live owned scope and no customer account (FR-BI-03), is not eligible for a token — <paramref name="subject" /> is
-    ///     <c>null</c> and this returns <see langword="false" /> in that case. Requires
-    ///     <paramref name="person" />'s <c>ScopeMembership.Scope</c>, <c>ScopeOwnerships.Scope</c> and
+    ///     no owned scope left to claim and no customer account (FR-BI-03), is
+    ///     <see cref="TokenEligibility.NotEligible" />. AF-11j (FR-BI-22): a <c>User</c> whose scope is billed to a
+    ///     <c>Suspended</c> account is <see cref="TokenEligibility.ScopeSuspended" />. A <c>ScopeAdmin</c> claims the
+    ///     live scopes they own, leaving out those billed to a <c>Suspended</c> account they do not hold (ruling 14),
+    ///     so a co-owner left with none falls under AF-11e while the holder keeps them. <paramref name="subject" /> is
+    ///     set only when <see cref="TokenEligibility.Eligible" />. Requires <paramref name="person" />'s
+    ///     <c>ScopeMembership.Scope.CustomerAccount</c>, <c>ScopeOwnerships.Scope.CustomerAccount</c> and
     ///     <c>CustomerAccount</c> navigations to already be loaded.
     /// </summary>
-    public bool TryBuildSubject(Person person, out AuthTokenSubject? subject)
+    /// <remarks>
+    ///     Callers decide this only after the credential has checked out, so a <c>ScopeSuspended</c> answer is
+    ///     given to nobody who could not already sign in.
+    /// </remarks>
+    public TokenEligibility BuildSubject(Person person, out AuthTokenSubject? subject)
     {
-        var liveOwnedScopeIds = person.ScopeOwnerships
-            .Where(ownership => !ownership.Scope.IsDeleted)
+        subject = null;
+
+        if (person.RoleId == (long)Roles.User)
+        {
+            var scope = person.ScopeMembership!.Scope;
+
+            if (scope.IsDeleted)
+            {
+                return TokenEligibility.NotEligible;
+            }
+
+            if (IsSuspended(scope))
+            {
+                return TokenEligibility.ScopeSuspended;
+            }
+        }
+
+        var claimedScopeIds = person.ScopeOwnerships
+            .Where(ownership => !ownership.Scope.IsDeleted &&
+                                (!IsSuspended(ownership.Scope) || ownership.Scope.CustomerAccount!.PersonId == person.Id))
             .Select(ownership => ownership.Scope.PublicId)
             .ToList();
 
-        if (person.RoleId == (long)Roles.User && person.ScopeMembership!.Scope.IsDeleted)
-        {
-            subject = null;
-            return false;
-        }
-
-        // FR-BI-03: a customer may sign in before their first scope exists.
+        // FR-BI-03, FR-BI-12: a customer may sign in before their first scope exists.
         var holdsCustomerAccount = person.RoleId == (long)Roles.ScopeAdmin && person.CustomerAccount is not null;
 
-        if (person.RoleId == (long)Roles.ScopeAdmin && liveOwnedScopeIds.Count == 0 && !holdsCustomerAccount)
+        if (person.RoleId == (long)Roles.ScopeAdmin && claimedScopeIds.Count == 0 && !holdsCustomerAccount)
         {
-            subject = null;
-            return false;
+            return TokenEligibility.NotEligible;
         }
 
         subject = new AuthTokenSubject(
@@ -48,14 +67,17 @@ public class PersonAuthTokenService(IAuthTokenIssuer tokenIssuer)
             person.Name,
             (int)person.RoleId,
             person.RoleId == (long)Roles.User ? person.ScopeMembership!.Scope.PublicId : null,
-            liveOwnedScopeIds,
+            claimedScopeIds,
             person.SecurityStamp,
             holdsCustomerAccount);
 
-        return true;
+        return TokenEligibility.Eligible;
     }
 
-    /// <summary>Issues the full authentication token for a subject already built by <see cref="TryBuildSubject" />.</summary>
+    private static bool IsSuspended(Scope scope) =>
+        scope.CustomerAccount?.Status == CustomerAccountStatuses.Suspended;
+
+    /// <summary>Issues the full authentication token for a subject already built by <see cref="BuildSubject" />.</summary>
     public Task<AuthToken> IssueAsync(AuthTokenSubject subject) => tokenIssuer.IssueAsync(subject);
 
     /// <summary>
@@ -65,4 +87,17 @@ public class PersonAuthTokenService(IAuthTokenIssuer tokenIssuer)
     /// </summary>
     public Task<AuthToken> IssueSubjectRightsOnlyAsync(Person person) =>
         tokenIssuer.IssueSubjectRightsOnlyAsync(person.PublicId, (int)person.RoleId, person.SecurityStamp);
+}
+
+/// <summary>What <see cref="PersonAuthTokenService.BuildSubject" /> decided about a person whose credential checked out.</summary>
+public enum TokenEligibility
+{
+    /// <summary>A full token may be issued for the subject built.</summary>
+    Eligible,
+
+    /// <summary>AF-11d/AF-11e: answered as every other refusal of the credential.</summary>
+    NotEligible,
+
+    /// <summary>AF-11j (FR-BI-22): a <c>User</c> whose scope is billed to a <c>Suspended</c> account.</summary>
+    ScopeSuspended
 }

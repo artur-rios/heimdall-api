@@ -1967,6 +1967,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueApplicationTokenCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueApplicationTokenCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "408": {
             "description": "Request Timeout. Kestrel refused the request body as the action read it: it arrived slower than the minimum data rate (240 bytes a second by default). The body's `data` is an empty string. Kestrel refused the request before the API saw it: its headers arrived too slowly. No body.",
             "content": {
@@ -2398,6 +2413,21 @@
           },
           "401": {
             "description": "Unauthorized. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4000,6 +4030,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleSignInCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleSignInCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status.",
             "content": {
@@ -4824,6 +4869,21 @@
           },
           "401": {
             "description": "Unauthorized. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyTwoFactorAuthCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyTwoFactorAuthCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
             "content": {
               "application/json": {
                 "schema": {

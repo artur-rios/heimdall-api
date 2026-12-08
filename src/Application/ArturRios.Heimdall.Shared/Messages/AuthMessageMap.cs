@@ -19,6 +19,9 @@ public static class AuthMessageMap
             [AuthMessages.SubjectRightsOnlySignIn] = HttpStatusCodes.Ok,
             // AF-11a…AF-11e — every rejection answers alike, so none of them is distinguishable.
             [AuthMessages.InvalidCredentials] = HttpStatusCodes.Unauthorized,
+            // AF-11j and AF-25k (FR-BI-22) — the credential checked out, and the scope is billed to a
+            // Suspended account. Says nothing of billing.
+            [CustomerAccountMessages.AppUnavailable] = BillingStatusCodes.PaymentRequired,
             // AF-11f — malformed request. UC-12's validator reuses the two email messages.
             [AuthMessages.EmailRequired] = HttpStatusCodes.BadRequest,
             [AuthMessages.EmailInvalid] = HttpStatusCodes.BadRequest,
