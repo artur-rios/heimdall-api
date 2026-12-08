@@ -11,7 +11,7 @@ description: "The risks this system creates for the people in it, and what is do
 
 | Version | Date | Change |
 | --- | --- | --- |
-| 1.5 | 8 December 2026 | R-13 added: a customer who stops paying is suspended, its apps can't sign anyone in, and 90 days later its scopes and everyone in them are deleted. Rated Low. R-12's minimum kept now includes why a grace period began, and R-12's controls cover the reminders emailed to a customer. No open actions |
+| 1.5 | 8 December 2026 | Adds R-13, rated Low: a customer who stops paying is suspended, its apps can't sign anyone in, and 90 days later its scopes and everyone in them are deleted. R-12's minimum kept now includes why a grace period began, and R-12's controls cover the reminders emailed to a customer. There are no open actions |
 | 1.4 | 8 November 2026 | R-08: security alerts delivered through Hermes under a client of their own, instead of straight to Mailgun. Rating unchanged |
 | 1.3 | 10 September 2026 | Backup location and transfer ground established (MEGA — §7.3 of the Data Protection Document). R-08 re-rated Medium → Low: the signals are now collected and mailed. No open actions remain |
 | 1.2 | 10 September 2026 | GDPR confirmed to apply. R-01 re-rated Medium → Low on confirmation of encryption at rest, for the volume and the backups. EEA hosting resolved: direct sign-up is not a Chapter V transfer, and an EEA tenant's is covered by SCCs now incorporated in the DPA |
@@ -344,7 +344,7 @@ Controls:
 
 Controls:
 
-- **Time, and a warning at each step.** The customer has a grace period (14 days by default, in which its scopes keep working), then 90 days (`HEIMDALL_BILLING_DELETION_DAYS`), and is emailed at the start of the grace period, 7 and 2 days before it ends, at suspension, and 30 and 7 days before the deletion (FR-BI-20). Each email is recorded before it is sent, so it is sent once; a pass that was down sends the latest one due, not a burst. The wording follows the cause, so a customer who canceled is not told their payment failed.
+- **Time, and a warning at each step.** The customer has a grace period (14 days by default, in which its scopes keep working), then 90 days (`HEIMDALL_BILLING_DELETION_DAYS`), and is emailed at the start of the grace period, 7 and 2 days before it ends, at suspension, and 30 and 7 days before the deletion (FR-BI-20). Each email is recorded before it is sent, so it is sent once; a pass that was down sends the latest one due, not a burst, and states the days really left. The wording follows the cause, so a customer who canceled is not told their payment failed. While billing is off the pass holds every account (FR-BI-20): nobody is suspended or deleted, since the customer couldn't pay, so the data may be kept longer than these periods until billing is on.
 - **Nothing is lost at suspension.** The customer keeps read, export and delete of every person, Google user and application in its suspended scopes, so it can answer its data subjects and take what it needs during the 90 days (FR-BI-22). A System Admin is never refused.
 - **Paying, or a grant, restores everything at once**, and the deletion re-reads the account under its lock, so a customer who pays during the run is never deleted (FR-BI-23).
 - **The apps are told nothing of billing.** Anonymous callers and end users of a suspended scope are answered "This app isn't available right now.", not that an account is unpaid (FR-BI-22): a person is not told about the customer's money.

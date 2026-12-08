@@ -43,13 +43,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   so an account is never suspended with its subscription still billing. Each step takes at most 100 accounts per run.
 - Notices to the account holder, each sent once (`CustomerNotice`): `GraceStarted`, `GraceSevenDaysLeft`,
   `GraceTwoDaysLeft`, `Suspended`, `DeletionThirtyDaysLeft`, `DeletionSevenDaysLeft`, `ScopesDeleted` and
-  `PlanFull`. A pass that was down sends the latest notice due, not a burst.
+  `PlanFull`. A pass that was down sends the latest notice due, not a burst. The grace and deletion notices state
+  the whole days really left, with the date, so a late reminder says "4 days", not "7 days". They go only to a
+  live holder: none to an account without one, or whose holder is deleted or suspended for erasure.
 - `HEIMDALL_BILLING_DELETION_DAYS`: the days between a suspension and the deletion, 90 by default, from 1 to 365.
   Like `HEIMDALL_BILLING_GRACE_DAYS`, an invalid value refuses to start.
 - `suspendedAt`, `deletionDueAt` and `lapseCause` on `GET /api/customer-account` (UC-75) and the System Admin's
   account views (UC-81), and `customerAccountSuspended` on scopes.
-- The billing port gains `CancelSubscriptionAsync`: a provider replacing Paddle implements it too (Operations &
-  Infrastructure §0.3).
+- The billing port gains `CancelSubscriptionAsync` and `GetSubscriptionStateAsync`: a provider replacing Paddle
+  implements both (Operations & Infrastructure §0.3). Paddle reads a subscription with the API key's
+  **Subscriptions** (write) permission, which it already has. A cancel the provider refuses for a subscription it
+  says is already canceled (an earlier run's cancel whose write was lost) suspends the account as a successful
+  cancel does, instead of failing every run.
 
 ### Changed
 
@@ -63,6 +68,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   (AF-11e): their token would grant no scope.
 - A suspended account is changed only by an *active* subscription event, which restores it; any other is recorded,
   not applied, so a late event for the subscription the pass canceled can't stop the customer from paying again.
+  The pass's own cancellation coming back as an *ended* event is logged at Information, not at Warning.
 - Deleting or erasing an account's holder clears its grace period, suspension and deletion date with its plan.
 - Privacy notice: version 1.7.
 
