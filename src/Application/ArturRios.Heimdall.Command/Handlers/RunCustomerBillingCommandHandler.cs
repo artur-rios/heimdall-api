@@ -43,7 +43,8 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///     </para>
 ///     <para>
 ///         <b>Failures.</b> An account whose step throws is logged at Error, counted, and skipped; one whose
-///         subscription couldn't be canceled stays <c>PastDue</c> and is counted. Either fails the run, with the
+///         subscription couldn't be canceled stays <c>PastDue</c> and is counted; one restored after the provider
+///         canceled its subscription is logged at Error and counted (ruling G). Each fails the run, with the
 ///         output still set, while the other accounts' work stays committed (ruling 9) and audited. A notice is
 ///         recorded before it is sent and only sent when this run recorded it; a failed send is counted, not
 ///         retried, and doesn't fail the run.
@@ -92,6 +93,11 @@ public class RunCustomerBillingCommandHandler(
         if (result.CancelFailures > 0)
         {
             errors.Add(CustomerBillingMessages.CancelFailed);
+        }
+
+        if (result.CanceledButRestored > 0)
+        {
+            errors.Add(CustomerBillingMessages.CanceledButRestored);
         }
 
         if (result.AccountsFailed > 0 || stepFailed)
@@ -186,7 +192,9 @@ public class RunCustomerBillingCommandHandler(
             return;
         }
 
-        if (!await CancelSubscriptionAsync(result, account, ct))
+        var cancel = await CancelSubscriptionAsync(result, account, ct);
+
+        if (!cancel.MayWrite)
         {
             return;
         }
@@ -201,10 +209,23 @@ public class RunCustomerBillingCommandHandler(
 
             if (locked is null || !GraceEnded(locked, now))
             {
-                // Restored while the subscription was being canceled (an active event, or a grant): left as it is.
-                logger.LogWarning(
-                    "Account {AccountId} was restored while its grace end was handled: left {Status}.",
-                    due.PublicId, locked?.Status);
+                // Restored while its grace end was handled (an active event, or a grant): left as it is.
+                if (cancel.Canceled is { } canceled)
+                {
+                    // Ruling G: the provider canceled the subscription all the same, perhaps the very one just paid
+                    // with, and its canceled event will put the account back in grace. The run fails, so the
+                    // operator sees it and acts.
+                    result.CanceledButRestored++;
+                    logger.LogError(
+                        "Account {AccountId} was restored while its subscription {SubscriptionId} was being canceled, and {Provider} canceled it: the account is left {Status}, and the operator must act.",
+                        due.PublicId, canceled, billing.ConfiguredProviderName(billingProvider), locked?.Status);
+                }
+                else
+                {
+                    logger.LogWarning(
+                        "Account {AccountId} was restored while its grace end was handled: left {Status}.",
+                        due.PublicId, locked?.Status);
+                }
 
                 return;
             }
@@ -242,11 +263,11 @@ public class RunCustomerBillingCommandHandler(
     }
 
     /// <summary>
-    ///     Cancels the account's subscription at the configured provider, when it has one; <c>true</c> when the
-    ///     account may be written. Any outcome but success, and billing off with a subscription still held, leaves it
-    ///     <c>PastDue</c> and is counted (ruling 4).
+    ///     Cancels the account's subscription at the configured provider, when it has one, and answers whether the
+    ///     account may be written and which subscription the provider canceled, if it was asked to. Any outcome but
+    ///     success, and billing off with a subscription still held, leaves it <c>PastDue</c> and is counted (ruling 4).
     /// </summary>
-    private async Task<bool> CancelSubscriptionAsync(
+    private async Task<CancelResult> CancelSubscriptionAsync(
         RunCustomerBillingCommandOutput result, CustomerAccount account, CancellationToken ct)
     {
         var configured = billing.ConfiguredProviderName(billingProvider);
@@ -260,7 +281,7 @@ public class RunCustomerBillingCommandHandler(
                     account.PublicId, account.BillingProvider);
             }
 
-            return true;
+            return new CancelResult(true, null);
         }
 
         if (configured is null)
@@ -270,14 +291,15 @@ public class RunCustomerBillingCommandHandler(
                 "Account {AccountId}'s grace has ended, but billing is off and its subscription can't be canceled: it stays past due.",
                 account.PublicId);
 
-            return false;
+            return new CancelResult(false, null);
         }
 
-        var cancel = await billingProvider.CancelSubscriptionAsync(account.BillingSubscriptionIdAt(configured)!, ct);
+        var subscriptionId = account.BillingSubscriptionIdAt(configured)!;
+        var cancel = await billingProvider.CancelSubscriptionAsync(subscriptionId, ct);
 
         if (cancel.Outcome == BillingOutcomes.Ok)
         {
-            return true;
+            return new CancelResult(true, subscriptionId);
         }
 
         result.CancelFailures++;
@@ -285,7 +307,7 @@ public class RunCustomerBillingCommandHandler(
             "Account {AccountId}'s grace has ended, but {Provider} answered {Outcome} ({ErrorCode}) to the cancel of its subscription: it stays past due.",
             account.PublicId, configured, cancel.Outcome, cancel.ErrorCode);
 
-        return false;
+        return new CancelResult(false, null);
     }
 
     // Step 3, the deletion of a suspended account's scopes (FR-BI-23), is stage 2c's Task 7.
@@ -489,4 +511,8 @@ public class RunCustomerBillingCommandHandler(
     private sealed record DueAccount(long Id, Guid PublicId);
 
     private sealed record PendingNotice(string Email, CustomerNoticeContent Content);
+
+    /// <param name="MayWrite">Whether the account may be suspended or returned to <c>NoPlan</c>.</param>
+    /// <param name="Canceled">The subscription the provider canceled at the pass's request; <c>null</c> for none.</param>
+    private sealed record CancelResult(bool MayWrite, string? Canceled);
 }

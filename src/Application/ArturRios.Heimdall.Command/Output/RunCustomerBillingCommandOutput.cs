@@ -39,6 +39,12 @@ public class RunCustomerBillingCommandOutput : CommandOutput, IAuditedSideEffect
     /// </summary>
     public int CancelFailures { get; set; }
 
+    /// <summary>
+    ///     Accounts restored (an active event, a grant) while their subscription was being canceled: the provider
+    ///     canceled it all the same, so the operator must act. The run fails.
+    /// </summary>
+    public int CanceledButRestored { get; set; }
+
     /// <summary>Accounts whose step threw: skipped, logged, and retried by the next run.</summary>
     public int AccountsFailed { get; set; }
 

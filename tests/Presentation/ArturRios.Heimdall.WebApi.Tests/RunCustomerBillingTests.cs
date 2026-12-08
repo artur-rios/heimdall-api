@@ -9,6 +9,7 @@ using ArturRios.Heimdall.Domain.Billing;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Billing;
+using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Mediator.Command;
 using ArturRios.Output;
@@ -420,9 +421,12 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         // When
         var result = await RunAsync(host);
 
-        // Then — the pass reads the account again under its lock and leaves the restored account as it is
+        // Then — the pass reads the account again under its lock and leaves the restored account as it is; but the
+        // subscription it paid with was canceled at the provider, so the run fails for the operator to act (ruling G)
         Assert.Equal(HttpStatusCode.OK, webhook);
-        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.False(result.Success);
+        Assert.Equal(1, result.Data!.CanceledButRestored);
+        Assert.Contains(CustomerBillingMessages.CanceledButRestored, result.Errors);
         var stored = await ReadAccountAsync(account.Id);
         Assert.Equal(CustomerAccountStatuses.Active, stored.Status);
         Assert.Null(stored.SuspendedAt);
