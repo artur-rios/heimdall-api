@@ -45,17 +45,10 @@ public sealed class BillingOptions
     public TimeSpan DeletionPeriod { get; init; } = TimeSpan.FromDays(DefaultDeletionDays);
 
     /// <summary>
-    ///     The text of <see cref="DeletionDaysVariable" /> when it was unusable and <see cref="DeletionPeriod" /> fell
-    ///     back to its default; <c>null</c> otherwise. The host logs it as a warning.
-    /// </summary>
-    public string? RejectedDeletionDays { get; init; }
-
-    /// <summary>
     ///     Reads the settings. Throws, naming the variable, for a provider that is not one of
     ///     <paramref name="knownProviders" /> (the host passes the providers it has a project for; this project
-    ///     names none) or <c>fake</c> outside the tests, and for grace days that are not a whole number above zero. Deletion
-    ///     days that are not a whole number from 1 to 365 fall back to 90 and are left in
-    ///     <see cref="RejectedDeletionDays" />.
+    ///     names none) or <c>fake</c> outside the tests, for grace days that are not a whole number above zero, and for
+    ///     deletion days that are not a whole number from 1 to 365. Either period takes its default when unset.
     /// </summary>
     public static BillingOptions From(
         Func<string, string?> read, string environmentName, IReadOnlyCollection<string>? knownProviders = null)
@@ -90,23 +83,21 @@ public sealed class BillingOptions
         }
 
         var deletionDays = DefaultDeletionDays;
-        string? rejectedDeletionDays = null;
         var deletionText = read(DeletionDaysVariable)?.Trim();
 
         if (!string.IsNullOrEmpty(deletionText)
             && (!int.TryParse(deletionText, NumberStyles.None, CultureInfo.InvariantCulture, out deletionDays)
                 || deletionDays is < 1 or > MaxDeletionDays))
         {
-            deletionDays = DefaultDeletionDays;
-            rejectedDeletionDays = deletionText;
+            throw new InvalidOperationException(
+                $"{DeletionDaysVariable} must be a whole number of days from 1 to {MaxDeletionDays}.");
         }
 
         return new BillingOptions
         {
             Provider = provider,
             GracePeriod = TimeSpan.FromDays(graceDays),
-            DeletionPeriod = TimeSpan.FromDays(deletionDays),
-            RejectedDeletionDays = rejectedDeletionDays
+            DeletionPeriod = TimeSpan.FromDays(deletionDays)
         };
     }
 }

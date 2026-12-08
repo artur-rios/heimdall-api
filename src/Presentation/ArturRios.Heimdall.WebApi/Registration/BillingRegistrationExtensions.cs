@@ -5,7 +5,6 @@ using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.WebApi.Billing;
-using Serilog;
 
 namespace ArturRios.Heimdall.WebApi;
 
@@ -26,18 +25,11 @@ public static class BillingRegistrationExtensions
         Func<string, string?> read = key => configuration[key];
         var options = BillingOptions.From(read, environment.EnvironmentName, [PaddleBillingRegistration.ProviderName]);
 
-        if (options.RejectedDeletionDays is not null)
-        {
-            Log.Warning(
-                "Ignoring unusable {Variable}={Value}; using the default of {Default} days",
-                BillingOptions.DeletionDaysVariable, options.RejectedDeletionDays, BillingOptions.DefaultDeletionDays);
-        }
-
         services.AddSingleton(options);
         services.AddSingleton<IPlanPrices, CachedPlanPrices>();
 
-        // FR-BI-20: the customer billing pass runs whether billing is on or off; off, it cancels nothing, and an
-        // account whose grace ends with a subscription still held stays PastDue (FR-BI-21).
+        // FR-BI-20: the customer billing pass is scheduled whether billing is on or off; off, each run does nothing
+        // (ruling J), since the customer can't pay.
         services
             .AddAuditedCommandHandler<RunCustomerBillingCommand, RunCustomerBillingCommandOutput,
                 RunCustomerBillingCommandHandler>();

@@ -116,18 +116,19 @@ public class BillingOptionsTests
 
         // Then
         Assert.Equal(TimeSpan.FromDays(90), options.DeletionPeriod);
-        Assert.Null(options.RejectedDeletionDays);
     }
 
-    [UnitFact]
-    public void GivenDeletionDays_WhenRead_ThenTheyAreUsed()
+    [UnitTheory]
+    [InlineData("1", 1)]
+    [InlineData("30", 30)]
+    [InlineData("365", 365)]
+    public void GivenDeletionDays_WhenRead_ThenTheyAreUsed(string text, int days)
     {
         // When
-        var options = BillingOptions.From(Reader((BillingOptions.DeletionDaysVariable, "30")), "Production");
+        var options = BillingOptions.From(Reader((BillingOptions.DeletionDaysVariable, text)), "Production");
 
         // Then
-        Assert.Equal(TimeSpan.FromDays(30), options.DeletionPeriod);
-        Assert.Null(options.RejectedDeletionDays);
+        Assert.Equal(TimeSpan.FromDays(days), options.DeletionPeriod);
     }
 
     [UnitTheory]
@@ -135,13 +136,12 @@ public class BillingOptionsTests
     [InlineData("366")]
     [InlineData("-3")]
     [InlineData("many")]
-    public void GivenDeletionDaysOutOfRange_WhenRead_ThenTheDefaultWithAWarning(string days)
+    public void GivenDeletionDaysOutOfRange_WhenRead_ThenItThrows(string days)
     {
-        // When
-        var options = BillingOptions.From(Reader((BillingOptions.DeletionDaysVariable, days)), "Production");
-
-        // Then — the rejected text is kept so the host can warn
-        Assert.Equal(TimeSpan.FromDays(90), options.DeletionPeriod);
-        Assert.Equal(days, options.RejectedDeletionDays);
+        // Then — refused at startup, as the grace days are (ruling K)
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            BillingOptions.From(Reader((BillingOptions.DeletionDaysVariable, days)), "Production"));
+        Assert.Equal(
+            $"{BillingOptions.DeletionDaysVariable} must be a whole number of days from 1 to 365.", exception.Message);
     }
 }
