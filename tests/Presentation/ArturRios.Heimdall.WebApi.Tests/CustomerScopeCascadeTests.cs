@@ -627,6 +627,50 @@ public class CustomerScopeCascadeTests(PostgresFixture db) : WebApiTest<Program>
     }
 
     [FunctionalFact]
+    public async Task GivenACheckoutCompletingWhileTheAccountIsHeld_WhenTheBlockedErasureIsRetried_ThenTheSuspensionStillWaits()
+    {
+        // Given — an erasure the customer requested while it was blocked (AF-42d), no longer blocked: the pass's retry
+        // would suspend them now
+        var customer = await CustomerAsync();
+        await using (var context = db.CreateContext())
+        {
+            await context.Persons.Where(x => x.Id == customer.Holder.Id).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.ErasureRequestedAt, DateTime.UtcNow.AddDays(-1))
+                .SetProperty(x => x.ErasureBlockedReason, ErasureMessages.BlockedByLastScopeOwnership));
+        }
+
+        var subscription = $"sub_{Guid.NewGuid():N}";
+        var (webhook, transaction, holderPid) = await LockWaits.HoldAccountLockAsync(db, customer.Account.Id);
+        Task pass;
+
+        await using (webhook)
+        await using (transaction)
+        {
+            pass = Task.Run(async () =>
+            {
+                await using var context = db.CreateContext();
+                await IdentityAnonymisationTests.Handler(context).HandleAsync(new AnonymiseExpiredDeletionsCommand());
+            });
+            await LockWaits.WaitForLockWaitersAsync(db, holderPid, 1, pass);
+
+            // When — a subscription lands on the account while the retry waits for it
+            await SubscribeWithAsync(webhook, customer.Account, subscription);
+            await transaction.CommitAsync();
+        }
+
+        await pass.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Then — the suspension still waits (FR-BI-18), and nothing of the customer's went
+        var holder = (await PersonAsync(customer.Holder))!;
+        Assert.False(holder.IsDeleted);
+        Assert.NotNull(holder.ErasureBlockedReason);
+        Assert.False((await ScopeAsync(customer.Sole))!.IsDeleted);
+        var account = (await AccountAsync(customer.Account))!;
+        Assert.Equal(CustomerAccountStatuses.Active, account.Status);
+        Assert.Equal(subscription, account.BillingSubscriptionId);
+    }
+
+    [FunctionalFact]
     public async Task GivenACheckoutCompletingWhileTheAccountIsHeld_WhenTheAnonymisationPassRuns_ThenThePersonIsSkipped()
     {
         // Given a customer suspended long ago, past the window
@@ -731,5 +775,9 @@ public class CustomerScopeCascadeTests(PostgresFixture db) : WebApiTest<Program>
         }
 
         public Task LockCustomerAccountAsync(long customerAccountId) => inner.LockCustomerAccountAsync(customerAccountId);
+
+        public bool HoldsScopeLock(long scopeId) => inner.HoldsScopeLock(scopeId);
+
+        public bool HoldsCustomerAccountLock(long customerAccountId) => inner.HoldsCustomerAccountLock(customerAccountId);
     }
 }

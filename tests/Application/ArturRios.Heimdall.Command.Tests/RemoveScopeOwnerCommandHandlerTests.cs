@@ -514,5 +514,9 @@ public class RemoveScopeOwnerCommandHandlerTests
         }
 
         public Task LockCustomerAccountAsync(long customerAccountId) => Task.CompletedTask;
+
+        public bool HoldsScopeLock(long scopeId) => true;
+
+        public bool HoldsCustomerAccountLock(long customerAccountId) => true;
     }
 }

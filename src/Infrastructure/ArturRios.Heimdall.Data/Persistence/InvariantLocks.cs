@@ -1,7 +1,9 @@
+using System.Runtime.CompilerServices;
 using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace ArturRios.Heimdall.Data.Persistence;
 
@@ -41,6 +43,12 @@ public sealed class InvariantLocks(AppDbContext context) : IInvariantLocks
     /// </summary>
     public const long SystemAdminSetKey = 0x4845494D53595341;
 
+    /// <summary>
+    ///     The locks each open transaction holds, kept on the transaction itself, so every instance over the same
+    ///     context sees them — a handler's and a service's alike — and they go with the transaction.
+    /// </summary>
+    private static readonly ConditionalWeakTable<IDbContextTransaction, HeldLocks> s_heldByTransaction = [];
+
     public async Task LockAsync(IReadOnlyCollection<long> scopeIds, bool systemAdmins = false)
     {
         EnsureTransaction();
@@ -56,6 +64,7 @@ public sealed class InvariantLocks(AppDbContext context) : IInvariantLocks
 
             var sql = $"SELECT 1 FROM {scopeTable} WHERE id = ANY({{0}}) ORDER BY id FOR NO KEY UPDATE";
             await context.Database.ExecuteSqlRawAsync(sql, ids);
+            Held()!.Scopes.UnionWith(ids);
         }
 
         if (systemAdmins)
@@ -79,6 +88,27 @@ public sealed class InvariantLocks(AppDbContext context) : IInvariantLocks
 
         var sql = $"SELECT 1 FROM {table} WHERE {id} = {{0}} FOR UPDATE";
         await context.Database.ExecuteSqlRawAsync(sql, customerAccountId);
+        Held()!.Accounts.Add(customerAccountId);
+    }
+
+    public bool HoldsScopeLock(long scopeId) => Held()?.Scopes.Contains(scopeId) ?? false;
+
+    public bool HoldsCustomerAccountLock(long customerAccountId) =>
+        Held()?.Accounts.Contains(customerAccountId) ?? false;
+
+    /// <summary>
+    ///     The locks the open transaction holds; <c>null</c> with none open. One context can run several transactions
+    ///     in turn (the anonymisation pass runs one a person), and each starts with none.
+    /// </summary>
+    private HeldLocks? Held() => context.Database.CurrentTransaction is { } transaction
+        ? s_heldByTransaction.GetValue(transaction, _ => new HeldLocks())
+        : null;
+
+    private sealed class HeldLocks
+    {
+        public HashSet<long> Accounts { get; } = [];
+
+        public HashSet<long> Scopes { get; } = [];
     }
 
     private void EnsureTransaction()

@@ -73,6 +73,10 @@ public sealed class InMemoryInvariantLocks : IInvariantLocks
         }
     }
 
+    public bool HoldsScopeLock(long scopeId) => ScopeLocks.Any(locked => locked.Contains(scopeId));
+
+    public bool HoldsCustomerAccountLock(long customerAccountId) => AccountLocks.Contains(customerAccountId);
+
     public async Task LockCustomerAccountAsync(long customerAccountId)
     {
         lock (_accountLocks)
