@@ -6,6 +6,7 @@ using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Mediator.Command.Interfaces;
 using ArturRios.Output;
 using FluentValidation;
@@ -30,7 +31,8 @@ public class UpdateScopeCommandHandler(
     IValidator<UpdateScopeCommand> validator,
     IAsyncReadOnlyRepository<Scope, long> scopeReader,
     IAtomicWrites atomicWrites,
-    IAsyncReadOnlyRepository<CustomerAccount, long> accountReader)
+    IAsyncReadOnlyRepository<CustomerAccount, long> accountReader,
+    IScopeOwnershipChecker scopeOwnership)
     : ICommandHandlerAsync<UpdateScopeCommand, UpdateScopeCommandOutput>
 {
     public async Task<DataOutput<UpdateScopeCommandOutput?>> HandleAsync(UpdateScopeCommand command, CancellationToken cancellationToken = default)
@@ -52,6 +54,15 @@ public class UpdateScopeCommandHandler(
         if (scope is null)
         {
             return output.WithError(ScopeMessages.ScopeNotFound);
+        }
+
+        // Ruling 11 (FR-BI-20..24): an owner of a scope billed to a suspended account is refused, but for the
+        // holder's read and delete. Asked first, so a co-owner is told the account is suspended.
+        if (command.ActingRole == (int)Roles.ScopeAdmin &&
+            await scopeOwnership.CheckAsync(command.ActingRole, command.ActingPersonId, scope.Id, ScopeIntents.Change, cancellationToken) ==
+            ScopeAccess.Suspended)
+        {
+            return output.WithError(CustomerAccountMessages.AccountSuspended);
         }
 
         // AF-03c (FR-BI-04): a Scope Admin changes only a scope billed to the account they hold — a co-owner or a

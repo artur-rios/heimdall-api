@@ -3,8 +3,10 @@ using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Query.Handlers;
 using ArturRios.Heimdall.Query.Input;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
+using Moq;
 
 namespace ArturRios.Heimdall.Query.Tests;
 
@@ -14,6 +16,16 @@ namespace ArturRios.Heimdall.Query.Tests;
 // found), AF-02b (caller may not view the scope), and the include-deleted behavior (FR-SC-07).
 public class GetScopeByIdQueryHandlerTests
 {
+    private static IScopeOwnershipChecker Ownership(ScopeAccess access = ScopeAccess.Allowed)
+    {
+        var checker = new Mock<IScopeOwnershipChecker>();
+        checker
+            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<ScopeIntents>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(access);
+
+        return checker.Object;
+    }
+
     private static async Task<AsyncFakeRepository<Scope, long>> RepositoryWith(params Scope[] scopes)
     {
         var repository = new AsyncFakeRepository<Scope, long>();
@@ -46,7 +58,7 @@ public class GetScopeByIdQueryHandlerTests
         var id = Guid.NewGuid();
         var ownerId = Guid.NewGuid();
         var repository = await RepositoryWith(ScopeWithOwner(id, "Acme", ownerId));
-        var handler = new GetScopeByIdQueryHandler(repository);
+        var handler = new GetScopeByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetScopeByIdQuery
@@ -72,7 +84,7 @@ public class GetScopeByIdQueryHandlerTests
         var id = Guid.NewGuid();
         var ownerId = Guid.NewGuid();
         var repository = await RepositoryWith(ScopeWithOwner(id, "Acme", ownerId));
-        var handler = new GetScopeByIdQueryHandler(repository);
+        var handler = new GetScopeByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetScopeByIdQuery
@@ -93,7 +105,7 @@ public class GetScopeByIdQueryHandlerTests
         // Given a Scope Admin who owns some other scope (AF-02b)
         var id = Guid.NewGuid();
         var repository = await RepositoryWith(ScopeWithOwner(id, "Acme", Guid.NewGuid()));
-        var handler = new GetScopeByIdQueryHandler(repository);
+        var handler = new GetScopeByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetScopeByIdQuery
@@ -116,7 +128,7 @@ public class GetScopeByIdQueryHandlerTests
         var id = Guid.NewGuid();
         var memberId = Guid.NewGuid();
         var repository = await RepositoryWith(ScopeWithOwner(id, "Acme", Guid.NewGuid(), memberId));
-        var handler = new GetScopeByIdQueryHandler(repository);
+        var handler = new GetScopeByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetScopeByIdQuery
@@ -137,7 +149,7 @@ public class GetScopeByIdQueryHandlerTests
         // Given a User who belongs to a different scope than the one requested (AF-02b)
         var id = Guid.NewGuid();
         var repository = await RepositoryWith(ScopeWithOwner(id, "Acme", Guid.NewGuid(), Guid.NewGuid()));
-        var handler = new GetScopeByIdQueryHandler(repository);
+        var handler = new GetScopeByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetScopeByIdQuery
@@ -159,7 +171,7 @@ public class GetScopeByIdQueryHandlerTests
         var id = Guid.NewGuid();
         var ownerId = Guid.NewGuid();
         var repository = await RepositoryWith(ScopeWithOwner(id, "Acme", ownerId, ownerId));
-        var handler = new GetScopeByIdQueryHandler(repository);
+        var handler = new GetScopeByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetScopeByIdQuery
@@ -179,7 +191,7 @@ public class GetScopeByIdQueryHandlerTests
     {
         // Given an empty store (AF-02a)
         var repository = await RepositoryWith();
-        var handler = new GetScopeByIdQueryHandler(repository);
+        var handler = new GetScopeByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetScopeByIdQuery
@@ -200,7 +212,7 @@ public class GetScopeByIdQueryHandlerTests
         // Given an empty store and a User actor — AF-02a is decided before AF-02b, so a scope that
         // does not exist is not found rather than forbidden
         var repository = await RepositoryWith();
-        var handler = new GetScopeByIdQueryHandler(repository);
+        var handler = new GetScopeByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetScopeByIdQuery
@@ -222,7 +234,7 @@ public class GetScopeByIdQueryHandlerTests
         // Given a logically deleted scope
         var id = Guid.NewGuid();
         var repository = await RepositoryWith(ScopeWithOwner(id, "Acme", Guid.NewGuid(), isDeleted: true));
-        var handler = new GetScopeByIdQueryHandler(repository);
+        var handler = new GetScopeByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetScopeByIdQuery
@@ -244,7 +256,7 @@ public class GetScopeByIdQueryHandlerTests
         // Given a logically deleted scope
         var id = Guid.NewGuid();
         var repository = await RepositoryWith(ScopeWithOwner(id, "Acme", Guid.NewGuid(), isDeleted: true));
-        var handler = new GetScopeByIdQueryHandler(repository);
+        var handler = new GetScopeByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetScopeByIdQuery
@@ -268,7 +280,7 @@ public class GetScopeByIdQueryHandlerTests
         var scope = ScopeWithOwner(id, "Acme", Guid.NewGuid());
         scope.EmailVerificationUrl = "https://acme.test/verify-email";
         scope.PasswordResetUrl = "https://acme.test/password-reset";
-        var handler = new GetScopeByIdQueryHandler(await RepositoryWith(scope));
+        var handler = new GetScopeByIdQueryHandler(await RepositoryWith(scope), Ownership());
 
         var output = await handler.HandleAsync(new GetScopeByIdQuery
         {
@@ -293,7 +305,7 @@ public class GetScopeByIdQueryHandlerTests
         var id = Guid.NewGuid();
         var scope = ScopeWithOwner(id, "Acme", Guid.NewGuid());
         scope.RegistrationMode = mode;
-        var handler = new GetScopeByIdQueryHandler(await RepositoryWith(scope));
+        var handler = new GetScopeByIdQueryHandler(await RepositoryWith(scope), Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetScopeByIdQuery
@@ -306,5 +318,47 @@ public class GetScopeByIdQueryHandlerTests
         // Then selfRegistrationEnabled is "open to self-registration" (FR-RI-02)
         Assert.Equal(mode, output.Data!.RegistrationMode);
         Assert.Equal(opensSelfRegistration, output.Data.SelfRegistrationEnabled);
+    }
+
+    [UnitFact]
+    public async Task GivenASuspendedScope_WhenAScopeAdminOwnerReadsIt_ThenAccountSuspendedAndNothingReturned()
+    {
+        // Given the checker refuses the owner as Suspended
+        var id = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        var handler = new GetScopeByIdQueryHandler(
+            await RepositoryWith(ScopeWithOwner(id, "Acme", ownerId)), Ownership(ScopeAccess.Suspended));
+
+        // When
+        var output = await handler.HandleAsync(new GetScopeByIdQuery
+        {
+            Id = id,
+            ActingPersonId = ownerId,
+            ActingRole = (int)Roles.ScopeAdmin
+        });
+
+        // Then
+        Assert.Equal([CustomerAccountMessages.AccountSuspended], output.Errors);
+        Assert.Null(output.Data);
+    }
+
+    [UnitFact]
+    public async Task GivenASuspendedScope_WhenASystemAdminReadsIt_ThenReturnedWithoutAsking()
+    {
+        // Given
+        var id = Guid.NewGuid();
+        var handler = new GetScopeByIdQueryHandler(
+            await RepositoryWith(ScopeWithOwner(id, "Acme", Guid.NewGuid())), Ownership(ScopeAccess.Suspended));
+
+        // When
+        var output = await handler.HandleAsync(new GetScopeByIdQuery
+        {
+            Id = id,
+            ActingPersonId = Guid.NewGuid(),
+            ActingRole = (int)Roles.SystemAdmin
+        });
+
+        // Then
+        Assert.True(output.Success);
     }
 }

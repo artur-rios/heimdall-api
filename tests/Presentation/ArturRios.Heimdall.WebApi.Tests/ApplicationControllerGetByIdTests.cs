@@ -238,4 +238,57 @@ public class ApplicationControllerGetByIdTests(PostgresFixture db) : WebApiTest<
         await using var check = db.CreateContext();
         Assert.False(check.Applications.Single(x => x.Id == application.Id).IsDeleted);
     }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedScope_WhenACoOwnerReadsTheirApplication_Then402()
+    {
+        // Given a scope billed to a suspended account, and a co-owner (not the holder) who owns an application in it
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        var coOwner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "coowner", Owns = [scope] });
+        var application = await SeedApplicationAsync(scope, coOwner);
+        Authorize(TestTokens.For(coOwner.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var response = await Gateway.GetAsync<DataOutput<ApplicationOutput?>>(Route(scope.PublicId, application.PublicId));
+
+        // Then
+        Assert.Equal(HttpStatusCode.PaymentRequired, response.StatusCode);
+        Assert.Contains(CustomerAccountMessages.AccountSuspended, response.Body!.Errors);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedScope_WhenTheHolderReadsTheirApplication_ThenAnswered()
+    {
+        // Given the holder owning an application in their suspended scope
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        var application = await SeedApplicationAsync(scope, holder);
+        Authorize(TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var response = await Gateway.GetAsync<DataOutput<ApplicationOutput?>>(Route(scope.PublicId, application.PublicId));
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedScope_WhenACoOwnerReadsAnotherOwnersApplication_ThenStill403()
+    {
+        // Given an application owned by the holder, read by a co-owner who does not own it
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        var coOwner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "coowner", Owns = [scope] });
+        var application = await SeedApplicationAsync(scope, holder);
+        Authorize(TestTokens.For(coOwner.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var response = await Gateway.GetAsync<DataOutput<ApplicationOutput?>>(Route(scope.PublicId, application.PublicId));
+
+        // Then - the owner test comes first
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
 }

@@ -107,6 +107,9 @@
     ]
   },
   "Application_GetById": {
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "ApplicationMessages.NotAuthorizedToViewApplication"
     ],
@@ -1112,6 +1115,9 @@
     ]
   },
   "ScopeInvitation_Accept": {
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "404": [
       "ScopeInvitationMessages.InvitationNotOpen"
     ]
@@ -1287,6 +1293,9 @@
     ]
   },
   "Scope_Delete": {
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "CustomerAccountMessages.NotAccountHolder"
     ],
@@ -1315,6 +1324,9 @@
     ]
   },
   "Scope_GetById": {
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "ScopeMessages.NotAuthorizedToViewScope"
     ],
@@ -1457,6 +1469,9 @@
       "ScopeMessages.LegalBasisUnknown",
       "ScopeMessages.NameRequired",
       "ScopeMessages.PrivacyNoticeUriInvalid"
+    ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
     ],
     "403": [
       "CustomerAccountMessages.NotAccountHolder"

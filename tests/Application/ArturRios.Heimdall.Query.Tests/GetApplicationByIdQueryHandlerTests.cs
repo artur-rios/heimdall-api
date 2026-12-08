@@ -3,8 +3,10 @@ using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Query.Handlers;
 using ArturRios.Heimdall.Query.Input;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
+using Moq;
 using Application = ArturRios.Heimdall.Domain.Entities.Application;
 
 namespace ArturRios.Heimdall.Query.Tests;
@@ -42,6 +44,16 @@ public class GetApplicationByIdQueryHandlerTests
         UpdatedAt = DateTime.UtcNow
     };
 
+    private static IScopeOwnershipChecker Ownership(ScopeAccess access = ScopeAccess.Allowed)
+    {
+        var checker = new Mock<IScopeOwnershipChecker>();
+        checker
+            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<ScopeIntents>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(access);
+
+        return checker.Object;
+    }
+
     private static async Task<AsyncFakeRepository<Application, long>> ApplicationsWith(params Application[] applications)
     {
         var repository = new AsyncFakeRepository<Application, long>();
@@ -72,7 +84,7 @@ public class GetApplicationByIdQueryHandlerTests
         var scope = Scope(1);
         var owner = Owner(10, scope);
         var application = App(100, scope, owner);
-        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith(application));
+        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith(application), Ownership());
 
         // When
         var output = await handler.HandleAsync(
@@ -91,7 +103,7 @@ public class GetApplicationByIdQueryHandlerTests
         var scope = Scope(1);
         var owner = Owner(10, scope);
         var application = App(100, scope, owner);
-        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith(application));
+        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith(application), Ownership());
 
         // When
         var output = await handler.HandleAsync(
@@ -109,7 +121,7 @@ public class GetApplicationByIdQueryHandlerTests
         var scope = Scope(7);
         var owner = Owner(70, scope);
         var application = App(700, scope, owner);
-        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith(application));
+        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith(application), Ownership());
 
         // When
         var output = await handler.HandleAsync(
@@ -131,7 +143,7 @@ public class GetApplicationByIdQueryHandlerTests
         var owner = Owner(10, scope);
         var coOwner = Owner(11, scope);
         var application = App(100, scope, owner);
-        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith(application));
+        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith(application), Ownership());
 
         // When
         var output = await handler.HandleAsync(
@@ -149,7 +161,7 @@ public class GetApplicationByIdQueryHandlerTests
         var scope = Scope(1);
         var owner = Owner(10, scope);
         var application = App(100, scope, owner);
-        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith(application));
+        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith(application), Ownership());
 
         // When
         var output = await handler.HandleAsync(
@@ -165,7 +177,7 @@ public class GetApplicationByIdQueryHandlerTests
     {
         // Given an id nobody holds (AF-17a)
         var scope = Scope(1);
-        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith());
+        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith(), Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetApplicationByIdQuery
@@ -189,7 +201,7 @@ public class GetApplicationByIdQueryHandlerTests
         var otherScope = Scope(2);
         var owner = Owner(10, otherScope);
         var application = App(100, otherScope, owner);
-        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith(application));
+        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith(application), Ownership());
 
         // When
         var output = await handler.HandleAsync(
@@ -207,7 +219,7 @@ public class GetApplicationByIdQueryHandlerTests
         var scope = Scope(1);
         var owner = Owner(10, scope);
         var application = App(100, scope, owner);
-        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith(application));
+        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith(application), Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetApplicationByIdQuery
@@ -230,7 +242,7 @@ public class GetApplicationByIdQueryHandlerTests
         var scope = Scope(1);
         var owner = Owner(10, scope);
         var application = App(100, scope, owner, isDeleted: true);
-        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith(application));
+        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith(application), Ownership());
 
         // When
         var output = await handler.HandleAsync(
@@ -248,7 +260,7 @@ public class GetApplicationByIdQueryHandlerTests
         var scope = Scope(1);
         var owner = Owner(10, scope);
         var application = App(100, scope, owner, isDeleted: true);
-        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith(application));
+        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith(application), Ownership());
 
         // When
         var output = await handler.HandleAsync(
@@ -257,5 +269,38 @@ public class GetApplicationByIdQueryHandlerTests
         // Then
         Assert.True(output.Success);
         Assert.True(output.Data!.IsDeleted);
+    }
+
+    [UnitFact]
+    public async Task GivenASuspendedScope_WhenTheApplicationsOwnerReadsIt_ThenAccountSuspended()
+    {
+        // Given the checker refuses the owner as Suspended
+        var scope = Scope(7);
+        var owner = Owner(70, scope);
+        var application = App(700, scope, owner);
+        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith(application), Ownership(ScopeAccess.Suspended));
+
+        // When
+        var output = await handler.HandleAsync(QueryFor(scope, application, (int)Roles.ScopeAdmin, owner.PublicId));
+
+        // Then
+        Assert.Equal([CustomerAccountMessages.AccountSuspended], output.Errors);
+    }
+
+    [UnitFact]
+    public async Task GivenASuspendedScope_WhenANonOwnerReadsTheApplication_ThenStillNotAuthorized()
+    {
+        // Given a co-owner who does not own the application, in a scope the checker calls suspended
+        var scope = Scope(7);
+        var owner = Owner(70, scope);
+        var other = Owner(71, scope);
+        var application = App(700, scope, owner);
+        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith(application), Ownership(ScopeAccess.Suspended));
+
+        // When
+        var output = await handler.HandleAsync(QueryFor(scope, application, (int)Roles.ScopeAdmin, other.PublicId));
+
+        // Then - the owner test answers first
+        Assert.Equal([ApplicationMessages.NotAuthorizedToViewApplication], output.Errors);
     }
 }

@@ -610,6 +610,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationOutputDataOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -14814,6 +14829,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateScopeCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateScopeCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -14985,6 +15015,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteScopeCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteScopeCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -15137,6 +15182,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScopeOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScopeOutputDataOutput"
                 }
               }
             }
@@ -17374,6 +17434,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptScopeOwnerInvitationCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptScopeOwnerInvitationCommandOutputDataOutput"
                 }
               }
             }

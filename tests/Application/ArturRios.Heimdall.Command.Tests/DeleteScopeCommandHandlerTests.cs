@@ -4,8 +4,10 @@ using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
+using Moq;
 
 namespace ArturRios.Heimdall.Command.Tests;
 
@@ -28,9 +30,13 @@ public class DeleteScopeCommandHandlerTests
 
         public AsyncFakeRepository<CustomerAccount, long> Accounts { get; } = new();
 
+        public IScopeOwnershipChecker Ownership { get; init; } = Mock.Of<IScopeOwnershipChecker>(c =>
+            c.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<ScopeIntents>(), It.IsAny<CancellationToken>()) ==
+            Task.FromResult(ScopeAccess.Allowed));
+
         public DeleteScopeCommandHandler Handler() => new(
             Scopes, InMemoryAtomicWrites.Instance, Persons, GoogleUsers, Applications,
-            new InMemoryScopeCascades(Persons, GoogleUsers, Applications), Transactions, Locks, Accounts);
+            new InMemoryScopeCascades(Persons, GoogleUsers, Applications), Transactions, Locks, Accounts, Ownership);
     }
 
     private static async Task<Fakes> EmptyFakes()
