@@ -7,6 +7,53 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Upgrading
+
+- **Release with heimdall-ui, the API first:** the new keys below (`suspendedAt`, `deletionDueAt`, `lapseCause` and
+  `customerAccountSuspended`) are unknown to the previous heimdall-ui's generated models. This is a breaking change
+  for API clients only if their generated models reject unknown keys.
+- **Before relying on it, set the provider's payment-retry period to 14 days or more** (Operations & Infrastructure
+  §0.3): the grace period starts when the account becomes `PastDue`, and the provider must not cancel the
+  subscription before it ends.
+- **Accounts already `PastDue`** enter the pass's schedule from its first run, and get the email for wherever they
+  are in it (grace started, seven days left, two days left, or suspended).
+- **A free grant that already lapsed** starts a whole grace period at the first run, with its email.
+- **Migration:** `AddMissedPayments` adds the lapse columns to `customer_account` and the `customer_notice` table. It runs at the deploy
+  like every migration.
+- `HEIMDALL_BILLING_DELETION_DAYS` is optional (default 90).
+
+### Added
+
+- The customer billing pass (FR-BI-20 to FR-BI-24): `CustomerBillingService`, named `customer-billing`, runs every
+  hour whether billing is on or off. It starts the grace period of an ended free grant, suspends an account whose
+  grace period has ended, returns to `NoPlan` an account billed for no scope, and hard-deletes the scopes of an
+  account suspended for the whole deletion period. A run that could not finish a step logs
+  `SCHEDULED_PASS_FAILED customer-billing` at Error: a cancel at the provider failed, an account failed, or a
+  subscription was canceled at the provider while its account was found restored (the operator must refund it or
+  restore it at the provider; Operations & Infrastructure, *The customer-billing pass*).
+- Suspension and deletion: the pass cancels the subscription at the provider first and writes the account second,
+  so an account is never suspended with its subscription still billing. Each step takes at most 100 accounts per run.
+- Notices to the account holder, each sent once (`CustomerNotice`): `GraceStarted`, `GraceSevenDaysLeft`,
+  `GraceTwoDaysLeft`, `Suspended`, `DeletionThirtyDaysLeft`, `DeletionSevenDaysLeft` and `PlanFull`. A pass that was
+  down sends the latest notice due, not a burst.
+- `HEIMDALL_BILLING_DELETION_DAYS`: the days between a suspension and the deletion, 90 by default, from 1 to 365.
+  Unlike `HEIMDALL_BILLING_GRACE_DAYS`, which refuses to start when invalid, an invalid value falls back to 90 with a
+  warning at startup.
+- `suspendedAt`, `deletionDueAt` and `lapseCause` on `GET /api/customer-account` (UC-75) and the System Admin's
+  account views (UC-81), and `customerAccountSuspended` on scopes.
+- The billing port gains `CancelSubscriptionAsync`: a provider replacing Paddle implements it too (Operations &
+  Infrastructure §0.3).
+
+### Changed
+
+- Ending a free grant starts a grace period instead of leaving the account without a plan, and a grant restores a
+  `PastDue` or `Suspended` account to `Active`, clearing its suspension and its deletion date.
+- A suspended account's scopes answer `402`: `AccountSuspended` ("This account is suspended.") to the owner's
+  changes and reads, and `AppUnavailable` ("This app isn't available right now.") to end users, Google users and
+  applications. A suspended scope's holder may still read and delete it. Tokens already issued are not revoked, and
+  the token check answers inactive for a suspended scope's application.
+- Privacy notice: version 1.7.
+
 ## [8.2.0] - 2026-12-07
 
 ### Upgrading from 8.1 to 8.2
