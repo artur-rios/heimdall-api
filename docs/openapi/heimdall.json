@@ -7860,7 +7860,7 @@
         "tags": [
           "CustomerAccount"
         ],
-        "summary": "Puts an account on a plan for free (UC-80), until `until` or with no end, whatever it had before.\nSystem Admin only.",
+        "summary": "Puts an account on a plan for free (UC-80), until `until` or with no end, whatever it had before.\n409 while the account has a subscription: the customer cancels it first. System Admin only.",
         "description": "**Requires role:** System Admin.",
         "operationId": "CustomerAccount_GrantComplimentary",
         "parameters": [

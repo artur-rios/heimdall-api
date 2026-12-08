@@ -16,7 +16,7 @@ namespace ArturRios.Heimdall.Command.Handlers;
 
 /// <summary>
 ///     Handles <see cref="GrantComplimentaryPlanCommand" /> (UC-80): the account is put on the named plan for free,
-///     until the date given or with no end, whatever it had before.
+///     until the date given or with no end, whatever it had before — unless the provider still bills it (AF-80g).
 /// </summary>
 /// <remarks>
 ///     The grant runs in one transaction under the account's row lock, the lock the provider's webhook (UC-79) and the
@@ -77,6 +77,14 @@ public class GrantComplimentaryPlanCommandHandler(
             if (await accounts.Query().Where(x => x.Id == account.Id).AnyAsync(CustomerAccount.Frozen, cancellationToken))
             {
                 return output.WithError(CustomerAccountMessages.AccountFrozen);
+            }
+
+            // AF-80g: while the provider still bills the account — paid up, or past due and retrying the card — a free
+            // plan would leave the customer charged for it. The customer cancels first; the provider's canceled event
+            // forgets the subscription (UC-79). Whichever provider gave it: one no longer configured still charges.
+            if (account.BillingSubscriptionId is not null)
+            {
+                return output.WithError(CustomerAccountMessages.HasLiveSubscription);
             }
 
             account.Status = CustomerAccountStatuses.Active;

@@ -521,6 +521,44 @@ public class CustomerAccountControllerTests(PostgresFixture db) : WebApiTest<Pro
             (await ReloadAsync(account)).ComplimentaryUntil!.Value.ToUniversalTime());
     }
 
+    // AF-80g: while the provider still bills the account — here past due, the provider retrying the card — a grant
+    // would leave the customer charged on a free plan; the customer cancels first.
+    [FunctionalFact]
+    public async Task GivenAPastDueAccountWithItsSubscription_WhenGranted_Then409AndTheAccountIsUnchanged()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db, Plan.GrowthId, CustomerAccountStatuses.PastDue);
+        var subscription = $"sub_{Guid.NewGuid():N}";
+        var graceEndsAt = DateTime.UtcNow.AddDays(5);
+        await SetAsync(account, x =>
+        {
+            x.BillingSubscriptionId = subscription;
+            x.BillingCustomerId = "ctm_grant";
+            x.BillingProvider = "fake";
+            x.BillingCycle = BillingCycles.Monthly;
+            x.GraceEndsAt = graceEndsAt;
+            x.LapseCause = LapseCauses.PaymentFailed;
+        });
+        AsSystemAdmin();
+
+        // When
+        var response = await Gateway.PutAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            $"{Route}/{account.PublicId}/complimentary", new { plan = "scale" });
+
+        // Then
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(
+            ["This account has a subscription. The customer cancels it first, at Billing."], response.Body!.Errors);
+        var stored = await ReloadAsync(account);
+        Assert.Equal(CustomerAccountStatuses.PastDue, stored.Status);
+        Assert.Equal(Plan.GrowthId, stored.PlanId);
+        Assert.False(stored.IsComplimentary);
+        Assert.Equal(subscription, stored.BillingSubscriptionId);
+        Assert.Equal(BillingCycles.Monthly, stored.BillingCycle);
+        Assert.Equal(graceEndsAt, stored.GraceEndsAt!.Value, TimeSpan.FromMilliseconds(1));
+        Assert.Equal(LapseCauses.PaymentFailed, stored.LapseCause);
+    }
+
     // G1: a grant and its ending take the account's row lock, as the provider's webhook and the billing pass do, and
     // decide on what they read under it, so neither writes back what another committed while they waited.
     [FunctionalFact]

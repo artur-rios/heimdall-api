@@ -46,6 +46,9 @@ public static class CustomerAccountMessages
     public const string AccountHolderless = "This account has no holder.";
     public const string AccountFrozen = "This account's holder is deleted; move its scopes instead.";
     public const string NoComplimentaryPlan = "This account has no free plan to end.";
+
+    // AF-80g: a grant while the provider still bills the account would leave the customer charged on a free plan.
+    public const string HasLiveSubscription = "This account has a subscription. The customer cancels it first, at Billing.";
     public const string StatusUnknown = "Choose a status: noPlan, active, pastDue or suspended.";
 
     // UC-01 AF-01e (ruling 2).

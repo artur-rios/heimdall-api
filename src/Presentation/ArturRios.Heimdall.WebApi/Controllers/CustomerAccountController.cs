@@ -71,7 +71,7 @@ public class CustomerAccountController(CommandMediator commandMediator, QueryMed
 
     /// <summary>
     ///     Puts an account on a plan for free (UC-80), until <c>until</c> or with no end, whatever it had before.
-    ///     System Admin only.
+    ///     409 while the account has a subscription: the customer cancels it first. System Admin only.
     /// </summary>
     [HttpPut("customer-accounts/{accountId:guid}/complimentary")]
     [RoleRequirement((int)Roles.SystemAdmin)]

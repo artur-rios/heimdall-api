@@ -30,6 +30,7 @@ public static class CustomerAccountMessageMap
             [CustomerAccountMessages.NoComplimentaryPlan] = HttpStatusCodes.Conflict,
             [CustomerAccountMessages.AccountHolderless] = HttpStatusCodes.Conflict,
             [CustomerAccountMessages.AccountFrozen] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.HasLiveSubscription] = HttpStatusCodes.Conflict,
             [CustomerAccountMessages.StatusUnknown] = HttpStatusCodes.BadRequest,
             // UC-76: starting a checkout.
             [CustomerAccountMessages.BillingUnavailable] = HttpStatusCodes.ServiceUnavailable,

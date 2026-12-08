@@ -590,6 +590,7 @@
     "409": [
       "CustomerAccountMessages.AccountFrozen",
       "CustomerAccountMessages.AccountHolderless",
+      "CustomerAccountMessages.HasLiveSubscription",
       "RelationalErrors.ConcurrencyMessage",
       "RelationalErrors.IntegrityViolationMessage",
       "RelationalErrors.UniqueViolationMessage"

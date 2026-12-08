@@ -115,6 +115,89 @@ public class GrantComplimentaryPlanCommandHandlerTests
         Assert.Equal(0, transactions.Committed);
     }
 
+    // G2, AF-80g: while the provider bills the account — paid up, or past due and retrying the card — a grant would
+    // leave the customer charged on a free plan; the customer cancels first.
+    [UnitTheory]
+    [InlineData(CustomerAccountStatuses.Active)]
+    [InlineData(CustomerAccountStatuses.PastDue)]
+    public async Task GivenALiveSubscription_WhenGranting_ThenRefusedAndTheAccountUnchanged(
+        CustomerAccountStatuses status)
+    {
+        // Given
+        var account = await SeedAsync(x =>
+        {
+            x.Status = status;
+            x.PlanId = Plan.GrowthId;
+            x.BillingSubscriptionId = "sub_live";
+            x.BillingProvider = "fake";
+        });
+        var transactions = new InMemoryWriteTransactions();
+
+        // When
+        var output = await Handler(transactions).HandleAsync(Command(account));
+
+        // Then
+        Assert.False(output.Success);
+        Assert.Equal([CustomerAccountMessages.HasLiveSubscription], output.Errors);
+        Assert.Equal(status, account.Status);
+        Assert.Equal(Plan.GrowthId, account.PlanId);
+        Assert.False(account.IsComplimentary);
+        Assert.Equal(0, transactions.Committed);
+    }
+
+    [UnitFact]
+    public async Task GivenTheSubscriptionEndedWhileTheLockWasAwaited_WhenGranting_ThenGranted()
+    {
+        // Given — the customer canceled, and the provider's canceled event held the row while the grant waited
+        var account = await SeedAsync(x =>
+        {
+            x.Status = CustomerAccountStatuses.PastDue;
+            x.PlanId = Plan.GrowthId;
+            x.BillingSubscriptionId = "sub_live";
+        });
+        var locks = new InMemoryInvariantLocks
+        {
+            OnAccountLock = () =>
+            {
+                account.BillingSubscriptionId = null;
+                return Task.CompletedTask;
+            }
+        };
+
+        // When
+        var output = await Handler(locks: locks).HandleAsync(Command(account));
+
+        // Then — the subscription was checked under the lock
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        Assert.Equal(CustomerAccountStatuses.Active, account.Status);
+        Assert.True(account.IsComplimentary);
+    }
+
+    [UnitFact]
+    public async Task GivenASubscriptionStartedWhileTheLockWasAwaited_WhenGranting_ThenRefused()
+    {
+        // Given — the customer's first payment's event held the row while the grant waited
+        var account = await SeedAsync();
+        var locks = new InMemoryInvariantLocks
+        {
+            OnAccountLock = () =>
+            {
+                account.Status = CustomerAccountStatuses.Active;
+                account.PlanId = Plan.StarterId;
+                account.BillingSubscriptionId = "sub_new";
+                return Task.CompletedTask;
+            }
+        };
+
+        // When
+        var output = await Handler(locks: locks).HandleAsync(Command(account));
+
+        // Then
+        Assert.Equal([CustomerAccountMessages.HasLiveSubscription], output.Errors);
+        Assert.Equal(Plan.StarterId, account.PlanId);
+        Assert.False(account.IsComplimentary);
+    }
+
     [UnitFact]
     public async Task GivenAnUnknownAccount_WhenGranting_ThenAccountNotFoundAndNothingLocked()
     {
