@@ -118,6 +118,19 @@ public sealed class PaddleClient(HttpClient http, PaddleOptions options, ILogger
             _ => true,
             ct);
 
+    /// <summary>
+    ///     Cancels a subscription at once. Paddle documents no error code that is specific to canceling a canceled
+    ///     subscription, so every 4xx is <c>Rejected</c>.
+    /// </summary>
+    public Task<BillingResult<bool>> CancelSubscriptionAsync(string subscriptionId, CancellationToken ct) =>
+        SendAsync(
+            HttpMethod.Post,
+            $"subscriptions/{Uri.EscapeDataString(subscriptionId)}/cancel",
+            "subscriptions/{id}/cancel",
+            new Dictionary<string, object?> { ["effective_from"] = "immediately" },
+            _ => true,
+            ct);
+
     /// <summary>Opens a portal session for a customer and returns its overview address.</summary>
     public Task<BillingResult<Uri>> CreatePortalSessionAsync(
         string customerId, string? subscriptionId, CancellationToken ct)

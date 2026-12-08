@@ -102,6 +102,42 @@ public class PaddleClientTests
     }
 
     [UnitFact]
+    public async Task GivenASubscription_WhenCanceled_ThenPaddleIsAskedToCancelImmediately()
+    {
+        var stub = new PaddleStub(response: "{\"data\":{\"status\":\"canceled\"}}");
+
+        var result = await stub.Client().CancelSubscriptionAsync("sub_01", CancellationToken.None);
+
+        Assert.Equal(BillingOutcomes.Ok, result.Outcome);
+        Assert.Equal(HttpMethod.Post, stub.Method);
+        Assert.Equal("https://sandbox-api.paddle.com/subscriptions/sub_01/cancel", stub.Uri?.ToString());
+        Assert.Equal($"Bearer {PaddleStub.ApiKey}", stub.Authorization);
+        using var body = JsonDocument.Parse(stub.Content!);
+        Assert.Equal("immediately", body.RootElement.GetProperty("effective_from").GetString());
+    }
+
+    [UnitTheory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task GivenPaddleAnswers5xx_WhenCanceling_ThenUnavailable(HttpStatusCode status)
+    {
+        var result = await new PaddleStub(status).Client().CancelSubscriptionAsync("sub_01", CancellationToken.None);
+
+        Assert.Equal(BillingOutcomes.Unavailable, result.Outcome);
+    }
+
+    [UnitFact]
+    public async Task GivenPaddleRejects_WhenCanceling_ThenRejectedWithItsCode()
+    {
+        var stub = new PaddleStub(HttpStatusCode.BadRequest, "{\"error\":{\"type\":\"request_error\",\"code\":\"subscription_is_canceled_action_invalid\"}}");
+
+        var result = await stub.Client().CancelSubscriptionAsync("sub_01", CancellationToken.None);
+
+        Assert.Equal(BillingOutcomes.Rejected, result.Outcome);
+        Assert.Equal("subscription_is_canceled_action_invalid", result.ErrorCode);
+    }
+
+    [UnitFact]
     public async Task GivenAPortalSession_WhenSent_ThenItCallsPaddleWithTheBodyAndKey()
     {
         var stub = new PaddleStub(response: PortalResponse);

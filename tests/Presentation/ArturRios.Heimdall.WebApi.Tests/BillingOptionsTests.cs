@@ -69,6 +69,14 @@ public class BillingOptionsTests
     }
 
     [UnitFact]
+    public async Task GivenBillingOff_WhenCanceling_ThenUnavailable()
+    {
+        var result = await new NullBillingProvider().CancelSubscriptionAsync("sub_01", CancellationToken.None);
+
+        Assert.Equal(BillingOutcomes.Unavailable, result.Outcome);
+    }
+
+    [UnitFact]
     public void GivenNoGraceDays_WhenRead_ThenFourteenDays()
     {
         // When

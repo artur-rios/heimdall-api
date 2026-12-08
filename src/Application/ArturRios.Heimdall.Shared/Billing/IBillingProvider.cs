@@ -24,6 +24,9 @@ public interface IBillingProvider
     Task<BillingResult<bool>> ChangePlanAsync(
         string subscriptionId, string planCode, BillingCycles cycle, CancellationToken ct);
 
+    /// <summary>Cancels a subscription at once, so the provider takes no further payment.</summary>
+    Task<BillingResult<bool>> CancelSubscriptionAsync(string subscriptionId, CancellationToken ct);
+
     /// <summary>Opens the provider's portal for a customer and returns its address.</summary>
     Task<BillingResult<Uri>> CreatePortalSessionAsync(string customerId, string? subscriptionId, CancellationToken ct);
 

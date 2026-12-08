@@ -20,6 +20,9 @@ public sealed class NullBillingProvider : IBillingProvider
         string subscriptionId, string planCode, BillingCycles cycle, CancellationToken ct) =>
         Task.FromResult(BillingResult<bool>.Unavailable());
 
+    public Task<BillingResult<bool>> CancelSubscriptionAsync(string subscriptionId, CancellationToken ct) =>
+        Task.FromResult(BillingResult<bool>.Unavailable());
+
     public Task<BillingResult<Uri>> CreatePortalSessionAsync(
         string customerId, string? subscriptionId, CancellationToken ct) =>
         Task.FromResult(BillingResult<Uri>.Unavailable());

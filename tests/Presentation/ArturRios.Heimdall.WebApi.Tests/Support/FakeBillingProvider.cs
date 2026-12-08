@@ -34,6 +34,13 @@ public sealed class FakeBillingProvider : IBillingProvider
 
     public BillingResult<bool> ChangePlanResult { get; set; } = BillingResult<bool>.Ok(true);
 
+    public BillingResult<bool> CancelSubscriptionResult { get; set; } = BillingResult<bool>.Ok(true);
+
+    public List<string> CanceledSubscriptions { get; } = [];
+
+    /// <summary>Runs while a subscription is being canceled, before it is answered: what changes meanwhile, elsewhere.</summary>
+    public Func<Task>? WhileCancellingSubscription { get; set; }
+
     public BillingResult<Uri> PortalResult { get; set; } = BillingResult<Uri>.Ok(new Uri("https://portal.test/session"));
 
     public BillingResult<IReadOnlyList<PlanPrice>> PricesResult { get; set; } =
@@ -86,6 +93,18 @@ public sealed class FakeBillingProvider : IBillingProvider
         _planChanges.Add((subscriptionId, planCode, cycle));
 
         return Task.FromResult(ChangePlanResult);
+    }
+
+    public async Task<BillingResult<bool>> CancelSubscriptionAsync(string subscriptionId, CancellationToken ct)
+    {
+        CanceledSubscriptions.Add(subscriptionId);
+
+        if (WhileCancellingSubscription is not null)
+        {
+            await WhileCancellingSubscription();
+        }
+
+        return CancelSubscriptionResult;
     }
 
     public Task<BillingResult<Uri>> CreatePortalSessionAsync(
