@@ -222,6 +222,17 @@ public class CustomerAccount : Entity<long>
             ? account => account.BillingSubscriptionId != null
             : account => account.BillingSubscriptionId != null && account.BillingProvider == configuredProvider;
 
+    /// <summary>
+    ///     <see cref="HasSubscriptionAtProvider" /> asked of a person: whether they hold an account with such a
+    ///     subscription. The one predicate FR-BI-18's refusals, the anonymisation pass's selection and its skip ask, so
+    ///     they can't drift apart.
+    /// </summary>
+    public static Expression<Func<Person, bool>> HolderHasSubscriptionAtProvider(string? configuredProvider) =>
+        configuredProvider is null
+            ? person => person.CustomerAccount != null && person.CustomerAccount.BillingSubscriptionId != null
+            : person => person.CustomerAccount != null && person.CustomerAccount.BillingSubscriptionId != null &&
+                        person.CustomerAccount.BillingProvider == configuredProvider;
+
     private bool IsBilledBy(string provider) => string.Equals(BillingProvider, provider, StringComparison.Ordinal);
 
     /// <summary>

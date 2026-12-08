@@ -109,6 +109,84 @@ public class IdentityAnonymisationTests(PostgresFixture fixture)
         DeletionKind = (int)kind
     };
 
+    // FR-BI-18: a person whose customer account still holds a live subscription is not anonymised. They are left out of
+    // the selection, so the oldest of them can't fill every batch and keep everyone behind them past their deadline.
+    [FunctionalFact]
+    public async Task GivenMoreSubscriptionHeldPersonsThanABatch_WhenAnonymising_ThenTheOthersAreAnonymisedAndTheHeldWait()
+    {
+        // Given nothing else due, then three persons held by a subscription, deleted first, and two others due
+        await using (var drain = fixture.CreateContext())
+        {
+            for (var run = 0; run < 20 && (await Handler(drain).HandleAsync(new AnonymiseExpiredDeletionsCommand()))
+                     .Data!.TotalAnonymised > 0; run++)
+            {
+            }
+        }
+
+        await using var context = fixture.CreateContext();
+        var held = Enumerable.Range(0, 3)
+            .Select(i => DeletedPerson(DateTime.UtcNow.AddDays(-400 - i), DeletionKinds.Administrative)).ToList();
+        var due = Enumerable.Range(0, 2)
+            .Select(i => DeletedPerson(DateTime.UtcNow.AddDays(-200 - i), DeletionKinds.Administrative)).ToList();
+        context.Persons.AddRange([.. held, .. due]);
+        await context.SaveChangesAsync();
+        var accounts = held.Select(person => new CustomerAccount
+        {
+            PersonId = person.Id,
+            Status = CustomerAccountStatuses.Active,
+            PlanId = Plan.StarterId,
+            BillingSubscriptionId = $"sub_{Guid.NewGuid():N}",
+            BillingProvider = "fake"
+        }).ToList();
+        context.CustomerAccounts.AddRange(accounts);
+        await context.SaveChangesAsync();
+
+        try
+        {
+            // When — batches of two
+            await using (var runContext = fixture.CreateContext())
+            {
+                var output = await Handler(runContext, s_retention with { PurgeBatchSize = 2, MaxBatchesPerTick = 2 })
+                    .HandleAsync(new AnonymiseExpiredDeletionsCommand());
+
+                // Then — the two others anonymised; the held three wait, counted apart from the backlog
+                Assert.True(output.Success, string.Join("; ", output.Errors));
+                Assert.Equal(2, output.Data!.PersonsAnonymised);
+                Assert.Equal(0, output.Data.Backlog);
+                Assert.Equal(3, output.Data.HeldBySubscription);
+            }
+
+            Assert.All(await AnonymisedAtAsync(due), at => Assert.NotNull(at));
+            Assert.All(await AnonymisedAtAsync(held), at => Assert.Null(at));
+        }
+        finally
+        {
+            // The database is shared with the other functional classes: no held person stays behind
+            await using var cleanup = fixture.CreateContext();
+            var ids = accounts.Select(account => account.Id).ToList();
+            await cleanup.CustomerAccounts.Where(x => ids.Contains(x.Id)).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.BillingSubscriptionId, (string?)null)
+                .SetProperty(x => x.BillingProvider, (string?)null));
+        }
+
+        // And once the subscriptions are gone, the next run takes them
+        await using (var runContext = fixture.CreateContext())
+        {
+            var output = await Handler(runContext).HandleAsync(new AnonymiseExpiredDeletionsCommand());
+            Assert.True(output.Success, string.Join("; ", output.Errors));
+            Assert.Equal(0, output.Data!.HeldBySubscription);
+        }
+
+        Assert.All(await AnonymisedAtAsync(held), at => Assert.NotNull(at));
+    }
+
+    private async Task<List<DateTime?>> AnonymisedAtAsync(IEnumerable<Person> persons)
+    {
+        var ids = persons.Select(person => person.Id).ToList();
+        await using var context = fixture.CreateContext();
+        return await context.Persons.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => x.AnonymisedAt).ToListAsync();
+    }
+
     [FunctionalFact]
     public async Task GivenMoreFullBatchesThanTheCap_WhenAnonymising_ThenPostgreSqlCountsTheIdentitiesStillDue()
     {

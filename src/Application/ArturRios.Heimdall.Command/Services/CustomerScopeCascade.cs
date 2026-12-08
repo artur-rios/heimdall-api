@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
@@ -26,6 +27,12 @@ public interface ICustomerScopeCascade
     ///     which the anonymisation pass skips (FR-BI-18).
     /// </summary>
     Task<bool> SubscriptionBlocksAsync(long personId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     The persons <see cref="SubscriptionBlocksAsync" /> answers <c>true</c> for, as a query predicate, so the
+    ///     anonymisation pass leaves them out of its selection by the same test.
+    /// </summary>
+    Expression<Func<Person, bool>> SubscriptionHolders { get; }
 
     /// <summary>
     ///     The deletion's guard (FR-BI-18), decided under the account's lock: locks the accounts the deletion will
@@ -98,6 +105,8 @@ public class CustomerScopeCascade(
 
     public Task<bool> SubscriptionBlocksAsync(long personId, CancellationToken cancellationToken = default) =>
         impacts.SubscriptionBlocksAsync(personId, cancellationToken);
+
+    public Expression<Func<Person, bool>> SubscriptionHolders => impacts.SubscriptionHolders;
 
     public async Task<bool> SubscriptionBlocksUnderLockAsync(
         long personId, bool permanent, CancellationToken cancellationToken = default)

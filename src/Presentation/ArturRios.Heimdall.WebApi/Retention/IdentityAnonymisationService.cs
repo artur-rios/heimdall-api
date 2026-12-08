@@ -59,13 +59,17 @@ public class IdentityAnonymisationService(
         //
         // The identities still due are what the run left at its batch cap (#206): a number that does not
         // fall from run to run is a backlog that is not draining, and deadlines passing.
-        return anonymised.TotalAnonymised == 0 && anonymised.Backlog == 0
+        //
+        // The persons a live subscription holds back (FR-BI-18) are counted apart: they are not in the backlog, since
+        // the pass can't act on them, and they stay until the operator has the subscriptions canceled.
+        return anonymised is { TotalAnonymised: 0, Backlog: 0, HeldBySubscription: 0 }
             ? ScheduledPassResult.Quiet
             : new ScheduledPassResult(
                 $"Anonymised {anonymised.TotalAnonymised} identities past their retention window: " +
                 $"{anonymised.PersonsAnonymised} persons, {anonymised.GoogleUsersAnonymised} Google Users, " +
                 $"removing {anonymised.DependentsRemoved} dependent rows; " +
-                $"{anonymised.Backlog?.ToString() ?? "an unknown number"} still due after this run. " +
+                $"{anonymised.Backlog?.ToString() ?? "an unknown number"} still due after this run; " +
+                $"{anonymised.HeldBySubscription} persons held by a live subscription. " +
                 Ledger(anonymised),
                 false, anonymised.TotalAnonymised);
     }

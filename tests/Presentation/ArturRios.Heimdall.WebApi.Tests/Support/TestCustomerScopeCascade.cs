@@ -14,7 +14,7 @@ public static class TestCustomerScopeCascade
 {
     public static CustomerScopeCascade For(AppDbContext context, IInvariantLocks? locks = null) => new(
         new DeletionImpactReader(new EfRepository<Scope, long>(context), new EfRepository<Person, long>(context),
-            new EfRepository<CustomerAccount, long>(context), new BillingOptions(), new NullBillingProvider()),
+            new BillingOptions(), new NullBillingProvider()),
         new EfRepository<Scope, long>(context),
         new EfRepository<Scope, long>(context),
         new EfRepository<Person, long>(context),

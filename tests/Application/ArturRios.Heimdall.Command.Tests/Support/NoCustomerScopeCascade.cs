@@ -1,4 +1,6 @@
+using System.Linq.Expressions;
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Shared.Services;
 
 namespace ArturRios.Heimdall.Command.Tests.Support;
@@ -16,6 +18,8 @@ public sealed class NoCustomerScopeCascade : ICustomerScopeCascade
 
     public Task<bool> SubscriptionBlocksUnderLockAsync(
         long personId, bool permanent, CancellationToken cancellationToken = default) => Task.FromResult(false);
+
+    public Expression<Func<Person, bool>> SubscriptionHolders { get; } = _ => false;
 
     public Task SuspendAsync(long personId, DateTime now) => Task.CompletedTask;
 

@@ -102,6 +102,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   asked under the account's row lock: a checkout completed while the deletion waited for the lock answers `409` "The
   customer account's subscription must be canceled first." and deletes nothing, instead of leaving a live
   subscription on an account without a plan.
+- The anonymisation pass leaves out of its batches the persons whose customer account still holds a live
+  subscription (FR-BI-18), rather than selecting and skipping them: the oldest of them took the first places of every
+  batch, and as many as a batch would have stopped all anonymisation, past NFR-20's deadlines. They are counted in
+  the run's summary ("… persons held by a live subscription"), the oldest named in a Warning, and anonymised at the
+  first run after the subscription ends.
 
 ## [8.2.0] - 2026-12-07
 

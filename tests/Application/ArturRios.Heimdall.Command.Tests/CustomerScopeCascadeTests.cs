@@ -28,7 +28,7 @@ public class CustomerScopeCascadeTests
         public InMemoryInvariantLocks Locks { get; } = new();
 
         public CustomerScopeCascade Cascade() => new(
-            new DeletionImpactReader(Scopes, Persons, Accounts, new BillingOptions(), new NullBillingProvider()),
+            new DeletionImpactReader(Scopes, Persons, new BillingOptions(), new NullBillingProvider()),
             Scopes, Scopes, Persons, GoogleUsers, Applications, Accounts, Accounts,
             new InMemoryAtomicWrites(), new InMemoryScopeCascades(Persons, GoogleUsers, Applications),
             new InMemoryErasedSubjects(), Locks);
