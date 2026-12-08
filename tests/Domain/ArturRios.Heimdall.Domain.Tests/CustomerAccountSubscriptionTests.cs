@@ -187,6 +187,58 @@ public class CustomerAccountSubscriptionTests
         Assert.Equal("cus_1", account.BillingCustomerId);
     }
 
+    // Ruling AD: a free grant in force is not undone by a past-due subscription — one a grant left behind while billing
+    // was off, or at a provider since retired — as it is not by an ended one. The event is not taken at all: the account
+    // keeps what it had, its grant included, and the pass has no grace to end and nothing to cancel and suspend.
+    [UnitTheory]
+    [InlineData(null)]
+    [InlineData(10)]
+    public void GivenActiveComplimentaryInForce_WhenPastDue_ThenNotTakenAndTheAccountIsUntouched(int? daysLeft)
+    {
+        // Given
+        var account = Account(CustomerAccountStatuses.Active, 1, true, daysLeft is { } days ? s_now.AddDays(days) : null);
+        account.BillingSubscriptionId = "sub_1";
+        account.BillingProvider = Provider;
+        account.RecordCheckout(Provider, "txn_open");
+
+        // When
+        var takes = account.TakesSubscriptionState(SubscriptionStates.PastDue, s_now);
+        var previous = account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now, s_grace);
+
+        // Then
+        Assert.False(takes);
+        Assert.Equal(CustomerAccountStatuses.Active, previous);
+        Assert.Equal(CustomerAccountStatuses.Active, account.Status);
+        Assert.True(account.IsComplimentary);
+        Assert.Equal(1, account.PlanId);
+        Assert.Null(account.GraceEndsAt);
+        Assert.Null(account.LapseCause);
+        Assert.Equal("txn_open", account.PendingCheckoutId);
+    }
+
+    [UnitTheory]
+    [InlineData(SubscriptionStates.Active)]
+    [InlineData(SubscriptionStates.Ended)]
+    public void GivenActiveComplimentaryInForce_WhenActiveOrEnded_ThenTaken(SubscriptionStates state)
+    {
+        var account = Account(CustomerAccountStatuses.Active, 1, true, s_now.AddDays(10));
+
+        Assert.True(account.TakesSubscriptionState(state, s_now));
+    }
+
+    [UnitFact]
+    public void GivenActiveComplimentaryExpired_WhenPastDue_ThenPastDueWithGrace()
+    {
+        var account = Account(CustomerAccountStatuses.Active, 1, true, s_now.AddDays(-1));
+        account.BillingSubscriptionId = "sub_1";
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now, s_grace);
+
+        Assert.Equal(CustomerAccountStatuses.PastDue, account.Status);
+        Assert.Equal(s_now + s_grace, account.GraceEndsAt);
+        Assert.Equal(LapseCauses.PaymentFailed, account.LapseCause);
+    }
+
     [UnitFact]
     public void GivenActiveComplimentaryExpired_WhenEnded_ThenPastDueWithGrace()
     {

@@ -225,13 +225,22 @@ public class CustomerAccount : Entity<long>
     private bool IsBilledBy(string provider) => string.Equals(BillingProvider, provider, StringComparison.Ordinal);
 
     /// <summary>
-    ///     Whether a subscription in <paramref name="state" /> changes the account. A <c>Suspended</c> account is changed
-    ///     only by an <c>Active</c> one, which restores it: any other is the late event of the subscription the billing
-    ///     pass canceled (its canceled event lost, or overtaken), and re-attaching that subscription would refuse the
-    ///     customer the checkout that pays and restores (FR-BI-17).
+    ///     Whether a subscription in <paramref name="state" /> changes the account at <paramref name="now" /> (FR-BI-17).
+    ///     A <c>Suspended</c> account is changed only by an <c>Active</c> one, which restores it: any other is the late
+    ///     event of the subscription the billing pass canceled (its canceled event lost, or overtaken), and re-attaching
+    ///     that subscription would refuse the customer the checkout that pays and restores. An account whose free grant
+    ///     is in force (<see cref="GrantInForceAt" />) is not changed by a <c>PastDue</c> one (ruling AD): a grant kept
+    ///     the subscription it was made over (one at a provider since retired, or any while billing was off), and its
+    ///     grace would end in the pass cancelling it and suspending the account, undoing the grant. An <c>Ended</c> one
+    ///     is still taken, and leaves the grant as it is; an <c>Active</c> one replaces the grant with the paid plan.
     /// </summary>
-    public bool TakesSubscriptionState(SubscriptionStates state) =>
-        Status != CustomerAccountStatuses.Suspended || state == SubscriptionStates.Active;
+    public bool TakesSubscriptionState(SubscriptionStates state, DateTime now) =>
+        Status == CustomerAccountStatuses.Suspended
+            ? state == SubscriptionStates.Active
+            : state != SubscriptionStates.PastDue || !GrantInForceAt(now);
+
+    /// <summary>Whether a free grant keeps the account in force at <paramref name="now" />.</summary>
+    public bool GrantInForceAt(DateTime now) => IsComplimentary && IsActiveAt(now);
 
     /// <summary>
     ///     Moves the account to what the provider says about its subscription, and returns the status it had.
@@ -240,13 +249,14 @@ public class CustomerAccount : Entity<long>
     ///     puts an <c>Active</c> account in grace. The ids are stored with the provider that gave them, and a customer id
     ///     another provider gave is not kept. Any pending checkout is forgotten. It leaves
     ///     <see cref="LastBillingEventAt" /> to the caller. A <c>Suspended</c> account is changed only by an
-    ///     <c>Active</c> state (<see cref="TakesSubscriptionState" />).
+    ///     <c>Active</c> state, and one whose free grant is in force not by a <c>PastDue</c> one
+    ///     (<see cref="TakesSubscriptionState" />).
     /// </summary>
     public CustomerAccountStatuses ApplySubscription(SubscriptionSnapshot snapshot, DateTime now, TimeSpan grace)
     {
         var previous = Status;
 
-        if (!TakesSubscriptionState(snapshot.State))
+        if (!TakesSubscriptionState(snapshot.State, now))
         {
             return previous;
         }
@@ -285,7 +295,7 @@ public class CustomerAccount : Entity<long>
                 BillingSubscriptionId = null;
                 BillingCycle = null;
 
-                if (Status == CustomerAccountStatuses.Active && !(IsComplimentary && IsActiveAt(now)))
+                if (Status == CustomerAccountStatuses.Active && !GrantInForceAt(now))
                 {
                     StartGrace(now, grace, LapseCauses.SubscriptionEnded);
                 }

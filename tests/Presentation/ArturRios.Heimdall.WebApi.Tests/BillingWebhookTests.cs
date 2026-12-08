@@ -254,6 +254,53 @@ public class BillingWebhookTests(PostgresFixture db)
         Assert.DoesNotContain(CustomerAccountMessages.SubscriptionExists, Errors(body));
     }
 
+    // Ruling AD: a grant made while billing was off kept the subscription the account still had (ruling AC). When billing
+    // is back on with that provider, its past-due event must not put the granted account in grace, or the pass would
+    // later cancel it and suspend the account, undoing the grant.
+    [FunctionalFact]
+    public async Task GivenAGrantInForceWithASubscription_WhenAPastDueEventArrives_ThenRecordedNotAppliedWithAWarning()
+    {
+        // Given
+        var subscription = NewId("sub");
+        var lastEventAt = DateTime.UtcNow.AddDays(-3);
+        var account = await AccountAsync(CustomerAccountStatuses.Active, Plan.GrowthId, subscription, lastEventAt);
+        await using (var context = db.CreateContext())
+        {
+            context.Attach(account);
+            account.IsComplimentary = true;
+            account.ComplimentaryUntil = DateTime.UtcNow.AddMonths(1);
+            await context.SaveChangesAsync();
+        }
+
+        var providerEvent = Event(SubscriptionStates.PastDue, subscription, account.PublicId, DateTime.UtcNow.AddMinutes(-1));
+        var fake = new FakeBillingProvider { WebhookResult = Reading(providerEvent) };
+        var logs = new RecordingLogger<ReceiveBillingEventCommandHandler>();
+        using var host = StartHost(fake, logs: logs);
+
+        // When
+        var (status, body) = await PostAsync(host);
+
+        // Then — answered as received, recorded, not applied: the grant stands and no grace starts
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains(BillingMessages.EventReceived, Messages(body));
+        var stored = await ReadAccountAsync(account.Id);
+        Assert.Equal(CustomerAccountStatuses.Active, stored.Status);
+        Assert.True(stored.IsComplimentary);
+        Assert.Equal(Plan.GrowthId, stored.PlanId);
+        Assert.Null(stored.GraceEndsAt);
+        Assert.Null(stored.LapseCause);
+        Assert.Equal(subscription, stored.BillingSubscriptionId);
+        Assert.Equal(lastEventAt, stored.LastBillingEventAt!.Value, TimeSpan.FromMilliseconds(1));
+        Assert.False(Assert.Single(await ReadEventsAsync(providerEvent.EventId)).Applied);
+        Assert.Empty(await StatusChangesAsync(account.PublicId));
+
+        // and the operator is told which subscription to cancel at the provider
+        var warning = Assert.Single(logs.Entries,
+            x => x.Level == LogLevel.Warning && x.Message.Contains(providerEvent.EventId));
+        Assert.Contains(account.PublicId.ToString(), warning.Message);
+        Assert.Contains(subscription, warning.Message);
+    }
+
     [FunctionalFact]
     public async Task GivenASuspendedAccount_WhenThePassesOwnCancelComesBack_ThenItIsRecordedAtInformation()
     {

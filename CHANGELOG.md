@@ -78,6 +78,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   subscription, and the grant then goes through. A subscription with another provider (a retired one), or any while
   billing is off, doesn't refuse the grant: the account keeps its id and a Warning names it and its provider, for the
   operator to cancel it there (Operations & Infrastructure, *The customer-billing pass*).
+- A *past due* subscription event no longer puts an account whose free grant is in force in grace: it is recorded,
+  not applied, and logged at Warning naming the subscription, for the operator to cancel at the provider. A grant
+  made while billing was off over a subscription still billing at the provider therefore holds once billing is back
+  on, instead of ending in a suspension (FR-BI-17). An *active* event still replaces the grant with the paid plan.
 
 ### Fixed
 
