@@ -46,7 +46,7 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///     <para>
 ///         <b>The deletion takes the scopes' locks first.</b> In one transaction: every scope billed to the account,
 ///         live or logically deleted, is locked and purged (<see cref="ICustomerScopeCascade.PurgeBilledScopesAsync" />),
-///         then the account's row is locked, read again and checked again (ruling 7): the order UC-05 takes them, so the
+///         then the account's row is locked, read again and checked again: scope rows first, then the account, the order UC-05 and every deletion take them, so the
 ///         two never deadlock. An account restored meanwhile rolls the purge back, so nothing is deleted. A second
 ///         instance waits on the scopes' locks, then finds them gone and the account no longer suspended.
 ///     </para>
@@ -416,7 +416,7 @@ public class RunCustomerBillingCommandHandler(
         // Leaving this block by any return or exception before the commit rolls the purge back: nothing is deleted.
         await using (var transaction = await transactions.BeginAsync())
         {
-            // The scope rows first, then the account's row: the order UC-05 takes them (ruling 7).
+            // The scope rows first, then the account's row: the order UC-05 and every deletion take them.
             var purge = await customerCascade.PurgeBilledScopesAsync(due.Id);
 
             if (purge.Errors.Count > 0)

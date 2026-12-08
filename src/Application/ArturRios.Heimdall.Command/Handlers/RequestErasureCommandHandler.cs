@@ -131,7 +131,7 @@ public class RequestErasureCommandHandler(
     {
         // AF-42g (FR-BI-18): a live subscription must be canceled first, so the provider cannot keep charging a
         // suspended person. Checked first, before the credential: nothing is recorded and nobody is suspended. Asked
-        // again under the account's lock below, where it decides (ruling AF); this one keeps the answer from
+        // again under the account's lock below, where it decides; this one keeps the answer from
         // depending on the password.
         if (await customerCascade.SubscriptionBlocksAsync(person.Id))
         {
@@ -181,7 +181,7 @@ public class RequestErasureCommandHandler(
             return output.WithError(ErasureMessages.NotEligible);
         }
 
-        // AF-42g again, under the account's lock (ruling AF): a checkout completed since the check above refuses the
+        // AF-42g again, under the account's lock: a checkout completed since the check above refuses the
         // request as one completed before it would, and the rollback leaves nothing recorded.
         if (await customerCascade.SubscriptionBlocksUnderLockAsync(person.Id, permanent: false))
         {

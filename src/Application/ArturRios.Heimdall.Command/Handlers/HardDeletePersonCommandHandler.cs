@@ -96,7 +96,7 @@ public class HardDeletePersonCommandHandler(
         }
 
         // AF-10f (FR-BI-18): a live subscription must be canceled first. Checked before anything is removed, under
-        // the locks of every account the deletion writes (ruling AF).
+        // the locks of every account the deletion writes.
         if (await customerCascade.SubscriptionBlocksUnderLockAsync(person.Id, permanent: true, cancellationToken))
         {
             return output.WithError(CustomerAccountMessages.SubscriptionBlocksDeletion);

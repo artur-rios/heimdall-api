@@ -90,9 +90,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   ended subscription back, one behind the deletion of a suspended account's scopes no longer writes back the period
   the deletion cleared, and an end that waited behind the pass ending the same grant answers `409` "This account has
   no free plan to end." instead of overwriting the pass's grace period.
-- A holder's deletion or erasure (UC-09, UC-10, UC-42 and the anonymisation pass) takes their customer account's row
-  lock after the scopes' locks, and writes the account as it stands under it, so the webhook's or the pass's change
-  made meanwhile (a forgotten checkout, an event's time) is no longer written back. A scope's move (UC-82) takes the
+- A holder's deletion or erasure writes the customer accounts it changes under their row locks, taken after the
+  scopes' locks, and as they stand under them: their own account for a logical deletion or erasure request (UC-09,
+  UC-42), and for a hard deletion or the anonymisation pass's completion (UC-10) every account its purge may leave
+  empty too, in ascending id order. The webhook's or the pass's change made meanwhile (a forgotten checkout, an
+  event's time) is no longer written back, and a scope or account the person came to own after the locks were taken
+  fails the deletion, which can be retried, rather than being written unlocked. A scope's move (UC-82) takes the
   row locks of the account it leaves and of the target, in ascending id order, before its checks, so a target
   suspended meanwhile refuses the move with `402` "This account is suspended." instead of taking the scope.
 - The live-subscription guard of a holder's deletion and erasure (UC-09, UC-10, UC-42 and the anonymisation pass) is

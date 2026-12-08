@@ -26,7 +26,7 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///         answers as it would have a moment later.
 ///     </para>
 ///     <para>
-///         <b>The accounts are locked too</b>, after the scope (ruling 7's order: scope rows first, then accounts), and
+///         <b>The accounts are locked too</b>, after the scope (scope rows first, then accounts, as every writer takes them), and
 ///         both in ascending id order: the account the scope leaves, whose holder decides whether it is frozen and which
 ///         is deleted if left empty, and the target, whose state and limits decide the move. The billing pass, the
 ///         provider's webhook and a grant change an account under the same lock, so the move checks each as the last of
