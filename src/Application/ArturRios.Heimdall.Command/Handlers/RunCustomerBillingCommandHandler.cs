@@ -605,7 +605,10 @@ public class RunCustomerBillingCommandHandler(
             {
                 x.Id,
                 x.PublicId,
-                CycleKey = x.CurrentPeriodEndsAt ?? monthStart,
+                // PlanFullCycleKey, as SQL.
+                CycleKey = x.IsComplimentary || x.CurrentPeriodEndsAt == null
+                    ? monthStart
+                    : x.CurrentPeriodEndsAt!.Value,
                 x.Plan!.MaxUsers,
                 Users = users.Count(person => person.RoleId == (long)Roles.User && person.ScopeMembership != null
                                               && person.ScopeMembership.Scope.CustomerAccountId == x.Id
@@ -658,13 +661,23 @@ public class RunCustomerBillingCommandHandler(
             }
 
             notice = await RecordNoticeAsync(
-                account, CustomerNoticeKinds.PlanFull, account.CurrentPeriodEndsAt ?? MonthStart(now), null, now,
+                account, CustomerNoticeKinds.PlanFull, PlanFullCycleKey(account, now), null, now,
                 usage.Users, account.Plan.MaxUsers);
             await transaction.CommitAsync();
         }
 
         await SendAsync(result, due, notice);
     }
+
+    /// <summary>
+    ///     The billing period a <c>PlanFull</c> notice belongs to (ruling 8, ruling H): the current UTC month on a free
+    ///     grant, or without a period end; otherwise the paid period's end. A grant keeps the period end of a
+    ///     subscription the account once had, which must not key every month's notice to one past date.
+    /// </summary>
+    private static DateTime PlanFullCycleKey(CustomerAccount account, DateTime now) =>
+        account.IsComplimentary || account.CurrentPeriodEndsAt is null
+            ? MonthStart(now)
+            : account.CurrentPeriodEndsAt.Value;
 
     /// <summary>The first instant of <paramref name="now" />'s UTC month: a free grant's "billing period".</summary>
     private static DateTime MonthStart(DateTime now) => new(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);

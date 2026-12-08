@@ -1071,6 +1071,37 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
             await CycleKeysAsync(account.Id, CustomerNoticeKinds.PlanFull));
     }
 
+    [FunctionalFact]
+    public async Task GivenAFreeGrantWithAnOldPeriodEnd_WhenTheMonthTurns_ThenAnotherPlanFullEmail()
+    {
+        // Given — an account that once paid, then restored by a free grant: the grant keeps the old period's end
+        var oldPeriodEnd = new DateTime(2001, 1, 15, 0, 0, 0, DateTimeKind.Utc);
+        var account = await FullPlanAsync(x =>
+        {
+            x.IsComplimentary = true;
+            x.CurrentPeriodEndsAt = oldPeriodEnd;
+        });
+        var sender = new RecordingNoticeSender();
+        var clock = new SettableClock(s_now);
+        using var host = StartHost(new FakeBillingProvider(), sender, clock);
+
+        // When — a run in March, and one in April
+        foreach (var at in new[] { s_now, new DateTime(2001, 4, 2, 12, 0, 0, DateTimeKind.Utc) })
+        {
+            clock.Now = at;
+            var result = await RunAsync(host);
+            Assert.True(result.Success, string.Join("; ", result.Errors));
+        }
+
+        // Then — once a month, keyed by the month, never by the stale period end
+        Assert.Equal(
+            [CustomerNoticeKinds.PlanFull, CustomerNoticeKinds.PlanFull],
+            sender.To(await HolderEmailAsync(account)).Select(x => x.Kind));
+        Assert.Equal(
+            [new DateTime(2001, 3, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2001, 4, 1, 0, 0, 0, DateTimeKind.Utc)],
+            await CycleKeysAsync(account.Id, CustomerNoticeKinds.PlanFull));
+    }
+
     /// <summary>A clock the test moves.</summary>
     private sealed class SettableClock(DateTime now) : TimeProvider
     {
