@@ -7,7 +7,7 @@ description: "What Heimdall does with personal data, told to the people it belon
 
 # Privacy Notice — Heimdall API
 
-**Version 1.6 — 5 December 2026**
+**Version 1.7 — 8 December 2026**
 
 ## 1. What this is
 
@@ -51,6 +51,7 @@ raise anything with the address above, and it will be answered or passed to them
 | **If you are a Heimdall customer: your plan, any free plan and when it ends, and the scopes your account pays for** | To apply your plan's limits and show you your account |
 | **If you pay for a plan: your billing cycle, when the period you paid for ends, and the payment provider's identifiers for you and your subscription** | To show you your plan, to know when your payment fails, and to let the payment provider's notices reach the right account. We do not hold your card, your billing address or your invoices: the payment provider does (§5) |
 | **If you pay for a plan: a record of each notice the payment provider sent us about your subscription** | To avoid applying the same notice twice and to be able to say what changed your plan, and when. It holds the provider's own identifiers, the kind of notice and its time, and nothing else; kept 365 days (§6) |
+| **If you are a Heimdall customer and a payment fails or your plan ends: why your grace period began, when it ends, when your account was suspended and when your scopes will be deleted, and a record of each reminder we emailed you about it** | To give you time to pay, to remind you before your account is suspended and before your scopes are deleted, and to send each reminder once. It holds the kind of reminder and the date it belongs to, and nothing else; it lives as long as your customer account (§6) |
 | **If you were invited to register: your email address, who invited you, and when** | To send you the invitation code, and to let you — and only you, at that address — register with it. Kept even if you never register, until the invitation is purged (§6). The code itself is not kept, only a fingerprint that recognises it |
 
 **If you joined the waiting list: your email address, when you joined, and whether you confirmed it.**
@@ -91,7 +92,7 @@ happening.
 
 | | |
 | --- | --- |
-| **Mailgun** (United States) | Receives your email address to deliver verification, password reset, invitation and two-factor messages |
+| **Mailgun** (United States) | Receives your email address to deliver verification, password reset, invitation, two-factor and, for a customer, payment and suspension messages |
 | **The organisation whose system you use** | Sees the accounts in its own scope, and the invitations it sent: the address, who sent it, and whether it was used |
 | **The hosting provider** (Brazil) | Stores the database |
 | **The payment provider** (currently Paddle, the merchant of record) | If you pay for a plan, you buy it from the payment provider, not from Heimdall: it takes your payment, your card and billing details, and the tax, and is **an independent controller** of that data, under its own privacy notice, which it shows you at checkout. We send it your plan choice and your customer account's anonymous public identifier — no name, no email address, nothing about your scopes or users — and it sends us back its identifier for you and your subscription, the plan, the cycle and when the period ends, and whether your payment succeeded. The people who use your apps never reach it |
@@ -122,6 +123,9 @@ short version:
 | **The waiting list** | Unconfirmed: 7 days. Confirmed: 12 months, or until you leave or sign up as a customer |
 | **A notice from the payment provider about your subscription** | **365 days** after we received it |
 | **Your customer account** | While your account exists. If you delete your account or ask to be erased, the apps only you own on Heimdall are deleted with it; one someone else also owns is kept for them, without anything identifying you |
+| **If the organisation whose system you use stops paying for Heimdall** | Its account is suspended, and the apps using its scopes can't sign anyone in. If it does not pay, every scope its account pays for is deleted **90 days after the suspension**, with every account in it, yours included. If it pays first, nothing is deleted |
+| **If you are a customer and your account is suspended** | The scopes your account pays for, and everything in them, are deleted **90 days after the suspension** unless you pay first; your own Heimdall account stays, and you can choose a plan and start again. Until then you can still sign in, view, export and delete the people, Google users and applications in your scopes |
+| **A reminder we emailed a customer** | While the customer account exists |
 | **Records of actions on your account** | 18 months, then stripped of anything identifying you |
 | **Logs of your requests, including your IP address** | 12 months, then deleted |
 
@@ -157,6 +161,7 @@ recorded against your account.
 
 | Version | Date | Change |
 | --- | --- | --- |
+| 1.7 | 8 December 2026 | When a customer's payment fails or its plan ends: why the grace period began, when it ends, when the account was suspended and when its scopes will be deleted, and a record of each reminder emailed; that a customer's scopes, and every account in them, are deleted 90 days after the suspension unless the customer pays first; and that the apps of a suspended customer can't sign anyone in |
 | 1.6 | 5 December 2026 | Paying for a plan: the payment provider (currently Paddle, the merchant of record) as an independent controller of your payment data; the identifiers it gives us for you and your subscription, your billing cycle and when your period ends, and a record of each notice it sends us, kept 365 days |
 | 1.5 | 4 December 2026 | Customer accounts: which plan you are on, any free plan and when it ends, and the apps (scopes) it pays for; what deleting a customer takes with it |
 | 1.4 | 3 December 2026 | The waiting list: the address, when it joined and whether it was confirmed, kept 7 days unconfirmed or 12 months confirmed |

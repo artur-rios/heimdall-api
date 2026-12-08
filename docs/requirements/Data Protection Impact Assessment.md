@@ -7,10 +7,11 @@ description: "The risks this system creates for the people in it, and what is do
 
 # Data Protection Impact Assessment — Heimdall API
 
-**Version 1.4 — 8 November 2026** · Assessed by Artur Rios, controller and Encarregado
+**Version 1.5 — 8 December 2026** · Assessed by Artur Rios, controller and Encarregado
 
 | Version | Date | Change |
 | --- | --- | --- |
+| 1.5 | 8 December 2026 | R-13 added: a customer who stops paying is suspended, its apps can't sign anyone in, and 90 days later its scopes and everyone in them are deleted. Rated Low. R-12's minimum kept now includes why a grace period began, and R-12's controls cover the reminders emailed to a customer. No open actions |
 | 1.4 | 8 November 2026 | R-08: security alerts delivered through Hermes under a client of their own, instead of straight to Mailgun. Rating unchanged |
 | 1.3 | 10 September 2026 | Backup location and transfer ground established (MEGA — §7.3 of the Data Protection Document). R-08 re-rated Medium → Low: the signals are now collected and mailed. No open actions remain |
 | 1.2 | 10 September 2026 | GDPR confirmed to apply. R-01 re-rated Medium → Low on confirmation of encryption at rest, for the volume and the backups. EEA hosting resolved: direct sign-up is not a Chapter V transfer, and an EEA tenant's is covered by SCCs now incorporated in the DPA |
@@ -327,12 +328,30 @@ them (Data Protection Document §3) and owes them that notice.
 Controls:
 
 - **Minimum sent.** The provider receives the plan and cycle chosen and the customer account's random public identifier, and nothing else: no name, no address, no scope, no end user. The customer gives their own details to the provider at checkout, under the provider's notice (Data Protection Document §6, Privacy Notice §5). The people in a customer's scopes never reach it, so the provider is not a sub-processor of theirs (Data Processing Agreement §7).
-- **Minimum kept.** Heimdall keeps the provider's customer and subscription identifiers, the billing cycle, the period's end, the grace period's end and the time of the newest event, and a record of each event: its identifiers, type and time. No card, billing address, invoice or amount (Data Protection Document §5.1). The identifiers are not sent to any client. Events are purged after 365 days, and the account's reference in them is cleared when the account goes.
+- **Minimum kept.** Heimdall keeps the provider's customer and subscription identifiers, the billing cycle, the period's end, the grace period's end, why it began, when the account was suspended and when its scopes are due for deletion, and the time of the newest event, and a record of each event: its identifiers, type and time; and a record of each reminder emailed to the customer: its kind and date (R-13). No card, billing address, invoice or amount (Data Protection Document §5.1). The identifiers are not sent to any client. Events are purged after 365 days, and the account's reference in them is cleared when the account goes.
 - **Forgery and replay.** Each event is authenticated by the provider's signature before it is read, applied once, in order, and only to the account's own subscription (Threat Model TH-60 to TH-62).
 - **No charging after erasure.** A customer with a subscription cannot be deleted or erased until it is canceled (FR-BI-18), so the provider does not keep billing someone Heimdall has erased; the portal (UC-78) is how they cancel.
 - **A way to pay.** The provider is replaceable (FR-BI-19); changing it is a business step Operations describes, and a customer with no subscription can always check out again.
 
 *Residual.* The provider's own processing of the customer's payment data is its responsibility under its own notice, and Heimdall can neither inspect nor limit it; choosing a provider is a decision the controller owns, and a new one is assessed first. A customer who must cancel before erasing themselves has one more step to take, which is the price of not billing someone who has gone.
+
+### R-13 · A customer stops paying: suspension, and the deletion of everyone in its scopes
+
+| | |
+| --- | --- |
+| **Risk to the person** | A customer whose payment fails is given a grace period, then suspended, and 90 days later every scope its account pays for is hard-deleted (FR-BI-21, FR-BI-23), with every `User`, Google User and application in it. Two groups are affected by a decision that is not theirs. The tenant's users cannot sign in while the account is suspended, and lose their accounts if it is not restored. The customer, who is the controller of those people, may be deleted without having read the warnings, because an email can be lost, and can no longer answer its data subjects once the data is gone |
+| **Severity** | Medium · **Likelihood** Low · **Residual** Low |
+
+Controls:
+
+- **Time, and a warning at each step.** The customer has a grace period (14 days by default, in which its scopes keep working), then 90 days (`HEIMDALL_BILLING_DELETION_DAYS`), and is emailed at the start of the grace period, 7 and 2 days before it ends, at suspension, and 30 and 7 days before the deletion (FR-BI-20). Each email is recorded before it is sent, so it is sent once; a pass that was down sends the latest one due, not a burst. The wording follows the cause, so a customer who canceled is not told their payment failed.
+- **Nothing is lost at suspension.** The customer keeps read, export and delete of every person, Google user and application in its suspended scopes, so it can answer its data subjects and take what it needs during the 90 days (FR-BI-22). A System Admin is never refused.
+- **Paying, or a grant, restores everything at once**, and the deletion re-reads the account under its lock, so a customer who pays during the run is never deleted (FR-BI-23).
+- **The apps are told nothing of billing.** Anonymous callers and end users of a suspended scope are answered "This app isn't available right now.", not that an account is unpaid (FR-BI-22): a person is not told about the customer's money.
+- **Nothing is suspended or deleted that protects nothing.** An account billed for no scope returns to `NoPlan` with no email, and the pass never suspends an account without having canceled its subscription at the provider (FR-BI-21), so a customer is not charged while suspended.
+- **The Privacy Notice says so**, in version 1.7: a customer's scopes, and every account in them, are deleted 90 days after the suspension unless the customer pays first. The Data Processing Agreement §9 gives the tenant the same terms.
+
+*Residual.* The users of a tenant are not told by Heimdall: the customer is the controller for them (Data Protection Document §3) and owes them that notice, as in R-11. A customer who loses its email address, or who does not read it, can be deleted after the 90 days. That is the price of not keeping a customer's people for ever, and the customer's own reminders from Heimdall are the mitigation; the deletion is a hard deletion, and Heimdall holds no copy but its backups, which are not a way to restore one customer (Data Retention Schedule §9).
 
 ## 5. Summary
 
@@ -350,6 +369,7 @@ Controls:
 | R-10 · The waiting list holds an address someone else typed | Low |
 | R-11 · Deleting a customer deletes their tenants' users | Low |
 | R-12 · Paying through a payment provider | Low |
+| R-13 · A customer stops paying: suspension and deletion | Low |
 
 **No residual risk is rated High**, and Art. 36 prior consultation is not required.
 

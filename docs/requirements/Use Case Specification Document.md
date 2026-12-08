@@ -13,6 +13,8 @@ description: "The actor-facing use cases, each with its main flow and numbered a
 
 This document specifies the actor-facing use cases for the **Heimdall API** — UC-01 through UC-29 and UC-31 through UC-82. UC-76 to UC-79 specify paying through a payment provider (Paddle is the current one); the use cases describe "the payment provider", so a second provider changes none of them. Each describes actor interactions, preconditions, postconditions, main flows, and alternative/exception flows.
 
+What a customer's missed payments do — grace, suspension and the deletion of the scopes — is time-driven, so it has no use case of its own: the hourly billing pass (FR-BI-20, FR-BI-21, FR-BI-23, FR-BI-24; the Operations & Infrastructure Document describes its running) acts, and its effects show in UC-75, UC-79, UC-80 and UC-81 and in the `402 Payment Required` flows that FR-BI-22 adds to the use cases of a scope, of its sign-in and of its applications.
+
 UC-30 (Check API Health) is specified in the [Operations & Infrastructure Document](Operations%20%26%20Infrastructure%20Document.md), §3.5, alongside the FR-HC requirements it realises: it describes how the system is operated rather than what it does for an actor, and keeping it with the monitoring requirements keeps the two together.
 
 Note on identifiers: every `{id}` / `{scopeId}` / `{personId}` referenced in these flows is the entity's `PublicId` (a GUID). Internally, each entity also has an auto-increment `bigint Id` used only for storage and joins — it is never seen by any actor in these use cases (see the System Requirements Document, §4.0).
@@ -28,6 +30,7 @@ Note on identifiers: every `{id}` / `{scopeId}` / `{personId}` referenced in the
 | **Email Service** | External system that delivers emails for verification and password recovery |
 | **Google User** | A person authenticated via Google Sign-In rather than a password; always equivalent to the `User` role, stored in a separate table from Person |
 | **Google Identity Platform** | External system (Google) that authenticates the end user and issues a signed ID token containing their identity claims |
+| **Billing Pass** | Heimdall's own hourly scheduled pass (`CustomerBillingService`): it starts grace periods for ended free grants, suspends accounts whose grace has ended, deletes the scopes of accounts suspended too long, and emails the account holder (FR-BI-20). It acts on no request |
 | **Payment Provider** | External system that takes a customer's payment and tells Heimdall of it with signed events (currently Paddle, the merchant of record). It is a separate controller of the payment data (Privacy Notice); Heimdall holds only its customer and subscription identifiers and the events it sent |
 
 ### 1.3 Use Case Overview
@@ -43,6 +46,7 @@ graph LR
         GU(("Google User"))
         GIP(("Google Identity Platform"))
         PP(("Payment Provider"))
+        BP(("Billing Pass"))
     end
 
     subgraph "Scope Management"
@@ -182,6 +186,10 @@ graph LR
     UC77 --> PP
     UC78 --> PP
     SA --> UC80 & UC81 & UC82
+    BP --> ES
+    BP --> PP
+    BP -.-> UC79
+    BP -.-> UC80
 ```
 
 ---
@@ -237,7 +245,8 @@ sequenceDiagram
 | AF-01c | Actor is neither a System Admin nor a Scope Admin holding a customer account | Return `403 Forbidden` |
 | AF-01d | An owner ID does not reference an existing, non-logically-deleted `ScopeAdmin` or `SystemAdmin` | Return `400 Bad Request` |
 | AF-01e | The actor is a Scope Admin holding a customer account (FR-BI-04) | The scope is billed to their account and owned by them alone. A non-empty `ownerIds` is refused with `400 Bad Request` — "A customer's new scope is owned by the customer; invite co-owners afterwards." The name must be unused, without regard to case, among the account's scopes (AF-01a) |
-| AF-01f | The customer's account is not in force, or already holds its plan's number of live scopes (FR-BI-06) | `403 Forbidden` — "Your account has no active plan.", "Your account's payment is overdue." while the account is `PastDue` (FR-BI-17), or "Your plan's scope limit is reached." Nothing is created |
+| AF-01f | The customer's account is not in force, or already holds its plan's number of live scopes (FR-BI-06) | `403 Forbidden` — "Your account has no active plan.", "Your account's payment is overdue." while the account is `PastDue` (FR-BI-17, FR-BI-24), or "Your plan's scope limit is reached." Nothing is created |
+| AF-01g | The customer's account is `Suspended` (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is created. Checked with AF-01f: the answer is `402`, not `403` |
 
 ---
 
@@ -276,6 +285,7 @@ sequenceDiagram
 | ---- | ----------- | --------- |
 | AF-02a | Scope not found, or logically deleted and not explicitly requested (read a) | Return `404 Not Found` |
 | AF-02b | Actor not authorized for the requested scope (read a); actor is a User (read b) | Return `403 Forbidden` |
+| AF-02c | The scope is billed to an account that is `Suspended` and the actor is an owner other than the account's holder (FR-BI-22) | `402 Payment Required` — "This account is suspended." The holder and a System Admin read as before |
 
 > **On who may list.** A Scope Admin's console has a scopes screen, and building it from the
 > `ownedScopeIds` claim plus one read (a) per scope made the screen depend on a sign-in-time snapshot
@@ -317,6 +327,7 @@ sequenceDiagram
 | AF-03a | Scope not found or logically deleted | Return `404 Not Found` |
 | AF-03b | Name conflicts with another scope of the same group (FR-BI-04) | Return `409 Conflict` |
 | AF-03c | The actor is a Scope Admin who does not hold the account paying for the scope — a co-owner, or the scope is unbilled | Return `403 Forbidden` |
+| AF-03d | The scope is billed to an account that is `Suspended` and the actor is an owner, the holder included (FR-BI-22); checked before AF-03c | `402 Payment Required` — "This account is suspended." Nothing is written. A System Admin is not refused |
 
 ---
 
@@ -365,6 +376,7 @@ Steps 3 and 4 are one transaction (#204): if either fails, the scope and every m
 | AF-04a | Scope not found | Return `404 Not Found` |
 | AF-04b | Scope already logically deleted | Return `200 OK` (idempotent); the scope is left unchanged, and step 4 runs again, so any of its Users/Google Users/applications not yet deleted — left live by an earlier attempt that did not finish — are deleted, and those already deleted are left unchanged. The response still reports the scope's identifier and its User/Google User/application totals |
 | AF-04c | The actor is a Scope Admin who does not hold the account paying for the scope (FR-BI-04) | Return `403 Forbidden`. The holder may logically delete their billed scope; hard deletion (UC-05) stays a System Admin's |
+| AF-04d | The scope is billed to an account that is `Suspended` and the actor is an owner other than the account's holder (FR-BI-22); checked before AF-04c | `402 Payment Required` — "This account is suspended." Nothing is deleted. The holder deletes as before: the scope's own deletion is the holder's way to clear a suspended scope |
 
 ---
 
@@ -515,6 +527,7 @@ sequenceDiagram
 | AF-06d | Invalid input | Return `400 Bad Request` |
 | AF-06e | Scope Admin attempts path (a) or (c) on a scope they do not own | Return `403 Forbidden` |
 | AF-06f | Path (a) in a billed scope whose paying account is not in force, or whose users are at or past the plan's limit (FR-BI-05); a System Admin is limited too | `403 Forbidden` — "Your account has no active plan.", "Your account's payment is overdue." while the account is `PastDue` (FR-BI-17), or "Your plan's user limit is reached." Nothing is created |
+| AF-06g | The scope is billed to an account that is `Suspended` and the actor is an owner, the account's holder included (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is written. A System Admin is not refused |
 
 ---
 
@@ -570,6 +583,7 @@ sequenceDiagram
 | ---- | ----------- | --------- |
 | AF-07a | Person not found, or logically deleted and not explicitly requested (read a); target scope not found or logically deleted (reads b, c); scope named for exclusion not found or logically deleted (read d) | Return `404 Not Found` |
 | AF-07b | Actor not authorized to view the requested person (read a); actor is not an owner of the target scope (reads b, c); actor is not an owner of the scope named for exclusion (read d) | Return `403 Forbidden` |
+| AF-07c | The scope is billed to an account that is `Suspended` and the actor is an owner other than the account's holder (FR-BI-22) | `402 Payment Required` — "This account is suspended." The holder and a System Admin read as before |
 
 > **On read d being open to a Scope Admin.** Read a's visibility rule lets a Scope Admin see only
 > the Scope Admins co-owning the scopes they own. Read d is deliberately wider: the client's UI-14
@@ -695,6 +709,7 @@ sequenceDiagram
 | AF-08j | Actor changes their own email (which mails the previous address, FR-PE-15) and their account-email budget refuses it (FR-PE-16): one such email within the cooldown, or five in the current day-long window. Checked once the password and second factor are accepted, and before a recovery or email code is spent | Return `429 Too Many Requests` — "An email of this kind was sent to you recently. Try again in a few minutes." inside the cooldown, or "You have reached the limit for account emails. Try again later." Nothing is changed or sent, and no recovery or email code is spent; an authenticator-app code was accepted, so its time step is recorded as any accepted one's is (FR-2F-14) and a retry needs the next code |
 | AF-08k | Actor changes their own email while their email two-factor method is enabled, active or pending (FR-PE-18). Checked once the password and second factor are accepted | Return `409 Conflict` — "Turn off the email sign-in method before changing your email address." Nothing is charged, changed or sent, and no recovery or email code is spent; an authenticator-app code was accepted, so its time step is recorded as any accepted one's is (FR-2F-14) and a retry needs the next code. The person disables the method (UC-39), or re-initiates a pending setup without it (UC-36), changes the address, and sets the method up again at the new one |
 | AF-08l | The email or role changes, and the person no longer holds the address and role the request read — or only the name changes, and the person no longer holds the role the request read — another request changed, deleted or anonymised them meanwhile (#237) | Return `409 Conflict` — "Concurrency conflict: the record was modified or removed by another process."; or "Conflict: a record with the same unique value already exists." when the new address was taken meanwhile (FR-PE-09). Neither the change nor the name is written. As for a failed save, the steps before the write stand: the person's tokens are revoked and their reset and verification links retired, and for an own change the account-email budget is charged and any recovery or email code presented is spent. The client reads the person again before retrying |
+| AF-08m | The scope is billed to an account that is `Suspended` and the actor is an owner, the account's holder included (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is written. A System Admin is not refused |
 
 ---
 
@@ -731,6 +746,7 @@ sequenceDiagram
 | AF-09f | Person is the last active System Admin: no other System Admin is live, unrestricted and without an erasure request (NFR-32) | Return `409 Conflict` — "This change would leave the system without an active System Admin. Add another System Admin first." Nothing is written |
 | AF-09h | Person holds a customer account with a subscription (`BillingSubscriptionId` set by the configured provider, or by any while billing is off) (FR-BI-18) | Return `409 Conflict` — "The customer account's subscription must be canceled first." Nothing is written. The person cancels it in the payment provider's portal (UC-78); once the provider's cancellation event arrives (UC-79) the subscription is forgotten and the deletion proceeds. Checked before AF-09g |
 | AF-09g | Person holds a customer account (FR-BI-07) | In the same transaction, every live billed scope the person alone owns — their account's, or another account's they are the last owner of who isn't deleted — is logically deleted as UC-04 does, with its Users, Google Users and applications, and the account becomes `NoPlan` with any free grant cleared. A billed scope with another owner who isn't deleted (restricted or awaiting erasure included) stays, frozen if their own account pays for it, untouched otherwise: its users keep working, and new users and scopes are refused until a System Admin moves it (UC-82). The actor reads what will happen first from `GET /api/persons/{id}/deletion-impact`, whose `subscriptionBlocks` says whether AF-09h refuses it |
+| AF-09h | The scope is billed to an account that is `Suspended` and the actor is an owner other than the account's holder (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is deleted. The holder and a System Admin delete as before |
 
 > **On AF-09e.** NFR-12 names only *removing* an owner (UC-22) and *hard*-deleting the last owning
 > person (UC-10). It is applied to a logical deletion too because a soft-deleted `ScopeAdmin` can no
@@ -865,7 +881,7 @@ sequenceDiagram
 4. The system confirms the person is not logically deleted.
 5. For a `User`, the system confirms their scope is not logically deleted. For a `ScopeAdmin`, the system confirms at least one owned scope is not logically deleted.
    If processing of the person is restricted (NFR-24), steps 4 and 5 do not apply and the login ends in AF-11i instead.
-6. If the person does not have active two-factor authentication (`TWO_FACTOR_AUTH.IsActive`), the system generates and returns the full authentication token containing the person's `PublicId`, display name and role, plus: the scope's `PublicId` for a `User`; the list of owned scopes' `PublicId`s for a `ScopeAdmin` — only those not logically deleted; no scope claim for a `SystemAdmin`. The response also reports when the token expires. Every token issued to a person — this one, AF-11g's challenge token and AF-11i's subject-rights-only token — also carries the person's current security stamp, and is refused on every later request once the stamp has been replaced by a credential change (FR-AU-11). If the person does have active two-factor authentication, go to AF-11g instead.
+6. If the person does not have active two-factor authentication (`TWO_FACTOR_AUTH.IsActive`), the system generates and returns the full authentication token containing the person's `PublicId`, display name and role, plus: the scope's `PublicId` for a `User`; the list of owned scopes' `PublicId`s for a `ScopeAdmin` — only those not logically deleted and not billed to a `Suspended` account the person does not hold (FR-BI-22); no scope claim for a `SystemAdmin`. The response also reports when the token expires. Every token issued to a person — this one, AF-11g's challenge token and AF-11i's subject-rights-only token — also carries the person's current security stamp, and is refused on every later request once the stamp has been replaced by a credential change (FR-AU-11). If the person does have active two-factor authentication, go to AF-11g instead.
 
 **Alternative Flows:**
 
@@ -875,11 +891,12 @@ sequenceDiagram
 | AF-11b | Password mismatch | Return `401 Unauthorized` |
 | AF-11c | Person is logically deleted | Return `401 Unauthorized` |
 | AF-11d | User's scope is logically deleted | Return `401 Unauthorized` |
-| AF-11e | Scope Admin's owned scopes are all logically deleted, and they hold no customer account | Return `401 Unauthorized`. A Scope Admin holding a customer account signs in with no live scope (FR-BI-12), as a new customer does |
+| AF-11e | Scope Admin's owned scopes are all logically deleted, or billed to a `Suspended` account they do not hold (FR-BI-22), and they hold no customer account | Return `401 Unauthorized`. A Scope Admin holding a customer account signs in with no live scope (FR-BI-12), as a new customer does |
 | AF-11f | Email missing or malformed, or password missing | Return `400 Bad Request` |
 | AF-11g | Person has active two-factor authentication (FR-2F-07) | Return `200 OK` with a short-lived challenge token and the available second-factor methods, instead of the full authentication token; if the Email method is enabled, also send a fresh email code (FR-2F-08). See UC-38 for how the login is completed |
 | AF-11h | The person's account is locked out after ten consecutive failed password attempts (FR-AU-09); the tenth attempt locks the account when it is counted, and a correct password on that tenth attempt still signs in and clears the lock | Return `401 Unauthorized`, the same answer and the same message as AF-11a through AF-11e |
 | AF-11i | The password checks out and processing of the person is restricted (NFR-24, UC-44), whether or not they are logically deleted | Return `200 OK` with a **subject-rights-only token** and `processingRestricted: true`, instead of the full token. The token names the person and their role and claims no scope; it is accepted only by UC-41, UC-42, UC-44 and UC-45, and every other endpoint answers it `403 Forbidden`. A person with active two-factor authentication gets AF-11g's challenge first, and UC-38 ends the same way |
+| AF-11j | The password checks out, the person is a `User`, and their scope is billed to an account that is `Suspended` (FR-BI-22); also at the end of UC-38, once the second factor checks out | `402 Payment Required` — "This app isn't available right now." A wrong password is AF-11b as before: the answer is given only to someone holding the credential, and says nothing of billing |
 
 > **On the lockout.** AF-11h joins the collapse deliberately. Answering it distinctly would tell an
 > anonymous caller that an address is registered *and* that they have made it stop responding,
@@ -1144,6 +1161,7 @@ sequenceDiagram
 | AF-16c | Scope Admin attempts to set an owner other than themself | Return `403 Forbidden` |
 | AF-16d | Invalid input | Return `400 Bad Request` |
 | AF-16e | Scope Admin does not own the target scope | Return `403 Forbidden` |
+| AF-16f | The scope is billed to an account that is `Suspended` and the actor is an owner, the account's holder included (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is written. A System Admin is not refused |
 
 ---
 
@@ -1173,6 +1191,7 @@ sequenceDiagram
 | ---- | ----------- | --------- |
 | AF-17a | Application not found, or — when listing — the scope is not found or is logically deleted | Return `404 Not Found` |
 | AF-17b | Actor not authorized: a Scope Admin who does not own the requested application, a Scope Admin who does not own the scope being listed, or a `User` | Return `403 Forbidden` |
+| AF-17c | The scope is billed to an account that is `Suspended` and the actor is an owner other than the account's holder (FR-BI-22) | `402 Payment Required` — "This account is suspended." The holder and a System Admin read as before |
 
 ---
 
@@ -1205,6 +1224,7 @@ sequenceDiagram
 | AF-18a | Application not found or logically deleted | Return `404 Not Found` |
 | AF-18b | New owner not found, logically deleted, neither a `ScopeAdmin` nor a `SystemAdmin`, or not an owner of the application's scope | Return `400 Bad Request` |
 | AF-18c | Actor not authorized | Return `403 Forbidden` |
+| AF-18d | The scope is billed to an account that is `Suspended` and the actor is an owner, the account's holder included (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is written. A System Admin is not refused |
 
 ---
 
@@ -1233,6 +1253,7 @@ sequenceDiagram
 | AF-19a | Application not found | Return `404 Not Found` |
 | AF-19b | Already logically deleted | Return `200 OK` (idempotent) |
 | AF-19c | Actor not authorized | Return `403 Forbidden` |
+| AF-19d | The scope is billed to an account that is `Suspended` and the actor is an owner other than the account's holder (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is deleted. The holder and a System Admin delete as before |
 
 ---
 
@@ -1311,6 +1332,7 @@ sequenceDiagram
 | AF-21e | Scope Admin actor, and an invitation for this scope and person is already open | `202 Accepted` "The invitation was sent." with that invitation; nothing is mailed. An invitation that ran out unanswered does not count as open: it is closed and a new one is opened |
 | AF-21f | Scope Admin actor, and the person is processing-restricted (AF-51c), or was invited, to any scope, within `HEIMDALL_ADMIN_EMAIL_COOLDOWN_IN_SECONDS` | The invitation is opened and answered as in step 5; the notice is not sent. A restricted person cannot accept, and accepting voids the invitation |
 | AF-21g | More than thirty requests a minute by the actor, or from their address, to this endpoint (System Admin included) | `429 Too Many Requests` — "Too many requests." with `Retry-After` |
+| AF-21h | The scope is billed to an account that is `Suspended` and the actor is an owner, the account's holder included (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is written. A System Admin is not refused |
 
 > **On the person added.** A System Admin's add takes effect at once. A Scope Admin's never does: the
 > person becomes an owner only by accepting, signed in as themselves (UC-60, Threat Model TH-41). A
@@ -1346,6 +1368,7 @@ sequenceDiagram
 | AF-22b | No other active owner of the scope remains: every other owner, if any, is logically deleted, restricted or has requested erasure (NFR-12) | Return `409 Conflict` — "This change would leave a scope without an owner. Add another owner first." |
 | AF-22c | Actor not authorized (not System Admin nor an existing owner) | Return `403 Forbidden` |
 | AF-22d | The person removed is the live holder of the account paying for the scope (FR-BI-08) | `409 Conflict` — "The account paying for this scope can't be removed." Co-owners may be removed as before |
+| AF-22e | The scope is billed to an account that is `Suspended` and the actor is an owner, the account's holder included (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is written. A System Admin is not refused |
 
 > **On AF-22b under concurrency.** The check and the removal hold the scope's row (NFR-12, #202), as
 > does every other request that can take an owner out of the scope — a deletion of an owner (UC-09,
@@ -1405,6 +1428,7 @@ sequenceDiagram
 | AF-23d | Person is already a `ScopeAdmin` | Return `409 Conflict` — "Person already holds the ScopeAdmin role" |
 | AF-23e | Person's email collides with an existing `ScopeAdmin`/`SystemAdmin` elsewhere in the system (FR-PE-09) — the promoted person moves from the scope-local `User` email namespace to the global admin namespace | Return `409 Conflict` |
 | AF-23f | The person is no longer the `User` the request read — another request changed their role, promoted or deleted them meanwhile (#237) | Return `409 Conflict` — "Concurrency conflict: the record was modified or removed by another process."; or "Conflict: a record with the same unique value already exists." when an administrator took the address meanwhile (FR-PE-09). Nothing is written. The client reads the person again before retrying |
+| AF-23g | The scope is billed to an account that is `Suspended` and the actor is an owner, the account's holder included (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is written. A System Admin is not refused |
 
 > **On AF-23e.** A `User`'s email is unique only within their scope; a `ScopeAdmin`'s is unique
 > system-wide (FR-PE-09). Promotion moves the person between those two namespaces, so the same email
@@ -1461,6 +1485,7 @@ sequenceDiagram
 | AF-24b | Actor not authorized (not System Admin nor an existing owner) | Return `403 Forbidden` |
 | AF-24c | `enabled` not supplied | Return `400 Bad Request` |
 | AF-24d | `enabled` is `true` and the scope's registration mode is `Closed` (FR-RI-03) | Return `409 Conflict` — "Open the scope's registration before enabling Google sign-in." Google sign-in stays off. Disabling is never refused for this reason |
+| AF-24e | The scope is billed to an account that is `Suspended` and the actor is an owner, the account's holder included (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is written. A System Admin is not refused |
 
 > **On AF-24c.** The request body carries a single boolean, so an omitted `enabled` cannot be
 > distinguished from an explicit `false` once bound — a malformed request would silently perform the
@@ -1540,6 +1565,7 @@ sequenceDiagram
 | AF-25h | No Google User exists yet, the scope is `InviteOnly`, and no invitation code is given (FR-RI-23); checked after AF-25f | Return `403 Forbidden` — "This scope accepts registrations by invitation only." Nothing is created |
 | AF-25i | No Google User exists yet and the code given is not valid — malformed, unknown, used, revoked, expired, exhausted, another target's, for another address (which is charged, FR-RI-11), or spent by a concurrent registration — or the scope is `OpenWithoutInvites` and a code is given; checked after AF-25h and before AF-25c | Return `400 Bad Request` — "This invitation code is not valid." One message for every cause. Nothing is created |
 | AF-25j | No Google User exists yet and the scope is billed to an account that is not in force (a `PastDue` one included) or at its user limit (FR-BI-05); a returning Google User is never refused by it. The caller is anonymous, so the answer never says why: "Your account's payment is overdue." is for a scope's owner or a System Admin (UC-06) | `403 Forbidden` — "This app isn't accepting new accounts right now." Nothing is created and a code given is not spent |
+| AF-25k | The scope is billed to an account that is `Suspended` (FR-BI-22): a returning Google User, or a new sign-up, once the ID token is verified; checked before AF-25j | `402 Payment Required` — "This app isn't available right now." Nothing is created and the invitation code is not spent. A scope's anonymous registration keeps AF-25j's `403` |
 
 ---
 
@@ -1595,6 +1621,7 @@ sequenceDiagram
 | ---- | ----------- | --------- |
 | AF-27a | Google User not found | Return `404 Not Found` |
 | AF-27b | Actor not authorized | Return `403 Forbidden` |
+| AF-27c | The scope is billed to an account that is `Suspended` and the actor is an owner other than the account's holder (FR-BI-22) | `402 Payment Required` — "This account is suspended." The holder and a System Admin read as before |
 
 ---
 
@@ -1625,6 +1652,7 @@ sequenceDiagram
 | AF-28a | Google User not found | Return `404 Not Found` |
 | AF-28b | Already logically deleted | Return `200 OK` (idempotent) |
 | AF-28c | Actor not authorized | Return `403 Forbidden` |
+| AF-28d | The scope is billed to an account that is `Suspended` and the actor is an owner other than the account's holder (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is deleted. The holder and a System Admin delete as before |
 
 ---
 
@@ -1697,6 +1725,7 @@ sequenceDiagram
 | AF-31a | Scope not found or logically deleted | Return `404 Not Found` |
 | AF-31d | Invalid input — `Name` missing or over 200 characters, or `Description` over 500 characters | Return `400 Bad Request` with validation errors |
 | AF-31e | Scope Admin does not own the target scope | Return `403 Forbidden` |
+| AF-31f | The scope is billed to an account that is `Suspended` and the actor is an owner, the account's holder included (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is written. A System Admin is not refused |
 
 > **On the role gate.** The endpoint carries `[RoleRequirement(SystemAdmin, ScopeAdmin)]`, so a `User` is refused with `403` before the handler runs — independently of the data-dependent AF-31e. The same framework-level refusal applies to every scope-permission endpoint in UC-31 through UC-34; only UC-35 restricts further, to `SystemAdmin` alone. These framework refusals are not listed as separate alternative flows because they are settled by the attribute, not by the use case's data rules.
 
@@ -1734,6 +1763,7 @@ sequenceDiagram
 | AF-32a | Permission not found under the addressed scope, or logically deleted and not explicitly requested (read a) | Return `404 Not Found` |
 | AF-32b | Scope not found or logically deleted (read b — reuses AF-31a) | Return `404 Not Found` |
 | AF-32e | Actor not authorized — a Scope Admin who does not own the target scope (reads a, b) | Return `403 Forbidden` |
+| AF-32f | The scope is billed to an account that is `Suspended` and the actor is an owner other than the account's holder (FR-BI-22) | `402 Payment Required` — "This account is suspended." The holder and a System Admin read as before |
 
 ---
 
@@ -1764,6 +1794,7 @@ sequenceDiagram
 | AF-33a | Permission not found under the addressed scope, or logically deleted | Return `404 Not Found` |
 | AF-33d | Invalid input (reuses AF-31d) | Return `400 Bad Request` with validation errors |
 | AF-33e | Scope Admin does not own the permission's scope | Return `403 Forbidden` |
+| AF-33f | The scope is billed to an account that is `Suspended` and the actor is an owner, the account's holder included (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is written. A System Admin is not refused |
 
 ---
 
@@ -1793,6 +1824,7 @@ sequenceDiagram
 | AF-34a | Permission not found under the addressed scope | Return `404 Not Found` |
 | AF-34b | Already logically deleted | Return `200 OK` (idempotent), with `alreadyDeleted = true` |
 | AF-34e | Scope Admin does not own the permission's scope | Return `403 Forbidden` |
+| AF-34f | The scope is billed to an account that is `Suspended` and the actor is an owner other than the account's holder (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is deleted. The holder and a System Admin delete as before |
 
 ---
 
@@ -1980,6 +2012,7 @@ sequenceDiagram
 | AF-38b | Code does not match any valid app code, email code, or unused recovery code — including an app code already accepted once (FR-2F-14) and an email code retired after five wrong guesses (FR-2F-13) — or the person's second factor is locked (FR-AU-12), whatever the code | Return `401 Unauthorized`. A locked second factor answers exactly as a wrong code does. The code is still checked, so a correct app code's time step is used up (FR-2F-14) and an email code's guess is counted (FR-2F-13), but no recovery or email code is spent and no token is issued |
 | AF-38c | Recovery code already used | Return `401 Unauthorized`, same message as AF-38b (does not reveal that the code existed) |
 | AF-38d | The submitted factor checks out, but the person's scope eligibility (AF-11d/AF-11e) no longer holds by the time this runs | Return `401 Unauthorized` with a distinct message, since — unlike AF-38a through AF-38c — nothing about the challenge token or the factor was wrong |
+| AF-38e | The submitted factor checks out, but the person is a `User` whose scope is billed to an account that is `Suspended` (FR-BI-22) | `402 Payment Required` — "This app isn't available right now.", as UC-11's AF-11j |
 
 > **On the single rejection.** As with UC-11's own AF-11a..e, AF-38a through AF-38c collapse to one indistinguishable `401` — telling an unauthenticated caller which part of their guess was wrong would leak whether a challenge token is merely expired versus outright forged, or whether a recovery code was ever real.
 >
@@ -2488,6 +2521,7 @@ sequenceDiagram
 | AF-49a | The scope is not found or is logically deleted | `404 Not Found` — "Scope not found." |
 | AF-49b | The actor is neither a System Admin nor an owner of the scope | `403 Forbidden` — "You are not an owner of the target scope."; a `User` is refused `403` by the role gate, an anonymous caller `401` |
 | AF-49c | Nothing is pending | `200 OK` with an empty page |
+| AF-49d | The scope is billed to an account that is `Suspended` and the actor is an owner other than the account's holder (FR-BI-22) | `402 Payment Required` — "This account is suspended." The holder and a System Admin read as before |
 
 > **On anti-enumeration.** FR-SR-06's guarantee is about the anonymous `POST /api/auth/register`,
 > which still answers free and taken addresses alike. This listing is authenticated and limited to
@@ -2536,6 +2570,7 @@ sequenceDiagram
 | AF-50a | The scope is not found or is logically deleted | `404 Not Found` — "Scope not found." |
 | AF-50b | The actor is neither a System Admin nor an owner of the scope | `403 Forbidden` — "You are not an owner of the target scope."; a `User` `403`, an anonymous caller `401` |
 | AF-50c | No registration with that identifier belongs to the scope — it never existed, belongs to another scope, or was confirmed or purged a moment earlier | `404 Not Found` — "Pending registration not found." Nothing is removed |
+| AF-50d | The scope is billed to an account that is `Suspended` and the actor is an owner other than the account's holder (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is deleted. The holder and a System Admin delete as before |
 
 ---
 
@@ -2584,6 +2619,7 @@ sequenceDiagram
 | AF-51c | The person's processing is restricted, or they are logically deleted | `409 Conflict` — "Processing of this person's data is restricted, so no email was sent." or "This person is deleted, so no email was sent." |
 | AF-51d | The address is already verified | `400 Bad Request` — "Email already verified." |
 | AF-51e | A verification email went to this person within the cooldown (`HEIMDALL_ADMIN_EMAIL_COOLDOWN_IN_SECONDS`, 5 minutes by default) | `429 Too Many Requests` — "An email of this kind was sent to this person recently. Try again in a few minutes." Nothing is sent |
+| AF-51f | The scope is billed to an account that is `Suspended` and the actor is an owner, the account's holder included (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is written. A System Admin is not refused |
 
 > **Best effort.** The cooldown is read from the issued token rows, not held under a lock, so
 > simultaneous requests for the same person can both pass it.
@@ -2638,6 +2674,7 @@ sequenceDiagram
 | AF-52c | The person's processing is restricted, or they are logically deleted | `409 Conflict` — the restricted or deleted message of AF-51c |
 | AF-52d | The account cannot sign in — a `User` whose scope is logically deleted, or a `ScopeAdmin` with no live scope | `409 Conflict` — "This person's account cannot sign in, so no password reset was sent." |
 | AF-52e | A reset email went to this person within the cooldown | `429 Too Many Requests` — "An email of this kind was sent to this person recently. Try again in a few minutes." Nothing is sent |
+| AF-52f | The scope is billed to an account that is `Suspended` and the actor is an owner, the account's holder included (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is written. A System Admin is not refused |
 
 
 > **Best effort.** As for UC-51, simultaneous requests for the same person can both pass the cooldown.
@@ -2687,6 +2724,7 @@ sequenceDiagram
 | AF-53b | A Scope Admin who does not own the application, or no longer owns its scope | `403 Forbidden` — "You are not allowed to manage this application's credentials."; a `User` `403`, an anonymous caller `401` |
 | AF-53c | `expiresAt` is not in the future, or the body cannot be read (not JSON, or an `expiresAt` that is not a date-time) | `400 Bad Request` — "The expiry must be in the future." or, for a body that cannot be read, "The request is malformed." (answered before the use case runs, NFR-10); never a credential without expiry |
 | AF-53d | The application already holds two live credentials | `409 Conflict` — "This application already has two live credentials. Revoke one before issuing another." |
+| AF-53e | The scope is billed to an account that is `Suspended` and the actor is an owner, the account's holder included (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is written. A System Admin is not refused |
 
 > **Why two.** A secret is rotated without downtime by issuing the second, deploying it to the
 > consumer, and only then revoking the first (FR-AP-11). A third would only let spent secrets pile
@@ -2736,6 +2774,7 @@ sequenceDiagram
 | AF-54a | As AF-53a | `404 Not Found` — "Application not found." |
 | AF-54b | As AF-53b | `403 Forbidden` — "You are not allowed to manage this application's credentials."; a `User` `403`, an anonymous caller `401` |
 | AF-54c | The application has no credentials | `200 OK` with an empty list |
+| AF-54d | The scope is billed to an account that is `Suspended` and the actor is an owner other than the account's holder (FR-BI-22) | `402 Payment Required` — "This account is suspended." The holder and a System Admin read as before |
 
 ---
 
@@ -2779,6 +2818,7 @@ sequenceDiagram
 | AF-55b | As AF-53b | `403 Forbidden` — "You are not allowed to manage this application's credentials."; a `User` `403`, an anonymous caller `401` |
 | AF-55c | No credential with that id on this application | `404 Not Found` — "Application credential not found." |
 | AF-55d | The credential is already revoked | `409 Conflict` — "This application credential is already revoked." |
+| AF-55e | The scope is billed to an account that is `Suspended` and the actor is an owner other than the account's holder (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is deleted. The holder and a System Admin delete as before |
 
 > **Expired credentials.** A credential that has expired may still be revoked: it is stored until the
 > retention purge, and revoking it only records the decision.
@@ -2829,6 +2869,7 @@ sequenceDiagram
 | ---- | ----------- | --------- |
 | AF-56a | A field is missing, the secret is over 100 characters, or the body cannot be read (not JSON, or an id that is not a GUID) | `400 Bad Request` — the field's message ("Application id is required.", "Scope id is required.", "Secret is required.", "Secret must be at most 100 characters.") or, for a body that cannot be read, "The request is malformed." (answered before the use case runs, NFR-10) |
 | AF-56b | Anything else is wrong: an unknown, revoked or expired secret; another application's secret; the application or scope deleted; the wrong scope | `401 Unauthorized` — "The application credentials were not accepted.", always the same |
+| AF-56c | The credential checks out, but the application's scope is billed to an account that is `Suspended` (FR-BI-22) | `402 Payment Required` — "This app isn't available right now." No token is issued. An unknown or wrong secret is AF-56b as before |
 
 > **One refusal.** As for UC-11, every refusal of the exchange is the same `401` with the same
 > message, whatever failed, so the endpoint reveals nothing about which applications, scopes or
@@ -2874,6 +2915,7 @@ sequenceDiagram
 | ID | Condition | Outcome |
 | ---- | ----------- | --------- |
 | AF-57a | No or malformed token; wrong signature, issuer, audience or kind; expired; the application, scope or credential no longer live; or the scope not the token's | `401 Unauthorized` — "The application token was not accepted.", always the same |
+| AF-57b | The application's scope is billed to an account that is `Suspended` (FR-BI-22) | `401 Unauthorized` — "The application token was not accepted.", as AF-57a: the token is inactive. A token issued before the suspension is not revoked, but this check refuses it until the account is restored |
 
 > **Revocation policy (FR-AP-16).** Revoking or expiring a credential, or deleting the application
 > or its scope, takes effect at the next check for every token already issued. A token's `exp` is
@@ -2910,6 +2952,7 @@ sequenceDiagram
 | AF-58a | The scope is not found or is logically deleted | `404 Not Found` — "Scope not found." |
 | AF-58b | The actor is neither a System Admin nor an owner of the scope | `403 Forbidden` — "You are not an owner of the target scope."; a `User` `403`, an anonymous caller `401` |
 | AF-58c | No open invitation with that id belongs to the scope — unknown, another scope's, ended, expired, or answered a moment earlier | `404 Not Found` — "The invitation was not found or is no longer open." Nothing changes |
+| AF-58d | The scope is billed to an account that is `Suspended` and the actor is an owner other than the account's holder (FR-BI-22); the list and the withdrawal alike | `402 Payment Required` — "This account is suspended." The holder and a System Admin list and withdraw as before |
 
 ---
 
@@ -2979,6 +3022,7 @@ sequenceDiagram
 | AF-60a | No open invitation with that id was made to the caller — unknown, somebody else's (the inviter's own included), ended, expired, or withdrawn or answered between steps 2 and 4 | `404 Not Found` — "The invitation was not found or is no longer open." Inviter, invitee and outsider get the same answer; nothing changes |
 | AF-60b | The scope was deleted, or the caller is no longer an eligible administrator (step 3) — whether before step 3 or in the instant before the write of step 4 | The invitation ends as voided, audited with the invitation as target; `404 Not Found` with AF-60a's message |
 | AF-60c | The caller is a `User` | `403 Forbidden`; an anonymous caller `401` |
+| AF-60d | The scope is billed to an account that is `Suspended` (FR-BI-22); checked with step 3 | `402 Payment Required` — "This account is suspended." The invitation is left open and nothing is written |
 
 ---
 
@@ -3056,6 +3100,7 @@ sequenceDiagram
 | AF-62b | The scope is not found or is logically deleted, including one deleted between steps 3 and 5 | `404 Not Found` — "Scope not found." |
 | AF-62c | The actor is neither a System Admin nor an owner of the scope | `403 Forbidden` — "You are not an owner of the target scope."; a `User` `403`, an anonymous caller `401` |
 | AF-62d | The mode is `Closed` and the scope's Google sign-in is on, including one turned on between steps 3 and 5 (FR-RI-03) | `409 Conflict` — "Turn off Google sign-in before closing registration." The mode is unchanged; Google sign-in is not switched off |
+| AF-62e | The scope is billed to an account that is `Suspended` and the actor is an owner, the account's holder included (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is written. A System Admin is not refused |
 
 > **On open invitations.** Switching to a mode that does not accept invitations suspends a scope's open
 > invitations rather than revoking them: UC-67 answers them as invalid and UC-68 refuses them while the
@@ -3178,6 +3223,7 @@ sequenceDiagram
 | AF-64n | A free plan is given with a kind other than `customer`, or a free-plan end without a plan | `400 Bad Request` — "Only a customer invitation can carry a free plan." Nothing is sent |
 | AF-64o | The free plan is not one of `starter`, `growth` or `scale` | `400 Bad Request` — "Unknown plan." Nothing is sent |
 | AF-64p | The free plan's end is not in the future | `400 Bad Request` — "The free plan must end in the future." Nothing is sent |
+| AF-64q | The scope is billed to an account that is `Suspended` and the actor is an owner, the account's holder included (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is written. A System Admin is not refused |
 
 > **On the mail an address can be sent.** The 50-address cap bounds one request, and the per-address
 > cooldown bounds how often one target can mail one address, so an owner's session cannot be used to
@@ -3225,6 +3271,7 @@ sequenceDiagram
 | AF-65b | The actor may not manage the target | As AF-64e |
 | AF-65c | The page or the status is invalid | `400 Bad Request` — the pagination message, or for a status that is not one of the five, "The request is malformed." |
 | AF-65d | No invitation matches | `200 OK` with an empty page |
+| AF-65e | The scope is billed to an account that is `Suspended` and the actor is an owner other than the account's holder (FR-BI-22) | `402 Payment Required` — "This account is suspended." The holder and a System Admin read as before |
 
 > **On the code.** The list never shows a code or its digest, and nothing else does: the code exists
 > only in the email (FR-RI-09). An owner who has lost one sends a new invitation, which revokes the
@@ -3274,6 +3321,7 @@ sequenceDiagram
 | AF-66d | The invitation's code was already spent, including a moment earlier | `409 Conflict` — "This invitation was already used." |
 | AF-66e | The invitation was already revoked, before it expired | `409 Conflict` — "This invitation was already revoked." |
 | AF-66f | The invitation has expired or was exhausted (FR-RI-11), including one revoked after it expired: the reason follows UC-65's status order (FR-RI-17) | `409 Conflict` — "This invitation has already expired." |
+| AF-66g | The scope is billed to an account that is `Suspended` and the actor is an owner other than the account's holder (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is deleted. The holder and a System Admin delete as before |
 
 ---
 
@@ -3683,12 +3731,12 @@ sequenceDiagram
 
     C->>API: GET /api/customer-account
     API->>DB: Read the caller's account, its plan and its usage
-    API-->>C: 200 OK { id, status, plan, complimentary, complimentaryUntil, billingCycle, currentPeriodEndsAt, graceEndsAt, subscribed, scopes, maxScopes, users, maxUsers }
+    API-->>C: 200 OK { id, status, plan, complimentary, complimentaryUntil, billingCycle, currentPeriodEndsAt, graceEndsAt, suspendedAt, deletionDueAt, lapseCause, subscribed, scopes, maxScopes, users, maxUsers }
 ```
 
 1. The customer asks for their account.
-2. The system reads it, with its effective status (FR-BI-02: a lapsed free grant reads as `NoPlan`), its plan's code and name, whether the plan is a free grant and until when, and the live billed scopes and users counted as FR-BI-01 counts them against the plan's limits. Paying adds `billingCycle` (`monthly` or `yearly`, null without a subscription), `currentPeriodEndsAt` (the end of the period paid for), `graceEndsAt` (while `PastDue`, the date the grace period ends) and `subscribed` (whether the account has a subscription at the payment provider). The provider's own identifiers are never sent.
-3. The system answers `200 OK` with them (FR-BI-10, FR-BI-14).
+2. The system reads it, with its effective status (FR-BI-02: a lapsed free grant reads as `PastDue` until the billing pass starts its grace period), its plan's code and name, whether the plan is a free grant and until when, and the live billed scopes and users counted as FR-BI-01 counts them against the plan's limits. Paying adds `billingCycle` (`monthly` or `yearly`, null without a subscription), `currentPeriodEndsAt` (the end of the period paid for), `graceEndsAt` (while `PastDue`, the date the grace period ends), `suspendedAt` and `deletionDueAt` (while `Suspended`, the date it was suspended and the date its scopes are deleted), `lapseCause` (`paymentFailed`, `subscriptionEnded` or `grantEnded`, null without a lapse) and `subscribed` (whether the account has a subscription at the payment provider). The provider's own identifiers are never sent.
+3. The system answers `200 OK` with them (FR-BI-10, FR-BI-14). A suspended holder still reads their account: it is how they see the date their scopes are deleted (FR-BI-22).
 
 **Alternative Flows:**
 
@@ -3860,7 +3908,7 @@ sequenceDiagram
 | **Actors** | Payment Provider |
 | **Description** | The payment provider (currently Paddle) tells Heimdall of a change to a subscription, via `POST /api/billing/{provider}/webhook`, where `{provider}` names the configured provider (`paddle`; Paddle's destination is `/api/billing/paddle/webhook`). The route is anonymous: the event is trusted only because the provider signs it |
 | **Preconditions** | Billing is on; the provider's destination points at the route and shares its signing secret with Heimdall |
-| **Postconditions** | The event is recorded once as a billing event. When it names the account's own subscription, is not older than one already applied and names a known plan, the account takes its plan, cycle, period end and status, with any change of status audited; an event for the account's own subscription whose price is no longer configured is applied on the plan and cycle the account already has; otherwise it is recorded and not applied |
+| **Postconditions** | The event is recorded once as a billing event. When it names the account's own subscription, is not older than one already applied and names a known plan, the account takes its plan, cycle, period end and status, with any change of status audited and the lapse's cause recorded or cleared; an event for the account's own subscription whose price is no longer configured is applied on the plan and cycle the account already has; otherwise it is recorded and not applied |
 
 **Main Flow:**
 
@@ -3884,9 +3932,9 @@ sequenceDiagram
 4. The system resolves the account: by the account's public identifier the checkout carried, when the provider proves that Heimdall's own checkout carried it, otherwise by the subscription's identifier as the configured provider gave it. The public identifier is not a secret, and anyone holding the provider's public client token can open a checkout of their own naming any account, so the provider reads the identifier only with its proof: for Paddle, `customerAccountProof` beside `customerAccountId` in the custom data, an HMAC of the identifier under a key derived from the webhook secret, checked in constant time. Without a valid proof the event names no account. An event for an unknown account is recorded with no account and logged at Warning; it applies nothing (AF-79j).
 5. The system locks the account's row, so events for one account are applied one at a time, then decides whether to apply the event (FR-BI-17). It records it without applying it, logging a Warning, when the event is older than the newest one already applied (AF-79f), names a subscription other than the account's current one or one another account holds (AF-79g), or, for an account taking its first subscription, names a plan the provider's configuration does not know (AF-79h). An event for the account's own subscription whose price is no longer configured is applied on the plan and cycle the account already has, logging a Warning (AF-79h). An event that carries no subscription is recorded and not applied (AF-79i).
 6. The system applies a subscription event by the subscription's state, not by the event's type:
-   - **Active:** the account is `Active` on the event's plan and billing cycle, with the period's end, the provider's customer and subscription identifiers stored with the provider's name, and its grace period cleared. Paying ends a free grant: the grant and its end are cleared.
-   - **Past due:** the account becomes `PastDue`, and its grace period ends the configured number of days from now (`HEIMDALL_BILLING_GRACE_DAYS`, default 14), unless one is already running.
-   - **Ended** (canceled or paused): the account forgets the subscription, so paying again is a new checkout (UC-76). An `Active` account that is not on a free grant becomes `PastDue` with a grace period; a `PastDue` account keeps its running grace period; a `Suspended` account is unchanged.
+   - **Active:** the account is `Active` on the event's plan and billing cycle, with the period's end, the provider's customer and subscription identifiers stored with the provider's name, and its lapse cleared: a running grace period, or a suspension with its deletion date, and the cause. Paying restores a suspended account at once, with every scope as it was. Paying ends a free grant: the grant and its end are cleared.
+   - **Past due:** the account becomes `PastDue`, and its grace period ends the configured number of days from now (`HEIMDALL_BILLING_GRACE_DAYS`, default 14), unless one is already running; the cause `paymentFailed` is recorded unless one is. A `Suspended` account is unchanged.
+   - **Ended** (canceled or paused): the account forgets the subscription, so paying again is a new checkout (UC-76). An `Active` account that is not on a free grant becomes `PastDue` with a grace period and the cause `subscriptionEnded`; a `PastDue` account keeps its running grace period; a `Suspended` account is unchanged. The cancellation the billing pass asks for at suspension (FR-BI-21) comes back as this event.
 7. The system stores the event's time as the account's newest applied event, audits a change of status as a side effect named `CustomerAccountStatusChanged:<old>-><new>` with the account as target, and commits.
 8. The system answers `200 OK` — "Event received." The webhook's own audit entry targets the account, or nothing when the account is unknown.
 
@@ -3917,7 +3965,7 @@ sequenceDiagram
 | **Actors** | System Admin |
 | **Description** | Open a customer account for an existing Scope Admin (`POST /api/customer-accounts` `{ personId, plan?, until? }`), grant an account a free plan (`PUT /api/customer-accounts/{accountId}/complimentary` `{ plan, until? }`), or end a grant (`DELETE /api/customer-accounts/{accountId}/complimentary`) |
 | **Preconditions** | Actor is an authenticated System Admin |
-| **Postconditions** | The account exists, `Active` on the free plan until its end, or `NoPlan` after a grant ends; each write is audited with the account as target |
+| **Postconditions** | The account exists, `Active` on the free plan until its end, or `PastDue` with a grace period after a grant ends (FR-BI-24); a grant restores a `PastDue` or `Suspended` account; each write is audited with the account as target |
 
 **Main Flow:**
 
@@ -3934,8 +3982,8 @@ sequenceDiagram
 ```
 
 1. To open an account, the System Admin names a live `ScopeAdmin` with no account, and optionally a plan and its end; the account is created `Active` on that plan as a free grant, or `NoPlan` without one.
-2. To grant, the System Admin names a plan code and, optionally, an end in the future; the account becomes `Active` on that plan, complimentary, until the end or with none.
-3. To end a grant, the account becomes `NoPlan`, with no plan and the grant cleared (FR-BI-09).
+2. To grant, the System Admin names a plan code and, optionally, an end in the future; the account becomes `Active` on that plan, complimentary, until the end or with none. A `PastDue` or `Suspended` account is restored at once and its lapse cleared, as paying clears it (UC-79); the scopes of a suspended account are served again.
+3. To end a grant, the account becomes `PastDue` with a grace period of `HEIMDALL_BILLING_GRACE_DAYS` days from now and the cause `grantEnded`, keeping its plan so its usage still reads against the limits; the grant and its end are cleared (FR-BI-09, FR-BI-24). The answer is `200 OK` — "The free plan was ended. The account has its grace period to choose a plan." The same happens when the billing pass finds a grant whose end has passed: it dates the grace period from when it runs, not from the end date, so a grant that lapsed without one still gets a whole grace period. The holder is told by email (FR-BI-20).
 4. The system answers `200 OK` (`201 Created` on opening) with the account as UC-81 lists it, and audits the write with the account as target.
 
 The holder's token learns of a newly opened account at their next sign-in (FR-BI-12).
@@ -3978,7 +4026,7 @@ sequenceDiagram
 ```
 
 1. The System Admin asks for a page, optionally by effective status.
-2. The system answers each account's identifier, holder (identifier, name and address, or none for a holderless account), effective status, plan, free-grant end, and scope and user counts against the plan's limits (FR-BI-10).
+2. The system answers each account's identifier, holder (identifier, name and address, or none for a holderless account), effective status, plan, free-grant end, `suspendedAt`, `deletionDueAt` and `lapseCause` (as UC-75 gives them), and scope and user counts against the plan's limits (FR-BI-10).
 
 **Alternative Flows:**
 
@@ -4038,66 +4086,66 @@ sequenceDiagram
 
 | Use Case | Requirements Covered |
 | ---------- | --------------------- |
-| UC-01: Create Scope | FR-SC-01, FR-SC-08, FR-BI-04, FR-BI-06, FR-BI-17 |
-| UC-02: View Scope | FR-SC-02, FR-SC-03, FR-SC-07 |
-| UC-03: Update Scope | FR-SC-04, FR-BI-04 |
-| UC-04: Logical Delete Scope | FR-SC-05, FR-SC-07, FR-BI-04 |
+| UC-01: Create Scope | FR-SC-01, FR-SC-08, FR-BI-04, FR-BI-06, FR-BI-17, FR-BI-22 |
+| UC-02: View Scope | FR-SC-02, FR-SC-03, FR-SC-07, FR-BI-22 |
+| UC-03: Update Scope | FR-SC-04, FR-BI-04, FR-BI-22 |
+| UC-04: Logical Delete Scope | FR-SC-05, FR-SC-07, FR-BI-04, FR-BI-22 |
 | UC-05: Hard Delete Scope | FR-SC-06 |
-| UC-06: Create Person | FR-PE-01, FR-PE-02, FR-PE-09, FR-PE-10, FR-PE-11, FR-RO-01, FR-RO-02, FR-RO-03, FR-SC-12, FR-EV-01, FR-EV-02, FR-BI-05, FR-BI-17 |
-| UC-07: View Person | FR-PE-03, FR-PE-04, FR-PE-08, FR-PE-12, FR-PE-13, FR-PE-19 |
-| UC-08: Update Person | FR-PE-05, FR-PE-14, FR-PE-15, FR-PE-17, FR-PE-19, FR-AU-11, FR-AU-13, FR-RO-02, FR-RO-03, FR-RO-05 |
-| UC-09: Logical Delete Person | FR-PE-06, FR-PE-08, FR-BI-07, FR-BI-18 |
+| UC-06: Create Person | FR-PE-01, FR-PE-02, FR-PE-09, FR-PE-10, FR-PE-11, FR-RO-01, FR-RO-02, FR-RO-03, FR-SC-12, FR-EV-01, FR-EV-02, FR-BI-05, FR-BI-17, FR-BI-22 |
+| UC-07: View Person | FR-PE-03, FR-PE-04, FR-PE-08, FR-PE-12, FR-PE-13, FR-PE-19, FR-BI-22 |
+| UC-08: Update Person | FR-PE-05, FR-PE-14, FR-PE-15, FR-PE-17, FR-PE-19, FR-AU-11, FR-AU-13, FR-RO-02, FR-RO-03, FR-RO-05, FR-BI-22 |
+| UC-09: Logical Delete Person | FR-PE-06, FR-PE-08, FR-BI-07, FR-BI-18, FR-BI-22 |
 | UC-10: Hard Delete Person | FR-PE-07, FR-BI-07, FR-BI-18 |
-| UC-11: Login | FR-AU-01, FR-AU-02, FR-AU-03, FR-AU-04, FR-AU-05, FR-AU-06, FR-AU-07, FR-AU-09, FR-AU-11, FR-2F-07, NFR-27, FR-BI-12 |
+| UC-11: Login | FR-AU-01, FR-AU-02, FR-AU-03, FR-AU-04, FR-AU-05, FR-AU-06, FR-AU-07, FR-AU-09, FR-AU-11, FR-2F-07, NFR-27, FR-BI-12, FR-BI-22 |
 | UC-12: Password Recovery | FR-PR-01, FR-PR-02 |
 | UC-13: Reset Password | FR-PR-03, FR-PR-04, FR-PR-08, FR-PE-17, FR-AU-11, NFR-24, NFR-27 |
 | UC-14: Email Verification | FR-EV-03, FR-EV-08, FR-PE-17, NFR-24, NFR-27 |
 | UC-15: Resend Verification Email | FR-EV-04 |
-| UC-16: Create Application | FR-AP-01, FR-AP-02, FR-AP-03 |
-| UC-17: View Application | FR-AP-04, FR-AP-05, FR-AP-09 |
-| UC-18: Update Application | FR-AP-06 |
-| UC-19: Logical Delete Application | FR-AP-07, FR-AP-09 |
+| UC-16: Create Application | FR-AP-01, FR-AP-02, FR-AP-03, FR-BI-22 |
+| UC-17: View Application | FR-AP-04, FR-AP-05, FR-AP-09, FR-BI-22 |
+| UC-18: Update Application | FR-AP-06, FR-BI-22 |
+| UC-19: Logical Delete Application | FR-AP-07, FR-AP-09, FR-BI-22 |
 | UC-20: Hard Delete Application | FR-AP-08 |
-| UC-21: Add Scope Owner | FR-SC-08, FR-SC-09, FR-SC-14, FR-SC-18 |
-| UC-22: Remove Scope Owner | FR-SC-08, FR-SC-10, FR-BI-08 |
-| UC-23: Promote User to Scope Owner | FR-SC-08, FR-SC-13, FR-RO-03 |
-| UC-24: Enable/Disable Google Sign-In | FR-GO-01, FR-GO-02, FR-RI-03 |
-| UC-25: Sign Up / Sign In via Google | FR-GO-03 through FR-GO-11, FR-GO-19, FR-GO-20, FR-RI-09 through FR-RI-11, FR-RI-23, NFR-27, FR-BI-05 |
+| UC-21: Add Scope Owner | FR-SC-08, FR-SC-09, FR-SC-14, FR-SC-18, FR-BI-22 |
+| UC-22: Remove Scope Owner | FR-SC-08, FR-SC-10, FR-BI-08, FR-BI-22 |
+| UC-23: Promote User to Scope Owner | FR-SC-08, FR-SC-13, FR-RO-03, FR-BI-22 |
+| UC-24: Enable/Disable Google Sign-In | FR-GO-01, FR-GO-02, FR-RI-03, FR-BI-22 |
+| UC-25: Sign Up / Sign In via Google | FR-GO-03 through FR-GO-11, FR-GO-19, FR-GO-20, FR-RI-09 through FR-RI-11, FR-RI-23, NFR-27, FR-BI-05, FR-BI-22 |
 | UC-26: Sign Out via Google | FR-GO-18 |
-| UC-27: View Google User | FR-GO-14, FR-GO-17 |
-| UC-28: Logical Delete Google User | FR-GO-15, FR-GO-17 |
+| UC-27: View Google User | FR-GO-14, FR-GO-17, FR-BI-22 |
+| UC-28: Logical Delete Google User | FR-GO-15, FR-GO-17, FR-BI-22 |
 | UC-29: Hard Delete Google User | FR-GO-16 |
-| UC-31: Create Scope Permission | FR-SP-01, FR-SP-02, FR-SP-03 |
-| UC-32: View Scope Permission | FR-SP-04, FR-SP-05, FR-SP-09 |
-| UC-33: Update Scope Permission | FR-SP-06 |
-| UC-34: Logical Delete Scope Permission | FR-SP-07, FR-SP-09 |
+| UC-31: Create Scope Permission | FR-SP-01, FR-SP-02, FR-SP-03, FR-BI-22 |
+| UC-32: View Scope Permission | FR-SP-04, FR-SP-05, FR-SP-09, FR-BI-22 |
+| UC-33: Update Scope Permission | FR-SP-06, FR-BI-22 |
+| UC-34: Logical Delete Scope Permission | FR-SP-07, FR-SP-09, FR-BI-22 |
 | UC-35: Hard Delete Scope Permission | FR-SP-08 |
 | UC-36: Enable Two-Factor Authentication | FR-2F-01, FR-2F-02, FR-2F-03, FR-2F-15, FR-2F-18, FR-AU-13 |
 | UC-37: Confirm Two-Factor Authentication Setup | FR-2F-04, FR-2F-05, FR-2F-20, FR-AU-11, FR-AU-13 |
-| UC-38: Verify Second Factor | FR-2F-06, FR-2F-08, FR-2F-09, FR-2F-10, FR-2F-17, FR-2F-20, FR-AU-11, FR-AU-12, NFR-27 |
+| UC-38: Verify Second Factor | FR-2F-06, FR-2F-08, FR-2F-09, FR-2F-10, FR-2F-17, FR-2F-20, FR-AU-11, FR-AU-12, NFR-27, FR-BI-22 |
 | UC-39: Disable Two-Factor Authentication | FR-2F-11, FR-AU-11, FR-AU-13 |
 | UC-40: Regenerate Recovery Codes | FR-2F-12, FR-2F-20, FR-AU-11, FR-AU-13, NFR-27 |
 | UC-46: Resend Second-Factor Email Code | FR-2F-03, FR-2F-13, FR-2F-16, FR-AU-11, NFR-27 |
 | UC-47: Register a Password User | FR-SR-01 through FR-SR-10, FR-SR-13 through FR-SR-15, FR-RI-02, FR-RI-20, FR-EV-01, FR-EV-02, NFR-23, NFR-24, FR-BI-05 |
 | UC-48: List the Audit Trail | FR-AT-01, FR-AT-02, NFR-09, NFR-21 |
-| UC-49: List Pending Registrations | FR-SR-11 |
-| UC-50: Discard a Pending Registration | FR-SR-12, NFR-09 |
-| UC-51: Send a Verification Email on a Person's Behalf | FR-EV-06, FR-EV-07, NFR-24 |
-| UC-52: Send a Password Reset on a Person's Behalf | FR-PR-05, FR-PR-06, NFR-24 |
-| UC-53: Issue an Application Credential | FR-AP-10, FR-AP-11, FR-AP-12, NFR-09 |
-| UC-54: List an Application's Credentials | FR-AP-12 |
-| UC-55: Revoke an Application Credential | FR-AP-12, FR-AP-16, NFR-09 |
-| UC-56: Obtain an Application Token | FR-AP-13, FR-AP-14, NFR-09 |
-| UC-57: Check an Application Token | FR-AP-15, FR-AP-16 |
-| UC-58: Withdraw a Scope Owner Invitation | FR-SC-15, NFR-09 |
+| UC-49: List Pending Registrations | FR-SR-11, FR-BI-22 |
+| UC-50: Discard a Pending Registration | FR-SR-12, NFR-09, FR-BI-22 |
+| UC-51: Send a Verification Email on a Person's Behalf | FR-EV-06, FR-EV-07, NFR-24, FR-BI-22 |
+| UC-52: Send a Password Reset on a Person's Behalf | FR-PR-05, FR-PR-06, NFR-24, FR-BI-22 |
+| UC-53: Issue an Application Credential | FR-AP-10, FR-AP-11, FR-AP-12, NFR-09, FR-BI-22 |
+| UC-54: List an Application's Credentials | FR-AP-12, FR-BI-22 |
+| UC-55: Revoke an Application Credential | FR-AP-12, FR-AP-16, NFR-09, FR-BI-22 |
+| UC-56: Obtain an Application Token | FR-AP-13, FR-AP-14, NFR-09, FR-BI-22 |
+| UC-57: Check an Application Token | FR-AP-15, FR-AP-16, FR-BI-22 |
+| UC-58: Withdraw a Scope Owner Invitation | FR-SC-15, NFR-09, FR-BI-22 |
 | UC-59: List My Scope Invitations | FR-SC-16 |
-| UC-60: Accept a Scope Owner Invitation | FR-SC-17, FR-SC-18, NFR-09, NFR-24 |
+| UC-60: Accept a Scope Owner Invitation | FR-SC-17, FR-SC-18, NFR-09, NFR-24, FR-BI-22 |
 | UC-61: Decline a Scope Owner Invitation | FR-SC-17, NFR-09, NFR-24 |
-| UC-62: Set a Scope's Registration Mode | FR-SR-01, FR-SR-02, FR-RI-01 through FR-RI-05, NFR-09 |
+| UC-62: Set a Scope's Registration Mode | FR-SR-01, FR-SR-02, FR-RI-01 through FR-RI-05, NFR-09, FR-BI-22 |
 | UC-63: Set Heimdall's Registration Mode | FR-RI-05, FR-RI-06, NFR-09 |
-| UC-64: Send Registration Invitations | FR-RI-02, FR-RI-08, FR-RI-09, FR-RI-12 through FR-RI-15, FR-SR-10, NFR-09, NFR-22, FR-RI-25 |
-| UC-65: List Registration Invitations | FR-RI-16 |
-| UC-66: Revoke a Registration Invitation | FR-RI-17, NFR-09, NFR-27 |
+| UC-64: Send Registration Invitations | FR-RI-02, FR-RI-08, FR-RI-09, FR-RI-12 through FR-RI-15, FR-SR-10, NFR-09, NFR-22, FR-RI-25, FR-BI-22 |
+| UC-65: List Registration Invitations | FR-RI-16, FR-BI-22 |
+| UC-66: Revoke a Registration Invitation | FR-RI-17, NFR-09, NFR-27, FR-BI-22 |
 | UC-67: Check an Invitation Code | FR-RI-09, FR-RI-18, FR-RI-19, FR-RI-25 |
 | UC-68: Register by Invitation | FR-RI-09 through FR-RI-11, FR-RI-20, FR-RI-21, FR-SR-03, NFR-23, NFR-27, FR-BI-05, FR-RI-25 |
 | UC-69: Register as a System Admin by Invitation | FR-RI-06, FR-RI-09 through FR-RI-11, FR-RI-21, FR-RI-22, FR-PE-09, NFR-23, NFR-27, FR-RI-25 |
@@ -4106,13 +4154,13 @@ sequenceDiagram
 | UC-72: List the Waiting List | FR-WL-06 |
 | UC-73: Remove a Waiting-List Entry | FR-WL-07, NFR-09 |
 | UC-74: Register as a Customer by Invitation | FR-BI-03, FR-RI-09 through FR-RI-11, FR-RI-25, NFR-23, NFR-27 |
-| UC-75: View My Customer Account | FR-BI-01, FR-BI-02, FR-BI-10, FR-BI-14 |
+| UC-75: View My Customer Account | FR-BI-01, FR-BI-02, FR-BI-10, FR-BI-14, FR-BI-22 |
 | UC-76: Start a Checkout | FR-BI-13, FR-BI-14, FR-BI-19, NFR-09 |
 | UC-77: Change Plan | FR-BI-13, FR-BI-15, FR-BI-19, NFR-09 |
 | UC-78: Open the Billing Portal | FR-BI-16, FR-BI-19, NFR-09 |
-| UC-79: Receive a Payment Provider Event | FR-BI-17, FR-BI-19, NFR-09 |
-| UC-80: Grant a Complimentary Plan | FR-BI-09, NFR-09 |
-| UC-81: List Customer Accounts | FR-BI-10 |
+| UC-79: Receive a Payment Provider Event | FR-BI-17, FR-BI-19, NFR-09, FR-BI-21, FR-BI-24 |
+| UC-80: Grant a Complimentary Plan | FR-BI-09, NFR-09, FR-BI-24 |
+| UC-81: List Customer Accounts | FR-BI-10, FR-BI-02 |
 | UC-82: Move a Scope to Another Customer Account | FR-BI-11, NFR-09 |
 
 ---
