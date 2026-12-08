@@ -12,6 +12,7 @@ using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Functional;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
+using Npgsql;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
@@ -184,6 +185,63 @@ public class ScopeControllerMoveToAccountTests(PostgresFixture db) : WebApiTest<
         Assert.Equal([CustomerAccountMessages.AccountSuspended], response.Body!.Errors);
         Assert.Equal(frozen.Source.Id, (await ReloadAsync(frozen.Scope)).CustomerAccountId);
         Assert.True(await ExistsAsync(frozen.Source));
+    }
+
+    // The move locks both accounts, the lower id first: held behind the target (the higher id), it already holds the
+    // source, and it decides on the target as the session that held it committed it.
+    [FunctionalFact]
+    public async Task GivenTheHigherIdTargetHeldWhileItIsRestored_WhenMoved_ThenTheMoveHoldsTheSourceWaitsAndMovesTheScope()
+    {
+        // Given — a co-owner's suspended account, created after the source so its id is the higher, which a session
+        // (a payment, say) holds while it restores it
+        var frozen = await FrozenAsync();
+        var target = await CustomerSeeds.AccountAsync(
+            db, status: CustomerAccountStatuses.Suspended, holder: frozen.CoOwner);
+        Assert.True(target.Id > frozen.Source.Id);
+        var (payment, transaction, holderPid) = await LockWaits.HoldAccountLockAsync(db, target.Id);
+        Task<HttpOutput<DataOutput<MoveScopeToCustomerAccountCommandOutput?>?>> move;
+
+        await using (payment)
+        await using (transaction)
+        {
+            move = MoveAsync(frozen.Scope, target.PublicId);
+            await LockWaits.WaitForLockWaitersAsync(db, holderPid, 1, move);
+
+            // Then (while it waits) — the move already holds the source's row, the lower id
+            Assert.True(await RowLockedAsync(frozen.Source));
+
+            // When — the target is restored and the session commits
+            await payment.CustomerAccounts.Where(x => x.Id == target.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, CustomerAccountStatuses.Active));
+            await transaction.CommitAsync();
+        }
+
+        var response = await move.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Then — moved, as the restored target allows, and the empty source is gone
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(target.Id, (await ReloadAsync(frozen.Scope)).CustomerAccountId);
+        Assert.False(await ExistsAsync(frozen.Source));
+    }
+
+    /// <summary>Whether another transaction holds <paramref name="account" />'s row lock: a NOWAIT lock is refused.</summary>
+    private async Task<bool> RowLockedAsync(CustomerAccount account)
+    {
+        await using var context = db.CreateContext();
+        await using var transaction = await context.Database.BeginTransactionAsync();
+        var table = context.Model.FindEntityType(typeof(CustomerAccount))!.GetSchemaQualifiedTableName();
+
+        var sql = $"SELECT 1 FROM {table} WHERE id = {{0}} FOR UPDATE NOWAIT";
+
+        try
+        {
+            await context.Database.ExecuteSqlRawAsync(sql, account.Id);
+            return false;
+        }
+        catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.LockNotAvailable)
+        {
+            return true;
+        }
     }
 
     [FunctionalFact]
