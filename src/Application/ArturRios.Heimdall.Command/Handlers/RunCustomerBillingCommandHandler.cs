@@ -26,6 +26,8 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///         <item>the grace stage's notices (FR-BI-20);</item>
 ///         <item>the suspension stage's notices and "your plan is full" (FR-BI-20).</item>
 ///     </list>
+///     With billing off it does none of them (ruling J): the customer can't pay, so it holds every account until a
+///     provider is configured.
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -90,6 +92,17 @@ public class RunCustomerBillingCommandHandler(
         // same value.
         var now = Microseconds(clock.GetUtcNow().UtcDateTime);
         var result = new RunCustomerBillingCommandOutput();
+
+        // Ruling J: with billing off the customer can't pay (UC-76 answers 503), so a grace email would ask the
+        // impossible and a deletion couldn't be prevented. The pass holds every account until a provider is
+        // configured: no grant ends, no grace starts or ends, nothing is deleted, no notice is recorded or sent.
+        if (!billing.Enabled)
+        {
+            return DataOutput<RunCustomerBillingCommandOutput?>.New
+                .WithData(result)
+                .WithMessage(CustomerBillingMessages.PassRan);
+        }
+
         var stepFailed = false;
 
         stepFailed |= !await StepAsync("grants ended", () => EndGrantsAsync(result, now, cancellationToken));
@@ -281,7 +294,7 @@ public class RunCustomerBillingCommandHandler(
     /// <summary>
     ///     Cancels the account's subscription at the configured provider, when it has one, and answers whether the
     ///     account may be written and which subscription the provider canceled, if it was asked to. Any outcome but
-    ///     success, and billing off with a subscription still held, leaves it <c>PastDue</c> and is counted (ruling 4).
+    ///     success leaves it <c>PastDue</c> and is counted (ruling 4).
     /// </summary>
     private async Task<CancelResult> CancelSubscriptionAsync(
         RunCustomerBillingCommandOutput result, CustomerAccount account, CancellationToken ct)
@@ -300,17 +313,8 @@ public class RunCustomerBillingCommandHandler(
             return new CancelResult(true, null);
         }
 
-        if (configured is null)
-        {
-            result.CancelFailures++;
-            logger.LogError(
-                "Account {AccountId}'s grace has ended, but billing is off and its subscription can't be canceled: it stays past due.",
-                account.PublicId);
-
-            return new CancelResult(false, null);
-        }
-
-        var subscriptionId = account.BillingSubscriptionIdAt(configured)!;
+        // The pass runs only with billing on (ruling J), so a provider is configured here.
+        var subscriptionId = account.BillingSubscriptionIdAt(configured!)!;
         var cancel = await billingProvider.CancelSubscriptionAsync(subscriptionId, ct);
 
         if (cancel.Outcome == BillingOutcomes.Ok)

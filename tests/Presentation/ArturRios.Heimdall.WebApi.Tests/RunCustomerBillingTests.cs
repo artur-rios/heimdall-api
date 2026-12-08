@@ -302,24 +302,64 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
     }
 
     [FunctionalFact]
-    public async Task GivenBillingOff_WhenGraceEndsWithASubscription_ThenStillPastDue()
+    public async Task GivenBillingOff_WhenThePassRuns_ThenNothingChangesAndNoEmail()
     {
-        // Given — billing turned off while a subscription is still held: nothing can cancel it
+        // Given — billing off (ruling J): the customer can't pay, so the pass holds every account. A lapsed grant, a
+        // grace that ended with a subscription held, one in its grace, a suspension whose deletion is due, and a full
+        // plan.
+        var grant = await AccountAsync(x =>
+        {
+            x.IsComplimentary = true;
+            x.ComplimentaryUntil = s_now.AddDays(-1);
+        });
         var subscription = NewId("sub");
-        var account = await GraceEndedAsync(subscription);
+        var graceEnded = await GraceEndedAsync(subscription);
+        var inGrace = await InGraceAsync(s_now.AddDays(1));
+        var deletionDue = await DeletionDueAsync();
+        var billedScope = await CustomerSeeds.BilledScopeAsync(db, deletionDue);
+        var fullPlan = await FullPlanAsync(x => x.IsComplimentary = true);
+        CustomerAccount[] seeded = [grant, graceEnded, inGrace, deletionDue, fullPlan];
+        var before = new List<CustomerAccount>();
+
+        foreach (var account in seeded)
+        {
+            before.Add(await ReadAccountAsync(account.Id));
+        }
+
         var fake = new FakeBillingProvider();
-        using var host = StartHost(fake, new RecordingNoticeSender(), new SettableClock(s_now), billingOn: false);
+        var sender = new RecordingNoticeSender();
+        using var host = StartHost(fake, sender, new SettableClock(s_now), billingOn: false);
 
         // When
         var result = await RunAsync(host);
 
-        // Then
-        Assert.False(result.Success);
-        Assert.True(result.Data!.CancelFailures >= 1);
-        Assert.DoesNotContain(subscription, fake.CanceledSubscriptions);
-        var stored = await ReadAccountAsync(account.Id);
-        Assert.Equal(CustomerAccountStatuses.PastDue, stored.Status);
-        Assert.Equal(subscription, stored.BillingSubscriptionId);
+        // Then — a successful run that did nothing: every count 0, no provider call, no notice recorded or sent
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var data = result.Data!;
+        int[] counts =
+        [
+            data.GrantsEnded, data.Suspended, data.ReturnedToNoPlan, data.ScopesDeleted, data.DeletionsCompleted,
+            data.NoticesSent, data.NoticeFailures, data.CancelFailures, data.CanceledButRestored, data.AccountsFailed
+        ];
+        Assert.All(counts, count => Assert.Equal(0, count));
+        Assert.Empty(fake.CanceledSubscriptions);
+
+        for (var i = 0; i < seeded.Length; i++)
+        {
+            var stored = await ReadAccountAsync(seeded[i].Id);
+            Assert.Equal(before[i].Status, stored.Status);
+            Assert.Equal(before[i].IsComplimentary, stored.IsComplimentary);
+            Assert.Equal(before[i].ComplimentaryUntil, stored.ComplimentaryUntil);
+            Assert.Equal(before[i].GraceEndsAt, stored.GraceEndsAt);
+            Assert.Equal(before[i].SuspendedAt, stored.SuspendedAt);
+            Assert.Equal(before[i].DeletionDueAt, stored.DeletionDueAt);
+            Assert.Equal(before[i].BillingSubscriptionId, stored.BillingSubscriptionId);
+            Assert.Empty(await NoticesAsync(seeded[i].Id));
+            Assert.Empty(sender.To(await HolderEmailAsync(seeded[i])));
+            Assert.Empty(await StatusChangesAsync(seeded[i].PublicId));
+        }
+
+        Assert.True(await ScopeExistsAsync(billedScope));
     }
 
     [FunctionalFact]

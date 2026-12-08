@@ -28,8 +28,8 @@ public class CustomerBillingServiceTests
             Task.FromResult(result);
     }
 
-    private sealed class Service(IServiceScopeFactory factory)
-        : CustomerBillingService(factory, new BillingOptions(), NullLogger<CustomerBillingService>.Instance)
+    private sealed class Service(IServiceScopeFactory factory, BillingOptions? billing = null)
+        : CustomerBillingService(factory, billing ?? new BillingOptions(), NullLogger<CustomerBillingService>.Instance)
     {
         public Task<ScheduledPassResult> Run(IServiceProvider scope) => RunAsync(scope);
 
@@ -119,13 +119,26 @@ public class CustomerBillingServiceTests
     }
 
     [UnitFact]
-    public async Task GivenTheService_WhenDescribed_ThenItNamesTheHourAndBothPeriods()
+    public void GivenBillingOn_WhenDescribed_ThenItNamesTheHourAndBothPeriods()
     {
-        var (_, service) = await RunAsync(Ok(new RunCustomerBillingCommandOutput()));
+        var service = new Service(
+            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            new BillingOptions { Provider = BillingOptions.FakeProvider });
 
         Assert.Equal("customer-billing", service.PassName);
         Assert.Equal(
             "Customer billing scheduled every 01:00:00, with a grace period of 14 days and deletion 90 days after suspension",
+            service.Description);
+    }
+
+    [UnitFact]
+    public async Task GivenBillingOff_WhenDescribed_ThenItStatesTheHold()
+    {
+        var (_, service) = await RunAsync(Ok(new RunCustomerBillingCommandOutput()));
+
+        Assert.Equal(
+            "Customer billing scheduled every 01:00:00, with a grace period of 14 days and deletion 90 days after " +
+            "suspension; billing is off, so it holds every account until a provider is configured",
             service.Description);
     }
 

@@ -6,7 +6,7 @@ namespace ArturRios.Heimdall.Command.Output;
 
 /// <summary>
 ///     What one run of the customer billing pass (<see cref="Input.RunCustomerBillingCommand" />) did. Zero
-///     everywhere is an ordinary run.
+///     everywhere is an ordinary run, and every run while billing is off.
 /// </summary>
 public class RunCustomerBillingCommandOutput : CommandOutput, IAuditedSideEffects
 {
@@ -34,8 +34,8 @@ public class RunCustomerBillingCommandOutput : CommandOutput, IAuditedSideEffect
     public int NoticeFailures { get; set; }
 
     /// <summary>
-    ///     Accounts left <c>PastDue</c> because their subscription couldn't be canceled at the provider, or billing is
-    ///     off: the run fails, and the next one retries them.
+    ///     Accounts left <c>PastDue</c> because their subscription couldn't be canceled at the provider: the run fails,
+    ///     and the next one retries them.
     /// </summary>
     public int CancelFailures { get; set; }
 

@@ -12,7 +12,8 @@ namespace ArturRios.Heimdall.WebApi.Billing;
 ///     each (FR-BI-20..24).
 /// </summary>
 /// <remarks>
-///     Scheduled whether billing is on or off: a grant lapses without a payment provider.
+///     Scheduled whether billing is on or off, but with billing off each run does nothing (ruling J): the customer
+///     can't pay, so the pass holds every account until a provider is configured.
 /// </remarks>
 public class CustomerBillingService(
     IServiceScopeFactory scopeFactory,
@@ -26,7 +27,8 @@ public class CustomerBillingService(
 
     protected override string StartupDescription =>
         $"Customer billing scheduled every {s_interval}, with a grace period of {(int)billing.GracePeriod.TotalDays} " +
-        $"days and deletion {(int)billing.DeletionPeriod.TotalDays} days after suspension";
+        $"days and deletion {(int)billing.DeletionPeriod.TotalDays} days after suspension" +
+        (billing.Enabled ? "" : "; billing is off, so it holds every account until a provider is configured");
 
     protected override async Task<ScheduledPassResult> RunAsync(IServiceProvider scope)
     {
