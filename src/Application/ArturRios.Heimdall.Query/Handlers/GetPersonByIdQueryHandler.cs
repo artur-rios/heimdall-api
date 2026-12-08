@@ -17,9 +17,13 @@ namespace ArturRios.Heimdall.Query.Handlers;
 ///     then applies the use case's per-actor visibility rule. A missing person is AF-07a
 ///     (<c>PersonNotFound</c>); a person the caller may not see is AF-07b
 ///     (<c>NotAuthorizedToViewPerson</c>). Both are returned as errors rather than thrown. A Scope
-///     Admin reading somebody else sees only the ownerships of scopes they own too (FR-PE-19).
+///     Admin reading somebody else sees only the ownerships of scopes they own too (FR-PE-19). A Scope
+///     Admin reading a User of a scope billed to a suspended account they do not hold is AF-07c
+///     (<c>AccountSuspended</c>, FR-BI-22).
 /// </summary>
-public class GetPersonByIdQueryHandler(IAsyncReadOnlyRepository<Person, long> personReader)
+public class GetPersonByIdQueryHandler(
+    IAsyncReadOnlyRepository<Person, long> personReader,
+    IScopeOwnershipChecker scopeOwnership)
     : IQueryHandlerAsync<GetPersonByIdQuery, PersonOutput>
 {
     /// <summary>
@@ -97,6 +101,17 @@ public class GetPersonByIdQueryHandler(IAsyncReadOnlyRepository<Person, long> pe
         if (!MayView(query, person, visibleScopeIds))
         {
             return output.WithError(PersonMessages.NotAuthorizedToViewPerson);
+        }
+
+        // AF-07c (FR-BI-22): a Scope Admin reading a User of a scope they own, after the test above
+        // (someone with no standing keeps AF-07b's answer). While the scope's account is suspended,
+        // only its holder reads there.
+        if (query.ActingRole == (int)Roles.ScopeAdmin && query.ActingPersonId != person.PublicId &&
+            person.RoleId == (long)Roles.User && person.MembershipScopeId is { } membershipScopeId &&
+            await scopeOwnership.CheckAsync(query.ActingRole, query.ActingPersonId, membershipScopeId,
+                ScopeIntents.Read, cancellationToken) == ScopeAccess.Suspended)
+        {
+            return output.WithError(CustomerAccountMessages.AccountSuspended);
         }
 
         person.Output.OwnedScopeIds =

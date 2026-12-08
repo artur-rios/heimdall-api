@@ -3,6 +3,7 @@ using ArturRios.Configuration.Enums;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Query.Output;
+using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Output;
 using ArturRios.Util.Test.Attributes;
@@ -188,5 +189,41 @@ public class PersonControllerGetByIdTests(PostgresFixture db) : WebApiTest<Progr
         // Then
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(response.Body?.Data?.TwoFactorEnabled);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedScope_WhenACoOwnerReadsAUserById_Then402()
+    {
+        // Given a User of a scope billed to a suspended account, and a co-owner who is not the holder (AF-07c)
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        var coOwner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "coowner", Owns = [scope] });
+        var target = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { EmailPrefix = "user", MemberOf = scope });
+        Authorize(TestTokens.For(coOwner.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var response = await Gateway.GetAsync<DataOutput<PersonOutput?>>($"/api/persons/{target.PublicId}");
+
+        // Then
+        Assert.Equal(HttpStatusCode.PaymentRequired, response.StatusCode);
+        Assert.Contains(CustomerAccountMessages.AccountSuspended, response.Body!.Errors);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedScope_WhenTheHolderReadsAUserById_ThenAnswered()
+    {
+        // Given a User of a scope billed to a suspended account, read by the account's holder
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        var target = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { EmailPrefix = "user", MemberOf = scope });
+        Authorize(TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var response = await Gateway.GetAsync<DataOutput<PersonOutput?>>($"/api/persons/{target.PublicId}");
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(target.PublicId, response.Body!.Data!.Id);
     }
 }

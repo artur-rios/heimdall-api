@@ -3,8 +3,10 @@ using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Query.Handlers;
 using ArturRios.Heimdall.Query.Input;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
+using Moq;
 
 namespace ArturRios.Heimdall.Query.Tests;
 
@@ -13,6 +15,16 @@ namespace ArturRios.Heimdall.Query.Tests;
 // may not view the person), and the include-deleted behavior.
 public class GetPersonByIdQueryHandlerTests
 {
+    private static IScopeOwnershipChecker Ownership(ScopeAccess access = ScopeAccess.Allowed)
+    {
+        var checker = new Mock<IScopeOwnershipChecker>();
+        checker
+            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<ScopeIntents>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(access);
+
+        return checker.Object;
+    }
+
     private static Scope Scope(long id) => new() { Id = id, PublicId = Guid.NewGuid(), Name = $"scope-{id}" };
 
     private static Person User(long id, Scope scope, bool isDeleted = false) => new()
@@ -69,7 +81,7 @@ public class GetPersonByIdQueryHandlerTests
         var scope = Scope(1);
         var target = User(10, scope);
         var repository = await RepositoryWith(target);
-        var handler = new GetPersonByIdQueryHandler(repository);
+        var handler = new GetPersonByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetPersonByIdQuery
@@ -95,7 +107,7 @@ public class GetPersonByIdQueryHandlerTests
         var scope = Scope(1);
         var target = User(10, scope);
         var repository = await RepositoryWith(target);
-        var handler = new GetPersonByIdQueryHandler(repository);
+        var handler = new GetPersonByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetPersonByIdQuery
@@ -118,7 +130,7 @@ public class GetPersonByIdQueryHandlerTests
         var actor = User(10, scope);
         var target = User(11, scope);
         var repository = await RepositoryWith(actor, target);
-        var handler = new GetPersonByIdQueryHandler(repository);
+        var handler = new GetPersonByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetPersonByIdQuery
@@ -141,7 +153,7 @@ public class GetPersonByIdQueryHandlerTests
         var actor = ScopeAdmin(10, scope);
         var target = User(11, scope);
         var repository = await RepositoryWith(actor, target);
-        var handler = new GetPersonByIdQueryHandler(repository);
+        var handler = new GetPersonByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetPersonByIdQuery
@@ -157,6 +169,51 @@ public class GetPersonByIdQueryHandlerTests
     }
 
     [UnitFact]
+    public async Task GivenScopeAdminOwningASuspendedScope_WhenHandlingGetPersonById_ThenAccountSuspended()
+    {
+        // Given a ScopeAdmin owning the target User's scope, which the checker answers as suspended (AF-07c)
+        var scope = Scope(1);
+        var actor = ScopeAdmin(10, scope);
+        var target = User(11, scope);
+        var repository = await RepositoryWith(actor, target);
+        var handler = new GetPersonByIdQueryHandler(repository, Ownership(ScopeAccess.Suspended));
+
+        // When
+        var output = await handler.HandleAsync(new GetPersonByIdQuery
+        {
+            Id = target.PublicId,
+            ActingPersonId = actor.PublicId,
+            ActingRole = (int)Roles.ScopeAdmin
+        });
+
+        // Then
+        Assert.False(output.Success);
+        Assert.Contains(CustomerAccountMessages.AccountSuspended, output.Errors);
+    }
+
+    [UnitFact]
+    public async Task GivenScopeAdminNotOwningASuspendedScope_WhenHandlingGetPersonById_ThenStillNotAuthorized()
+    {
+        // Given a ScopeAdmin with no standing in the target User's scope: AF-07b's answer comes first
+        var actor = ScopeAdmin(10, Scope(2));
+        var target = User(11, Scope(1));
+        var repository = await RepositoryWith(actor, target);
+        var handler = new GetPersonByIdQueryHandler(repository, Ownership(ScopeAccess.Suspended));
+
+        // When
+        var output = await handler.HandleAsync(new GetPersonByIdQuery
+        {
+            Id = target.PublicId,
+            ActingPersonId = actor.PublicId,
+            ActingRole = (int)Roles.ScopeAdmin
+        });
+
+        // Then
+        Assert.False(output.Success);
+        Assert.Contains(PersonMessages.NotAuthorizedToViewPerson, output.Errors);
+    }
+
+    [UnitFact]
     public async Task GivenDeletedScopeAdminActor_WhenHandlingGetPersonById_ThenReturnsNotAuthorized()
     {
         // Given a logically deleted ScopeAdmin who still owns the target User's scope. They can no
@@ -167,7 +224,7 @@ public class GetPersonByIdQueryHandlerTests
         actor.IsDeleted = true;
         var target = User(11, scope);
         var repository = await RepositoryWith(actor, target);
-        var handler = new GetPersonByIdQueryHandler(repository);
+        var handler = new GetPersonByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetPersonByIdQuery
@@ -191,7 +248,7 @@ public class GetPersonByIdQueryHandlerTests
         var actor = ScopeAdmin(10, ownedScope);
         var target = User(11, otherScope);
         var repository = await RepositoryWith(actor, target);
-        var handler = new GetPersonByIdQueryHandler(repository);
+        var handler = new GetPersonByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetPersonByIdQuery
@@ -214,7 +271,7 @@ public class GetPersonByIdQueryHandlerTests
         var actor = ScopeAdmin(10, scope);
         var target = ScopeAdmin(11, scope);
         var repository = await RepositoryWith(actor, target);
-        var handler = new GetPersonByIdQueryHandler(repository);
+        var handler = new GetPersonByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetPersonByIdQuery
@@ -239,7 +296,7 @@ public class GetPersonByIdQueryHandlerTests
         var actor = ScopeAdmin(10, shared);
         var target = ScopeAdmin(11, shared, elsewhere);
         var repository = await RepositoryWith(actor, target);
-        var handler = new GetPersonByIdQueryHandler(repository);
+        var handler = new GetPersonByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetPersonByIdQuery
@@ -262,7 +319,7 @@ public class GetPersonByIdQueryHandlerTests
         var elsewhere = Scope(2);
         var target = ScopeAdmin(11, shared, elsewhere);
         var repository = await RepositoryWith(target);
-        var handler = new GetPersonByIdQueryHandler(repository);
+        var handler = new GetPersonByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetPersonByIdQuery
@@ -285,7 +342,7 @@ public class GetPersonByIdQueryHandlerTests
         var elsewhere = Scope(2);
         var target = ScopeAdmin(11, shared, elsewhere);
         var repository = await RepositoryWith(target);
-        var handler = new GetPersonByIdQueryHandler(repository);
+        var handler = new GetPersonByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetPersonByIdQuery
@@ -308,7 +365,7 @@ public class GetPersonByIdQueryHandlerTests
         var actor = ScopeAdmin(10, scope);
         var target = SystemAdmin(11);
         var repository = await RepositoryWith(actor, target);
-        var handler = new GetPersonByIdQueryHandler(repository);
+        var handler = new GetPersonByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetPersonByIdQuery
@@ -328,7 +385,7 @@ public class GetPersonByIdQueryHandlerTests
     {
         // Given an empty store (AF-07a)
         var repository = await RepositoryWith();
-        var handler = new GetPersonByIdQueryHandler(repository);
+        var handler = new GetPersonByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetPersonByIdQuery
@@ -350,7 +407,7 @@ public class GetPersonByIdQueryHandlerTests
         var scope = Scope(1);
         var target = User(10, scope, isDeleted: true);
         var repository = await RepositoryWith(target);
-        var handler = new GetPersonByIdQueryHandler(repository);
+        var handler = new GetPersonByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetPersonByIdQuery
@@ -373,7 +430,7 @@ public class GetPersonByIdQueryHandlerTests
         var scope = Scope(1);
         var target = User(10, scope, isDeleted: true);
         var repository = await RepositoryWith(target);
-        var handler = new GetPersonByIdQueryHandler(repository);
+        var handler = new GetPersonByIdQueryHandler(repository, Ownership());
 
         // When
         var output = await handler.HandleAsync(new GetPersonByIdQuery
@@ -403,7 +460,7 @@ public class GetPersonByIdQueryHandlerTests
             IsActive = true
         };
         var repository = await RepositoryWith(target);
-        var handler = new GetPersonByIdQueryHandler(repository);
+        var handler = new GetPersonByIdQueryHandler(repository, Ownership());
 
         // When the person reads themselves
         var output = await handler.HandleAsync(new GetPersonByIdQuery
@@ -432,7 +489,7 @@ public class GetPersonByIdQueryHandlerTests
             IsActive = false
         };
         var repository = await RepositoryWith(target);
-        var handler = new GetPersonByIdQueryHandler(repository);
+        var handler = new GetPersonByIdQueryHandler(repository, Ownership());
 
         // When the person reads themselves
         var output = await handler.HandleAsync(new GetPersonByIdQuery
@@ -454,7 +511,7 @@ public class GetPersonByIdQueryHandlerTests
         var scope = Scope(1);
         var target = User(10, scope);
         var repository = await RepositoryWith(target);
-        var handler = new GetPersonByIdQueryHandler(repository);
+        var handler = new GetPersonByIdQueryHandler(repository, Ownership());
 
         // When the person reads themselves
         var output = await handler.HandleAsync(new GetPersonByIdQuery

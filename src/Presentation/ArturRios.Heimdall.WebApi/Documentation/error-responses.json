@@ -819,6 +819,9 @@
     ]
   },
   "Person_GetById": {
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
     "403": [
       "PersonMessages.NotAuthorizedToViewPerson"
     ],

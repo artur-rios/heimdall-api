@@ -11939,6 +11939,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonOutputDataOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token admits only the data-subject-rights operations.",
             "content": {
