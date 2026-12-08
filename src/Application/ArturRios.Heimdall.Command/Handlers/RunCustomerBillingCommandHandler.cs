@@ -46,8 +46,8 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///     <para>
 ///         <b>The deletion takes the scopes' locks first.</b> In one transaction: every scope billed to the account,
 ///         live or logically deleted, is locked and purged (<see cref="ICustomerScopeCascade.PurgeBilledScopesAsync" />),
-///         then the account's row is locked, read again and checked again: scope rows first, then the account, the order UC-05 and every deletion take them, so the
-///         two never deadlock. An account restored meanwhile rolls the purge back, so nothing is deleted. A second
+///         then the account's row is locked, read again and checked again: scope rows first, then the account, the
+///         order UC-05 and every deletion take them, so the two never deadlock. An account restored meanwhile rolls the purge back, so nothing is deleted. A second
 ///         instance waits on the scopes' locks, then finds them gone and the account no longer suspended.
 ///     </para>
 ///     <para>

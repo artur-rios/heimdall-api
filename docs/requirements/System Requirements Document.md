@@ -771,7 +771,10 @@ One residual is recorded rather than closed:
   owner (UC-03, UC-21, UC-23, an accepted invitation) take no lock, since adding one cannot leave a
   scope ownerless. A scope created naming, or an ownership granted to, a person in the moment that
   person is deleted is therefore not seen by the deletion's guard, and the scope can be left with only
-  that deleted owner until a System Admin adds one (UC-21).
+  that deleted owner until a System Admin adds one (UC-21). Where it would touch billing — such an
+  ownership of a billed scope the deletion would purge, or of an account it didn't lock — the deletion
+  refuses to write it: the transaction fails and rolls back, and the request (or the anonymisation
+  pass's next run) can be retried (FR-BI-18).
 
 A person's relationship to scopes is derived from its role:
 

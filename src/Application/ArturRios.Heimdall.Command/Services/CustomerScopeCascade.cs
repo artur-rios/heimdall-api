@@ -28,8 +28,8 @@ public interface ICustomerScopeCascade
     Task<bool> SubscriptionBlocksAsync(long personId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    ///     The deletion's guard (FR-BI-18), decided under the account's lock: locks the accounts the deletion will write — the person's own,
-    ///     and with <paramref name="permanent" /> (UC-10, the erasure's completion) those its purge may leave empty —
+    ///     The deletion's guard (FR-BI-18), decided under the account's lock: locks the accounts the deletion will
+    ///     write — the person's own, and with <paramref name="permanent" /> (UC-10, the erasure's completion) those its purge may leave empty —
     ///     in ascending id order, after the caller's scope locks, then asks <see cref="SubscriptionBlocksAsync" /> of
     ///     the account as it stands under the lock. A checkout the provider completed while the deletion waited
     ///     refuses it, as one completed before would. Runs inside the caller's transaction.
