@@ -989,7 +989,8 @@ public class GoogleSignInCommandHandlerTests
         Mock<IAuthTokenIssuer> Issuer,
         GoogleSignInCommandHandler Handler);
 
-    private static async Task<ModeWorld> ModeWorldAsync(RegistrationModes mode, GoogleIdTokenPayload? payload = null)
+    private static async Task<ModeWorld> ModeWorldAsync(
+        RegistrationModes mode, GoogleIdTokenPayload? payload = null, ICustomerLimits? limits = null)
     {
         var scopes = new AsyncFakeRepository<Scope, long>();
         var scope = await SeedScopeAsync(scopes, mode: mode);
@@ -1001,7 +1002,8 @@ public class GoogleSignInCommandHandlerTests
         var handler = new GoogleSignInCommandHandler(
             Verifier(payload ?? Payload()), scopes, persons, googleUsers, googleUsers, issuer,
             InMemoryAtomicWrites.Instance,
-            new InvitationRedemption(new InMemoryRegistrationInvitations(invitations), transactions), NoCustomerLimits.Instance);
+            new InvitationRedemption(new InMemoryRegistrationInvitations(invitations), transactions),
+            limits ?? NoCustomerLimits.Instance);
 
         return new ModeWorld(scope, googleUsers, persons, invitations, transactions, issuerMock, handler);
     }
@@ -1384,5 +1386,49 @@ public class GoogleSignInCommandHandlerTests
         Assert.Empty((await googleUsers.GetAllAsync()).Data!);
         issuerMock.Verify(i => i.IssueAsync(It.IsAny<AuthTokenSubject>()), Times.Never);
         limits.Verify(l => l.CheckNewUserAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // The race behind AF-25k: the scope's account is suspended after the sign-in read it live, so the limits, asked
+    // later, answer Suspended. The end user is told what AF-25k tells them, never the owner-facing refusal.
+
+    private static ICustomerLimits LimitsAnsweringSuspended()
+    {
+        var limits = new Mock<ICustomerLimits>();
+        limits.Setup(l => l.CheckNewUserAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(LimitRefusal.Suspended);
+
+        return limits.Object;
+    }
+
+    [UnitFact]
+    public async Task GivenAScopeSuspendedAfterAF25kWasChecked_WhenACodelessSignUpReachesTheLimits_Then402AndNothingCreated()
+    {
+        // Given — an open scope read live, whose limits then answer Suspended
+        var world = await ModeWorldAsync(RegistrationModes.OpenWithoutInvites, limits: LimitsAnsweringSuspended());
+
+        // When
+        var output = await world.Handler.HandleAsync(Command(world.Scope.PublicId));
+
+        // Then
+        Assert.Equal([CustomerAccountMessages.AppUnavailable], output.Errors);
+        Assert.Equal(0, await GoogleUserCountAsync(world));
+        world.Issuer.Verify(i => i.IssueAsync(It.IsAny<AuthTokenSubject>()), Times.Never);
+    }
+
+    [UnitFact]
+    public async Task GivenAScopeSuspendedAfterAF25kWasChecked_WhenASignUpWithACodeReachesTheLimits_Then402AndTheCodeIsNotSpent()
+    {
+        // Given — an invite-only scope read live, a valid code, and limits that then answer Suspended
+        var world = await ModeWorldAsync(RegistrationModes.InviteOnly, limits: LimitsAnsweringSuspended());
+        var (invitation, code) = await InviteAsync(world);
+
+        // When
+        var output = await world.Handler.HandleAsync(CommandWithCode(world.Scope.PublicId, code));
+
+        // Then — refused as AF-25k refuses, nothing created, the code neither spent nor charged
+        Assert.Equal([CustomerAccountMessages.AppUnavailable], output.Errors);
+        Assert.Equal(0, await GoogleUserCountAsync(world));
+        AssertNeitherSpentNorCharged(invitation);
+        world.Issuer.Verify(i => i.IssueAsync(It.IsAny<AuthTokenSubject>()), Times.Never);
     }
 }

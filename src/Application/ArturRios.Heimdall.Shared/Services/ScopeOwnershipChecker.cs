@@ -38,19 +38,9 @@ public class ScopeOwnershipChecker(IAsyncReadOnlyRepository<Person, long> person
                 }))
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (ownership is null)
-        {
-            return ScopeAccess.Denied;
-        }
-
-        if (ownership.Status != CustomerAccountStatuses.Suspended)
-        {
-            return ScopeAccess.Allowed;
-        }
-
         // The holder of a suspended account may still look and delete, never change (ruling 11).
-        return ownership.IsHolder && intent is ScopeIntents.Read or ScopeIntents.Delete
-            ? ScopeAccess.Allowed
-            : ScopeAccess.Suspended;
+        return ownership is null
+            ? ScopeAccess.Denied
+            : ScopeAccessRule.Decide(ownership.Status, ownership.IsHolder, intent);
     }
 }

@@ -74,8 +74,20 @@ public class PersonAuthTokenService(IAuthTokenIssuer tokenIssuer)
         return TokenEligibility.Eligible;
     }
 
-    private static bool IsSuspended(Scope scope) =>
-        scope.CustomerAccount?.Status == CustomerAccountStatuses.Suspended;
+    /// <summary>
+    ///     Whether the scope is billed to a <c>Suspended</c> account. A billed scope whose account was not loaded is the
+    ///     caller's mistake, and read as live it would sign people into a suspended scope: it throws instead.
+    /// </summary>
+    private static bool IsSuspended(Scope scope)
+    {
+        if (scope.CustomerAccountId is not null && scope.CustomerAccount is null)
+        {
+            throw new InvalidOperationException(
+                "A billed scope's customer account must be loaded to tell whether the scope is suspended.");
+        }
+
+        return scope.CustomerAccount?.Status == CustomerAccountStatuses.Suspended;
+    }
 
     /// <summary>Issues the full authentication token for a subject already built by <see cref="BuildSubject" />.</summary>
     public Task<AuthToken> IssueAsync(AuthTokenSubject subject) => tokenIssuer.IssueAsync(subject);

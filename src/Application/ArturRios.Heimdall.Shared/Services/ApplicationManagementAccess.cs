@@ -80,10 +80,9 @@ public static class ApplicationManagementAccess
 
         // A suspended account's scope refuses its owners, except the holder reading or deleting (ruling 11).
         var account = application.Scope.CustomerAccount;
-        var holderMayStill = intent is ScopeIntents.Read or ScopeIntents.Delete &&
-                             account?.PersonId == application.Owner.Id;
+        var access = ScopeAccessRule.Decide(account?.Status, account?.PersonId == application.Owner.Id, intent);
 
-        return account?.Status == CustomerAccountStatuses.Suspended && !holderMayStill
+        return access == ScopeAccess.Suspended
             ? new ApplicationAccessResult(ApplicationAccess.Suspended, null)
             : new ApplicationAccessResult(ApplicationAccess.Granted, application);
     }
