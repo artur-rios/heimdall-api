@@ -9,9 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Upgrading
 
-- **Release with heimdall-ui, the API first:** the new keys below (`suspendedAt`, `deletionDueAt`, `lapseCause` and
-  `customerAccountSuspended`) are unknown to the previous heimdall-ui's generated models. This is a breaking change
-  for API clients only if their generated models reject unknown keys.
+- **Release with heimdall-ui, the UI first:** the new keys below (`suspendedAt`, `deletionDueAt`, `lapseCause` and
+  `customerAccountSuspended`) are unknown to heimdall-ui 4.1.0's generated models, which reject them, so an
+  environment still on 4.1.0 can't read its scopes or its account from this API. The heimdall-ui release that reads
+  them works with heimdall-api 8.2.0: deploy it first, then this API right after. This is a breaking change for API
+  clients only if their generated models reject unknown keys.
 - **Before relying on it, set the provider's payment-retry period to 14 days or more** (Operations & Infrastructure
   §0.3): the grace period starts when the account becomes `PastDue`, and the provider must not cancel the
   subscription before it ends.
