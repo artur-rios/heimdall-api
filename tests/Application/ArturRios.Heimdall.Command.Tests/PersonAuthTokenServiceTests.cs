@@ -69,4 +69,8 @@ public class PersonAuthTokenServiceTests
 
         Assert.Equal(TokenEligibility.ScopeSuspended, s_service.BuildSubject(person, out _));
     }
+
+    [UnitFact]
+    public void GivenAnEligibilityNobodySet_WhenRead_ThenNotEligible() =>
+        Assert.Equal(TokenEligibility.NotEligible, default(TokenEligibility));
 }

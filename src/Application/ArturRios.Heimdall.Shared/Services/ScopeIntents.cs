@@ -13,15 +13,18 @@ public enum ScopeIntents
     Delete
 }
 
-/// <summary>The answer of <see cref="IScopeOwnershipChecker.CheckAsync" />.</summary>
+/// <summary>
+///     The answer of <see cref="IScopeOwnershipChecker.CheckAsync" />. Its zero value refuses, so an answer nobody set
+///     (an unset field, a test double's default) never allows.
+/// </summary>
 public enum ScopeAccess
 {
-    /// <summary>The actor may do it.</summary>
-    Allowed,
-
     /// <summary>The actor has no standing in the scope.</summary>
-    Denied,
+    Denied = 0,
+
+    /// <summary>The actor may do it.</summary>
+    Allowed = 1,
 
     /// <summary>The actor owns the scope, but its account is suspended and refuses this intent.</summary>
-    Suspended
+    Suspended = 2
 }

@@ -138,7 +138,7 @@ public class GetGoogleUserByIdQueryHandlerTests
         Assert.True(output.Success);
         Assert.Equal(googleUser.PublicId, output.Data!.Id);
         checker.Verify(
-            x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), ScopeIntents.Read,
+            x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<ScopeIntents>(),
                 It.IsAny<CancellationToken>()), Times.Never);
     }
 

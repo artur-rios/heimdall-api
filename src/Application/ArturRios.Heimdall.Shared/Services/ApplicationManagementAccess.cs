@@ -4,20 +4,23 @@ using Application = ArturRios.Heimdall.Domain.Entities.Application;
 
 namespace ArturRios.Heimdall.Shared.Services;
 
-/// <summary>The outcome of <see cref="ApplicationManagementAccess.ResolveAsync" />.</summary>
+/// <summary>
+///     The outcome of <see cref="ApplicationManagementAccess.ResolveAsync" />. Its zero value refuses, so an outcome
+///     nobody set never grants.
+/// </summary>
 public enum ApplicationAccess
 {
+    /// <summary>The application exists, but the actor may not manage it.</summary>
+    Forbidden = 0,
+
     /// <summary>The actor may manage the application.</summary>
-    Granted,
+    Granted = 1,
 
     /// <summary>No live application with that id lives in the addressed, live scope.</summary>
-    NotFound,
-
-    /// <summary>The application exists, but the actor may not manage it.</summary>
-    Forbidden,
+    NotFound = 2,
 
     /// <summary>The actor owns the application, but the scope's account is suspended and refuses this intent.</summary>
-    Suspended
+    Suspended = 3
 }
 
 /// <summary>The resolved application — only when <see cref="Access" /> is <see cref="ApplicationAccess.Granted" />.</summary>

@@ -1031,7 +1031,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         var accountId = account.PublicId.ToString();
         Assert.DoesNotContain(logs.Entries, x => x.Level >= LogLevel.Warning && x.Message.Contains(accountId));
         Assert.Single(logs.Entries, x => x.Level == LogLevel.Information && x.Message.Contains(accountId)
-                                         && x.Message.Contains("already handled by another run"));
+                                         && x.Message.Contains("already handled elsewhere"));
     }
 
     [FunctionalFact]
@@ -1271,14 +1271,15 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         Assert.Empty(await StatusChangesAsync(account.PublicId));
     }
 
-    [FunctionalFact]
-    public async Task GivenMoreAccountsStuckOnTheirCancelThanABatch_WhenANewerGraceEnds_ThenItIsStillSuspended()
+    /// <summary>
+    ///     <paramref name="count" /> accounts billed for no scope whose grace ended two hours ago, each holding a
+    ///     subscription at the fake provider, so step 2 calls the provider for each.
+    /// </summary>
+    private async Task<List<CustomerAccount>> StuckOnTheirCancelAsync(int count)
     {
-        // Given — 101 accounts whose cancel the provider keeps failing, all due before a fresh one with nothing to
-        // cancel
         var stuck = new List<CustomerAccount>();
 
-        for (var i = 0; i < RunCustomerBillingCommandHandler.BatchSize + 1; i++)
+        for (var i = 0; i < count; i++)
         {
             stuck.Add(await AccountAsync(x =>
             {
@@ -1292,13 +1293,25 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
             }, billedScope: false));
         }
 
-        var fresh = await AccountAsync(x =>
-        {
-            x.Status = CustomerAccountStatuses.PastDue;
-            x.GraceEndsAt = s_now.AddMinutes(-30);
-            x.LapseCause = LapseCauses.PaymentFailed;
-        });
-        var fake = new FakeBillingProvider { CancelSubscriptionResult = BillingResult<bool>.Unavailable() };
+        return stuck;
+    }
+
+    /// <summary>An account whose grace ended half an hour ago, with nothing to cancel: reached, it is suspended.</summary>
+    private Task<CustomerAccount> FreshlyDueAsync() => AccountAsync(x =>
+    {
+        x.Status = CustomerAccountStatuses.PastDue;
+        x.GraceEndsAt = s_now.AddMinutes(-30);
+        x.LapseCause = LapseCauses.PaymentFailed;
+    });
+
+    [FunctionalFact]
+    public async Task GivenMoreAccountsStuckOnTheirCancelThanABatch_WhenANewerGraceEnds_ThenItIsStillSuspended()
+    {
+        // Given — 101 accounts whose cancel the provider keeps refusing (their subscriptions live), all due before a
+        // fresh one with nothing to cancel
+        var stuck = await StuckOnTheirCancelAsync(RunCustomerBillingCommandHandler.BatchSize + 1);
+        var fresh = await FreshlyDueAsync();
+        var fake = new FakeBillingProvider { CancelSubscriptionResult = BillingResult<bool>.Rejected("refused") };
         using var host = StartHost(fake, new RecordingNoticeSender(), new FakeTimeProvider(s_now));
 
         // When
@@ -1308,6 +1321,53 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         Assert.Equal(CustomerAccountStatuses.Suspended, (await ReadAccountAsync(fresh.Id)).Status);
         Assert.True(result.Data!.CancelFailures >= stuck.Count);
         Assert.Equal(CustomerAccountStatuses.PastDue, (await ReadAccountAsync(stuck[^1].Id)).Status);
+    }
+
+    [FunctionalFact]
+    public async Task GivenTheProviderUnavailable_WhenMoreGracesEndedThanABatch_ThenTheStepStopsAtTheBatch()
+    {
+        // Given — 101 accounts due, and a provider that answers no cancel (down, each call after its timeout)
+        await StuckOnTheirCancelAsync(RunCustomerBillingCommandHandler.BatchSize + 1);
+        var fresh = await FreshlyDueAsync();
+        var fake = new FakeBillingProvider { CancelSubscriptionResult = BillingResult<bool>.Unavailable() };
+        using var host = StartHost(fake, new RecordingNoticeSender(), new FakeTimeProvider(s_now));
+
+        // When
+        await RunAsync(host);
+
+        // Then — a provider that is down is called for one batch at most, not three: the reads past the batch are for
+        // accounts stuck on a refusal, and the fresh account waits for a run the provider answers
+        Assert.True(fake.CanceledSubscriptions.Count <= RunCustomerBillingCommandHandler.BatchSize,
+            $"{fake.CanceledSubscriptions.Count} cancels were asked for.");
+        Assert.Equal(CustomerAccountStatuses.PastDue, (await ReadAccountAsync(fresh.Id)).Status);
+    }
+
+    public static TheoryData<string> CancelOutcomes() => ["ok", "unavailable", "rejected"];
+
+    [FunctionalTheory]
+    [MemberData(nameof(CancelOutcomes))]
+    public async Task GivenACancelOutcome_WhenGraceEnds_ThenTheStateIsReadOnlyAfterARefusal(string outcome)
+    {
+        // Given
+        var subscription = NewId("sub");
+        await GraceEndedAsync(subscription);
+        var fake = new FakeBillingProvider
+        {
+            CancelSubscriptionResult = outcome switch
+            {
+                "ok" => BillingResult<bool>.Ok(true),
+                "unavailable" => BillingResult<bool>.Unavailable(),
+                _ => BillingResult<bool>.Rejected("refused")
+            }
+        };
+        using var host = StartHost(fake, new RecordingNoticeSender(), new FakeTimeProvider(s_now));
+
+        // When
+        await RunAsync(host);
+
+        // Then — only a refusal may be of a cancel that already happened (ruling F), so only a refusal is followed by
+        // a read
+        Assert.Equal(outcome == "rejected" ? 1 : 0, fake.SubscriptionStateReads.Count(x => x == subscription));
     }
 
     [FunctionalFact]

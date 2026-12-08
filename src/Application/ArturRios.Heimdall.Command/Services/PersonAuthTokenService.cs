@@ -101,15 +101,18 @@ public class PersonAuthTokenService(IAuthTokenIssuer tokenIssuer)
         tokenIssuer.IssueSubjectRightsOnlyAsync(person.PublicId, (int)person.RoleId, person.SecurityStamp);
 }
 
-/// <summary>What <see cref="PersonAuthTokenService.BuildSubject" /> decided about a person whose credential checked out.</summary>
+/// <summary>
+///     What <see cref="PersonAuthTokenService.BuildSubject" /> decided about a person whose credential checked out. Its
+///     zero value refuses, so a decision nobody made never issues a token.
+/// </summary>
 public enum TokenEligibility
 {
-    /// <summary>A full token may be issued for the subject built.</summary>
-    Eligible,
-
     /// <summary>AF-11d/AF-11e: answered as every other refusal of the credential.</summary>
-    NotEligible,
+    NotEligible = 0,
+
+    /// <summary>A full token may be issued for the subject built.</summary>
+    Eligible = 1,
 
     /// <summary>AF-11j (FR-BI-22): a <c>User</c> whose scope is billed to a <c>Suspended</c> account.</summary>
-    ScopeSuspended
+    ScopeSuspended = 2
 }

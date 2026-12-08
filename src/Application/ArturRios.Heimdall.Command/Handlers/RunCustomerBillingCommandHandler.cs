@@ -190,12 +190,21 @@ public class RunCustomerBillingCommandHandler(
     ///     account is then suspended, or returned to <c>NoPlan</c> when it is billed for no scope.
     /// </summary>
     /// <remarks>
-    ///     An account whose cancel fails stays <c>PastDue</c> with its old grace end, so it stays at the head of the
-    ///     oldest-due order run after run. Only the accounts the step moves count toward its <see cref="BatchSize" />:
-    ///     it reads up to <see cref="GraceEndedReads" /> due accounts, oldest first, and stops once it has moved
-    ///     <see cref="BatchSize" />. An account whose grace ended later is therefore reached as long as fewer than
-    ///     <see cref="GraceEndedReads" /> minus <see cref="BatchSize" /> accounts ahead of it are stuck, and the
-    ///     provider is still called at most <see cref="GraceEndedReads" /> times a run.
+    ///     <para>
+    ///         An account whose cancel fails stays <c>PastDue</c> with its old grace end, so it stays at the head of the
+    ///         oldest-due order run after run. Only the accounts the step moves count toward its
+    ///         <see cref="BatchSize" />: it reads up to <see cref="GraceEndedReads" /> due accounts, oldest first, and
+    ///         stops once it has moved <see cref="BatchSize" />. An account whose grace ended later is therefore reached
+    ///         as long as fewer than <see cref="GraceEndedReads" /> minus <see cref="BatchSize" /> accounts ahead of it
+    ///         are stuck on a refused cancel.
+    ///     </para>
+    ///     <para>
+    ///         The reads past the first <see cref="BatchSize" /> serve only accounts stuck on a refusal: once a cancel
+    ///         answers unavailable (the provider is down, each call after its timeout), the step stops at the first
+    ///         <see cref="BatchSize" />, so a provider that is down costs no more than one batch of calls, as it did
+    ///         before. The provider is called at most twice per account read (a cancel, and the state read that
+    ///         follows a refused one), so at most 2 × <see cref="GraceEndedReads" /> times a run.
+    ///     </para>
     /// </remarks>
     private async Task EndGracesAsync(RunCustomerBillingCommandOutput result, DateTime now, CancellationToken ct)
     {
@@ -207,22 +216,24 @@ public class RunCustomerBillingCommandHandler(
             .ToListAsync(ct);
 
         var moved = 0;
+        var step = new GraceEndStep();
 
-        foreach (var account in due)
+        for (var read = 0; read < due.Count; read++)
         {
-            if (moved >= BatchSize)
+            if (moved >= BatchSize || (read >= BatchSize && step.ProviderUnavailable))
             {
                 break;
             }
 
+            var account = due[read];
             var before = result.Suspended + result.ReturnedToNoPlan;
-            await ForAccountAsync(result, "grace ended", account, () => EndGraceAsync(result, account, now, ct));
+            await ForAccountAsync(result, "grace ended", account, () => EndGraceAsync(result, step, account, now, ct));
             moved += result.Suspended + result.ReturnedToNoPlan - before;
         }
     }
 
     private async Task EndGraceAsync(
-        RunCustomerBillingCommandOutput result, DueAccount due, DateTime now, CancellationToken ct)
+        RunCustomerBillingCommandOutput result, GraceEndStep step, DueAccount due, DateTime now, CancellationToken ct)
     {
         // Held until the account is done, across the cancel and the write: another instance skips the account.
         await using var claim = await claims.TryClaimAsync(due.Id);
@@ -244,7 +255,7 @@ public class RunCustomerBillingCommandHandler(
             return;
         }
 
-        var cancel = await CancelSubscriptionAsync(result, account, ct);
+        var cancel = await CancelSubscriptionAsync(result, step, account, ct);
 
         if (!cancel.MayWrite)
         {
@@ -321,7 +332,7 @@ public class RunCustomerBillingCommandHandler(
     ///     account <c>PastDue</c> and is counted (ruling 4).
     /// </summary>
     private async Task<CancelResult> CancelSubscriptionAsync(
-        RunCustomerBillingCommandOutput result, CustomerAccount account, CancellationToken ct)
+        RunCustomerBillingCommandOutput result, GraceEndStep step, CustomerAccount account, CancellationToken ct)
     {
         var configured = billing.ConfiguredProviderName(billingProvider);
 
@@ -330,7 +341,8 @@ public class RunCustomerBillingCommandHandler(
             if (account.BillingSubscriptionId is not null)
             {
                 // Suspend forgets the subscription, so this line is the only record of what the operator must cancel,
-                // and where: a subscription id is the provider's, not personal data.
+                // and where: the operator needs the id to cancel and refund it. The provider adapter's own request logs
+                // keep it out (a templated path); the pass's operator lines name it.
                 logger.LogWarning(
                     "Account {AccountId}'s subscription {SubscriptionId} is held at {Provider}, no longer configured: it is not canceled here, and the operator cancels it there.",
                     account.PublicId, account.BillingSubscriptionId, account.BillingProvider);
@@ -362,6 +374,7 @@ public class RunCustomerBillingCommandHandler(
             return new CancelResult(true, subscriptionId);
         }
 
+        step.ProviderUnavailable |= cancel.Outcome == BillingOutcomes.Unavailable;
         result.CancelFailures++;
         logger.LogError(
             "Account {AccountId}'s grace has ended, but {Provider} answered {Outcome} ({ErrorCode}) to the cancel of its subscription: it stays past due.",
@@ -418,9 +431,11 @@ public class RunCustomerBillingCommandHandler(
 
             if (locked is null || locked is { Status: CustomerAccountStatuses.NoPlan, SuspendedAt: null })
             {
-                // Another run deleted its scopes first (or deleted the account with them): nothing is left to do.
+                // Handled elsewhere: another run deleted its scopes first (or the account with them), or the holder's
+                // deletion or erasure took the account off its plan (CustomerScopeCascade.WithoutPlanAsync). Nothing
+                // is left to do.
                 logger.LogInformation(
-                    "Account {AccountId}'s deletion was already handled by another run of the billing pass: skipped.",
+                    "Account {AccountId}'s deletion was already handled elsewhere (another run of the billing pass, or its holder's deletion): skipped.",
                     due.PublicId);
 
                 return;
@@ -872,4 +887,10 @@ public class RunCustomerBillingCommandHandler(
     /// <param name="MayWrite">Whether the account may be suspended or returned to <c>NoPlan</c>.</param>
     /// <param name="Canceled">The subscription the provider canceled at the pass's request; <c>null</c> for none.</param>
     private sealed record CancelResult(bool MayWrite, string? Canceled);
+
+    /// <summary>What step 2 has learned in this run: whether a cancel answered unavailable.</summary>
+    private sealed class GraceEndStep
+    {
+        public bool ProviderUnavailable { get; set; }
+    }
 }

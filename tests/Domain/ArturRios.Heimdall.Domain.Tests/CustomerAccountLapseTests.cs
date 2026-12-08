@@ -105,7 +105,8 @@ public class CustomerAccountLapseTests
         // When
         account.ReturnToNoPlan();
 
-        // Then — ReturnToNoPlan leaves the provider's ids alone; the provider's canceled event forgets the subscription
+        // Then — ReturnToNoPlan leaves the provider's ids alone; the billing pass forgets the subscription itself,
+        // right after it (RunCustomerBillingCommandHandler, the no-scope branch of step 2)
         Assert.Equal(CustomerAccountStatuses.NoPlan, account.Status);
         Assert.Equal("sub_1", account.BillingSubscriptionId);
         Assert.Equal("acme", account.BillingProvider);
