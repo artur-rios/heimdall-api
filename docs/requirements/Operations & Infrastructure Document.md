@@ -279,7 +279,7 @@ production uses Paddle's **live** account. Their values differ, so each environm
 | --- | --- | --- |
 | `HEIMDALL_BILLING_PROVIDER` | No | Empty turns billing off; `paddle` selects Paddle. Any other value fails startup |
 | `HEIMDALL_BILLING_GRACE_DAYS` | No | Days a `PastDue` account's grace period lasts (FR-BI-17, FR-BI-24). Default 14. Provider-neutral |
-| `HEIMDALL_BILLING_DELETION_DAYS` | No | Days a `Suspended` account has to pay before every scope it pays for is deleted (FR-BI-21, FR-BI-23). A whole number from 1 to 365; any other value falls back to the default, 90, with a startup warning, as the grace days do. Provider-neutral, and read whether billing is on or off |
+| `HEIMDALL_BILLING_DELETION_DAYS` | No | Days a `Suspended` account has to pay before every scope it pays for is deleted (FR-BI-21, FR-BI-23). Default 90. A whole number from 1 to 365; any other value fails startup, as an invalid `HEIMDALL_BILLING_GRACE_DAYS` does. Provider-neutral, and read whether billing is on or off |
 | `HEIMDALL_PADDLE_ENVIRONMENT` | With `paddle` | `sandbox` or `production`; chooses Paddle's API address |
 | `HEIMDALL_PADDLE_API_KEY` | With `paddle` | Paddle's server-side API key. A secret. Its prefix must agree with the environment: `pdl_sdbx_` for `sandbox`, `pdl_live_` for `production`; a mismatch fails startup |
 | `HEIMDALL_PADDLE_WEBHOOK_SECRET` | With `paddle` | The notification destination's secret key, which verifies each event's signature. A secret |
@@ -305,12 +305,12 @@ Paddle's dashboard, which has no commands; its menus may be named differently fr
 3. **Checkout.** In the checkout settings, set the default payment link to heimdall-ui's `/checkout` page for
    the environment, and approve that domain.
 4. **Retry period.** Set Paddle's payment-retry (dunning) period to at least `HEIMDALL_BILLING_GRACE_DAYS`
-   (14 by default), so a failed card is retried for as long as the grace period lasts. This is the owner's
-   prerequisite for the missed-payments stage: Heimdall suspends an account when its grace period ends, and
-   cancels the subscription in Paddle first (FR-BI-21), so a retry period shorter than the grace period would
-   let Paddle give up on a card while Heimdall still waits, and one longer would have Paddle charge a card
-   after Heimdall canceled it. Set it before the stage's release is deployed, in the sandbox and again in the
-   live account.
+   (14 by default), so Paddle keeps retrying a failed card through the whole grace period. This is the owner's
+   prerequisite for the missed-payments stage: when the grace period ends, Heimdall cancels the subscription in
+   Paddle and then suspends the account (FR-BI-21), and the cancel stops every further charge, so a longer retry
+   period costs nothing; a shorter one would let Paddle give up on the card, and end the subscription, while
+   Heimdall still waits. Set it before the stage's release is deployed, in the sandbox and again in the live
+   account.
 5. **API key.** Under developer tools, create a server-side API key for the environment. Its prefix shows its
    environment. Grant it only what Heimdall uses: **Transactions** (write), **Subscriptions** (write),
    **Customer portal sessions** (write) and **Prices** (read). Anything more is what a leaked key could do
@@ -350,8 +350,8 @@ secret for that environment.
 ### The customer-billing pass
 
 `CustomerBillingService` is a scheduled pass, named `customer-billing` in its metrics and its failure log, like
-the anonymisation pass. It runs every hour, the first time one hour after start, whether billing is on or off,
-and does everything that depends on time (FR-BI-20):
+the anonymisation pass. It runs every hour, the first time one hour after start, and does everything that depends
+on time (FR-BI-20):
 
 - an ended free grant starts its grace period (FR-BI-24);
 - an account whose grace period has ended is suspended (FR-BI-21), after Heimdall cancels its subscription in
@@ -360,6 +360,19 @@ and does everything that depends on time (FR-BI-20):
   scope it pays for hard-deleted (FR-BI-23);
 - the account holder is emailed at each step, once (`CustomerNotice`), and when the plan's users are used up
   (`PlanFull`).
+
+**With billing off it holds every account.** The pass is scheduled whether billing is on or off, but while
+`HEIMDALL_BILLING_PROVIDER` is empty a run does nothing at all: the customer can't pay (the checkout answers
+`503`), so a grace email would ask the impossible and a deletion couldn't be prevented. No grant ends, no grace
+starts or ends, nothing is suspended or deleted, and no email goes out, until a provider is configured; the
+startup line ends "billing is off, so it holds every account until a provider is configured". The dates are not
+moved: one that passed while billing was off is acted on at the first run after it is turned back on, so a grace
+period that ended suspends its account at once, and a deletion date that came deletes its scopes at once. Before
+turning billing back on after a long pause, list the `PastDue` and `Suspended` accounts (UC-81) and grant time
+(UC-80) to those that should have it.
+
+When the deletion step deletes an account's scopes, it logs at Information the account and the public ids of
+the scopes it deleted (no names, no emails), for the record of what went.
 
 Each step takes at most 100 accounts per run, oldest first, so a backlog is worked off over a few hours. A run
 that finds nothing logs nothing. Each account is handled alone: one that fails is retried by the next run and
@@ -374,7 +387,7 @@ cancel, so the account stays `PastDue` and its grace period keeps its date.
 
 | What you see | What it means | What to do |
 | --- | --- | --- |
-| `SCHEDULED_PASS_FAILED customer-billing` naming accounts whose subscription could not be canceled | The grace period of an account ended, and Paddle refused or did not answer the cancel, or billing is off (`HEIMDALL_BILLING_PROVIDER` empty) while the account still has a subscription. The account stays `PastDue`; the next hourly run retries | Check Paddle's status page and the key's **Subscriptions** permission; with billing off, set `HEIMDALL_BILLING_PROVIDER` back and deploy; the next run then cancels and suspends. The account is refused as `PastDue` meanwhile, and its scopes keep working: nothing is lost by the delay |
+| `SCHEDULED_PASS_FAILED customer-billing` naming accounts whose subscription could not be canceled | The grace period of an account ended, and Paddle refused or did not answer the cancel. The account stays `PastDue`; the next hourly run retries | Check Paddle's status page and the key's **Subscriptions** permission; the next run then cancels and suspends. The account is refused as `PastDue` meanwhile, and its scopes keep working: nothing is lost by the delay |
 | `SCHEDULED_PASS_FAILED customer-billing` reporting "A subscription was canceled while its account was restored." | The pass canceled an account's subscription at Paddle, but when it read the account again under its lock the account had been restored (a payment or a grant). The account was left as it was, yet the subscription is canceled, and its canceled event may put the account back in grace | In Paddle, find the account's customer: if they had just paid, refund that transaction and ask them to check out again; if the account was restored by a grant, nothing to refund, and the grant keeps the account `Active` |
 | A customer says they paid, and the account was suspended anyway | They paid in the seconds between Heimdall's cancel and its write. The *active* event of that payment restores the account if it arrives after the suspension (FR-BI-17), but the subscription it names was canceled | In Paddle, find the customer's last transaction and refund it, and ask them to check out again; do not restore the account by hand unless they cannot |
 | A suspended customer asks for their account back without paying, or the owner agrees to give them time | Nothing in Heimdall lifts a suspension but paying or a grant, so the deletion date stays | As a System Admin, grant the account a free plan (UC-80, `PUT /api/customer-accounts/{accountId}/complimentary`, with an end date if it is to be temporary). That makes it `Active` at once, clears the suspension and its deletion date, and serves every scope again. When the grant ends, a new grace period starts (FR-BI-24). Only a System Admin may do this |
