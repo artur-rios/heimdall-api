@@ -69,7 +69,8 @@ public class IdentityAnonymisationService(
                 $"{anonymised.PersonsAnonymised} persons, {anonymised.GoogleUsersAnonymised} Google Users, " +
                 $"removing {anonymised.DependentsRemoved} dependent rows; " +
                 $"{anonymised.Backlog?.ToString() ?? "an unknown number"} still due after this run; " +
-                $"{anonymised.HeldBySubscription} persons held by a live subscription. " +
+                $"{anonymised.HeldBySubscription?.ToString() ?? "an unknown number of"} persons held by a live " +
+                "subscription. " +
                 Ledger(anonymised),
                 false, anonymised.TotalAnonymised);
     }

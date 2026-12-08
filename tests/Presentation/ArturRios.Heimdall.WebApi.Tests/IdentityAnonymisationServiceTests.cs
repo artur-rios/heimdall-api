@@ -72,6 +72,17 @@ public class IdentityAnonymisationServiceTests
     }
 
     [UnitFact]
+    public async Task GivenARunWhoseHeldCountFailed_WhenReported_ThenItIsNotQuietAndSaysTheNumberIsUnknown()
+    {
+        var data = new AnonymiseExpiredDeletionsCommandOutput { Backlog = 0, HeldBySubscription = null };
+
+        var result = await RunAsync(DataOutput<AnonymiseExpiredDeletionsCommandOutput?>.New.WithData(data));
+
+        Assert.False(result.Failed);
+        Assert.Contains("an unknown number of persons held by a live subscription", result.Summary);
+    }
+
+    [UnitFact]
     public async Task GivenAFailedRunWithNothingAnonymised_WhenReported_ThenThereIsNoLedger()
     {
         var result = await RunAsync(DataOutput<AnonymiseExpiredDeletionsCommandOutput?>.New.WithError("boom"));

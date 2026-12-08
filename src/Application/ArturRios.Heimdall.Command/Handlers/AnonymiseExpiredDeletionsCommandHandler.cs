@@ -301,10 +301,11 @@ public class AnonymiseExpiredDeletionsCommandHandler(
 
     /// <summary>
     ///     The persons past their window whom a live subscription holds back (FR-BI-18), counted for the run's
-    ///     summary and named, the oldest first, so the operator can have the subscriptions canceled. Zero when the
-    ///     count fails: it is a report, and the run's work is done.
+    ///     summary and named, the oldest first, so the operator can have the subscriptions canceled. <c>null</c> when
+    ///     the count fails, as the backlog is, so a failed count never reads as nobody held: it is a report, and the
+    ///     run's work is done.
     /// </summary>
-    private async Task<int> CountHeldAsync(DateTime now, DateTime erasureCutoff, DateTime administrativeCutoff)
+    private async Task<int?> CountHeldAsync(DateTime now, DateTime erasureCutoff, DateTime administrativeCutoff)
     {
         try
         {
@@ -328,9 +329,9 @@ public class AnonymiseExpiredDeletionsCommandHandler(
         }
         catch (Exception exception)
         {
-            logger.LogWarning(exception, "Counting the persons a subscription holds back failed");
+            logger.LogWarning(exception, "Counting the persons a subscription holds back failed; this run's count is unknown");
 
-            return 0;
+            return null;
         }
     }
 
@@ -377,7 +378,10 @@ public class AnonymiseExpiredDeletionsCommandHandler(
                                          ? person.DeletedAt <= erasureCutoff
                                          : person.DeletedAt <= administrativeCutoff))));
 
-    /// <summary>The Google User counterpart of <see cref="DuePersons" />.</summary>
+    /// <summary>
+    ///     The Google User counterpart of <see cref="PastTheirWindow" />, and the Google Users due: a Google User holds
+    ///     no customer account, so none is held back by a subscription.
+    /// </summary>
     private IQueryable<GoogleUser> DueGoogleUsers(
         DateTime now, DateTime erasureCutoff, DateTime administrativeCutoff) =>
         googleUserReader.Query()

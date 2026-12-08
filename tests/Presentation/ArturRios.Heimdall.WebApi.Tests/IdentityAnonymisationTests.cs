@@ -7,6 +7,7 @@ using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Data.Persistence;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.Shared.Retention;
 using ArturRios.Heimdall.WebApi.Security;
 using ArturRios.Heimdall.WebApi.Tests.Support;
@@ -45,7 +46,7 @@ public class IdentityAnonymisationTests(PostgresFixture fixture)
     };
 
     internal static AnonymiseExpiredDeletionsCommandHandler Handler(
-        AppDbContext context, DataRetentionOptions? retention = null)
+        AppDbContext context, DataRetentionOptions? retention = null, string? billingProvider = null)
     {
         var persons = new EfRepository<Person, long>(context);
         var googleUsers = new EfRepository<GoogleUser, long>(context);
@@ -67,7 +68,11 @@ public class IdentityAnonymisationTests(PostgresFixture fixture)
             AuditLog(context),
             NullLogger<AnonymiseExpiredDeletionsCommandHandler>.Instance,
             new WriteTransactions(context),
-            new InvariantLocks(context), TestCustomerScopeCascade.For(context));
+            new InvariantLocks(context),
+            billingProvider is null
+                ? TestCustomerScopeCascade.For(context)
+                : TestCustomerScopeCascade.For(context, billing: new BillingOptions { Provider = billingProvider },
+                    provider: new FakeBillingProvider { Name = billingProvider }));
     }
 
     /// <summary>The real audit writer, actorless as the scheduled pass is.</summary>
@@ -185,6 +190,65 @@ public class IdentityAnonymisationTests(PostgresFixture fixture)
         var ids = persons.Select(person => person.Id).ToList();
         await using var context = fixture.CreateContext();
         return await context.Persons.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => x.AnonymisedAt).ToListAsync();
+    }
+
+    // With billing on, only a subscription at the configured provider holds a person back (FR-BI-18): the selection's
+    // negated predicate runs over the outer join to the account, so a person with no account, one subscribed at a
+    // retired provider and one whose subscription names no provider are all due, and only the one at "fake" is held.
+    [FunctionalFact]
+    public async Task GivenBillingOn_WhenAnonymising_ThenOnlyASubscriptionAtTheConfiguredProviderHoldsAPersonBack()
+    {
+        // Given nothing else due, then four persons past their window
+        await using (var drain = fixture.CreateContext())
+        {
+            for (var run = 0; run < 20 && (await Handler(drain).HandleAsync(new AnonymiseExpiredDeletionsCommand()))
+                     .Data!.TotalAnonymised > 0; run++)
+            {
+            }
+        }
+
+        await using var context = fixture.CreateContext();
+        var (noAccount, held, retired, unnamed) = (
+            DeletedPerson(DateTime.UtcNow.AddDays(-200), DeletionKinds.Administrative),
+            DeletedPerson(DateTime.UtcNow.AddDays(-201), DeletionKinds.Administrative),
+            DeletedPerson(DateTime.UtcNow.AddDays(-202), DeletionKinds.Administrative),
+            DeletedPerson(DateTime.UtcNow.AddDays(-203), DeletionKinds.Administrative));
+        context.Persons.AddRange(noAccount, held, retired, unnamed);
+        await context.SaveChangesAsync();
+        var accounts = new[] { (held, (string?)"fake"), (retired, "retired"), (unnamed, null) }
+            .Select(pair => new CustomerAccount
+            {
+                PersonId = pair.Item1.Id,
+                Status = CustomerAccountStatuses.Active,
+                PlanId = Plan.StarterId,
+                BillingSubscriptionId = $"sub_{Guid.NewGuid():N}",
+                BillingProvider = pair.Item2
+            }).ToList();
+        context.CustomerAccounts.AddRange(accounts);
+        await context.SaveChangesAsync();
+
+        try
+        {
+            // When — billing on, at "fake"
+            await using var runContext = fixture.CreateContext();
+            var output = await Handler(runContext, billingProvider: "fake")
+                .HandleAsync(new AnonymiseExpiredDeletionsCommand());
+
+            // Then
+            Assert.True(output.Success, string.Join("; ", output.Errors));
+            Assert.Equal(3, output.Data!.PersonsAnonymised);
+            Assert.Equal(1, output.Data.HeldBySubscription);
+            Assert.All(await AnonymisedAtAsync([noAccount, retired, unnamed]), at => Assert.NotNull(at));
+            Assert.All(await AnonymisedAtAsync([held]), at => Assert.Null(at));
+        }
+        finally
+        {
+            // The database is shared with the other functional classes: the held person is not left held
+            await using var cleanup = fixture.CreateContext();
+            await cleanup.CustomerAccounts.Where(x => x.PersonId == held.Id).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.BillingSubscriptionId, (string?)null)
+                .SetProperty(x => x.BillingProvider, (string?)null));
+        }
     }
 
     [FunctionalFact]

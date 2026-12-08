@@ -725,8 +725,9 @@ public class CustomerScopeCascadeTests(PostgresFixture db) : WebApiTest<Program>
         }
         finally
         {
-            // The database is shared with the other functional classes. A person the pass skips stays due, first in
-            // every batch it selects (the oldest deletion), so the subscription goes and the next pass takes them.
+            // The database is shared with the other functional classes. A person held by a subscription is left out of
+            // the pass's selection (only one whose subscription lands mid-run, as here, is skipped), but stays past
+            // their window and counted as held in every later run: the subscription goes, and the next pass takes them.
             await UnsubscribeAsync(customer.Account);
         }
 
