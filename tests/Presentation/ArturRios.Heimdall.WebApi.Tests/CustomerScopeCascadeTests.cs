@@ -658,16 +658,29 @@ public class CustomerScopeCascadeTests(PostgresFixture db) : WebApiTest<Program>
             await transaction.CommitAsync();
         }
 
-        await pass.WaitAsync(TimeSpan.FromSeconds(30));
+        try
+        {
+            await pass.WaitAsync(TimeSpan.FromSeconds(30));
 
-        // Then — the suspension still waits (FR-BI-18), and nothing of the customer's went
-        var holder = (await PersonAsync(customer.Holder))!;
-        Assert.False(holder.IsDeleted);
-        Assert.NotNull(holder.ErasureBlockedReason);
-        Assert.False((await ScopeAsync(customer.Sole))!.IsDeleted);
-        var account = (await AccountAsync(customer.Account))!;
-        Assert.Equal(CustomerAccountStatuses.Active, account.Status);
-        Assert.Equal(subscription, account.BillingSubscriptionId);
+            // Then — the suspension still waits (FR-BI-18), and nothing of the customer's went
+            var holder = (await PersonAsync(customer.Holder))!;
+            Assert.False(holder.IsDeleted);
+            Assert.NotNull(holder.ErasureBlockedReason);
+            Assert.False((await ScopeAsync(customer.Sole))!.IsDeleted);
+            var account = (await AccountAsync(customer.Account))!;
+            Assert.Equal(CustomerAccountStatuses.Active, account.Status);
+            Assert.Equal(subscription, account.BillingSubscriptionId);
+        }
+        finally
+        {
+            // The database is shared with the other functional classes, and every later pass would take this blocked
+            // request up again: the request and the subscription go.
+            await using var context = db.CreateContext();
+            await context.Persons.Where(x => x.Id == customer.Holder.Id).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.ErasureRequestedAt, (DateTime?)null)
+                .SetProperty(x => x.ErasureBlockedReason, (string?)null));
+            await UnsubscribeAsync(customer.Account);
+        }
     }
 
     [FunctionalFact]
@@ -701,12 +714,37 @@ public class CustomerScopeCascadeTests(PostgresFixture db) : WebApiTest<Program>
             await transaction.CommitAsync();
         }
 
-        await pass.WaitAsync(TimeSpan.FromSeconds(30));
+        try
+        {
+            await pass.WaitAsync(TimeSpan.FromSeconds(30));
 
-        // Then
-        Assert.Null((await PersonAsync(customer.Holder))!.AnonymisedAt);
-        Assert.NotNull(await ScopeAsync(customer.Sole));
-        Assert.Equal(subscription, (await AccountAsync(customer.Account))!.BillingSubscriptionId);
+            // Then
+            Assert.Null((await PersonAsync(customer.Holder))!.AnonymisedAt);
+            Assert.NotNull(await ScopeAsync(customer.Sole));
+            Assert.Equal(subscription, (await AccountAsync(customer.Account))!.BillingSubscriptionId);
+        }
+        finally
+        {
+            // The database is shared with the other functional classes. A person the pass skips stays due, first in
+            // every batch it selects (the oldest deletion), so the subscription goes and the next pass takes them.
+            await UnsubscribeAsync(customer.Account);
+        }
+
+        // And once the subscription is gone, the next run takes the person
+        await using (var context = db.CreateContext())
+        {
+            await IdentityAnonymisationTests.Handler(context).HandleAsync(new AnonymiseExpiredDeletionsCommand());
+        }
+
+        Assert.NotNull((await PersonAsync(customer.Holder))!.AnonymisedAt);
+    }
+
+    private async Task UnsubscribeAsync(CustomerAccount account)
+    {
+        await using var context = db.CreateContext();
+        await context.CustomerAccounts.Where(x => x.Id == account.Id).ExecuteUpdateAsync(set => set
+            .SetProperty(x => x.BillingSubscriptionId, (string?)null)
+            .SetProperty(x => x.BillingProvider, (string?)null));
     }
 
     private static Task SubscribeWithAsync(AppDbContext context, CustomerAccount account, string subscription) =>
