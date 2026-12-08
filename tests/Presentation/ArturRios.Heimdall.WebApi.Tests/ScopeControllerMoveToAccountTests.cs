@@ -151,6 +151,41 @@ public class ScopeControllerMoveToAccountTests(PostgresFixture db) : WebApiTest<
         Assert.Equal(frozen.Source.Id, (await ReloadAsync(frozen.Scope)).CustomerAccountId);
     }
 
+    // L2: the move takes the target account's row lock, the lock the billing pass and the provider's webhook take, and
+    // checks the target as the last of them committed it.
+    [FunctionalFact]
+    public async Task GivenTheTargetsRowHeldByASuspension_WhenMoved_ThenTheMoveWaitsAndIsRefusedAndTheScopeStays()
+    {
+        // Given — a co-owner's active account, which the billing pass holds while it suspends it
+        var frozen = await FrozenAsync();
+        var target = await CustomerSeeds.AccountAsync(db, holder: frozen.CoOwner);
+        var (pass, transaction, holderPid) = await LockWaits.HoldAccountLockAsync(db, target.Id);
+        Task<HttpOutput<DataOutput<MoveScopeToCustomerAccountCommandOutput?>?>> move;
+
+        await using (pass)
+        await using (transaction)
+        {
+            move = MoveAsync(frozen.Scope, target.PublicId);
+            await LockWaits.WaitForLockWaitersAsync(db, holderPid, 1, move);
+
+            // When — the pass suspends the target and commits
+            await pass.CustomerAccounts.Where(x => x.Id == target.Id).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.Status, CustomerAccountStatuses.Suspended)
+                .SetProperty(x => x.SuspendedAt, DateTime.UtcNow)
+                .SetProperty(x => x.DeletionDueAt, DateTime.UtcNow.AddDays(90))
+                .SetProperty(x => x.LapseCause, LapseCauses.PaymentFailed));
+            await transaction.CommitAsync();
+        }
+
+        var response = await move.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Then — refused as a suspended target is, and the scope stays with its frozen account
+        Assert.Equal(HttpStatusCode.PaymentRequired, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.AccountSuspended], response.Body!.Errors);
+        Assert.Equal(frozen.Source.Id, (await ReloadAsync(frozen.Scope)).CustomerAccountId);
+        Assert.True(await ExistsAsync(frozen.Source));
+    }
+
     [FunctionalFact]
     public async Task GivenANameTakenWithinTheTarget_WhenMoved_Then409()
     {
