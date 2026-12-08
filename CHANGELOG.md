@@ -95,6 +95,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   made meanwhile (a forgotten checkout, an event's time) is no longer written back. A scope's move (UC-82) takes the
   row locks of the account it leaves and of the target, in ascending id order, before its checks, so a target
   suspended meanwhile refuses the move with `402` "This account is suspended." instead of taking the scope.
+- The live-subscription guard of a holder's deletion and erasure (UC-09, UC-10, UC-42 and the anonymisation pass) is
+  asked under the account's row lock: a checkout completed while the deletion waited for the lock answers `409` "The
+  customer account's subscription must be canceled first." and deletes nothing, instead of leaving a live
+  subscription on an account without a plan.
 
 ## [8.2.0] - 2026-12-07
 
