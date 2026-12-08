@@ -135,6 +135,23 @@ public class ScopeControllerMoveToAccountTests(PostgresFixture db) : WebApiTest<
     }
 
     [FunctionalFact]
+    public async Task GivenASuspendedTarget_WhenMoved_Then402AndTheScopeStays()
+    {
+        // Given a co-owner's account that is suspended (FR-BI-22)
+        var frozen = await FrozenAsync();
+        var target = await CustomerSeeds.AccountAsync(
+            db, status: CustomerAccountStatuses.Suspended, holder: frozen.CoOwner);
+
+        // When
+        var response = await MoveAsync(frozen.Scope, target.PublicId);
+
+        // Then
+        Assert.Equal(HttpStatusCode.PaymentRequired, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.AccountSuspended], response.Body!.Errors);
+        Assert.Equal(frozen.Source.Id, (await ReloadAsync(frozen.Scope)).CustomerAccountId);
+    }
+
+    [FunctionalFact]
     public async Task GivenANameTakenWithinTheTarget_WhenMoved_Then409()
     {
         // Given

@@ -50,7 +50,7 @@ public class SendPersonPasswordResetCommandHandlerTests
 
         var ownership = new Mock<IScopeOwnershipChecker>();
         ownership
-            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<ScopeIntents>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), ScopeIntents.Change, It.IsAny<CancellationToken>()))
             .ReturnsAsync(ScopeAccess.Denied);
         ownership
             .Setup(x => x.CheckAsync((int)Roles.ScopeAdmin, It.IsAny<Guid>(), OwnedScopeId, ScopeIntents.Change,

@@ -25,7 +25,7 @@ public class DeleteScopePermissionCommandHandlerTests
     {
         var checker = new Mock<IScopeOwnershipChecker>();
         checker
-            .Setup(c => c.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<ScopeIntents>(), It.IsAny<CancellationToken>()))
+            .Setup(c => c.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), ScopeIntents.Delete, It.IsAny<CancellationToken>()))
             .ReturnsAsync(allowed ? ScopeAccess.Allowed : ScopeAccess.Denied);
         return checker.Object;
     }

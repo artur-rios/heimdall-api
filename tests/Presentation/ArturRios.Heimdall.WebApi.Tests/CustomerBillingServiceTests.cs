@@ -9,6 +9,7 @@ using ArturRios.Output;
 using ArturRios.Util.Test.Attributes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -154,10 +155,21 @@ public class CustomerBillingServiceTests
             .Build();
         var services = new ServiceCollection();
 
-        services.AddBilling(
-            configuration, new Microsoft.Extensions.Hosting.Internal.HostingEnvironment { EnvironmentName = "local" });
+        services.AddBilling(configuration, new TestHostEnvironment { EnvironmentName = "local" });
 
         Assert.Contains(services, d =>
             d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(CustomerBillingService));
+    }
+
+    /// <summary>An <see cref="IHostEnvironment" /> to hand the registration, not the host's internal one.</summary>
+    private sealed class TestHostEnvironment : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = "";
+
+        public string ApplicationName { get; set; } = "ArturRios.Heimdall.WebApi.Tests";
+
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
     }
 }

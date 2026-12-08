@@ -325,5 +325,12 @@ public class PersonControllerUpdateTests(PostgresFixture db) : WebApiTest<Progra
         // Then — a change is refused
         Assert.Equal(HttpStatusCode.PaymentRequired, response.StatusCode);
         Assert.Contains(CustomerAccountMessages.AccountSuspended, response.Body!.Errors);
+
+        // and nothing was written
+        await using var context = db.CreateContext();
+        var stored = await context.Persons.AsNoTracking().SingleAsync(x => x.Id == person.Id);
+        Assert.Equal("Member", stored.Name);
+        Assert.Equal(person.Email, stored.Email);
+        Assert.Equal(person.UpdatedAt, stored.UpdatedAt);
     }
 }

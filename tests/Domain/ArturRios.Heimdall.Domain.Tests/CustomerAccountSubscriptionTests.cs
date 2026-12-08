@@ -29,6 +29,21 @@ public class CustomerAccountSubscriptionTests
 
     private const string Provider = "acme";
 
+    private static readonly TimeSpan s_deletion = TimeSpan.FromDays(90);
+
+    /// <summary>An account on a paid plan, holding its subscription at <see cref="Provider" />.</summary>
+    private static CustomerAccount PaidAccount(CustomerAccountStatuses status = CustomerAccountStatuses.Active) => new()
+    {
+        Status = status,
+        PlanId = 2,
+        PersonId = 7,
+        BillingCustomerId = "cus_1",
+        BillingSubscriptionId = "sub_1",
+        BillingProvider = Provider,
+        BillingCycle = BillingCycles.Monthly,
+        CurrentPeriodEndsAt = s_now.AddDays(10)
+    };
+
     [UnitFact]
     public void GivenNoPlan_WhenActive_ThenActiveOnThePlanWithTheSubscription()
     {
@@ -351,5 +366,88 @@ public class CustomerAccountSubscriptionTests
 
         Assert.Equal("txn_new", account.PendingCheckoutId);
         Assert.Equal(Provider, account.PendingCheckoutProvider);
+    }
+
+    // Stage 2c: a lapse, and what a subscription's state does to it.
+
+    [UnitFact]
+    public void GivenSuspended_WhenAnActiveSubscriptionIsApplied_ThenActiveAndTheLapseIsCleared()
+    {
+        var account = PaidAccount(CustomerAccountStatuses.PastDue);
+        account.StartGrace(s_now, s_grace, LapseCauses.PaymentFailed);
+        account.Suspend(s_now, s_deletion);
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.Active), s_now, s_grace);
+
+        Assert.Equal(CustomerAccountStatuses.Active, account.Status);
+        Assert.Null(account.GraceEndsAt);
+        Assert.Null(account.SuspendedAt);
+        Assert.Null(account.DeletionDueAt);
+        Assert.Null(account.LapseCause);
+    }
+
+    [UnitFact]
+    public void GivenActive_WhenPastDueIsApplied_ThenTheCauseIsPaymentFailed()
+    {
+        var account = PaidAccount();
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now, s_grace);
+
+        Assert.Equal(LapseCauses.PaymentFailed, account.LapseCause);
+        Assert.Equal(s_now + s_grace, account.GraceEndsAt);
+    }
+
+    [UnitFact]
+    public void GivenActivePaid_WhenEndedIsApplied_ThenTheCauseIsSubscriptionEnded()
+    {
+        var account = PaidAccount();
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now, s_grace);
+
+        Assert.Equal(CustomerAccountStatuses.PastDue, account.Status);
+        Assert.Equal(LapseCauses.SubscriptionEnded, account.LapseCause);
+    }
+
+    [UnitFact]
+    public void GivenSuspended_WhenPastDueIsApplied_ThenNothingChanges()
+    {
+        var account = PaidAccount(CustomerAccountStatuses.PastDue);
+        account.StartGrace(s_now, s_grace, LapseCauses.SubscriptionEnded);
+        account.Suspend(s_now, s_deletion);
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now.AddDays(1), s_grace);
+
+        Assert.Equal(CustomerAccountStatuses.Suspended, account.Status);
+        Assert.Null(account.GraceEndsAt);
+        Assert.Equal(s_now, account.SuspendedAt);
+        Assert.Equal(s_now + s_deletion, account.DeletionDueAt);
+        Assert.Equal(LapseCauses.SubscriptionEnded, account.LapseCause);
+    }
+
+    [UnitTheory]
+    [InlineData(SubscriptionStates.PastDue)]
+    [InlineData(SubscriptionStates.Ended)]
+    public void GivenSuspended_WhenANonActiveStateIsApplied_ThenTheAccountIsUntouched(SubscriptionStates state)
+    {
+        // Given — suspended, its subscription canceled and forgotten, with a checkout open to pay again
+        var account = PaidAccount(CustomerAccountStatuses.PastDue);
+        account.StartGrace(s_now, s_grace, LapseCauses.PaymentFailed);
+        account.Suspend(s_now, s_deletion);
+        account.RecordCheckout("acme", "txn_new");
+        var before = (account.BillingSubscriptionId, account.BillingProvider, account.BillingCustomerId,
+            account.BillingCycle, account.PendingCheckoutId, account.PendingCheckoutProvider);
+
+        // When — the canceled subscription's late event, its canceled event lost
+        account.ApplySubscription(Snapshot(state), s_now.AddDays(1), s_grace);
+
+        // Then — the subscription is not re-attached, so the customer may still check out
+        Assert.Equal(CustomerAccountStatuses.Suspended, account.Status);
+        Assert.Null(account.BillingSubscriptionId);
+        Assert.Equal(
+            before,
+            (account.BillingSubscriptionId, account.BillingProvider, account.BillingCustomerId, account.BillingCycle,
+                account.PendingCheckoutId, account.PendingCheckoutProvider));
+        Assert.Equal(s_now, account.SuspendedAt);
+        Assert.Equal(s_now + s_deletion, account.DeletionDueAt);
     }
 }

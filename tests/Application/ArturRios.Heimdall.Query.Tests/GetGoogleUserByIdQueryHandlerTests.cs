@@ -29,7 +29,7 @@ public class GetGoogleUserByIdQueryHandlerTests
     {
         var checker = new Mock<IScopeOwnershipChecker>();
         checker
-            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<ScopeIntents>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), ScopeIntents.Read, It.IsAny<CancellationToken>()))
             .ReturnsAsync(mayManage ? ScopeAccess.Allowed : ScopeAccess.Denied);
         return checker.Object;
     }
@@ -103,7 +103,7 @@ public class GetGoogleUserByIdQueryHandlerTests
         var googleUser = await SeedGoogleUserAsync(googleUsers);
         var checker = new Mock<IScopeOwnershipChecker>();
         checker
-            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<ScopeIntents>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), ScopeIntents.Read, It.IsAny<CancellationToken>()))
             .ReturnsAsync(ScopeAccess.Allowed);
         var handler = new GetGoogleUserByIdQueryHandler(googleUsers, checker.Object);
         var actingId = Guid.NewGuid();
@@ -126,7 +126,7 @@ public class GetGoogleUserByIdQueryHandlerTests
         var googleUser = await SeedGoogleUserAsync(googleUsers);
         var checker = new Mock<IScopeOwnershipChecker>();
         checker
-            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<ScopeIntents>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), ScopeIntents.Read, It.IsAny<CancellationToken>()))
             .ReturnsAsync(ScopeAccess.Denied);
         var handler = new GetGoogleUserByIdQueryHandler(googleUsers, checker.Object);
 
@@ -138,7 +138,7 @@ public class GetGoogleUserByIdQueryHandlerTests
         Assert.True(output.Success);
         Assert.Equal(googleUser.PublicId, output.Data!.Id);
         checker.Verify(
-            x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<ScopeIntents>(),
+            x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), ScopeIntents.Read,
                 It.IsAny<CancellationToken>()), Times.Never);
     }
 

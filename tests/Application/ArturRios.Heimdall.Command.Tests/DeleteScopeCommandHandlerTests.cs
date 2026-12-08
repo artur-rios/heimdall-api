@@ -31,8 +31,11 @@ public class DeleteScopeCommandHandlerTests
         public AsyncFakeRepository<CustomerAccount, long> Accounts { get; } = new();
 
         public IScopeOwnershipChecker Ownership { get; init; } = Mock.Of<IScopeOwnershipChecker>(c =>
-            c.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<ScopeIntents>(), It.IsAny<CancellationToken>()) ==
-            Task.FromResult(ScopeAccess.Allowed));
+            c.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), ScopeIntents.Delete, It.IsAny<CancellationToken>()) ==
+            Task.FromResult(ScopeAccess.Allowed)
+            // Any other intent is answered Suspended, which every handler refuses: it must ask to delete.
+            && c.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.Is<ScopeIntents>(i => i != ScopeIntents.Delete), It.IsAny<CancellationToken>()) ==
+            Task.FromResult(ScopeAccess.Suspended));
 
         public DeleteScopeCommandHandler Handler() => new(
             Scopes, InMemoryAtomicWrites.Instance, Persons, GoogleUsers, Applications,

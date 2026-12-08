@@ -277,6 +277,33 @@ public class PersonControllerCreateUserTests(PostgresFixture db) : WebApiTest<Pr
     }
 
     [FunctionalFact]
+    public async Task GivenAFreeGrantThatLapsed_WhenTheOwnerCreatesAUser_Then403PaymentOverdue()
+    {
+        // Given an active complimentary account whose grant ended, before the pass has run (FR-BI-17)
+        var account = await CustomerSeeds.AccountAsync(db);
+        await using (var setup = db.CreateContext())
+        {
+            await setup.CustomerAccounts.Where(x => x.Id == account.Id).ExecuteUpdateAsync(x => x
+                .SetProperty(a => a.IsComplimentary, true)
+                .SetProperty(a => a.ComplimentaryUntil, DateTime.UtcNow.AddDays(-1)));
+        }
+
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        Authorize(TestTokens.For(await PublicIdOfAsync(account.PersonId!.Value), (int)Roles.ScopeAdmin, null, scope.PublicId));
+        var command = Command();
+
+        // When
+        var response = await Gateway.PostAsync<DataOutput<CreatePersonCommandOutput?>>(
+            $"/api/scopes/{scope.PublicId}/persons", command);
+
+        // Then — told apart as an unpaid account, as a past-due one is
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Contains(CustomerAccountMessages.PaymentOverdue, response.Body!.Errors);
+        await using var context = db.CreateContext();
+        Assert.False(await context.Persons.AnyAsync(p => p.Email == command.Email));
+    }
+
+    [FunctionalFact]
     public async Task GivenSuspended_WhenTheOwnerCreatesAUser_Then402AccountSuspended()
     {
         // Given

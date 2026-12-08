@@ -120,9 +120,14 @@ public class UpdateApplicationCommandHandlerTests
     {
         var checker = new Mock<IScopeOwnershipChecker>();
         checker
-            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<ScopeIntents>(),
+            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), ScopeIntents.Change,
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(access);
+        // Any other intent is answered Suspended, which every handler refuses: it must ask to change.
+        checker
+            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.Is<ScopeIntents>(i => i != ScopeIntents.Change),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ScopeAccess.Suspended);
         return checker.Object;
     }
 

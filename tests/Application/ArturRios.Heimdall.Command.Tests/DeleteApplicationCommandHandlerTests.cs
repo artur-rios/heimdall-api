@@ -79,9 +79,14 @@ public class DeleteApplicationCommandHandlerTests
     {
         var checker = new Mock<IScopeOwnershipChecker>();
         checker
-            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<ScopeIntents>(),
+            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), ScopeIntents.Delete,
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(access);
+        // Any other intent is answered Suspended, which every handler refuses: it must ask to delete.
+        checker
+            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.Is<ScopeIntents>(i => i != ScopeIntents.Delete),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ScopeAccess.Suspended);
         return checker.Object;
     }
 
