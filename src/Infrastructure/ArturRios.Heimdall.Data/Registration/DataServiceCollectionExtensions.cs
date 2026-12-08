@@ -25,6 +25,8 @@ public static class DataServiceCollectionExtensions
         services.AddScoped<IErasedSubjects, ErasedSubjects>();
         // FR-SR-14: the per-address budget of registration-attempt notices, charged as one upsert.
         services.AddScoped<IAttemptNoticeBudgets, AttemptNoticeBudgets>();
+        // Stage 2c: a customer notice recorded once per account, kind and cycle, as one insert that does nothing twice.
+        services.AddScoped<ICustomerNotices, CustomerNotices>();
         // FR-SC-17: opening, answering, withdrawing and voiding scope owner invitations, each one
         // conditional write, and acceptance one transaction with the ownership it grants.
         services.AddScoped<IScopeOwnerInvitations, ScopeOwnerInvitations>();
