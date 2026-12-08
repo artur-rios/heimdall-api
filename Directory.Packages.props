@@ -41,7 +41,7 @@
   <!-- Everything else the product depends on. -->
   <ItemGroup>
     <PackageVersion Include="FluentValidation" Version="12.2.0" />
-    <PackageVersion Include="Google.Apis.Auth" Version="1.78.0" />
+    <PackageVersion Include="Google.Apis.Auth" Version="1.79.0" />
     <PackageVersion Include="Microsoft.AspNetCore.DataProtection" Version="10.0.15" />
     <PackageVersion Include="Microsoft.Extensions.Caching.Memory" Version="10.0.15" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.15" />
