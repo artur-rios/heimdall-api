@@ -31,4 +31,15 @@ public interface IInvariantLocks
     ///     No transaction is open: the lock would end with the statement.
     /// </exception>
     Task LockAsync(IReadOnlyCollection<long> scopeIds, bool systemAdmins = false);
+
+    /// <summary>
+    ///     Locks the customer account's row (<c>SELECT … FOR UPDATE</c>), waiting for any transaction holding it — the
+    ///     provider's webhook (UC-79) takes the same lock — so the billing pass reads the account again and writes its
+    ///     change as one step (FR-BI-21). Taken after any scope locks of the same transaction, never before: the order
+    ///     UC-05 and the pass's deletion take them (ruling 7).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    ///     No transaction is open: the lock would end with the statement.
+    /// </exception>
+    Task LockCustomerAccountAsync(long customerAccountId);
 }

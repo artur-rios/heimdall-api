@@ -1,4 +1,8 @@
 using ArturRios.Heimdall.Billing.Paddle;
+using ArturRios.Heimdall.Command.Auditing;
+using ArturRios.Heimdall.Command.Handlers;
+using ArturRios.Heimdall.Command.Input;
+using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.WebApi.Billing;
 using Serilog;
@@ -31,6 +35,12 @@ public static class BillingRegistrationExtensions
 
         services.AddSingleton(options);
         services.AddSingleton<IPlanPrices, CachedPlanPrices>();
+
+        // FR-BI-20: the customer billing pass runs whether billing is on or off; off, it cancels nothing, and an
+        // account whose grace ends with a subscription still held stays PastDue (FR-BI-21).
+        services
+            .AddAuditedCommandHandler<RunCustomerBillingCommand, RunCustomerBillingCommandOutput,
+                RunCustomerBillingCommandHandler>();
 
         if (options.Provider == PaddleBillingRegistration.ProviderName)
         {

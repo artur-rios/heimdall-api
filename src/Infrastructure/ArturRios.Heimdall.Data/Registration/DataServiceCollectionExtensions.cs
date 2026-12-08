@@ -42,6 +42,8 @@ public static class DataServiceCollectionExtensions
         services.AddScoped<IInvariantLocks, InvariantLocks>();
         // UC-79: a provider's event recorded once and applied under its account's row lock.
         services.AddScoped<IBillingEventLedger, BillingEventLedger>();
+        // FR-BI-21: one billing pass instance at a time acts on an account across the provider's cancel.
+        services.AddScoped<ICustomerBillingClaims, CustomerBillingClaims>();
 
         return services;
     }

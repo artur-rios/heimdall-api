@@ -512,5 +512,7 @@ public class RemoveScopeOwnerCommandHandlerTests
             scope.IsDeleted = true;
             return Task.CompletedTask;
         }
+
+        public Task LockCustomerAccountAsync(long customerAccountId) => Task.CompletedTask;
     }
 }

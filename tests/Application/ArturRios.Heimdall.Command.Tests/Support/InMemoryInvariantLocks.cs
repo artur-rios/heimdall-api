@@ -52,4 +52,6 @@ public sealed class InMemoryInvariantLocks : IInvariantLocks
             await OnLock();
         }
     }
+
+    public Task LockCustomerAccountAsync(long customerAccountId) => Task.CompletedTask;
 }
