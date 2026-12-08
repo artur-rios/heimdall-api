@@ -24,7 +24,9 @@ public sealed record CustomerNoticeContent(
 /// </summary>
 /// <remarks>
 ///     Reports whether the message was accepted, rather than swallowing a failure as most senders do, as
-///     <see cref="IRestrictionLiftNotifier" /> does: the caller records the notice only for a send that went out.
+///     <see cref="IRestrictionLiftNotifier" /> does. The billing pass records the notice first, and sends it only when
+///     that record is its own, so two instances never send one twice; a send that is not accepted is counted and
+///     logged, never retried: the notice stays recorded and is not sent again.
 /// </remarks>
 public interface ICustomerNoticeSender
 {
