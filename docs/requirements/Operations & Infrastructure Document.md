@@ -370,9 +370,9 @@ startup line ends "billing is off, so it holds every account until a provider is
 moved: one that passed while billing was off is acted on at the first run after it is turned back on, so a grace
 period that ended suspends its account at once, and a deletion date that came deletes its scopes at once. Before
 turning billing back on after a long pause, list the `PastDue` and `Suspended` accounts (UC-81) and grant time
-(UC-80) to those that should have it. An account that still has a subscription is refused the grant (AF-80g), so it
-is never charged on a free plan, until the subscription's *ended* event forgets it: the customer cancels at Billing,
-or the operator cancels it in Paddle, once billing is on (the webhook is refused while it is off).
+(UC-80) to those that should have it. While billing is off a grant isn't refused for a subscription the account
+still has: it is granted, keeps the subscription's id, and logs the Warning below, and the operator cancels that
+subscription in the provider's dashboard so the customer isn't charged on a free plan.
 
 When the deletion step deletes an account's scopes, it logs at Information the account and the public ids of
 the scopes it deleted (no names, no emails), for the record of what went.
@@ -395,7 +395,7 @@ cancel, so the account stays `PastDue` and its grace period keeps its date.
 | A customer says they paid, and the account was suspended anyway | They paid in the seconds between Heimdall's cancel and its write. The *active* event of that payment restores the account if it arrives after the suspension (FR-BI-17), but the subscription it names was canceled | In Paddle, find the customer's last transaction and refund it, and ask them to check out again; do not restore the account by hand unless they cannot |
 | A suspended customer asks for their account back without paying, or the owner agrees to give them time | Nothing in Heimdall lifts a suspension but paying or a grant, so the deletion date stays | As a System Admin, grant the account a free plan (UC-80, `PUT /api/customer-accounts/{accountId}/complimentary`, with an end date if it is to be temporary). That makes it `Active` at once, clears the suspension and its deletion date, and serves every scope again. When the grant ends, a new grace period starts (FR-BI-24). Only a System Admin may do this |
 | A suspended customer's scopes were deleted and they want them back | The deletion is a hard deletion (FR-BI-23); Heimdall holds no copy except backups | Restoring from a backup restores every customer's data to that day and is the owner's decision, not a runbook step; see *Restoring without undoing an erasure*, above |
-| Warning `Account …'s subscription <id> is held at <provider>, no longer configured: it is not canceled here, and the operator cancels it there.` | The pass suspended an account whose subscription is at a provider no longer configured (FR-BI-21): it can't reach that provider, and the suspension forgets the subscription, so this line is the only record of it | Cancel subscription `<id>` in that provider's dashboard (FR-BI-18) |
+| Warning `Account …'s subscription <id> is held at <provider>, no longer configured: it is not canceled here, and the operator cancels it there.`, or `Account … was granted a free plan while its subscription <id> is held at <provider>, not the configured provider: it is not canceled here, and the operator cancels it there.` | The pass suspended, or a System Admin granted a free plan to (UC-80), an account whose subscription is at a provider other than the configured one — a retired provider, or any while billing is off (FR-BI-18, FR-BI-21, FR-BI-09). Heimdall can't reach that subscription, so it may still be charging the customer. The suspension forgets the id, so the pass's line is its only record; a grant keeps it on the account | Cancel subscription `<id>` in that provider's dashboard |
 
 ### Billing warnings and what to do
 

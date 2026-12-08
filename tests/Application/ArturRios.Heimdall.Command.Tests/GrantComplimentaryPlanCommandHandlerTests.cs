@@ -9,6 +9,7 @@ using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
+using Microsoft.Extensions.Logging;
 using Moq;
 
 namespace ArturRios.Heimdall.Command.Tests;
@@ -18,21 +19,37 @@ namespace ArturRios.Heimdall.Command.Tests;
 // CustomerAccountControllerTests and RunCustomerBillingTests; the other flows by CustomerAccountControllerTests.
 public class GrantComplimentaryPlanCommandHandlerTests
 {
+    /// <summary>The configured provider's name, when billing is on.</summary>
+    private const string Configured = "fake";
+
     private readonly AsyncFakeRepository<CustomerAccount, long> _accounts = new();
+    private readonly RecordingLogger<GrantComplimentaryPlanCommandHandler> _logs = new();
 
     private GrantComplimentaryPlanCommandHandler Handler(
-        InMemoryWriteTransactions? transactions = null, InMemoryInvariantLocks? locks = null)
+        InMemoryWriteTransactions? transactions = null, InMemoryInvariantLocks? locks = null, bool billingOn = true)
     {
         var limits = new Mock<ICustomerLimits>();
         limits.Setup(x => x.UsageAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CustomerUsage(0, 0));
+        var billing = billingOn ? new BillingOptions { Provider = Configured } : new BillingOptions();
+        IBillingProvider provider = new NullBillingProvider();
+
+        if (billingOn)
+        {
+            var configured = new Mock<IBillingProvider>();
+            configured.SetupGet(x => x.Name).Returns(Configured);
+            provider = configured.Object;
+        }
 
         return new GrantComplimentaryPlanCommandHandler(
             new GrantComplimentaryPlanCommandValidator(),
             _accounts,
-            new CustomerAccountViews(_accounts, limits.Object, new BillingOptions(), new NullBillingProvider()),
+            new CustomerAccountViews(_accounts, limits.Object, billing, provider),
             transactions ?? InMemoryWriteTransactions.Instance,
-            locks ?? InMemoryInvariantLocks.Instance);
+            locks ?? InMemoryInvariantLocks.Instance,
+            billing,
+            provider,
+            _logs);
     }
 
     private async Task<CustomerAccount> SeedAsync(Action<CustomerAccount>? configure = null)
@@ -129,7 +146,7 @@ public class GrantComplimentaryPlanCommandHandlerTests
             x.Status = status;
             x.PlanId = Plan.GrowthId;
             x.BillingSubscriptionId = "sub_live";
-            x.BillingProvider = "fake";
+            x.BillingProvider = Configured;
         });
         var transactions = new InMemoryWriteTransactions();
 
@@ -154,6 +171,7 @@ public class GrantComplimentaryPlanCommandHandlerTests
             x.Status = CustomerAccountStatuses.PastDue;
             x.PlanId = Plan.GrowthId;
             x.BillingSubscriptionId = "sub_live";
+            x.BillingProvider = Configured;
         });
         var locks = new InMemoryInvariantLocks
         {
@@ -185,6 +203,7 @@ public class GrantComplimentaryPlanCommandHandlerTests
                 account.Status = CustomerAccountStatuses.Active;
                 account.PlanId = Plan.StarterId;
                 account.BillingSubscriptionId = "sub_new";
+                account.BillingProvider = Configured;
                 return Task.CompletedTask;
             }
         };
@@ -196,6 +215,56 @@ public class GrantComplimentaryPlanCommandHandlerTests
         Assert.Equal([CustomerAccountMessages.HasLiveSubscription], output.Errors);
         Assert.Equal(Plan.StarterId, account.PlanId);
         Assert.False(account.IsComplimentary);
+    }
+
+    // Ruling AC: a subscription only the configured provider can be asked about blocks a grant. One another provider
+    // holds — a retired one, or any while billing is off — can't be canceled through Heimdall, so it doesn't block: the
+    // grant goes ahead, keeps the id (the operator's only record of it), and a Warning tells the operator to cancel it
+    // there by hand.
+    [UnitTheory]
+    [InlineData(true, "retired")]
+    [InlineData(false, "fake")]
+    public async Task GivenASubscriptionNotAtTheConfiguredProvider_WhenGranting_ThenGrantedWithAWarning(
+        bool billingOn, string provider)
+    {
+        // Given
+        var account = await SeedAsync(x =>
+        {
+            x.Status = CustomerAccountStatuses.PastDue;
+            x.PlanId = Plan.GrowthId;
+            x.BillingSubscriptionId = "sub_elsewhere";
+            x.BillingProvider = provider;
+        });
+        var transactions = new InMemoryWriteTransactions();
+
+        // When
+        var output = await Handler(transactions, billingOn: billingOn).HandleAsync(Command(account));
+
+        // Then — granted, the id kept, and the operator told where to cancel it
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        Assert.Equal(1, transactions.Committed);
+        Assert.Equal(CustomerAccountStatuses.Active, account.Status);
+        Assert.True(account.IsComplimentary);
+        Assert.Equal("sub_elsewhere", account.BillingSubscriptionId);
+        Assert.Equal(provider, account.BillingProvider);
+        var warning = Assert.Single(_logs.Entries, x => x.Level == LogLevel.Warning);
+        Assert.Contains(account.PublicId.ToString(), warning.Text);
+        Assert.Contains("sub_elsewhere", warning.Text);
+        Assert.Contains(provider, warning.Text);
+    }
+
+    [UnitFact]
+    public async Task GivenNoSubscription_WhenGranting_ThenNoWarning()
+    {
+        // Given
+        var account = await SeedAsync();
+
+        // When
+        var output = await Handler().HandleAsync(Command(account));
+
+        // Then
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        Assert.DoesNotContain(_logs.Entries, x => x.Level >= LogLevel.Warning);
     }
 
     [UnitFact]

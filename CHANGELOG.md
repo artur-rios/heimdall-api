@@ -72,9 +72,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Deleting or erasing an account's holder clears its grace period, suspension and deletion date with its plan.
 - Privacy notice: version 1.7.
 - A free grant (`PUT /api/customer-accounts/{accountId}/complimentary`, UC-80) is refused with `409` "This account
-  has a subscription. The customer cancels it first, at Billing." while the account has a subscription, whatever its
-  status (AF-80g): a past-due one is still billed, the provider retrying the card, so a grant left the customer
-  charged on a free plan. The provider's canceled event forgets the subscription, and the grant then goes through.
+  has a subscription. The customer cancels it first, at Billing." while the account has a subscription with the
+  configured payment provider, whatever its status (AF-80g): a past-due one is still billed, the provider retrying
+  the card, so a grant left the customer charged on a free plan. The provider's canceled event forgets the
+  subscription, and the grant then goes through. A subscription with another provider (a retired one), or any while
+  billing is off, doesn't refuse the grant: the account keeps its id and a Warning names it and its provider, for the
+  operator to cancel it there (Operations & Infrastructure, *The customer-billing pass*).
 
 ### Fixed
 

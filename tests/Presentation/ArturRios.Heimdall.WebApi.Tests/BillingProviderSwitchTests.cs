@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Text.Json;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
@@ -97,6 +98,58 @@ public class BillingProviderSwitchTests(PostgresFixture db)
             Assert.Contains(
                 CustomerAccountMessages.SubscriptionBlocksDeletion,
                 body.GetProperty("errors").EnumerateArray().Select(x => x.GetString()));
+        }
+    }
+
+    // AF-80g (ruling AC): only a subscription at the configured provider refuses a free grant; one a retired provider
+    // holds is granted over, its id kept for the operator, who cancels it there.
+    [FunctionalTheory]
+    [InlineData("fake", HttpStatusCode.Conflict)]
+    [InlineData("retired", HttpStatusCode.OK)]
+    public async Task GivenASubscription_WhenASystemAdminGrantsAFreePlan_ThenOnlyTheConfiguredProvidersRefuses(
+        string provider, HttpStatusCode expected)
+    {
+        // Given
+        var (account, _) = await SubscriberAsync(provider);
+        string subscription;
+        await using (var context = db.CreateContext())
+        {
+            subscription = (await context.CustomerAccounts.AsNoTracking().SingleAsync(x => x.Id == account.Id))
+                .BillingSubscriptionId!;
+        }
+
+        using var host = StartHost();
+        using var request = new HttpRequestMessage(
+            HttpMethod.Put, $"/api/customer-accounts/{account.PublicId}/complimentary")
+        {
+            Content = JsonContent.Create(new { plan = "scale" })
+        };
+        request.Headers.Authorization =
+            new AuthenticationHeaderValue("Bearer", TestTokens.ForRole((int)Roles.SystemAdmin));
+
+        // When
+        var response = await host.Client.SendAsync(request);
+
+        // Then — refused or granted, the subscription's id stays
+        Assert.Equal(expected, response.StatusCode);
+        await using var check = db.CreateContext();
+        var stored = await check.CustomerAccounts.AsNoTracking().SingleAsync(x => x.Id == account.Id);
+        Assert.Equal(subscription, stored.BillingSubscriptionId);
+        Assert.Equal(provider, stored.BillingProvider);
+
+        if (expected == HttpStatusCode.Conflict)
+        {
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.Contains(
+                CustomerAccountMessages.HasLiveSubscription,
+                document.RootElement.GetProperty("errors").EnumerateArray().Select(x => x.GetString()));
+            Assert.Equal(Plan.StarterId, stored.PlanId);
+            Assert.False(stored.IsComplimentary);
+        }
+        else
+        {
+            Assert.Equal(Plan.ScaleId, stored.PlanId);
+            Assert.True(stored.IsComplimentary);
         }
     }
 
