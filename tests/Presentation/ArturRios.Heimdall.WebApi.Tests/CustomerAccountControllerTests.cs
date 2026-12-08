@@ -159,7 +159,7 @@ public class CustomerAccountControllerTests(PostgresFixture db) : WebApiTest<Pro
     }
 
     [FunctionalFact]
-    public async Task GivenALapsedGrant_WhenListed_ThenItShowsNoPlan()
+    public async Task GivenALapsedGrant_WhenListed_ThenItShowsPastDue()
     {
         // Given a free plan whose end date passed
         var account = await CustomerSeeds.AccountAsync(db, Plan.ScaleId);
@@ -172,14 +172,13 @@ public class CustomerAccountControllerTests(PostgresFixture db) : WebApiTest<Pro
         // When
         var listed = await ListAllAsync();
         var activeOnly = await ListAllAsync("active");
-        var noPlanOnly = await ListAllAsync("noPlan");
+        var pastDueOnly = await ListAllAsync("pastDue");
 
         // Then
         var output = listed.Single(x => x.Id == account.PublicId);
-        Assert.Equal("noPlan", output.Status);
-        Assert.Null(output.Plan);
+        Assert.Equal("pastDue", output.Status);
         Assert.DoesNotContain(activeOnly, x => x.Id == account.PublicId);
-        Assert.Contains(noPlanOnly, x => x.Id == account.PublicId);
+        Assert.Contains(pastDueOnly, x => x.Id == account.PublicId);
     }
 
     [FunctionalFact]
@@ -311,12 +310,13 @@ public class CustomerAccountControllerTests(PostgresFixture db) : WebApiTest<Pro
     }
 
     [FunctionalFact]
-    public async Task GivenAGrant_WhenEnded_ThenNoPlan()
+    public async Task GivenAGrant_WhenASystemAdminEndsIt_ThenPastDueWithGraceAndTheNewMessage()
     {
         // Given
         var account = await CustomerSeeds.AccountAsync(db, Plan.GrowthId);
         await SetAsync(account, x => x.IsComplimentary = true);
         AsSystemAdmin();
+        var before = DateTime.UtcNow;
 
         // When
         var response = await Gateway.DeleteAsync<DataOutput<CustomerAccountCommandOutput?>>(
@@ -324,14 +324,47 @@ public class CustomerAccountControllerTests(PostgresFixture db) : WebApiTest<Pro
 
         // Then
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains(CustomerAccountMessages.ComplimentaryEnded, response.Body!.Messages);
-        Assert.Equal("noPlan", response.Body.Data!.Status);
+        Assert.Contains(
+            "The free plan was ended. The account has its grace period to choose a plan.", response.Body!.Messages);
+        Assert.Equal("pastDue", response.Body.Data!.Status);
         var stored = await ReloadAsync(account);
-        Assert.Equal(CustomerAccountStatuses.NoPlan, stored.Status);
-        Assert.Null(stored.PlanId);
+        Assert.Equal(CustomerAccountStatuses.PastDue, stored.Status);
+        Assert.Equal(Plan.GrowthId, stored.PlanId);
         Assert.False(stored.IsComplimentary);
         Assert.Null(stored.ComplimentaryUntil);
+        Assert.Equal(LapseCauses.GrantEnded, stored.LapseCause);
+        Assert.NotNull(stored.GraceEndsAt);
+        Assert.True(stored.GraceEndsAt >= before.AddDays(14).AddMinutes(-1) &&
+                    stored.GraceEndsAt <= DateTime.UtcNow.AddDays(14).AddMinutes(1));
         Assert.NotNull(await AuditAsync(nameof(EndComplimentaryPlanCommand), account.PublicId));
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedAccount_WhenGranted_ThenActiveAndTheLapseCleared()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db, Plan.GrowthId, status: CustomerAccountStatuses.Suspended);
+        await SetAsync(account, x =>
+        {
+            x.SuspendedAt = DateTime.UtcNow.AddDays(-3);
+            x.DeletionDueAt = DateTime.UtcNow.AddDays(87);
+            x.LapseCause = LapseCauses.PaymentFailed;
+        });
+        AsSystemAdmin();
+
+        // When
+        var response = await Gateway.PutAsync<DataOutput<CustomerAccountCommandOutput?>>(
+            $"{Route}/{account.PublicId}/complimentary", new { plan = "scale" });
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var stored = await ReloadAsync(account);
+        Assert.Equal(CustomerAccountStatuses.Active, stored.Status);
+        Assert.Equal(Plan.ScaleId, stored.PlanId);
+        Assert.Null(stored.SuspendedAt);
+        Assert.Null(stored.DeletionDueAt);
+        Assert.Null(stored.GraceEndsAt);
+        Assert.Null(stored.LapseCause);
     }
 
     [FunctionalFact]

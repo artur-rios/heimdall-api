@@ -3,6 +3,7 @@ using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Mediator.Command.Interfaces;
@@ -13,12 +14,15 @@ using Microsoft.EntityFrameworkCore;
 namespace ArturRios.Heimdall.Command.Handlers;
 
 /// <summary>
-///     Handles <see cref="EndComplimentaryPlanCommand" /> (UC-80): the account's free plan ends now and it is left
-///     without a plan. An account with no free plan is refused (ruling 4), so a paid plan is never ended here.
+///     Handles <see cref="EndComplimentaryPlanCommand" /> (UC-80): the account's free plan ends now and its grace
+///     period starts, on the plan it had. An account with no free plan is refused (ruling 4), so a paid plan is never
+///     ended here.
 /// </summary>
 public class EndComplimentaryPlanCommandHandler(
     IAsyncRepository<CustomerAccount, long> accounts,
-    CustomerAccountViews views)
+    CustomerAccountViews views,
+    BillingOptions billing,
+    TimeProvider clock)
     : ICommandHandlerAsync<EndComplimentaryPlanCommand, CustomerAccountCommandOutput>
 {
     public async Task<DataOutput<CustomerAccountCommandOutput?>> HandleAsync(
@@ -44,11 +48,10 @@ public class EndComplimentaryPlanCommandHandler(
             return output.WithError(CustomerAccountMessages.NoComplimentaryPlan);
         }
 
-        account.Status = CustomerAccountStatuses.NoPlan;
-        account.PlanId = null;
-        account.IsComplimentary = false;
-        account.ComplimentaryUntil = null;
-        account.UpdatedAt = DateTime.UtcNow;
+        // FR-BI-20: the plan is kept and the account has its grace period to choose another.
+        var now = clock.GetUtcNow().UtcDateTime;
+        account.EndGrant(now, billing.GracePeriod);
+        account.UpdatedAt = now;
 
         var update = await accounts.UpdateAsync(account, cancellationToken);
 

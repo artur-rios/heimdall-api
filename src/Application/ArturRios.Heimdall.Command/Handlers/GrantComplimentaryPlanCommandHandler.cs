@@ -57,6 +57,7 @@ public class GrantComplimentaryPlanCommandHandler(
         account.Status = CustomerAccountStatuses.Active;
         account.PlanId = Plan.SeededIds[command.Plan!];
         account.IsComplimentary = true;
+        account.ClearLapse();
         account.ComplimentaryUntil = command.Until is { } until ? UtcInstant.Of(until) : null;
         account.UpdatedAt = DateTime.UtcNow;
 

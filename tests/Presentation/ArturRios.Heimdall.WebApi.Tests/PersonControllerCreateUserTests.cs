@@ -275,4 +275,24 @@ public class PersonControllerCreateUserTests(PostgresFixture db) : WebApiTest<Pr
         await using var context = db.CreateContext();
         Assert.False(await context.Persons.AnyAsync(p => p.Email == command.Email));
     }
+
+    [FunctionalFact]
+    public async Task GivenSuspended_WhenTheOwnerCreatesAUser_Then402AccountSuspended()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        Authorize(TestTokens.For(await PublicIdOfAsync(account.PersonId!.Value), (int)Roles.ScopeAdmin, null, scope.PublicId));
+        var command = Command();
+
+        // When
+        var response = await Gateway.PostAsync<DataOutput<CreatePersonCommandOutput?>>(
+            $"/api/scopes/{scope.PublicId}/persons", command);
+
+        // Then
+        Assert.Equal(HttpStatusCode.PaymentRequired, response.StatusCode);
+        Assert.Contains(CustomerAccountMessages.AccountSuspended, response.Body!.Errors);
+        await using var context = db.CreateContext();
+        Assert.False(await context.Persons.AnyAsync(p => p.Email == command.Email));
+    }
 }
