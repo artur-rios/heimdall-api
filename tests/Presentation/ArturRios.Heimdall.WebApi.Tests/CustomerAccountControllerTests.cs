@@ -591,4 +591,73 @@ public class CustomerAccountControllerTests(PostgresFixture db) : WebApiTest<Pro
         Assert.Null(output.CurrentPeriodEndsAt);
         Assert.Null(output.GraceEndsAt);
     }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedAccount_WhenRead_ThenSuspendedAtDeletionDueAtAndCauseAreAnswered()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db, Plan.GrowthId);
+        var suspendedAt = DateTime.UtcNow.AddDays(-2);
+        var deletionDue = DateTime.UtcNow.AddDays(28);
+        await SetAsync(account, x =>
+        {
+            x.Status = CustomerAccountStatuses.Suspended;
+            x.SuspendedAt = suspendedAt;
+            x.DeletionDueAt = deletionDue;
+            x.LapseCause = LapseCauses.SubscriptionEnded;
+        });
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        Authorize(TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var mine = await Gateway.GetAsync<DataOutput<CustomerAccountOutput?>>("/api/customer-account");
+        var listed = (await ListAllAsync()).Single(x => x.Id == account.PublicId);
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, mine.StatusCode);
+        foreach (var output in new[] { mine.Body!.Data!, listed })
+        {
+            Assert.Equal("suspended", output.Status);
+            Assert.Equal(suspendedAt, output.SuspendedAt!.Value, TimeSpan.FromSeconds(1));
+            Assert.Equal(deletionDue, output.DeletionDueAt!.Value, TimeSpan.FromSeconds(1));
+            Assert.Equal("subscriptionEnded", output.LapseCause);
+        }
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPastDueAccount_WhenListed_ThenItsCauseIsAnswered()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db, Plan.GrowthId);
+        await SetAsync(account, x =>
+        {
+            x.Status = CustomerAccountStatuses.PastDue;
+            x.GraceEndsAt = DateTime.UtcNow.AddDays(5);
+            x.LapseCause = LapseCauses.PaymentFailed;
+        });
+
+        // When
+        var listed = (await ListAllAsync()).Single(x => x.Id == account.PublicId);
+
+        // Then
+        Assert.Equal("pastDue", listed.Status);
+        Assert.Equal("paymentFailed", listed.LapseCause);
+        Assert.Null(listed.SuspendedAt);
+        Assert.Null(listed.DeletionDueAt);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnAccountWithoutALapse_WhenListed_ThenNoLapseIsAnswered()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db, Plan.GrowthId);
+
+        // When
+        var listed = (await ListAllAsync()).Single(x => x.Id == account.PublicId);
+
+        // Then
+        Assert.Null(listed.LapseCause);
+        Assert.Null(listed.SuspendedAt);
+        Assert.Null(listed.DeletionDueAt);
+    }
 }

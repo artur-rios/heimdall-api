@@ -23,6 +23,9 @@ internal static class CustomerAccountOutputs
         BillingCycle = view.BillingCycle,
         CurrentPeriodEndsAt = view.CurrentPeriodEndsAt,
         GraceEndsAt = view.GraceEndsAt,
-        Subscribed = view.Subscribed
+        Subscribed = view.Subscribed,
+        SuspendedAt = view.SuspendedAt,
+        DeletionDueAt = view.DeletionDueAt,
+        LapseCause = view.LapseCause
     };
 }

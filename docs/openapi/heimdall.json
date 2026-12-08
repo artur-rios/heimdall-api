@@ -21628,6 +21628,26 @@
           "subscribed": {
             "type": "boolean"
           },
+          "suspendedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "deletionDueAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lapseCause": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -26406,6 +26426,9 @@
             "format": "uuid"
           },
           "customerAccountFrozen": {
+            "type": "boolean"
+          },
+          "customerAccountSuspended": {
             "type": "boolean"
           },
           "createdAt": {

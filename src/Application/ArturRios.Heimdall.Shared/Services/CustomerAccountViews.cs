@@ -31,7 +31,10 @@ public sealed record CustomerAccountView(
     string? BillingCycle,
     DateTime? CurrentPeriodEndsAt,
     DateTime? GraceEndsAt,
-    bool Subscribed);
+    bool Subscribed,
+    DateTime? SuspendedAt,
+    DateTime? DeletionDueAt,
+    string? LapseCause);
 
 /// <summary>Reads <see cref="CustomerAccountView" />s, one rule for every endpoint that shows an account.</summary>
 public class CustomerAccountViews(
@@ -122,6 +125,9 @@ public class CustomerAccountViews(
             account.BillingCycle is { } cycle ? JsonNamingPolicy.CamelCase.ConvertName(cycle.ToString()) : null,
             account.CurrentPeriodEndsAt,
             account.GraceEndsAt,
-            account.HasSubscriptionAt(billing.ConfiguredProviderName(provider)));
+            account.HasSubscriptionAt(billing.ConfiguredProviderName(provider)),
+            account.SuspendedAt,
+            account.DeletionDueAt,
+            account.LapseCause is { } cause ? JsonNamingPolicy.CamelCase.ConvertName(cause.ToString()) : null);
     }
 }

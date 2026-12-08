@@ -269,6 +269,42 @@ public class ScopeControllerMoveToAccountTests(PostgresFixture db) : WebApiTest<
     }
 
     [FunctionalFact]
+    public async Task GivenASuspendedScope_WhenReadByTheHolder_ThenCustomerAccountSuspendedIsTrue()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        Authorize(TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var single = await Gateway.GetAsync<DataOutput<ScopeOutput?>>($"/api/scopes/{scope.PublicId}");
+        var listed = await Gateway.GetAsync<PaginatedOutput<ScopeOutput>>(
+            $"/api/scopes?name={Uri.EscapeDataString(scope.Name)}&pageNumber=1&pageSize=50");
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, single.StatusCode);
+        Assert.True(single.Body!.Data!.CustomerAccountSuspended);
+        Assert.False(single.Body.Data.CustomerAccountFrozen);
+        Assert.True(Assert.Single(listed.Body!.Data!, x => x.Id == scope.PublicId).CustomerAccountSuspended);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnActiveAccountsScope_WhenViewed_ThenCustomerAccountSuspendedIsFalse()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+
+        // When
+        var response = await Gateway.GetAsync<DataOutput<ScopeOutput?>>($"/api/scopes/{scope.PublicId}");
+
+        // Then
+        Assert.False(response.Body!.Data!.CustomerAccountSuspended);
+    }
+
+    [FunctionalFact]
     public async Task GivenAnUnbilledScope_WhenViewed_ThenItHasNoAccount()
     {
         // Given
