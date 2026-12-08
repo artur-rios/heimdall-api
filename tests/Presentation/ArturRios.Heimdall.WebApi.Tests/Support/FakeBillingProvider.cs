@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Billing;
 
@@ -36,7 +37,21 @@ public sealed class FakeBillingProvider : IBillingProvider
 
     public BillingResult<bool> CancelSubscriptionResult { get; set; } = BillingResult<bool>.Ok(true);
 
-    public List<string> CanceledSubscriptions { get; } = [];
+    /// <summary>
+    ///     Every subscription asked to be canceled, in order. Concurrent: a test may run a second pass inside the
+    ///     first's cancel (<see cref="WhileCancellingSubscription" />), and both record here.
+    /// </summary>
+    public IReadOnlyCollection<string> CanceledSubscriptions => _canceledSubscriptions;
+
+    private readonly ConcurrentQueue<string> _canceledSubscriptions = new();
+
+    /// <summary>What <see cref="GetSubscriptionStateAsync" /> answers; <c>NotCanceled</c> by default.</summary>
+    public BillingResult<SubscriptionCancellationStates> SubscriptionStateResult { get; set; } =
+        BillingResult<SubscriptionCancellationStates>.Ok(SubscriptionCancellationStates.NotCanceled);
+
+    public IReadOnlyCollection<string> SubscriptionStateReads => _subscriptionStateReads;
+
+    private readonly ConcurrentQueue<string> _subscriptionStateReads = new();
 
     /// <summary>Runs while a subscription is being canceled, before it is answered: what changes meanwhile, elsewhere.</summary>
     public Func<Task>? WhileCancellingSubscription { get; set; }
@@ -97,7 +112,7 @@ public sealed class FakeBillingProvider : IBillingProvider
 
     public async Task<BillingResult<bool>> CancelSubscriptionAsync(string subscriptionId, CancellationToken ct)
     {
-        CanceledSubscriptions.Add(subscriptionId);
+        _canceledSubscriptions.Enqueue(subscriptionId);
 
         if (WhileCancellingSubscription is not null)
         {
@@ -105,6 +120,14 @@ public sealed class FakeBillingProvider : IBillingProvider
         }
 
         return CancelSubscriptionResult;
+    }
+
+    public Task<BillingResult<SubscriptionCancellationStates>> GetSubscriptionStateAsync(
+        string subscriptionId, CancellationToken ct)
+    {
+        _subscriptionStateReads.Enqueue(subscriptionId);
+
+        return Task.FromResult(SubscriptionStateResult);
     }
 
     public Task<BillingResult<Uri>> CreatePortalSessionAsync(

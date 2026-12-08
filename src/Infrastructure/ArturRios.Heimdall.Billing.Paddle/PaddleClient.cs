@@ -25,6 +25,8 @@ public sealed class PaddleClient(HttpClient http, PaddleOptions options, ILogger
 
     private const string TransactionPath = "transactions/{id}";
 
+    private const string SubscriptionPath = "subscriptions/{id}";
+
     /// <summary>The address the calls go to.</summary>
     public Uri? BaseAddress => http.BaseAddress;
 
@@ -130,6 +132,46 @@ public sealed class PaddleClient(HttpClient http, PaddleOptions options, ILogger
             new Dictionary<string, object?> { ["effective_from"] = "immediately" },
             _ => true,
             ct);
+
+    /// <summary>
+    ///     Reads whether Paddle has canceled a subscription. Only <c>canceled</c> is <c>Canceled</c>; every other status
+    ///     Paddle documents may still charge, so it is <c>NotCanceled</c>. Any failure, a 4xx included, and an unknown
+    ///     status are <c>Unavailable</c>: read as canceled, they could suspend an account whose subscription still
+    ///     charges.
+    /// </summary>
+    public async Task<BillingResult<SubscriptionCancellationStates>> GetSubscriptionStateAsync(
+        string subscriptionId, CancellationToken ct)
+    {
+        var result = await SendAsync(
+            HttpMethod.Get,
+            $"subscriptions/{Uri.EscapeDataString(subscriptionId)}",
+            SubscriptionPath,
+            null,
+            root => Text(root, "data", "status"),
+            ct);
+
+        if (result.Outcome != BillingOutcomes.Ok)
+        {
+            return BillingResult<SubscriptionCancellationStates>.Unavailable();
+        }
+
+        SubscriptionCancellationStates? state = result.Value switch
+        {
+            "canceled" => SubscriptionCancellationStates.Canceled,
+            "active" or "trialing" or "past_due" or "paused" => SubscriptionCancellationStates.NotCanceled,
+            _ => null
+        };
+
+        if (state is { } known)
+        {
+            return BillingResult<SubscriptionCancellationStates>.Ok(known);
+        }
+
+        // A status is Paddle's word, not the customer's: it is safe to log.
+        logger.LogWarning("Paddle answered /{Path} with a status Heimdall does not know: {Status}", SubscriptionPath, result.Value);
+
+        return BillingResult<SubscriptionCancellationStates>.Unavailable();
+    }
 
     /// <summary>Opens a portal session for a customer and returns its overview address.</summary>
     public Task<BillingResult<Uri>> CreatePortalSessionAsync(

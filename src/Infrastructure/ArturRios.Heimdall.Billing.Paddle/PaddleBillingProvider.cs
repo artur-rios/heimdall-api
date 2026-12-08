@@ -32,6 +32,10 @@ public sealed class PaddleBillingProvider(PaddleClient client, PaddleOptions opt
     public Task<BillingResult<bool>> CancelSubscriptionAsync(string subscriptionId, CancellationToken ct) =>
         client.CancelSubscriptionAsync(subscriptionId, ct);
 
+    public Task<BillingResult<SubscriptionCancellationStates>> GetSubscriptionStateAsync(
+        string subscriptionId, CancellationToken ct) =>
+        client.GetSubscriptionStateAsync(subscriptionId, ct);
+
     public Task<BillingResult<Uri>> CreatePortalSessionAsync(
         string customerId, string? subscriptionId, CancellationToken ct) =>
         client.CreatePortalSessionAsync(customerId, subscriptionId, ct);

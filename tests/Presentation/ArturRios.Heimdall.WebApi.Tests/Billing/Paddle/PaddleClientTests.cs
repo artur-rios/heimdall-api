@@ -256,6 +256,61 @@ public class PaddleClientTests
     }
 
     [UnitFact]
+    public async Task GivenASubscription_WhenItsStateIsRead_ThenItCallsPaddleWithTheIdAndKey()
+    {
+        var stub = new PaddleStub(response: "{\"data\":{\"id\":\"sub_01\",\"status\":\"canceled\"}}");
+
+        await stub.Client().GetSubscriptionStateAsync("sub_01", CancellationToken.None);
+
+        Assert.Equal(HttpMethod.Get, stub.Method);
+        Assert.Equal("https://sandbox-api.paddle.com/subscriptions/sub_01", stub.Uri?.ToString());
+        Assert.Equal($"Bearer {PaddleStub.ApiKey}", stub.Authorization);
+        Assert.Null(stub.Content);
+    }
+
+    [UnitTheory]
+    [InlineData("canceled", SubscriptionCancellationStates.Canceled)]
+    [InlineData("active", SubscriptionCancellationStates.NotCanceled)]
+    [InlineData("trialing", SubscriptionCancellationStates.NotCanceled)]
+    [InlineData("past_due", SubscriptionCancellationStates.NotCanceled)]
+    [InlineData("paused", SubscriptionCancellationStates.NotCanceled)]
+    public async Task GivenASubscriptionStatus_WhenRead_ThenItIsTheNeutralState(
+        string status, SubscriptionCancellationStates expected)
+    {
+        var stub = new PaddleStub(response: $"{{\"data\":{{\"id\":\"sub_01\",\"status\":\"{status}\"}}}}");
+
+        var result = await stub.Client().GetSubscriptionStateAsync("sub_01", CancellationToken.None);
+
+        Assert.Equal(BillingOutcomes.Ok, result.Outcome);
+        Assert.Equal(expected, result.Value);
+    }
+
+    [UnitTheory]
+    [InlineData("{\"data\":{\"id\":\"sub_01\",\"status\":\"something_new\"}}")]
+    [InlineData("{\"data\":{\"id\":\"sub_01\"}}")]
+    public async Task GivenASubscriptionStatusHeimdallDoesNotKnow_WhenRead_ThenUnavailable(string response)
+    {
+        // Given — read as canceled, it would suspend an account whose subscription may still charge
+        var result = await new PaddleStub(response: response).Client()
+            .GetSubscriptionStateAsync("sub_01", CancellationToken.None);
+
+        Assert.Equal(BillingOutcomes.Unavailable, result.Outcome);
+    }
+
+    [UnitTheory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task GivenPaddleAnswersNon2xx_WhenASubscriptionsStateIsRead_ThenUnavailable(HttpStatusCode status)
+    {
+        // Given — only Paddle's word that it is canceled counts as canceled; any failure to read says nothing
+        var result = await new PaddleStub(status, "{\"error\":{\"code\":\"not_found\"}}").Client()
+            .GetSubscriptionStateAsync("sub_01", CancellationToken.None);
+
+        Assert.Equal(BillingOutcomes.Unavailable, result.Outcome);
+    }
+
+    [UnitFact]
     public async Task GivenATransaction_WhenCanceled_ThenItPatchesItsStatusToCanceled()
     {
         var stub = new PaddleStub(response: "{\"data\":{\"id\":\"txn_01\",\"status\":\"canceled\"}}");
@@ -392,6 +447,7 @@ public class PaddleClientTests
     [InlineData("portal")]
     [InlineData("transaction-read")]
     [InlineData("transaction-cancel")]
+    [InlineData("subscription-read")]
     public async Task GivenAFailureOnACallNamingAnId_WhenLogged_ThenThePathIsTemplatedWithoutTheId(string call)
     {
         // Given — a customer's or a subscription's id identifies a paying person, so it stays out of the logs
@@ -410,6 +466,9 @@ public class PaddleClientTests
             case "transaction-read":
                 await client.GetCheckoutStateAsync("txn_01secret", CancellationToken.None);
                 break;
+            case "subscription-read":
+                await client.GetSubscriptionStateAsync("sub_01secret", CancellationToken.None);
+                break;
             default:
                 await client.CancelCheckoutAsync("txn_01secret", CancellationToken.None);
                 break;
@@ -425,7 +484,7 @@ public class PaddleClientTests
         });
         var path = call switch
         {
-            "subscription" => "/subscriptions/{id}",
+            "subscription" or "subscription-read" => "/subscriptions/{id}",
             "portal" => "/customers/{id}/portal-sessions",
             _ => "/transactions/{id}"
         };
