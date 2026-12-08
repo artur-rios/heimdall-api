@@ -98,6 +98,63 @@ public class CustomerScopeCascadeTests(PostgresFixture db) : WebApiTest<Program>
         Assert.Equal(customer.Holder.Id, account.PersonId);
     }
 
+    /// <summary>Puts <paramref name="account" /> in a suspension, with its grace, deletion date and cause.</summary>
+    private async Task SuspendAsync(CustomerAccount account)
+    {
+        await using var context = db.CreateContext();
+        context.Attach(account);
+        account.Status = CustomerAccountStatuses.Suspended;
+        account.IsComplimentary = false;
+        account.ComplimentaryUntil = null;
+        account.GraceEndsAt = DateTime.UtcNow.AddDays(-1);
+        account.SuspendedAt = DateTime.UtcNow.AddDays(-1);
+        account.DeletionDueAt = DateTime.UtcNow.AddDays(89);
+        account.LapseCause = LapseCauses.PaymentFailed;
+        await context.SaveChangesAsync();
+    }
+
+    private static void AssertNoLapse(CustomerAccount account)
+    {
+        Assert.Equal(CustomerAccountStatuses.NoPlan, account.Status);
+        Assert.Null(account.GraceEndsAt);
+        Assert.Null(account.SuspendedAt);
+        Assert.Null(account.DeletionDueAt);
+        Assert.Null(account.LapseCause);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedCustomer_WhenLogicallyDeleted_ThenTheAccountIsNoPlanWithNoLapse()
+    {
+        // Given — a holder whose account is suspended, with a deletion date
+        var customer = await CustomerAsync();
+        await SuspendAsync(customer.Account);
+
+        // When
+        var status = await DeleteAsync(customer.Holder);
+
+        // Then — NoPlan shows no deletion date (UC-81)
+        Assert.Equal(HttpStatusCode.OK, status);
+        AssertNoLapse((await AccountAsync(customer.Account))!);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedCustomer_WhenHardDeleted_ThenTheHolderlessAccountHasNoLapse()
+    {
+        // Given — a co-owned scope keeps the account, holderless
+        var customer = await CustomerAsync();
+        await CoOwnedScopeAsync(customer.Account);
+        await SuspendAsync(customer.Account);
+
+        // When
+        var status = await HardDeleteAsync(customer.Holder);
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, status);
+        var account = (await AccountAsync(customer.Account))!;
+        Assert.Null(account.PersonId);
+        AssertNoLapse(account);
+    }
+
     [FunctionalFact]
     public async Task GivenACustomer_WhenLogicallyDeleted_ThenTheCoOwnedScopeStaysAndRefusesNewUsers()
     {

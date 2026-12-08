@@ -188,13 +188,15 @@ public class CustomerScopeCascade(
     private async Task<List<Scope>> ScopesAsync(IReadOnlyList<long> ids) =>
         ids.Count == 0 ? [] : await scopeReader.Query().Where(scope => ids.Contains(scope.Id)).ToListAsync();
 
-    // No plan and no grant: the scopes billed to it take no new users (FR-BI-05) until someone pays.
+    // No plan and no grant: the scopes billed to it take no new users (FR-BI-05) until someone pays. No lapse either:
+    // a NoPlan account has no grace or suspension, so it shows no deletion date (UC-81) and the pass leaves it alone.
     private async Task WithoutPlanAsync(CustomerAccount account, DateTime now, bool holderless)
     {
         account.Status = CustomerAccountStatuses.NoPlan;
         account.PlanId = null;
         account.IsComplimentary = false;
         account.ComplimentaryUntil = null;
+        account.ClearLapse();
         account.UpdatedAt = now;
 
         if (holderless)
