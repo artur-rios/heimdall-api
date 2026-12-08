@@ -355,7 +355,7 @@ and does everything that depends on time (FR-BI-20):
 
 - an ended free grant starts its grace period (FR-BI-24);
 - an account whose grace period has ended is suspended (FR-BI-21), after Heimdall cancels its subscription in
-  the payment provider; an account billed for no scope returns to `NoPlan` instead;
+  the payment provider; an account billed for no scope returns to `NoPlan` instead, its subscription canceled the same way;
 - an account whose deletion date (`HEIMDALL_BILLING_DELETION_DAYS` after its suspension) has come has every
   scope it pays for hard-deleted (FR-BI-23);
 - the account holder is emailed at each step, once (`CustomerNotice`), and when the plan's users are used up
