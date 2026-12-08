@@ -47,9 +47,17 @@ public class ListScopeOwnersQueryHandler(
         }
 
         // AF-07b: a Scope Admin may only read a scope they own; a System Admin bypasses.
-        if (!await scopeOwnership.ActorMayManageScopeAsync(query.ActingRole, query.ActingPersonId, scope.Id, cancellationToken))
+        var scopeAccess = await scopeOwnership.CheckAsync(
+            query.ActingRole,
+            query.ActingPersonId,
+            scope.Id,
+            ScopeIntents.Read,
+            cancellationToken);
+        if (scopeAccess != ScopeAccess.Allowed)
         {
-            return output.WithError(PersonMessages.NotScopeOwner);
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : PersonMessages.NotScopeOwner);
         }
 
         var owners = personReader.Query()

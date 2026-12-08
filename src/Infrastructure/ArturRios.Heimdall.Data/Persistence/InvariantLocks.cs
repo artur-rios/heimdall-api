@@ -1,7 +1,9 @@
+using System.Runtime.CompilerServices;
 using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace ArturRios.Heimdall.Data.Persistence;
 
@@ -36,17 +38,20 @@ public sealed class InvariantLocks(AppDbContext context) : IInvariantLocks
 {
     /// <summary>
     ///     The advisory lock key of the System Admin set (NFR-32): <c>"HEIMSYSA"</c> in ASCII, so it is
-    ///     recognisable in <c>pg_locks</c>. Nothing else takes an advisory lock in this database.
+    ///     recognisable in <c>pg_locks</c>. Nothing else takes a single-key advisory lock in this database: the
+    ///     billing pass's claims (<see cref="CustomerBillingClaims" />) use the two-key form, a separate key space.
     /// </summary>
     public const long SystemAdminSetKey = 0x4845494D53595341;
 
+    /// <summary>
+    ///     The locks each open transaction holds, kept on the transaction itself, so every instance over the same
+    ///     context sees them — a handler's and a service's alike — and they go with the transaction.
+    /// </summary>
+    private static readonly ConditionalWeakTable<IDbContextTransaction, HeldLocks> s_heldByTransaction = [];
+
     public async Task LockAsync(IReadOnlyCollection<long> scopeIds, bool systemAdmins = false)
     {
-        if (context.Database.CurrentTransaction is null)
-        {
-            throw new InvalidOperationException(
-                "An invariant lock is taken inside the command's transaction; outside one it ends with its statement.");
-        }
+        EnsureTransaction();
 
         // The order IInvariantLocks documents: the scope rows, in id order and in one statement, and then
         // the System Admin set.
@@ -59,11 +64,59 @@ public sealed class InvariantLocks(AppDbContext context) : IInvariantLocks
 
             var sql = $"SELECT 1 FROM {scopeTable} WHERE id = ANY({{0}}) ORDER BY id FOR NO KEY UPDATE";
             await context.Database.ExecuteSqlRawAsync(sql, ids);
+            Held()!.Scopes.UnionWith(ids);
         }
 
         if (systemAdmins)
         {
             await context.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock({0})", SystemAdminSetKey);
+        }
+    }
+
+    /// <remarks>
+    ///     <c>FOR UPDATE</c>, as <see cref="BillingEventLedger" /> takes it, so the pass and the webhook serialise on
+    ///     the account. The runtime login holds <c>UPDATE</c> on the table, which is what the lock needs.
+    /// </remarks>
+    public async Task LockCustomerAccountAsync(long customerAccountId)
+    {
+        EnsureTransaction();
+
+        // The table and column names come from the model, never from input; the id stays a parameter.
+        var accountType = context.Model.FindEntityType(typeof(CustomerAccount))!;
+        var table = accountType.GetSchemaQualifiedTableName();
+        var id = accountType.FindProperty(nameof(CustomerAccount.Id))!.GetColumnName();
+
+        var sql = $"SELECT 1 FROM {table} WHERE {id} = {{0}} FOR UPDATE";
+        await context.Database.ExecuteSqlRawAsync(sql, customerAccountId);
+        Held()!.Accounts.Add(customerAccountId);
+    }
+
+    public bool HoldsScopeLock(long scopeId) => Held()?.Scopes.Contains(scopeId) ?? false;
+
+    public bool HoldsCustomerAccountLock(long customerAccountId) =>
+        Held()?.Accounts.Contains(customerAccountId) ?? false;
+
+    /// <summary>
+    ///     The locks the open transaction holds; <c>null</c> with none open. One context can run several transactions
+    ///     in turn (the anonymisation pass runs one a person), and each starts with none.
+    /// </summary>
+    private HeldLocks? Held() => context.Database.CurrentTransaction is { } transaction
+        ? s_heldByTransaction.GetValue(transaction, _ => new HeldLocks())
+        : null;
+
+    private sealed class HeldLocks
+    {
+        public HashSet<long> Accounts { get; } = [];
+
+        public HashSet<long> Scopes { get; } = [];
+    }
+
+    private void EnsureTransaction()
+    {
+        if (context.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException(
+                "An invariant lock is taken inside the command's transaction; outside one it ends with its statement.");
         }
     }
 }

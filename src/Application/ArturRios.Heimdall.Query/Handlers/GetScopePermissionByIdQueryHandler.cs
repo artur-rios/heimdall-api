@@ -47,10 +47,17 @@ public class GetScopePermissionByIdQueryHandler(
 
         // AF-32e: a System Admin sees every permission; anyone else must own the scope. A scope
         // permission has no owner of its own, so owning the scope is the only authorization.
-        if (!await scopeOwnership.ActorMayManageScopeAsync(
-                query.ActingRole, query.ActingPersonId, permission.ScopeId, cancellationToken))
+        var scopeAccess = await scopeOwnership.CheckAsync(
+            query.ActingRole,
+            query.ActingPersonId,
+            permission.ScopeId,
+            ScopeIntents.Read,
+            cancellationToken);
+        if (scopeAccess != ScopeAccess.Allowed)
         {
-            return output.WithError(ScopePermissionMessages.NotScopeOwner);
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : ScopePermissionMessages.NotScopeOwner);
         }
 
         return output

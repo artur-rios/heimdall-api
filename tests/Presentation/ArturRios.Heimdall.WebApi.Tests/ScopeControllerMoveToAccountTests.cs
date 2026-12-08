@@ -12,6 +12,7 @@ using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Functional;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
+using Npgsql;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
@@ -132,6 +133,115 @@ public class ScopeControllerMoveToAccountTests(PostgresFixture db) : WebApiTest<
         // Then
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal([CustomerAccountMessages.ScopeLimitReached], response.Body!.Errors);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedTarget_WhenMoved_Then402AndTheScopeStays()
+    {
+        // Given a co-owner's account that is suspended (FR-BI-22)
+        var frozen = await FrozenAsync();
+        var target = await CustomerSeeds.AccountAsync(
+            db, status: CustomerAccountStatuses.Suspended, holder: frozen.CoOwner);
+
+        // When
+        var response = await MoveAsync(frozen.Scope, target.PublicId);
+
+        // Then
+        Assert.Equal(HttpStatusCode.PaymentRequired, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.AccountSuspended], response.Body!.Errors);
+        Assert.Equal(frozen.Source.Id, (await ReloadAsync(frozen.Scope)).CustomerAccountId);
+    }
+
+    // L2: the move takes the target account's row lock, the lock the billing pass and the provider's webhook take, and
+    // checks the target as the last of them committed it.
+    [FunctionalFact]
+    public async Task GivenTheTargetsRowHeldByASuspension_WhenMoved_ThenTheMoveWaitsAndIsRefusedAndTheScopeStays()
+    {
+        // Given — a co-owner's active account, which the billing pass holds while it suspends it
+        var frozen = await FrozenAsync();
+        var target = await CustomerSeeds.AccountAsync(db, holder: frozen.CoOwner);
+        var (pass, transaction, holderPid) = await LockWaits.HoldAccountLockAsync(db, target.Id);
+        Task<HttpOutput<DataOutput<MoveScopeToCustomerAccountCommandOutput?>?>> move;
+
+        await using (pass)
+        await using (transaction)
+        {
+            move = MoveAsync(frozen.Scope, target.PublicId);
+            await LockWaits.WaitForLockWaitersAsync(db, holderPid, 1, move);
+
+            // When — the pass suspends the target and commits
+            await pass.CustomerAccounts.Where(x => x.Id == target.Id).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.Status, CustomerAccountStatuses.Suspended)
+                .SetProperty(x => x.SuspendedAt, DateTime.UtcNow)
+                .SetProperty(x => x.DeletionDueAt, DateTime.UtcNow.AddDays(90))
+                .SetProperty(x => x.LapseCause, LapseCauses.PaymentFailed));
+            await transaction.CommitAsync();
+        }
+
+        var response = await move.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Then — refused as a suspended target is, and the scope stays with its frozen account
+        Assert.Equal(HttpStatusCode.PaymentRequired, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.AccountSuspended], response.Body!.Errors);
+        Assert.Equal(frozen.Source.Id, (await ReloadAsync(frozen.Scope)).CustomerAccountId);
+        Assert.True(await ExistsAsync(frozen.Source));
+    }
+
+    // The move locks both accounts, the lower id first: held behind the target (the higher id), it already holds the
+    // source, and it decides on the target as the session that held it committed it.
+    [FunctionalFact]
+    public async Task GivenTheHigherIdTargetHeldWhileItIsRestored_WhenMoved_ThenTheMoveHoldsTheSourceWaitsAndMovesTheScope()
+    {
+        // Given — a co-owner's suspended account, created after the source so its id is the higher, which a session
+        // (a payment, say) holds while it restores it
+        var frozen = await FrozenAsync();
+        var target = await CustomerSeeds.AccountAsync(
+            db, status: CustomerAccountStatuses.Suspended, holder: frozen.CoOwner);
+        Assert.True(target.Id > frozen.Source.Id);
+        var (payment, transaction, holderPid) = await LockWaits.HoldAccountLockAsync(db, target.Id);
+        Task<HttpOutput<DataOutput<MoveScopeToCustomerAccountCommandOutput?>?>> move;
+
+        await using (payment)
+        await using (transaction)
+        {
+            move = MoveAsync(frozen.Scope, target.PublicId);
+            await LockWaits.WaitForLockWaitersAsync(db, holderPid, 1, move);
+
+            // Then (while it waits) — the move already holds the source's row, the lower id
+            Assert.True(await RowLockedAsync(frozen.Source));
+
+            // When — the target is restored and the session commits
+            await payment.CustomerAccounts.Where(x => x.Id == target.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, CustomerAccountStatuses.Active));
+            await transaction.CommitAsync();
+        }
+
+        var response = await move.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Then — moved, as the restored target allows, and the empty source is gone
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(target.Id, (await ReloadAsync(frozen.Scope)).CustomerAccountId);
+        Assert.False(await ExistsAsync(frozen.Source));
+    }
+
+    /// <summary>Whether another transaction holds <paramref name="account" />'s row lock: a NOWAIT lock is refused.</summary>
+    private async Task<bool> RowLockedAsync(CustomerAccount account)
+    {
+        await using var context = db.CreateContext();
+        await using var transaction = await context.Database.BeginTransactionAsync();
+        var table = context.Model.FindEntityType(typeof(CustomerAccount))!.GetSchemaQualifiedTableName();
+
+        var sql = $"SELECT 1 FROM {table} WHERE id = {{0}} FOR UPDATE NOWAIT";
+
+        try
+        {
+            await context.Database.ExecuteSqlRawAsync(sql, account.Id);
+            return false;
+        }
+        catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.LockNotAvailable)
+        {
+            return true;
+        }
     }
 
     [FunctionalFact]
@@ -266,6 +376,42 @@ public class ScopeControllerMoveToAccountTests(PostgresFixture db) : WebApiTest<
         // Then
         Assert.Equal(account.PublicId, response.Body!.Data!.CustomerAccountId);
         Assert.False(response.Body.Data.CustomerAccountFrozen);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedScope_WhenReadByTheHolder_ThenCustomerAccountSuspendedIsTrue()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        Authorize(TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var single = await Gateway.GetAsync<DataOutput<ScopeOutput?>>($"/api/scopes/{scope.PublicId}");
+        var listed = await Gateway.GetAsync<PaginatedOutput<ScopeOutput>>(
+            $"/api/scopes?name={Uri.EscapeDataString(scope.Name)}&pageNumber=1&pageSize=50");
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, single.StatusCode);
+        Assert.True(single.Body!.Data!.CustomerAccountSuspended);
+        Assert.False(single.Body.Data.CustomerAccountFrozen);
+        Assert.True(Assert.Single(listed.Body!.Data!, x => x.Id == scope.PublicId).CustomerAccountSuspended);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnActiveAccountsScope_WhenViewed_ThenCustomerAccountSuspendedIsFalse()
+    {
+        // Given
+        var account = await CustomerSeeds.AccountAsync(db);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+
+        // When
+        var response = await Gateway.GetAsync<DataOutput<ScopeOutput?>>($"/api/scopes/{scope.PublicId}");
+
+        // Then
+        Assert.False(response.Body!.Data!.CustomerAccountSuspended);
     }
 
     [FunctionalFact]

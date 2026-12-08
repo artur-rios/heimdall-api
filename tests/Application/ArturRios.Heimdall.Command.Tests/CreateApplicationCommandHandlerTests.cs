@@ -34,8 +34,8 @@ public class CreateApplicationCommandHandlerTests
     {
         var checker = new Mock<IScopeOwnershipChecker>();
         checker
-            .Setup(c => c.ActorMayManageScopeAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>()))
-            .ReturnsAsync(allowed);
+            .Setup(c => c.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), ScopeIntents.Change, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(allowed ? ScopeAccess.Allowed : ScopeAccess.Denied);
         return checker.Object;
     }
 

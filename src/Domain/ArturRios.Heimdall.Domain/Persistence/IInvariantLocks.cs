@@ -31,4 +31,31 @@ public interface IInvariantLocks
     ///     No transaction is open: the lock would end with the statement.
     /// </exception>
     Task LockAsync(IReadOnlyCollection<long> scopeIds, bool systemAdmins = false);
+
+    /// <summary>
+    ///     Locks the customer account's row (<c>SELECT … FOR UPDATE</c>), waiting for any transaction holding it — the
+    ///     provider's webhook (UC-79) takes the same lock — so the billing pass reads the account again and writes its
+    ///     change as one step (FR-BI-21). Taken after any scope locks of the same transaction, never before: scope rows
+    ///     first, then accounts, the order UC-05 and the pass's deletion take them. A grant and its end (UC-80) and a
+    ///     holder's suspension (UC-09, UC-42) take it on the one account they write; a writer of more than one — a scope's move (UC-82),
+    ///     a holder's hard deletion or anonymisation (UC-10), which also deletes the holderless accounts it empties —
+    ///     takes them all in ascending id order before writing any, so no two transactions wait on each other's
+    ///     account.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    ///     No transaction is open: the lock would end with the statement.
+    /// </exception>
+    Task LockCustomerAccountAsync(long customerAccountId);
+
+    /// <summary>
+    ///     Whether the open transaction holds scope <paramref name="scopeId" />'s lock, taken by <see cref="LockAsync" />.
+    ///     A writer that must not touch a scope it didn't lock asks this rather than lock it late, out of order.
+    /// </summary>
+    bool HoldsScopeLock(long scopeId);
+
+    /// <summary>
+    ///     Whether the open transaction holds customer account <paramref name="customerAccountId" />'s lock, taken by
+    ///     <see cref="LockCustomerAccountAsync" />.
+    /// </summary>
+    bool HoldsCustomerAccountLock(long customerAccountId);
 }

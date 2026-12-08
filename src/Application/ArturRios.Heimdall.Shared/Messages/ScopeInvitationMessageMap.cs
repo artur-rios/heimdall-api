@@ -18,6 +18,8 @@ public static class ScopeInvitationMessageMap
             [ScopeMessages.NotScopeOwner] = HttpStatusCodes.Forbidden,
             // UC-58 listing and UC-59 (NFR-10) — page bounds.
             [PaginationMessages.InvalidPageNumber] = HttpStatusCodes.BadRequest,
-            [PaginationMessages.InvalidPageSize] = HttpStatusCodes.BadRequest
+            [PaginationMessages.InvalidPageSize] = HttpStatusCodes.BadRequest,
+            // A suspended account's scope refuses its owners, but the holder reading or deleting (FR-BI-20..24).
+            [CustomerAccountMessages.AccountSuspended] = BillingStatusCodes.PaymentRequired
         });
 }

@@ -141,6 +141,7 @@ public class LoginCommandHandler(
         var restricted = person.ProcessingRestrictedAt is not null;
 
         AuthTokenSubject? subject = null;
+        var eligibility = TokenEligibility.Eligible;
 
         if (!restricted)
         {
@@ -150,8 +151,11 @@ public class LoginCommandHandler(
                 return output.WithError(AuthMessages.InvalidCredentials);
             }
 
-            // UC-11 step 5 (AF-11d/AF-11e, FR-AU-06/07).
-            if (!personAuthTokenService.TryBuildSubject(person, out subject))
+            // UC-11 step 5 (AF-11d/AF-11e, FR-AU-06/07). A Scope Admin's scopes billed to a Suspended
+            // account they do not hold are not claimed, and count as none (FR-BI-22).
+            eligibility = personAuthTokenService.BuildSubject(person, out subject);
+
+            if (eligibility == TokenEligibility.NotEligible)
             {
                 return output.WithError(AuthMessages.InvalidCredentials);
             }
@@ -182,6 +186,16 @@ public class LoginCommandHandler(
                     ProcessingRestricted = true
                 })
                 .WithMessage(AuthMessages.SubjectRightsOnlySignIn);
+        }
+
+        // AF-11j (FR-BI-22): a User whose scope is billed to a Suspended account is told the app is
+        // unavailable, and nothing of billing. Only now, with the password checked: a wrong one was
+        // answered above as AF-11b, so nobody without the credential learns the scope is suspended. With
+        // two-factor on, the challenge above came first, exactly as for anyone else, and UC-38 answers
+        // this once the second factor checks out (AF-38e).
+        if (eligibility == TokenEligibility.ScopeSuspended)
+        {
+            return output.WithError(CustomerAccountMessages.AppUnavailable);
         }
 
         var token = await personAuthTokenService.IssueAsync(subject!);
@@ -293,8 +307,10 @@ public class LoginCommandHandler(
         var query = personReader.Query()
             .Include(person => person.ScopeMembership)
             .ThenInclude(membership => membership!.Scope)
+            .ThenInclude(scope => scope.CustomerAccount)
             .Include(person => person.ScopeOwnerships)
             .ThenInclude(ownership => ownership.Scope)
+            .ThenInclude(scope => scope.CustomerAccount)
             .Include(person => person.CustomerAccount)
             // Live persons first. Email uniqueness (FR-PE-09) holds among live persons only, so a
             // logically deleted person awaiting anonymisation can share an address with the live

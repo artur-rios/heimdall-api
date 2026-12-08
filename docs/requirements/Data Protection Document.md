@@ -75,7 +75,7 @@ Two consequences that are easy to miss:
 | Invited addresses — people a scope's owners or a System Admin invited to register, who may hold no account yet (FR-RI-12) | `REGISTRATION_INVITATION` |
 
 | Waiting-list addresses — people who asked to be invited to become customers (FR-WL-01) | `WAITING_LIST_ENTRY` |
-| Customers — `ScopeAdmin` persons holding a customer account (FR-BI-02) | `PERSON`, `CUSTOMER_ACCOUNT`, `BILLING_EVENT` |
+| Customers — `ScopeAdmin` persons holding a customer account (FR-BI-02) | `PERSON`, `CUSTOMER_ACCOUNT`, `BILLING_EVENT`, `CUSTOMER_NOTICE` |
 
 An invited address is the one category here that need not have asked for anything: the invitee's
 address is typed by someone else. A scope invitation is the tenant's processing, on the same footing
@@ -99,11 +99,11 @@ system. Its `OwnerId` names a person, but the row describes the system.
 | Behavioural / security | `FailedLoginAttempts`, `LockedOutUntil`, the second-factor and re-authentication budgets, `AUDIT_LOG` | Defend accounts against brute force; demonstrate what the system did | Art. 7 IX (legítimo interesse), Art. 37 | Art. 6(1)(f) legitimate interests, Art. 5(2) |
 | Deletion and erasure state | `DeletedAt`, `DeletionKind`, `AnonymisedAt`, `ErasureRequestedAt`, `ErasureDueAt`, `ErasureBlockedReason` | Honour erasure within the statutory deadline and show that it was honoured | Art. 7 II (obrigação legal) | Art. 6(1)(c) legal obligation |
 | Network | Client IP address: the rate limiter's partition key (in memory), and every request's entry in the application logs (12 months) | Bound anonymous request rates; detect and investigate attacks on accounts | Art. 7 IX, Art. 46 | Art. 6(1)(f), Art. 32 |
-| Delivery | Recipient address passed to Mailgun | Send verification, reset and second-factor emails, and the notice of an email change to the previous address (FR-PE-15) | Art. 7 V | Art. 6(1)(b) |
+| Delivery | Recipient address passed to Mailgun | Send verification, reset and second-factor emails, the payment, suspension and deletion notices to a customer (FR-BI-20), and the notice of an email change to the previous address (FR-PE-15) | Art. 7 V | Art. 6(1)(b) |
 | Invitation addresses | `RegistrationInvitation.Email`, the sender (`InvitedByPersonId`), the code's digest, and the times it was sent, used, revoked or expires | Send the invitation and its code, and let only that address register with it (FR-RI-08 to FR-RI-14); show the target's owners what they sent (FR-RI-16). Purged 30 days after the invitation ends (Data Retention Schedule); a used invitation is deleted at once when the identity it registered is erased (anonymised, or anonymised again after a restore), since it holds that identity's address beside its id (FR-RI-24) | Art. 7 IX (legítimo interesse) of the inviting controller — the tenant for a scope invitation, Heimdall for its own; Art. 7 V once the invitee registers | Art. 6(1)(f); Art. 6(1)(b) once the invitee registers |
 | Waiting-list addresses | `WaitingListEntry.Email`, the confirmation token's digest, and when it joined, was mailed and was confirmed | Invite the holder to become a customer once they confirm the address (FR-WL-01 to FR-WL-08) | Art. 7 V (procedimentos preliminares a pedido do titular) | Art. 6(1)(b) steps at the data subject's request before a contract |
-| Customer account | `CustomerAccount.PersonId`, the plan, the status, any free grant and its end, and the scopes it pays for (`Scope.CustomerAccountId`) | Apply the plan's limits to the customer's scopes and show the customer and System Admins the account (FR-BI-01 to FR-BI-11) | Art. 7 V | Art. 6(1)(b) contract |
-| Billing | `CustomerAccount.BillingCustomerId`, `BillingSubscriptionId`, `BillingProvider`, `PendingCheckoutId`, `PendingCheckoutProvider`, `BillingCycle`, `CurrentPeriodEndsAt`, `GraceEndsAt`, `LastBillingEventAt`; `BillingEvent` (the provider's name and event identifier, the type, its time and when it was received, and whether it was applied) | Know what a paying customer has paid for and whether the payment failed, apply the payment provider's events once and in order, and explain a change of plan afterwards (FR-BI-13 to FR-BI-19). The payment itself, the card and the billing details are the payment provider's own, as an independent controller (§6) | Art. 7 V | Art. 6(1)(b) contract |
+| Customer account | `CustomerAccount.PersonId`, the plan, the status, any free grant and its end, why a grace period began (`LapseCause`), when the account was suspended and when its scopes are due for deletion (`SuspendedAt`, `DeletionDueAt`), and the scopes it pays for (`Scope.CustomerAccountId`) | Apply the plan's limits to the customer's scopes, show the customer and System Admins the account, give a customer whose payment fails time to pay, and delete the scopes of one who does not (FR-BI-01 to FR-BI-11, FR-BI-20 to FR-BI-24) | Art. 7 V | Art. 6(1)(b) contract |
+| Billing | `CustomerAccount.BillingCustomerId`, `BillingSubscriptionId`, `BillingProvider`, `PendingCheckoutId`, `PendingCheckoutProvider`, `BillingCycle`, `CurrentPeriodEndsAt`, `GraceEndsAt`, `LastBillingEventAt`; `CustomerNotice` (which reminder was sent to which account, the date it belongs to and when it was sent); `BillingEvent` (the provider's name and event identifier, the type, its time and when it was received, and whether it was applied) | Know what a paying customer has paid for and whether the payment failed, apply the payment provider's events once and in order, and explain a change of plan afterwards (FR-BI-13 to FR-BI-19), and send each reminder about a failed payment, a suspension or a deletion once (FR-BI-20). The payment itself, the card and the billing details are the payment provider's own, as an independent controller (§6) | Art. 7 V | Art. 6(1)(b) contract |
 
 **Consent is not a basis anywhere in this table**, and that is deliberate. Every processing operation
 here is necessary to run an identity service the account holder is a party to, or is required of the
@@ -313,7 +313,9 @@ it (UC-72); the token digest is never returned or audited, and no address reache
 | `BillingProvider` | The name of the payment provider that gave the two identifiers above, so that after the provider is replaced the old one's identifiers are never sent to the new one (FR-BI-17). Not personal data on its own; not sent to any client |
 | `PendingCheckoutId`, `PendingCheckoutProvider` | The provider's identifier for the last checkout started, and the provider's name, so the next checkout can ask whether it was paid and refuse a second payment, or cancel it while it is open (UC-76, AF-76j). An opaque identifier of a payment in progress; forgotten as soon as a subscription event is applied |
 | `BillingCycle`, `CurrentPeriodEndsAt` | Monthly or yearly, and when the period paid for ends, shown to the holder (UC-75) |
-| `GraceEndsAt` | When the grace period after a failed payment ends, shown to the holder and acted on by a later stage |
+| `GraceEndsAt` | When the grace period after a failed payment, an ended subscription or an ended free plan ends, shown to the holder and acted on by the billing pass, which then suspends the account (FR-BI-21) |
+| `LapseCause` | Why the grace period began (`PaymentFailed`, `SubscriptionEnded`, `GrantEnded`), so the holder's email says the truth: a customer who canceled is not told their payment failed (FR-BI-02). Kept through suspension, cleared when the account is restored |
+| `SuspendedAt`, `DeletionDueAt` | When the account was suspended, and when the scopes it pays for will be deleted: `SuspendedAt` plus `HEIMDALL_BILLING_DELETION_DAYS`, 90 by default (FR-BI-21, FR-BI-23). Shown to the holder (UC-75), told to them by email, and acted on by the billing pass. Cleared when the account is restored or the scopes are deleted |
 | `LastBillingEventAt` | The time of the newest provider event applied, so an older one is not applied after it (FR-BI-17) |
 | `CreatedAt`, `UpdatedAt` | When the account was opened and last changed |
 
@@ -337,6 +339,20 @@ Heimdall's own processing, under the customer's contract (LGPD Art. 7 V, GDPR Ar
 holds no name, address, card or amount: only identifiers, which are personal data in the hands of whoever can link them to the
 account, and that is Heimdall and the payment provider. It reaches no client and no tenant. Purged 365 days
 after it was received (Data Retention Schedule).
+
+### `CUSTOMER_NOTICE`
+
+| Column | Purpose |
+| --- | --- |
+| `CustomerAccountId` | Which account was sent the notice. Deleted with the account (`ON DELETE CASCADE`), so the row then names nobody |
+| `Kind` | Which reminder: grace started, seven or two days left, suspended, thirty or seven days to the deletion, scopes deleted, plan full (FR-BI-20) |
+| `CycleKey` | The date the reminder belongs to (the grace period's end, the suspension's date, or the billing period's end), so that a second lapse gets its own reminders. Unique with the account and the kind: that is what makes a reminder go out once, even when two instances run the pass |
+| `SentAt` | When the reminder was recorded, before it was sent |
+
+Heimdall's own processing, under the customer's contract (LGPD Art. 7 V, GDPR Art. 6(1)(b)). The row holds no
+name, address or text of the email: the holder's address is read from their person when the notice is sent and is
+passed to Mailgun for delivery (§6), and nowhere kept here. It reaches no client and no tenant. It lives as long
+as the account (Data Retention Schedule).
 
 ### Two decisions this review settled
 
@@ -365,10 +381,10 @@ weighed against the same test.
 
 | Recipient | What reaches them | Why |
 | --- | --- | --- |
-| **Mailgun** (Sinch) | Recipient email address, message body | Delivering verification, password reset, registration invitation, waiting-list confirmation and second-factor emails |
+| **Mailgun** (Sinch) | Recipient email address, message body | Delivering verification, password reset, registration invitation, waiting-list confirmation, second-factor and, to a customer, payment, suspension and deletion emails (FR-BI-20) |
 | **Tenant scope organisations** | The identities within their own scope, the self-registrations awaiting confirmation in it (UC-49: name, address, timestamps, guesses left), and the registration invitations sent to it (UC-65: address, status, timestamps, sender) | They are the controller for those; see §3 |
 | **Hosting provider** | Everything, at rest | Running the database and the API |
-| **The payment provider** (currently Paddle, the merchant of record) | A random public identifier of the customer account, and the plan and cycle chosen. Nothing else: no name, no address, no scope, no end user | Taking the customer's payment. See below: it is a controller in its own right, not a recipient on Heimdall's behalf |
+| **The payment provider** (currently Paddle, the merchant of record) | A random public identifier of the customer account, the plan and cycle chosen and, when a customer's grace period ends, the order to cancel its subscription by the provider's own identifier (FR-BI-21). Nothing else: no name, no address, no scope, no end user | Taking the customer's payment. See below: it is a controller in its own right, not a recipient on Heimdall's behalf |
 
 **The payment provider is an independent controller, not a processor.** As merchant of record it sells the plan
 to the customer itself, collects the card and billing details, the tax and the invoices, and decides why and how

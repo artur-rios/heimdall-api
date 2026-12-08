@@ -1,3 +1,4 @@
+using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Auditing;
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
@@ -5,6 +6,7 @@ using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Output;
 using ArturRios.Util.Test.Attributes;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -327,5 +329,61 @@ public class AcceptScopeOwnerInvitationCommandHandlerTests
     {
         public Task WriteAsync(string action, Guid? targetId, bool succeeded, string? failureReason) =>
             throw new InvalidOperationException("The audit store is unavailable.");
+    }
+
+    [UnitFact]
+    public async Task GivenAScopeOfASuspendedAccount_WhenTheInviteeAccepts_ThenAccountSuspendedAndTheInvitationStaysOpen()
+    {
+        // Given — the scope is billed to a suspended account (FR-BI-22)
+        var world = new InvitationWorld();
+        var scope = await world.ScopeAsync(account: new CustomerAccount { Id = 5, Status = CustomerAccountStatuses.Suspended });
+        var inviter = await world.PersonAsync("Ada", owns: scope);
+        var invitee = await world.PersonAsync("Grace");
+        var invitation = await world.InvitationAsync(scope, invitee, inviter);
+
+        // When
+        var output = await Handler(world).HandleAsync(Command(invitee, invitation));
+
+        // Then — refused as any co-owner is, and left open for when the account is restored
+        Assert.Equal([CustomerAccountMessages.AccountSuspended], output.Errors);
+        Assert.Null(invitation.EndedAt);
+        Assert.DoesNotContain(invitee.ScopeOwnerships, ownership => ownership.ScopeId == scope.Id);
+    }
+
+    [UnitFact]
+    public async Task GivenAnOpenInvitation_WhenTheInviteeAccepts_ThenTheScopeAndItsAccountAreReadOnce()
+    {
+        // Given — the scope's reads counted
+        var (world, _, _, invitee, invitation) = await OpenInvitationAsync();
+        var scopes = new CountingScopes(world.Scopes);
+        var handler = new AcceptScopeOwnerInvitationCommandHandler(
+            world.Persons, scopes, world.Invitations, world.Store, world.Notices, new RecordingAuditLogWriter(),
+            NullLogger<AcceptScopeOwnerInvitationCommandHandler>.Instance);
+
+        // When
+        var output = await handler.HandleAsync(Command(invitee, invitation));
+
+        // Then — the account's status comes with the scope, in one query
+        Assert.True(output.Success);
+        Assert.Equal(1, scopes.Queries);
+    }
+
+    /// <summary>Counts the queries made through the scopes' reader.</summary>
+    private sealed class CountingScopes(IAsyncReadOnlyRepository<Scope, long> inner) : IAsyncReadOnlyRepository<Scope, long>
+    {
+        public int Queries { get; private set; }
+
+        public IQueryable<Scope> Query()
+        {
+            Queries++;
+
+            return inner.Query();
+        }
+
+        public Task<DataOutput<IEnumerable<Scope>>> GetAllAsync(CancellationToken cancellationToken = default) =>
+            inner.GetAllAsync(cancellationToken);
+
+        public Task<DataOutput<Scope?>> GetByIdAsync(long id, CancellationToken cancellationToken = default) =>
+            inner.GetByIdAsync(id, cancellationToken);
     }
 }

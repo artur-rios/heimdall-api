@@ -594,6 +594,35 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
     }
 
     [UnitFact]
+    public async Task GivenTheHeldCountFailsAfterASuccessfulRun_WhenAnonymising_ThenTheHeldAreUnknownNotNone()
+    {
+        // Given two overdue persons and a person store that fails every query once the anonymising has begun, so
+        // counting the persons a subscription holds back (FR-BI-18) fails after the run's work is done
+        var fakes = Fakes.New();
+
+        for (var i = 0; i < 2; i++)
+        {
+            await SeedPersonAsync(fakes, DateTime.UtcNow.AddDays(-200 + i), (int)DeletionKinds.Administrative);
+        }
+
+        var failing = false;
+        var reader = new Mock<IAsyncReadOnlyRepository<Person, long>>();
+        reader.Setup(r => r.Query()).Returns(() =>
+            failing ? throw new InvalidOperationException("the connection was lost") : fakes.Persons.Query());
+        var atomicWrites = new InMemoryAtomicWrites { BeforeConditionalWrite = _ => failing = true };
+
+        // When
+        var output = await fakes
+            .Handler(Retention(batchSize: 5, maxBatches: 1), atomicWrites: atomicWrites, personReader: reader.Object)
+            .HandleAsync(new AnonymiseExpiredDeletionsCommand());
+
+        // Then — the run succeeds, and the held count is unknown rather than a reassuring zero
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        Assert.Equal(2, output.Data!.PersonsAnonymised);
+        Assert.Null(output.Data.HeldBySubscription);
+    }
+
+    [UnitFact]
     public async Task GivenAWriteThrowsInALaterBatch_WhenAnonymising_ThenTheRunReportsItAndTheLedgerNamesThoseAlreadyAnonymised()
     {
         // Given four overdue persons, a batch of two, and a write that throws on the fourth

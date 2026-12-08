@@ -24,6 +24,18 @@ public interface IBillingProvider
     Task<BillingResult<bool>> ChangePlanAsync(
         string subscriptionId, string planCode, BillingCycles cycle, CancellationToken ct);
 
+    /// <summary>Cancels a subscription at once, so the provider takes no further payment.</summary>
+    Task<BillingResult<bool>> CancelSubscriptionAsync(string subscriptionId, CancellationToken ct);
+
+    /// <summary>
+    ///     Reads whether the provider has canceled a subscription. Only the provider's word that it is canceled answers
+    ///     <c>Canceled</c>; a subscription it can't read, or a status the provider doesn't document, is
+    ///     <c>Unavailable</c>. The billing pass asks when a cancel is refused, since an earlier run may have canceled it
+    ///     already.
+    /// </summary>
+    Task<BillingResult<SubscriptionCancellationStates>> GetSubscriptionStateAsync(
+        string subscriptionId, CancellationToken ct);
+
     /// <summary>Opens the provider's portal for a customer and returns its address.</summary>
     Task<BillingResult<Uri>> CreatePortalSessionAsync(string customerId, string? subscriptionId, CancellationToken ct);
 

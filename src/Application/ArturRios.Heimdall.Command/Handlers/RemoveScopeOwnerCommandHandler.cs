@@ -54,9 +54,17 @@ public class RemoveScopeOwnerCommandHandler(
         // AF-22c: a Scope Admin actor may only act on a scope they own; a System Admin bypasses.
         // Checked before the person is looked up so a caller who fails here learns nothing about which
         // person ids exist or who owns the scope.
-        if (!await scopeOwnership.ActorMayManageScopeAsync(command.ActingRole, command.ActingPersonId, scope.Id, cancellationToken))
+        var scopeAccess = await scopeOwnership.CheckAsync(
+            command.ActingRole,
+            command.ActingPersonId,
+            scope.Id,
+            ScopeIntents.Change,
+            cancellationToken);
+        if (scopeAccess != ScopeAccess.Allowed)
         {
-            return output.WithError(PersonMessages.NotScopeOwner);
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : PersonMessages.NotScopeOwner);
         }
 
         // UC-22 steps 2-4 under the scope's lock (#202): leaving this block before the commit rolls back.

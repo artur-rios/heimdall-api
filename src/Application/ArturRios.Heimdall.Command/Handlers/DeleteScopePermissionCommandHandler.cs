@@ -47,10 +47,17 @@ public class DeleteScopePermissionCommandHandler(
         // AF-34e: a System Admin may delete any scope's permission; anyone else must own the scope.
         // Runs before AF-34b so an already-deleted permission cannot be used to probe for scopes the
         // caller may not act on.
-        if (!await scopeOwnership.ActorMayManageScopeAsync(
-                command.ActingRole, command.ActingPersonId, permission.ScopeId, cancellationToken))
+        var scopeAccess = await scopeOwnership.CheckAsync(
+            command.ActingRole,
+            command.ActingPersonId,
+            permission.ScopeId,
+            ScopeIntents.Delete,
+            cancellationToken);
+        if (scopeAccess != ScopeAccess.Allowed)
         {
-            return output.WithError(ScopePermissionMessages.NotScopeOwner);
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : ScopePermissionMessages.NotScopeOwner);
         }
 
         // AF-34b: already deleted by an earlier call, so there is nothing to write. It cannot have

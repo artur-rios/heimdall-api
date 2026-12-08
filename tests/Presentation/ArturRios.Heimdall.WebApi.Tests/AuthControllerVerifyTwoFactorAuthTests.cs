@@ -605,4 +605,31 @@ public class AuthControllerVerifyTwoFactorAuthTests(PostgresFixture db) : WebApi
         // Then
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
+
+    // FR-BI-22 (AF-38e): the password yields the challenge as before; the 402 follows the second factor.
+
+    [FunctionalFact]
+    public async Task GivenAUserInASuspendedScope_WhenTheSecondFactorChecksOut_Then402AppUnavailable()
+    {
+        // Given a User with two-factor on, in a scope billed to a suspended account
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        var person = await Seeds.PersonAsync(db, Roles.User,
+            new PersonOptions { Email = UniqueEmail("suspended-2fa"), MemberOf = scope });
+        var twoFactorAuth = await SeedActiveAsync(person, appEnabled: true, emailEnabled: false,
+            totpSecretEncrypted: [1, 2, 3, 4]);
+        var recoveryCode = await SeedRecoveryCodeAsync(twoFactorAuth.Id);
+
+        // When the password is given, then the second factor
+        var login = await Gateway.PostAsync<DataOutput<LoginCommandOutput?>>(
+            "/api/auth/login", new LoginCommand { Email = person.Email, Password = Password, ScopeId = scope.PublicId });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        Assert.True(login.Body!.Data!.RequiresTwoFactor);
+        var verify = await VerifyAsync(login.Body.Data.ChallengeToken!, recoveryCode: recoveryCode);
+
+        // Then — no token, and no word of billing
+        Assert.Equal(HttpStatusCode.PaymentRequired, verify.StatusCode);
+        Assert.Equal([CustomerAccountMessages.AppUnavailable], verify.Body!.Errors);
+        Assert.Null(verify.Body.Data);
+    }
 }

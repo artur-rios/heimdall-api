@@ -11,7 +11,8 @@ namespace ArturRios.Heimdall.Command.Auditing;
 ///     Wraps a command handler so every attempted write produces one audit trail entry (NFR-09),
 ///     without changing the wrapped handler — including one that throws instead of answering, which is
 ///     recorded as a refusal and rethrown — plus one more for each side effect a successful
-///     command's output reports through <see cref="IAuditedSideEffects" />. Registered per-handler by
+///     command's output reports through <see cref="IAuditedSideEffects" />, or a failed one's whose side
+///     effects stand (<see cref="IAuditedSideEffects.SideEffectsStandOnFailure" />). Registered per-handler by
 ///     <see cref="CommandHandlerRegistrationExtensions.AddAuditedCommandHandler{TCommand,TOutput,THandler}" />.
 /// </summary>
 public class AuditingCommandHandler<TCommand, TOutput>(
@@ -59,8 +60,9 @@ public class AuditingCommandHandler<TCommand, TOutput>(
         await TryWriteAsync(
             action, targetId, result.Success, result.Success ? null : result.Errors.FirstOrDefault());
 
-        // A side effect only happened if the command did, so a refusal records none.
-        if (result.Success && result.Data is IAuditedSideEffects sideEffects)
+        // A side effect only happened if the command did, so a refusal records none — unless the output says its
+        // side effects were committed on their own and stand despite the failure.
+        if (result.Data is IAuditedSideEffects sideEffects && (result.Success || sideEffects.SideEffectsStandOnFailure()))
         {
             foreach (var sideEffect in sideEffects.AuditedSideEffectEntries(targetId))
             {

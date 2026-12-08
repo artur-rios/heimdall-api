@@ -350,4 +350,25 @@ public class ScopeInvitationControllerInviteeTests(PostgresFixture db) : WebApiT
             return Task.CompletedTask;
         }
     }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedScope_WhenAnInviteeAccepts_Then402()
+    {
+        // Given an open invitation to own a scope billed to a suspended account
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        var invitee = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Name = "Admin", EmailPrefix = "admin" });
+        var invitation = await SeedInvitationAsync(scope, invitee, holder);
+        Authorize(TestTokens.For(invitee.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var response = await AcceptAsync(invitation.PublicId);
+
+        // Then - refused, and the invitation stays open for when the account is restored
+        Assert.Equal(HttpStatusCode.PaymentRequired, response.StatusCode);
+        Assert.Contains(CustomerAccountMessages.AccountSuspended, response.Body!.Errors);
+        Assert.Null((await StoredAsync(invitation)).EndedAt);
+        Assert.Equal(0, await OwnershipCountAsync(scope, invitee));
+    }
 }

@@ -57,10 +57,17 @@ public class UpdateScopePermissionCommandHandler(
         // A scope permission carries no separate owner, so the scope-ownership check is the only
         // authorization. Runs before any mutation so AF-33e stays observable on otherwise-no-op
         // updates.
-        if (!await scopeOwnership.ActorMayManageScopeAsync(
-                command.ActingRole, command.ActingPersonId, permission.ScopeId, cancellationToken))
+        var scopeAccess = await scopeOwnership.CheckAsync(
+            command.ActingRole,
+            command.ActingPersonId,
+            permission.ScopeId,
+            ScopeIntents.Change,
+            cancellationToken);
+        if (scopeAccess != ScopeAccess.Allowed)
         {
-            return output.WithError(ScopePermissionMessages.NotScopeOwner);
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : ScopePermissionMessages.NotScopeOwner);
         }
 
         // UC-33 step 5: apply the updates and stamp UpdatedAt (no DB trigger maintains it).

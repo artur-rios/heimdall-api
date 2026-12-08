@@ -41,6 +41,22 @@ public class StubOutputWithTargetedSideEffects : CommandOutput, IAuditedSideEffe
         Targets.Select(target => new AuditedSideEffect("SomethingSent", target));
 }
 
+/// <summary>
+///     An output whose side effects were each committed on their own, so they stand even when the command reports a
+///     failure, as a scheduled pass's transitions do.
+/// </summary>
+public class StubOutputWithStandingSideEffects : CommandOutput, IAuditedSideEffects
+{
+    public List<Guid> Targets { get; init; } = [];
+
+    public IEnumerable<string> AuditedSideEffects() => Targets.Select(_ => "SomethingChanged");
+
+    public IEnumerable<AuditedSideEffect> AuditedSideEffectEntries(Guid? commandTargetId) =>
+        Targets.Select(target => new AuditedSideEffect("SomethingChanged", target));
+
+    public bool SideEffectsStandOnFailure() => true;
+}
+
 /// <summary>An output naming its target through the marker, as registration outputs carry <c>PersonId</c>.</summary>
 public class StubOutputWithAuditTarget : CommandOutput, IAuditTarget
 {
@@ -267,6 +283,30 @@ public class AuditingCommandHandlerTests
         writer.Verify(
             w => w.WriteAsync("LiftSomethingCommand", It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<string?>()),
             Times.Never);
+    }
+
+    [UnitFact]
+    public async Task GivenAFailedCommandWhoseSideEffectsStand_WhenHandling_ThenTheyAreStillRecorded()
+    {
+        // Given a pass that failed for one account after committing a change on another
+        var changed = Guid.NewGuid();
+        var writer = new Mock<IAuditLogWriter>();
+        var inner = new Mock<ICommandHandlerAsync<StubCommand, StubOutputWithStandingSideEffects>>();
+        inner.Setup(h => h.HandleAsync(It.IsAny<StubCommand>()))
+            .ReturnsAsync(DataOutput<StubOutputWithStandingSideEffects?>.New
+                .WithData(new StubOutputWithStandingSideEffects { Targets = [changed] })
+                .WithError("partly failed"));
+        var handler = new AuditingCommandHandler<StubCommand, StubOutputWithStandingSideEffects>(
+            inner.Object, writer.Object,
+            NullLogger<AuditingCommandHandler<StubCommand, StubOutputWithStandingSideEffects>>.Instance);
+
+        // When
+        await handler.HandleAsync(new StubCommand());
+
+        // Then — the failure is recorded, and so is the change that was committed
+        writer.Verify(w => w.WriteAsync(nameof(StubCommand), null, false, "partly failed"), Times.Once);
+        writer.Verify(w => w.WriteAsync("SomethingChanged", changed, true, null), Times.Once);
+        writer.VerifyNoOtherCalls();
     }
 
     [UnitFact]

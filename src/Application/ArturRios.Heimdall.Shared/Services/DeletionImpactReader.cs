@@ -35,7 +35,6 @@ public sealed record DeletionImpact(
 public class DeletionImpactReader(
     IAsyncReadOnlyRepository<Scope, long> scopeReader,
     IAsyncReadOnlyRepository<Person, long> personReader,
-    IAsyncReadOnlyRepository<CustomerAccount, long> accountReader,
     BillingOptions billing,
     IBillingProvider provider)
 {
@@ -45,9 +44,16 @@ public class DeletionImpactReader(
     ///     Heimdall, and the operator cancels it at that provider.
     /// </summary>
     public Task<bool> SubscriptionBlocksAsync(long personId, CancellationToken cancellationToken = default) =>
-        accountReader.Query()
-            .Where(account => account.PersonId == personId)
-            .AnyAsync(CustomerAccount.HasSubscriptionAtProvider(billing.ConfiguredProviderName(provider)), cancellationToken);
+        personReader.Query()
+            .Where(person => person.Id == personId)
+            .AnyAsync(SubscriptionHolders, cancellationToken);
+
+    /// <summary>
+    ///     The persons <see cref="SubscriptionBlocksAsync" /> answers <c>true</c> for, as a query predicate: the
+    ///     anonymisation pass leaves them out of its selection with the same test it skips them with.
+    /// </summary>
+    public Expression<Func<Person, bool>> SubscriptionHolders =>
+        CustomerAccount.HolderHasSubscriptionAtProvider(billing.ConfiguredProviderName(provider));
 
     /// <summary>
     ///     The preview of a logical deletion or an erasure request, or with <paramref name="permanent" /> of UC-10's

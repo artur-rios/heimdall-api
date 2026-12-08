@@ -21,7 +21,8 @@ public class CustomerLimitsTests(PostgresFixture db)
         new EfRepository<CustomerAccount, long>(context),
         new EfRepository<Scope, long>(context),
         new EfRepository<Person, long>(context),
-        new EfRepository<GoogleUser, long>(context));
+        new EfRepository<GoogleUser, long>(context),
+        TimeProvider.System);
 
     private async Task<T> WithLimitsAsync<T>(Func<CustomerLimits, Task<T>> act)
     {
@@ -132,20 +133,6 @@ public class CustomerLimitsTests(PostgresFixture db)
         // Then
         Assert.Equal(LimitRefusal.NotActive, user);
         Assert.Equal(LimitRefusal.NotActive, newScope);
-    }
-
-    [FunctionalFact]
-    public async Task GivenALapsedGrant_WhenChecked_ThenNotActive()
-    {
-        // Given
-        var account = await AccountAsync(complimentary: true, until: DateTime.UtcNow.AddDays(-1));
-        var scope = await BilledScopeAsync(account);
-
-        // When
-        var refusal = await WithLimitsAsync(limits => limits.CheckNewUserAsync(scope.Id));
-
-        // Then
-        Assert.Equal(LimitRefusal.NotActive, refusal);
     }
 
     [FunctionalFact]
@@ -291,5 +278,38 @@ public class CustomerLimitsTests(PostgresFixture db)
         Assert.Equal(LimitRefusal.PaymentOverdue, user);
         Assert.Equal(LimitRefusal.PaymentOverdue, newScope);
         Assert.Equal(CustomerAccountMessages.PaymentOverdue, CustomerLimits.OwnerMessage(LimitRefusal.PaymentOverdue));
+    }
+
+    [FunctionalFact]
+    public async Task GivenALapsedGrant_WhenChecked_ThenPaymentOverdue()
+    {
+        // Given: an Active free grant whose end has passed, before the pass starts its grace
+        var account = await AccountAsync(complimentary: true, until: DateTime.UtcNow.AddHours(-1));
+        var scope = await BilledScopeAsync(account);
+
+        // When
+        var user = await WithLimitsAsync(limits => limits.CheckNewUserAsync(scope.Id));
+        var newScope = await WithLimitsAsync(limits => limits.CheckNewScopeAsync(account.Id));
+
+        // Then
+        Assert.Equal(LimitRefusal.PaymentOverdue, user);
+        Assert.Equal(LimitRefusal.PaymentOverdue, newScope);
+    }
+
+    [FunctionalFact]
+    public async Task GivenSuspended_WhenChecked_ThenSuspended()
+    {
+        // Given
+        var account = await AccountAsync(status: CustomerAccountStatuses.Suspended);
+        var scope = await BilledScopeAsync(account);
+
+        // When
+        var user = await WithLimitsAsync(limits => limits.CheckNewUserAsync(scope.Id));
+        var newScope = await WithLimitsAsync(limits => limits.CheckNewScopeAsync(account.Id));
+
+        // Then
+        Assert.Equal(LimitRefusal.Suspended, user);
+        Assert.Equal(LimitRefusal.Suspended, newScope);
+        Assert.Equal(CustomerAccountMessages.AccountSuspended, CustomerLimits.OwnerMessage(LimitRefusal.Suspended));
     }
 }

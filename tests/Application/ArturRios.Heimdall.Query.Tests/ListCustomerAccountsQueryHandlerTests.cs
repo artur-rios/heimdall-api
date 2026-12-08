@@ -69,18 +69,30 @@ public class ListCustomerAccountsQueryHandlerTests
     }
 
     [UnitFact]
-    public async Task GivenALapsedGrantAndAHolderlessAccount_WhenListingNoPlan_ThenBothAreThere()
+    public async Task GivenAHolderlessAccount_WhenListingNoPlan_ThenItIsThereWithTheNoPlanOne()
     {
         await SeedAsync(CustomerAccountStatuses.Active, 1);
-        var lapsed = await SeedAsync(CustomerAccountStatuses.Active, 2, complimentary: true,
-            until: DateTime.UtcNow.AddDays(-1));
+        await SeedAsync(CustomerAccountStatuses.Active, 2, complimentary: true, until: DateTime.UtcNow.AddDays(-1));
         var holderless = await SeedAsync(CustomerAccountStatuses.Active, 3, holder: false);
         var none = await SeedAsync(CustomerAccountStatuses.NoPlan, 4);
 
         var output = await Handler().HandleAsync(Query("noPlan"));
 
-        Assert.Equal([none.PublicId, holderless.PublicId, lapsed.PublicId], output.Data!.Select(x => x.Id));
+        Assert.Equal([none.PublicId, holderless.PublicId], output.Data!.Select(x => x.Id));
         Assert.All(output.Data!, x => Assert.Null(x.Plan));
+    }
+
+    [UnitFact]
+    public async Task GivenALapsedGrant_WhenListingPastDue_ThenItIsThereWithItsPlan()
+    {
+        await SeedAsync(CustomerAccountStatuses.Active, 1);
+        var lapsed = await SeedAsync(CustomerAccountStatuses.Active, 2, complimentary: true,
+            until: DateTime.UtcNow.AddDays(-1));
+
+        var output = await Handler().HandleAsync(Query("pastDue"));
+
+        Assert.Equal([lapsed.PublicId], output.Data!.Select(x => x.Id));
+        Assert.All(output.Data!, x => Assert.NotNull(x.Plan));
     }
 
     [UnitFact]

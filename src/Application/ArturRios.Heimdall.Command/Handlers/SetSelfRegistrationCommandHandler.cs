@@ -48,9 +48,17 @@ public class SetSelfRegistrationCommandHandler(
             return output.WithError(ScopeMessages.ScopeNotFound);
         }
 
-        if (!await scopeOwnership.ActorMayManageScopeAsync(command.ActingRole, command.ActingPersonId, scope.Id, cancellationToken))
+        var scopeAccess = await scopeOwnership.CheckAsync(
+            command.ActingRole,
+            command.ActingPersonId,
+            scope.Id,
+            ScopeIntents.Change,
+            cancellationToken);
+        if (scopeAccess != ScopeAccess.Allowed)
         {
-            return output.WithError(ScopeMessages.NotScopeOwner);
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : ScopeMessages.NotScopeOwner);
         }
 
         var ownerIds = await scopeReader.Query()

@@ -69,7 +69,9 @@ public class AcceptScopeOwnerInvitationCommandHandler(
 
         var (invitee, invitation) = found.Value;
 
+        // With its account, whose status FR-BI-22 checks below: one query.
         var scope = await scopeReader.Query()
+            .Include(x => x.CustomerAccount)
             .FirstOrDefaultAsync(x => x.Id == invitation.ScopeId, cancellationToken);
 
         // AF-60b. EligibleInvitee covers the person only; the scope's liveness is checked beside it.
@@ -78,6 +80,13 @@ public class AcceptScopeOwnerInvitationCommandHandler(
             await VoidAsync(invitation, now);
 
             return output.WithError(ScopeInvitationMessages.InvitationNotOpen);
+        }
+
+        // FR-BI-20..24: the invitee is not an owner yet, so the scope's suspended account refuses them as it
+        // does any co-owner. The invitation stays open for when the account is restored.
+        if (scope.CustomerAccount?.Status == CustomerAccountStatuses.Suspended)
+        {
+            return output.WithError(CustomerAccountMessages.AccountSuspended);
         }
 
         // UC-60 step 3: ends the invitation and inserts the ownership together, or neither (AF-60a).

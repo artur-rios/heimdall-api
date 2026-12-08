@@ -5,6 +5,7 @@ using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Data.Persistence;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Output;
 using ArturRios.Util.Test.Attributes;
@@ -156,7 +157,8 @@ public class ScopeDeleteCascadeTests(PostgresFixture db)
         new ScopeCascades(context),
         new WriteTransactions(context),
         new InvariantLocks(context),
-        new EfRepository<CustomerAccount, long>(context));
+        new EfRepository<CustomerAccount, long>(context),
+        new ScopeOwnershipChecker(new EfRepository<Person, long>(context)));
 
     private static HardDeleteScopeCommandHandler HardDeleteScopeHandler(AppDbContext context) => new(
         new EfRepository<Scope, long>(context),

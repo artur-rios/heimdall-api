@@ -35,7 +35,8 @@ public class RevokeApplicationCredentialCommandHandler(
 
         // AF-55a, then AF-55b.
         var access = await ApplicationManagementAccess.ResolveAsync(
-            applicationReader.Query(), command.ScopeId, command.Id, command.ActingRole, command.ActingPersonId, cancellationToken);
+            applicationReader.Query(), command.ScopeId, command.Id, command.ActingRole, command.ActingPersonId,
+            ScopeIntents.Delete, cancellationToken);
 
         switch (access.Access)
         {
@@ -43,6 +44,8 @@ public class RevokeApplicationCredentialCommandHandler(
                 return output.WithError(ApplicationMessages.ApplicationNotFound);
             case ApplicationAccess.Forbidden:
                 return output.WithError(ApplicationCredentialMessages.NotAuthorizedToManageCredentials);
+            case ApplicationAccess.Suspended:
+                return output.WithError(CustomerAccountMessages.AccountSuspended);
         }
 
         // AF-55c: the credential must belong to this application; one of another is not the

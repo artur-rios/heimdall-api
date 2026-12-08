@@ -24,6 +24,7 @@ public class DeploymentVariablesTests
     [
         BillingOptions.ProviderVariable,
         BillingOptions.GraceDaysVariable,
+        BillingOptions.DeletionDaysVariable,
         "HEIMDALL_PADDLE_ENVIRONMENT",
         "HEIMDALL_PADDLE_API_KEY",
         "HEIMDALL_PADDLE_WEBHOOK_SECRET",

@@ -68,6 +68,12 @@ public class ScopeOutput : QueryOutput
     /// </summary>
     public bool CustomerAccountFrozen { get; init; }
 
+    /// <summary>
+    ///     Whether the paying account is suspended for a lapse, which leaves the scope readable only by the account's
+    ///     holder and refuses its changes, sign-ins and applications; <c>false</c> for an unbilled scope.
+    /// </summary>
+    public bool CustomerAccountSuspended { get; init; }
+
     /// <summary>Creation timestamp.</summary>
     public DateTime CreatedAt { get; set; }
 

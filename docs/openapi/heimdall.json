@@ -177,6 +177,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateApplicationCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateApplicationCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -413,6 +428,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationOutputPaginatedOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationOutputPaginatedOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -576,6 +606,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationOutputDataOutput"
                 }
               }
             }
@@ -753,6 +798,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateApplicationCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateApplicationCommandOutputDataOutput"
                 }
               }
             }
@@ -948,6 +1008,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteApplicationCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteApplicationCommandOutputDataOutput"
                 }
               }
             }
@@ -1337,6 +1412,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueApplicationCredentialCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueApplicationCredentialCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -1517,6 +1607,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationCredentialListOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationCredentialListOutputDataOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -1669,6 +1774,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeApplicationCredentialCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeApplicationCredentialCommandOutputDataOutput"
                 }
               }
             }
@@ -1834,6 +1954,21 @@
           },
           "401": {
             "description": "Unauthorized. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueApplicationTokenCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueApplicationTokenCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2278,6 +2413,21 @@
           },
           "401": {
             "description": "Unauthorized. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3880,6 +4030,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleSignInCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleSignInCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status.",
             "content": {
@@ -4704,6 +4869,21 @@
           },
           "401": {
             "description": "Unauthorized. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyTwoFactorAuthCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyTwoFactorAuthCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7680,7 +7860,7 @@
         "tags": [
           "CustomerAccount"
         ],
-        "summary": "Puts an account on a plan for free (UC-80), until `until` or with no end, whatever it had before.\nSystem Admin only.",
+        "summary": "Puts an account on a plan for free (UC-80), until `until` or with no end, whatever it had before.\n409 while the account has a subscription with the configured payment provider: the customer cancels it\nfirst. System Admin only.",
         "description": "**Requires role:** System Admin.",
         "operationId": "CustomerAccount_GrantComplimentary",
         "parameters": [
@@ -7898,7 +8078,7 @@
         "tags": [
           "CustomerAccount"
         ],
-        "summary": "Ends an account's free plan now (UC-80), which leaves it without a plan. 409 for an account with no free\nplan. System Admin only.",
+        "summary": "Ends an account's free plan now (UC-80): the account becomes `PastDue` on the plan it had, and its grace\nperiod starts (FR-BI-24). 409 for an account with no free plan. System Admin only.",
         "description": "**Requires role:** System Admin.",
         "operationId": "CustomerAccount_EndComplimentary",
         "parameters": [
@@ -8738,6 +8918,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleUserOutputPaginatedOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleUserOutputPaginatedOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -8905,6 +9100,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleUserOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleUserOutputDataOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token admits only the data-subject-rights operations.",
             "content": {
@@ -9046,6 +9256,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteGoogleUserCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteGoogleUserCommandOutputDataOutput"
                 }
               }
             }
@@ -9788,6 +10013,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatePersonCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatePersonCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -10049,6 +10289,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonOutputPaginatedOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonOutputPaginatedOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -10215,6 +10470,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatePersonCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatePersonCommandOutputDataOutput"
                 }
               }
             }
@@ -10480,6 +10750,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonOutputPaginatedOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonOutputPaginatedOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -10669,6 +10954,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddScopeOwnerCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddScopeOwnerCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -10828,6 +11128,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoveScopeOwnerCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoveScopeOwnerCommandOutputDataOutput"
                 }
               }
             }
@@ -11006,6 +11321,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromoteScopeUserCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromoteScopeUserCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -11178,6 +11508,21 @@
           },
           "401": {
             "description": "Unauthorized. The handler refused the request with a message the operation's status map answers with this status. The token is missing, malformed, expired or revoked, is a 2FA challenge token, or names an identity that no longer exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdatePersonCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdatePersonCommandOutputDataOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11408,6 +11753,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletePersonCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletePersonCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -11575,6 +11935,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonOutputDataOutput"
                 }
               }
             }
@@ -12196,6 +12571,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonSummaryOutputPaginatedOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonSummaryOutputPaginatedOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -12502,6 +12892,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendPersonVerificationEmailCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendPersonVerificationEmailCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -12666,6 +13071,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendPersonPasswordResetCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendPersonPasswordResetCommandOutputDataOutput"
                 }
               }
             }
@@ -12948,6 +13368,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -13172,6 +13607,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationInvitationOutputPaginatedOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationInvitationOutputPaginatedOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -13327,6 +13777,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
                 }
               }
             }
@@ -13546,6 +14011,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationInvitationOutputPaginatedOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationInvitationOutputPaginatedOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -13689,6 +14169,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeRegistrationInvitationCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeRegistrationInvitationCommandOutputDataOutput"
                 }
               }
             }
@@ -13842,6 +14337,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeRegistrationInvitationCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeRegistrationInvitationCommandOutputDataOutput"
                 }
               }
             }
@@ -14016,6 +14526,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateScopeCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateScopeCommandOutputDataOutput"
                 }
               }
             }
@@ -14379,6 +14904,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateScopeCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateScopeCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -14550,6 +15090,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteScopeCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteScopeCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -14702,6 +15257,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScopeOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScopeOutputDataOutput"
                 }
               }
             }
@@ -15044,6 +15614,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveScopeToCustomerAccountCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveScopeToCustomerAccountCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -15245,6 +15830,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetGoogleSignInCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetGoogleSignInCommandOutputDataOutput"
                 }
               }
             }
@@ -15454,6 +16054,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetScopeRegistrationModeCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetScopeRegistrationModeCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -15655,6 +16270,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetSelfRegistrationCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetSelfRegistrationCommandOutputDataOutput"
                 }
               }
             }
@@ -15864,6 +16494,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetScopeEmailLinksCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetScopeEmailLinksCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -16050,6 +16695,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingRegistrationOutputPaginatedOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingRegistrationOutputPaginatedOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -16193,6 +16853,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscardPendingRegistrationCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscardPendingRegistrationCommandOutputDataOutput"
                 }
               }
             }
@@ -16393,6 +17068,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScopeOwnerInvitationOutputPaginatedOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScopeOwnerInvitationOutputPaginatedOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -16524,6 +17214,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
                 }
               }
             }
@@ -16804,6 +17509,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptScopeOwnerInvitationCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptScopeOwnerInvitationCommandOutputDataOutput"
                 }
               }
             }
@@ -17116,6 +17836,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateScopePermissionCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateScopePermissionCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -17344,6 +18079,21 @@
               }
             }
           },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScopePermissionOutputPaginatedOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScopePermissionOutputPaginatedOutput"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Forbidden. The handler refused the request with a message the operation's status map answers with this status. The token is valid but the caller does not hold a required role. The token admits only the data-subject-rights operations.",
             "content": {
@@ -17507,6 +18257,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScopePermissionOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScopePermissionOutputDataOutput"
                 }
               }
             }
@@ -17684,6 +18449,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateScopePermissionCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateScopePermissionCommandOutputDataOutput"
                 }
               }
             }
@@ -17879,6 +18659,21 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProcessOutput"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteScopePermissionCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteScopePermissionCommandOutputDataOutput"
                 }
               }
             }
@@ -20847,6 +21642,26 @@
           },
           "subscribed": {
             "type": "boolean"
+          },
+          "suspendedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "deletionDueAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lapseCause": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "createdAt": {
             "type": "string",
@@ -25626,6 +26441,9 @@
             "format": "uuid"
           },
           "customerAccountFrozen": {
+            "type": "boolean"
+          },
+          "customerAccountSuspended": {
             "type": "boolean"
           },
           "createdAt": {

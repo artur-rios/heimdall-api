@@ -4,6 +4,7 @@ using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
 using FluentValidation;
@@ -21,6 +22,20 @@ public class UpdateScopeCommandHandlerTests
             .Setup(v => v.ValidateAsync(It.IsAny<UpdateScopeCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ValidationResult());
         return validator;
+    }
+
+    private static IScopeOwnershipChecker Ownership(ScopeAccess access = ScopeAccess.Allowed)
+    {
+        var checker = new Mock<IScopeOwnershipChecker>();
+        checker
+            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), ScopeIntents.Change, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(access);
+        // Any other intent is answered Suspended, which every handler refuses: it must ask to change.
+        checker
+            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.Is<ScopeIntents>(i => i != ScopeIntents.Change), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ScopeAccess.Suspended);
+
+        return checker.Object;
     }
 
     private static async Task<AsyncFakeRepository<Scope, long>> RepositoryWith(params Scope[] scopes)
@@ -61,7 +76,7 @@ public class UpdateScopeCommandHandlerTests
         var repository = await RepositoryWith(ExistingScope(id, "Old Name", ownerId));
         var handler = new UpdateScopeCommandHandler(
             ValidValidator().Object, repository, InMemoryAtomicWrites.Instance,
-            new AsyncFakeRepository<CustomerAccount, long>());
+            new AsyncFakeRepository<CustomerAccount, long>(), Ownership());
         var command = new UpdateScopeCommand { Id = id, Name = "New Name", Description = "New description" };
 
         // When
@@ -84,7 +99,7 @@ public class UpdateScopeCommandHandlerTests
         var repository = await RepositoryWith(ExistingScope(id, "Old Name", Guid.NewGuid()));
         var handler = new UpdateScopeCommandHandler(
             ValidValidator().Object, repository, InMemoryAtomicWrites.Instance,
-            new AsyncFakeRepository<CustomerAccount, long>());
+            new AsyncFakeRepository<CustomerAccount, long>(), Ownership());
         var command = new UpdateScopeCommand { Id = id, Name = "Old Name", Description = null };
 
         // When
@@ -103,7 +118,7 @@ public class UpdateScopeCommandHandlerTests
         var repository = await RepositoryWith(ExistingScope(id, "Same Name", Guid.NewGuid()));
         var handler = new UpdateScopeCommandHandler(
             ValidValidator().Object, repository, InMemoryAtomicWrites.Instance,
-            new AsyncFakeRepository<CustomerAccount, long>());
+            new AsyncFakeRepository<CustomerAccount, long>(), Ownership());
         var command = new UpdateScopeCommand { Id = id, Name = "Same Name", Description = "Changed" };
 
         // When
@@ -121,7 +136,7 @@ public class UpdateScopeCommandHandlerTests
         var repository = await RepositoryWith();
         var handler = new UpdateScopeCommandHandler(
             ValidValidator().Object, repository, InMemoryAtomicWrites.Instance,
-            new AsyncFakeRepository<CustomerAccount, long>());
+            new AsyncFakeRepository<CustomerAccount, long>(), Ownership());
         var command = new UpdateScopeCommand { Id = Guid.NewGuid(), Name = "New Name" };
 
         // When
@@ -140,7 +155,7 @@ public class UpdateScopeCommandHandlerTests
         var repository = await RepositoryWith(ExistingScope(id, "Old Name", Guid.NewGuid(), isDeleted: true));
         var handler = new UpdateScopeCommandHandler(
             ValidValidator().Object, repository, InMemoryAtomicWrites.Instance,
-            new AsyncFakeRepository<CustomerAccount, long>());
+            new AsyncFakeRepository<CustomerAccount, long>(), Ownership());
         var command = new UpdateScopeCommand { Id = id, Name = "New Name" };
 
         // When
@@ -161,7 +176,7 @@ public class UpdateScopeCommandHandlerTests
             ExistingScope(Guid.NewGuid(), "Taken", Guid.NewGuid()));
         var handler = new UpdateScopeCommandHandler(
             ValidValidator().Object, repository, InMemoryAtomicWrites.Instance,
-            new AsyncFakeRepository<CustomerAccount, long>());
+            new AsyncFakeRepository<CustomerAccount, long>(), Ownership());
         var command = new UpdateScopeCommand { Id = id, Name = "Taken" };
 
         // When
@@ -183,7 +198,7 @@ public class UpdateScopeCommandHandlerTests
             ExistingScope(Guid.NewGuid(), "Taken", Guid.NewGuid()));
         var handler = new UpdateScopeCommandHandler(
             ValidValidator().Object, repository, InMemoryAtomicWrites.Instance,
-            new AsyncFakeRepository<CustomerAccount, long>());
+            new AsyncFakeRepository<CustomerAccount, long>(), Ownership());
         var command = new UpdateScopeCommand { Id = id, Name = "TAKEN" };
 
         // When
@@ -204,7 +219,7 @@ public class UpdateScopeCommandHandlerTests
             .ReturnsAsync(new ValidationResult([new ValidationFailure("Name", ScopeMessages.NameRequired)]));
         var repository = await RepositoryWith();
         var handler = new UpdateScopeCommandHandler(validator.Object, repository, InMemoryAtomicWrites.Instance,
-            new AsyncFakeRepository<CustomerAccount, long>());
+            new AsyncFakeRepository<CustomerAccount, long>(), Ownership());
         var command = new UpdateScopeCommand { Id = Guid.NewGuid(), Name = string.Empty };
 
         // When
@@ -227,7 +242,7 @@ public class UpdateScopeCommandHandlerTests
         var repository = await RepositoryWith(scope);
         var handler = new UpdateScopeCommandHandler(
             ValidValidator().Object, repository, InMemoryAtomicWrites.Instance,
-            new AsyncFakeRepository<CustomerAccount, long>());
+            new AsyncFakeRepository<CustomerAccount, long>(), Ownership());
 
         var output = await handler.HandleAsync(new UpdateScopeCommand { Id = id, Name = "New Name" });
 
@@ -248,7 +263,7 @@ public class UpdateScopeCommandHandlerTests
         var repository = await RepositoryWith(scope);
         var atomicWrites = new InMemoryAtomicWrites { BeforeScopeWrite = row => row.IsDeleted = true };
         var handler = new UpdateScopeCommandHandler(ValidValidator().Object, repository, atomicWrites,
-            new AsyncFakeRepository<CustomerAccount, long>());
+            new AsyncFakeRepository<CustomerAccount, long>(), Ownership());
 
         // When
         var output = await handler.HandleAsync(new UpdateScopeCommand { Id = id, Name = "New Name" });
@@ -275,7 +290,7 @@ public class UpdateScopeCommandHandlerTests
         var scope = ExistingScope(id, "Shop", holder.PublicId);
         scope.CustomerAccountId = holdsIt ? account.Id : account.Id + 1;
         var handler = new UpdateScopeCommandHandler(
-            ValidValidator().Object, await RepositoryWith(scope), InMemoryAtomicWrites.Instance, accounts);
+            ValidValidator().Object, await RepositoryWith(scope), InMemoryAtomicWrites.Instance, accounts, Ownership());
 
         // When
         var output = await handler.HandleAsync(new UpdateScopeCommand

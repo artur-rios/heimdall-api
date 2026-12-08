@@ -52,10 +52,17 @@ public class ListScopeApplicationsQueryHandler(
         // AF-17b: a Scope Admin may only list a scope they own; a System Admin bypasses. The gate is
         // not redundant with the owner narrowing below: without it, an actor probing an unrelated
         // scope would get an empty 200, indistinguishable from a scope that is genuinely empty.
-        if (!await scopeOwnership.ActorMayManageScopeAsync(
-                query.ActingRole, query.ActingPersonId, scope.Id, cancellationToken))
+        var scopeAccess = await scopeOwnership.CheckAsync(
+            query.ActingRole,
+            query.ActingPersonId,
+            scope.Id,
+            ScopeIntents.Read,
+            cancellationToken);
+        if (scopeAccess != ScopeAccess.Allowed)
         {
-            return output.WithError(ApplicationMessages.NotScopeOwner);
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : ApplicationMessages.NotScopeOwner);
         }
 
         var applications = applicationReader.Query().Where(x => x.ScopeId == scope.Id);

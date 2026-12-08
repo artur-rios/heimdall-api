@@ -9,6 +9,11 @@ public static class CustomerAccountMessages
     public const string ScopeLimitReached = "Your plan's scope limit is reached.";
     public const string PaymentOverdue = "Your account's payment is overdue.";
 
+    // A suspended account (FR-BI-20, FR-BI-21): to its owners and System Admins, and to end users and apps, who are
+    // told nothing of billing.
+    public const string AccountSuspended = "This account is suspended.";
+    public const string AppUnavailable = "This app isn't available right now.";
+
     // UC-09, UC-10, UC-42 (FR-BI-18): a live subscription keeps its holder from being deleted.
     public const string SubscriptionBlocksDeletion = "The customer account's subscription must be canceled first.";
 
@@ -32,7 +37,7 @@ public static class CustomerAccountMessages
     // UC-80: a System Admin opens accounts and grants or ends free plans; UC-81: the list.
     public const string AccountOpened = "The customer account was opened.";
     public const string ComplimentaryGranted = "The free plan was granted.";
-    public const string ComplimentaryEnded = "The free plan was ended.";
+    public const string ComplimentaryEnded = "The free plan was ended. The account has its grace period to choose a plan.";
     public const string AccountAlreadyExists = "This person already has a customer account.";
     public const string PersonNotScopeAdmin = "A customer account is for a Scope Admin.";
     public const string PersonRequired = "Choose the person to open the account for.";
@@ -41,6 +46,9 @@ public static class CustomerAccountMessages
     public const string AccountHolderless = "This account has no holder.";
     public const string AccountFrozen = "This account's holder is deleted; move its scopes instead.";
     public const string NoComplimentaryPlan = "This account has no free plan to end.";
+
+    // AF-80g: a grant while the provider still bills the account would leave the customer charged on a free plan.
+    public const string HasLiveSubscription = "This account has a subscription. The customer cancels it first, at Billing.";
     public const string StatusUnknown = "Choose a status: noPlan, active, pastDue or suspended.";
 
     // UC-01 AF-01e (ruling 2).

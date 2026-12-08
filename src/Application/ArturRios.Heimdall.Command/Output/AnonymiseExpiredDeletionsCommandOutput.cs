@@ -44,6 +44,13 @@ public class AnonymiseExpiredDeletionsCommandOutput : CommandOutput
     /// </summary>
     public int? Backlog { get; set; }
 
+    /// <summary>
+    ///     Persons past their retention window whom a live subscription on their customer account holds back (FR-BI-18):
+    ///     neither anonymised nor in <see cref="Backlog" />, until the subscription is canceled. The operator cancels it.
+    ///     <c>null</c> when counting them failed.
+    /// </summary>
+    public int? HeldBySubscription { get; set; }
+
     /// <summary>Identities anonymised across both tables.</summary>
     public int TotalAnonymised => PersonsAnonymised + GoogleUsersAnonymised;
 }

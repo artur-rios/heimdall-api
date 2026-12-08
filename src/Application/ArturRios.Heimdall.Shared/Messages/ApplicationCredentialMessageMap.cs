@@ -25,6 +25,8 @@ public static class ApplicationCredentialMessageMap
             // AF-55c — no such credential on this application.
             [ApplicationCredentialMessages.CredentialNotFound] = HttpStatusCodes.NotFound,
             // AF-55d — already revoked.
-            [ApplicationCredentialMessages.CredentialAlreadyRevoked] = HttpStatusCodes.Conflict
+            [ApplicationCredentialMessages.CredentialAlreadyRevoked] = HttpStatusCodes.Conflict,
+            // A suspended account's scope refuses its owners, but the holder reading or deleting (FR-BI-20..24).
+            [CustomerAccountMessages.AccountSuspended] = BillingStatusCodes.PaymentRequired
         });
 }

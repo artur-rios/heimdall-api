@@ -114,7 +114,8 @@ public class ReceiveBillingEventCommandHandler(
     ///     account must not take (ruling 9): one with no subscription (AF-79i), a subscription other than the account's
     ///     current one (AF-79g: a customer can't stack a second subscription or move another's), or, for an account
     ///     taking its first subscription, a plan the provider's settings don't know (AF-79h: there is no plan to put it
-    ///     on).
+    ///     on), or, for a suspended account, any subscription that is not active (FR-BI-17), or, for an account whose free
+    ///     grant is in force, a past-due subscription (ruling AD).
     /// </summary>
     /// <remarks>
     ///     An unknown plan on the account's own subscription is still applied, on the plan and cycle the account
@@ -179,6 +180,33 @@ public class ReceiveBillingEventCommandHandler(
         {
             logger.LogWarning(
                 "A {Provider} event {EventId} ({EventType}) names a plan its settings don't know, for account {AccountId}: recorded, not applied.",
+                provider, providerEvent.EventId, providerEvent.EventType, account.PublicId);
+
+            return false;
+        }
+
+        // FR-BI-17: a suspended account is restored by paying, and changed by nothing else; an account whose free grant
+        // is in force is not put in grace by a past-due subscription (ruling AD). Recorded, not applied, so the account,
+        // its ordering time included, stays exactly as it was.
+        if (!account.TakesSubscriptionState(subscription.State, now))
+        {
+            if (account.Status != CustomerAccountStatuses.Suspended)
+            {
+                // The subscription a grant was made over is still billing the customer, on a free plan: the operator
+                // cancels it at the provider. The id is named so they can.
+                logger.LogWarning(
+                    "A {Provider} event {EventId} ({EventType}) says subscription {SubscriptionId} is past due, and account {AccountId} is on a free plan: recorded, not applied; the operator cancels the subscription at the provider.",
+                    provider, providerEvent.EventId, providerEvent.EventType, subscription.Id, account.PublicId);
+
+                return false;
+            }
+
+            // An ended subscription is what the pass's own cancel sends back after nearly every suspension, and a
+            // suspended account holds no subscription to end: nothing to act on. Any other state — a past-due
+            // subscription on an account whose subscription the pass canceled — is unexpected, so it stays a Warning.
+            logger.Log(
+                subscription.State == SubscriptionStates.Ended ? LogLevel.Information : LogLevel.Warning,
+                "A {Provider} event {EventId} ({EventType}) is not an active subscription, and account {AccountId} is suspended: recorded, not applied.",
                 provider, providerEvent.EventId, providerEvent.EventType, account.PublicId);
 
             return false;

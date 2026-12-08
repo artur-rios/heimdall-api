@@ -26,9 +26,16 @@ public sealed class InvitationWorld
 
     public InMemoryScopeOwnerInvitations Store { get; }
 
-    public async Task<Scope> ScopeAsync(string name = "Acme", bool isDeleted = false)
+    public async Task<Scope> ScopeAsync(string name = "Acme", bool isDeleted = false, CustomerAccount? account = null)
     {
-        var scope = new Scope { PublicId = Guid.NewGuid(), Name = name, IsDeleted = isDeleted };
+        var scope = new Scope
+        {
+            PublicId = Guid.NewGuid(),
+            Name = name,
+            IsDeleted = isDeleted,
+            CustomerAccountId = account?.Id,
+            CustomerAccount = account
+        };
         await Scopes.CreateAsync(scope);
         return scope;
     }

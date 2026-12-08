@@ -46,6 +46,17 @@ public class PaddleBillingProviderTests
     }
 
     [UnitFact]
+    public async Task GivenACanceledSubscription_WhenItsStateIsRead_ThenCanceled()
+    {
+        var stub = new PaddleStub(response: "{\"data\":{\"id\":\"sub_01\",\"status\":\"canceled\"}}");
+
+        var result = await Provider(stub).GetSubscriptionStateAsync("sub_01", CancellationToken.None);
+
+        Assert.Equal(SubscriptionCancellationStates.Canceled, result.Value);
+        Assert.Equal("https://sandbox-api.paddle.com/subscriptions/sub_01", stub.Uri?.ToString());
+    }
+
+    [UnitFact]
     public async Task GivenAnOpenTransaction_WhenItsCheckoutIsCanceled_ThenPaddleIsAskedToCancelIt()
     {
         var stub = new PaddleStub(response: "{\"data\":{\"id\":\"txn_01\",\"status\":\"canceled\"}}");

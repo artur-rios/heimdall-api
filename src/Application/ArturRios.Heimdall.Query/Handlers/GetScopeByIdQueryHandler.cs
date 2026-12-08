@@ -4,6 +4,7 @@ using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Query.Input;
 using ArturRios.Heimdall.Query.Output;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Mediator.Query.Interfaces;
 using ArturRios.Output;
 using Microsoft.EntityFrameworkCore;
@@ -17,7 +18,9 @@ namespace ArturRios.Heimdall.Query.Handlers;
 ///     (<c>ScopeNotFound</c>); a scope the caller may not see is AF-02b
 ///     (<c>NotAuthorizedToViewScope</c>). Both are returned as errors rather than thrown.
 /// </summary>
-public class GetScopeByIdQueryHandler(IAsyncReadOnlyRepository<Scope, long> scopeReader)
+public class GetScopeByIdQueryHandler(
+    IAsyncReadOnlyRepository<Scope, long> scopeReader,
+    IScopeOwnershipChecker scopeOwnership)
     : IQueryHandlerAsync<GetScopeByIdQuery, ScopeOutput>
 {
     /// <summary>
@@ -27,6 +30,8 @@ public class GetScopeByIdQueryHandler(IAsyncReadOnlyRepository<Scope, long> scop
     /// </summary>
     private sealed class ScopeProjection
     {
+        public long ScopeId { get; init; }
+
         public bool ActorBelongsToScope { get; init; }
 
         public ScopeOutput Output { get; init; } = null!;
@@ -40,6 +45,7 @@ public class GetScopeByIdQueryHandler(IAsyncReadOnlyRepository<Scope, long> scop
             .Where(x => x.PublicId == query.Id && (query.IncludeDeleted || !x.IsDeleted))
             .Select(x => new ScopeProjection
             {
+                ScopeId = x.Id,
                 ActorBelongsToScope = x.Users.Any(user => user.Person.PublicId == query.ActingPersonId),
                 Output = new ScopeOutput
                 {
@@ -62,6 +68,8 @@ public class GetScopeByIdQueryHandler(IAsyncReadOnlyRepository<Scope, long> scop
                                             (x.CustomerAccount.PersonId == null || x.CustomerAccount.Person!.IsDeleted ||
                                              (x.CustomerAccount.Person.ErasureRequestedAt != null &&
                                               x.CustomerAccount.Person.ErasureBlockedReason == null)),
+                    CustomerAccountSuspended = x.CustomerAccount != null &&
+                                                  x.CustomerAccount.Status == CustomerAccountStatuses.Suspended,
                     CreatedAt = x.CreatedAt,
                     UpdatedAt = x.UpdatedAt
                 }
@@ -78,6 +86,14 @@ public class GetScopeByIdQueryHandler(IAsyncReadOnlyRepository<Scope, long> scop
         if (!MayView(query, scope))
         {
             return output.WithError(ScopeMessages.NotAuthorizedToViewScope);
+        }
+
+        // Ruling 11: an owner of a scope billed to a suspended account reads it only when they hold the account.
+        if (query.ActingRole == (int)Roles.ScopeAdmin &&
+            await scopeOwnership.CheckAsync(query.ActingRole, query.ActingPersonId, scope.ScopeId, ScopeIntents.Read,
+                cancellationToken) == ScopeAccess.Suspended)
+        {
+            return output.WithError(CustomerAccountMessages.AccountSuspended);
         }
 
         return output

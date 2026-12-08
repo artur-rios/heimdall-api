@@ -25,6 +25,8 @@ public static class DataServiceCollectionExtensions
         services.AddScoped<IErasedSubjects, ErasedSubjects>();
         // FR-SR-14: the per-address budget of registration-attempt notices, charged as one upsert.
         services.AddScoped<IAttemptNoticeBudgets, AttemptNoticeBudgets>();
+        // Stage 2c: a customer notice recorded once per account, kind and cycle, as one insert that does nothing twice.
+        services.AddScoped<ICustomerNotices, CustomerNotices>();
         // FR-SC-17: opening, answering, withdrawing and voiding scope owner invitations, each one
         // conditional write, and acceptance one transaction with the ownership it grants.
         services.AddScoped<IScopeOwnerInvitations, ScopeOwnerInvitations>();
@@ -40,6 +42,8 @@ public static class DataServiceCollectionExtensions
         services.AddScoped<IInvariantLocks, InvariantLocks>();
         // UC-79: a provider's event recorded once and applied under its account's row lock.
         services.AddScoped<IBillingEventLedger, BillingEventLedger>();
+        // FR-BI-21: one billing pass instance at a time acts on an account across the provider's cancel.
+        services.AddScoped<ICustomerBillingClaims, CustomerBillingClaims>();
 
         return services;
     }

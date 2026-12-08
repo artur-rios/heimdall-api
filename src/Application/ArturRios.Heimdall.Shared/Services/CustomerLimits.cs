@@ -19,7 +19,8 @@ public class CustomerLimits(
     IAsyncReadOnlyRepository<CustomerAccount, long> accountReader,
     IAsyncReadOnlyRepository<Scope, long> scopeReader,
     IAsyncReadOnlyRepository<Person, long> personReader,
-    IAsyncReadOnlyRepository<GoogleUser, long> googleUserReader) : ICustomerLimits
+    IAsyncReadOnlyRepository<GoogleUser, long> googleUserReader,
+    TimeProvider clock) : ICustomerLimits
 {
     public async Task<LimitRefusal> CheckNewUserAsync(long scopeId, CancellationToken cancellationToken = default)
     {
@@ -35,9 +36,9 @@ public class CustomerLimits(
 
         var account = await AccountAsync(billedTo, cancellationToken);
 
-        if (account is null || !account.IsActiveAt(DateTime.UtcNow))
+        if (account is null || !account.IsActiveAt(clock.GetUtcNow().UtcDateTime))
         {
-            return NotInForce(account);
+            return NotInForce(account, clock.GetUtcNow().UtcDateTime);
         }
 
         var users = await CountUsersAsync(billedTo, cancellationToken);
@@ -50,9 +51,9 @@ public class CustomerLimits(
     {
         var account = await AccountAsync(customerAccountId, cancellationToken);
 
-        if (account is null || !account.IsActiveAt(DateTime.UtcNow))
+        if (account is null || !account.IsActiveAt(clock.GetUtcNow().UtcDateTime))
         {
-            return NotInForce(account);
+            return NotInForce(account, clock.GetUtcNow().UtcDateTime);
         }
 
         var scopes = await CountScopesAsync(customerAccountId, cancellationToken);
@@ -69,14 +70,21 @@ public class CustomerLimits(
     {
         LimitRefusal.NotActive => CustomerAccountMessages.AccountNotActive,
         LimitRefusal.PaymentOverdue => CustomerAccountMessages.PaymentOverdue,
+        LimitRefusal.Suspended => CustomerAccountMessages.AccountSuspended,
         LimitRefusal.UserLimitReached => CustomerAccountMessages.UserLimitReached,
         LimitRefusal.ScopeLimitReached => CustomerAccountMessages.ScopeLimitReached,
         _ => null
     };
 
-    // A PastDue account is told apart for its owner (FR-BI-17); anonymous callers get one copy for every refusal.
-    private static LimitRefusal NotInForce(CustomerAccount? account) =>
-        account?.Status == CustomerAccountStatuses.PastDue ? LimitRefusal.PaymentOverdue : LimitRefusal.NotActive;
+    // A PastDue (a lapsed free grant included) or Suspended account is told apart for its owner (FR-BI-17); anonymous
+    // callers get one copy for every refusal.
+    private static LimitRefusal NotInForce(CustomerAccount? account, DateTime now) =>
+        account?.EffectiveStatusAt(now) switch
+        {
+            CustomerAccountStatuses.PastDue => LimitRefusal.PaymentOverdue,
+            CustomerAccountStatuses.Suspended => LimitRefusal.Suspended,
+            _ => LimitRefusal.NotActive
+        };
 
     private Task<CustomerAccount?> AccountAsync(long customerAccountId, CancellationToken cancellationToken) =>
         accountReader.Query()

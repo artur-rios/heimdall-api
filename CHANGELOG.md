@@ -7,6 +7,109 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [8.3.0] - 2026-12-08
+
+### Upgrading
+
+- **Release with heimdall-ui, the UI first:** the new keys below (`suspendedAt`, `deletionDueAt`, `lapseCause` and
+  `customerAccountSuspended`) are unknown to heimdall-ui 4.1.0's generated models, which reject them, so an
+  environment still on 4.1.0 can't read its scopes or its account from this API. The heimdall-ui release that reads
+  them works with heimdall-api 8.2.0: deploy it first, then this API right after. This is a breaking change for API
+  clients only if their generated models reject unknown keys.
+- **Before relying on it, set the provider's payment-retry period to 14 days or more** (Operations & Infrastructure
+  §0.3): the grace period starts when the account becomes `PastDue`, and the provider must not cancel the
+  subscription before it ends.
+- **Accounts already `PastDue`** enter the pass's schedule from its first run, and get the email for wherever they
+  are in it (grace started, seven days left, two days left, or suspended).
+- **A free grant that already lapsed** starts a whole grace period at the first run, with its email.
+- **With billing off the pass holds every account:** no grace emails, no suspension, no deletion, until a provider is
+  configured (`HEIMDALL_BILLING_PROVIDER`). The customer can't pay while billing is off. The dates are not moved: one
+  that passed meanwhile is acted on at the first run once billing is on (Operations & Infrastructure, *The
+  customer-billing pass*).
+- **Migration:** `AddMissedPayments` adds the lapse columns to `customer_account` and the `customer_notice` table. It runs at the deploy
+  like every migration.
+- `HEIMDALL_BILLING_DELETION_DAYS` is optional (default 90). An invalid value refuses to start, as
+  `HEIMDALL_BILLING_GRACE_DAYS` does.
+
+### Added
+
+- The customer billing pass (FR-BI-20 to FR-BI-24): `CustomerBillingService`, named `customer-billing`, runs every
+  hour; while billing is off it holds every account and does nothing. It starts the grace period of an ended
+  free grant, suspends an account whose grace period has ended, returns to `NoPlan` an account billed for no scope,
+  and hard-deletes the scopes of an account suspended for the whole deletion period, logging the deleted scopes'
+  public ids at Information. A run that could not finish a step logs
+  `SCHEDULED_PASS_FAILED customer-billing` at Error: a cancel at the provider failed, an account failed, or a
+  subscription was canceled at the provider while its account was found restored (the operator must refund it or
+  restore it at the provider; Operations & Infrastructure, *The customer-billing pass*).
+- Suspension and deletion: the pass cancels the subscription at the provider first and writes the account second,
+  so an account is never suspended with its subscription still billing. Each step takes at most 100 accounts per run.
+- Notices to the account holder, each sent once (`CustomerNotice`): `GraceStarted`, `GraceSevenDaysLeft`,
+  `GraceTwoDaysLeft`, `Suspended`, `DeletionThirtyDaysLeft`, `DeletionSevenDaysLeft`, `ScopesDeleted` and
+  `PlanFull`. A pass that was down sends the latest notice due, not a burst. The grace and deletion notices state
+  the whole days really left, with the date, so a late reminder says "4 days", not "7 days". They go only to a
+  live holder: none to an account without one, or whose holder is deleted or suspended for erasure.
+- `HEIMDALL_BILLING_DELETION_DAYS`: the days between a suspension and the deletion, 90 by default, from 1 to 365.
+  Like `HEIMDALL_BILLING_GRACE_DAYS`, an invalid value refuses to start.
+- `suspendedAt`, `deletionDueAt` and `lapseCause` on `GET /api/customer-account` (UC-75) and the System Admin's
+  account views (UC-81), and `customerAccountSuspended` on scopes.
+- The billing port gains `CancelSubscriptionAsync` and `GetSubscriptionStateAsync`: a provider replacing Paddle
+  implements both (Operations & Infrastructure §0.3). Paddle reads a subscription with the API key's
+  **Subscriptions** (write) permission, which it already has. A cancel the provider refuses for a subscription it
+  says is already canceled (an earlier run's cancel whose write was lost) suspends the account as a successful
+  cancel does, instead of failing every run.
+
+### Changed
+
+- Ending a free grant starts a grace period instead of leaving the account without a plan, and a grant restores a
+  `PastDue` or `Suspended` account to `Active`, clearing its suspension and its deletion date.
+- A suspended account's scopes answer `402`: `AccountSuspended` ("This account is suspended.") to the owner's
+  changes and reads, and `AppUnavailable` ("This app isn't available right now.") to end users, Google users and
+  applications. A suspended scope's holder may still read and delete it. Tokens already issued are not revoked, and
+  the token check answers inactive for a suspended scope's application.
+- A co-owner whose only owned scopes are billed to suspended accounts they don't hold can no longer sign in
+  (AF-11e): their token would grant no scope.
+- A suspended account is changed only by an *active* subscription event, which restores it; any other is recorded,
+  not applied, so a late event for the subscription the pass canceled can't stop the customer from paying again.
+  The pass's own cancellation coming back as an *ended* event is logged at Information, not at Warning.
+- Deleting or erasing an account's holder clears its grace period, suspension and deletion date with its plan.
+- Privacy notice: version 1.7.
+- A free grant (`PUT /api/customer-accounts/{accountId}/complimentary`, UC-80) is refused with `409` "This account
+  has a subscription. The customer cancels it first, at Billing." while the account has a subscription with the
+  configured payment provider, whatever its status (AF-80g): a past-due one is still billed, the provider retrying
+  the card, so a grant left the customer charged on a free plan. The provider's canceled event forgets the
+  subscription, and the grant then goes through. A subscription with another provider (a retired one), or any while
+  billing is off, doesn't refuse the grant: the account keeps its id and a Warning names it and its provider, for the
+  operator to cancel it there (Operations & Infrastructure, *The customer-billing pass*).
+- A *past due* subscription event no longer puts an account whose free grant is in force in grace: it is recorded,
+  not applied, and logged at Warning naming the subscription, for the operator to cancel at the provider. A grant
+  made while billing was off over a subscription still billing at the provider therefore holds once billing is back
+  on, instead of ending in a suspension (FR-BI-17). An *active* event still replaces the grant with the paid plan.
+
+### Fixed
+
+- A free grant and its end (UC-80) take the customer account's row lock, as the provider's webhook and the billing
+  pass do, and read the account again under it. A grant that waited behind a canceled event no longer writes the
+  ended subscription back, one behind the deletion of a suspended account's scopes no longer writes back the period
+  the deletion cleared, and an end that waited behind the pass ending the same grant answers `409` "This account has
+  no free plan to end." instead of overwriting the pass's grace period.
+- A holder's deletion or erasure writes the customer accounts it changes under their row locks, taken after the
+  scopes' locks, and as they stand under them: their own account for a logical deletion or erasure request (UC-09,
+  UC-42), and for a hard deletion or the anonymisation pass's completion (UC-10) every account its purge may leave
+  empty too, in ascending id order. The webhook's or the pass's change made meanwhile (a forgotten checkout, an
+  event's time) is no longer written back, and a scope or account the person came to own after the locks were taken
+  fails the deletion, which can be retried, rather than being written unlocked. A scope's move (UC-82) takes the
+  row locks of the account it leaves and of the target, in ascending id order, before its checks, so a target
+  suspended meanwhile refuses the move with `402` "This account is suspended." instead of taking the scope.
+- The live-subscription guard of a holder's deletion and erasure (UC-09, UC-10, UC-42 and the anonymisation pass) is
+  asked under the account's row lock: a checkout completed while the deletion waited for the lock answers `409` "The
+  customer account's subscription must be canceled first." and deletes nothing, instead of leaving a live
+  subscription on an account without a plan.
+- The anonymisation pass leaves out of its batches the persons whose customer account still holds a live
+  subscription (FR-BI-18), rather than selecting and skipping them: the oldest of them took the first places of every
+  batch, and as many as a batch would have stopped all anonymisation, past NFR-20's deadlines. They are counted in
+  the run's summary ("… persons held by a live subscription"), the oldest named in a Warning, and anonymised at the
+  first run after the subscription ends.
+
 ## [8.2.0] - 2026-12-07
 
 ### Upgrading from 8.1 to 8.2
@@ -1466,7 +1569,8 @@ First release.
 - Deployment with Docker Compose against a host PostgreSQL, applying pending EF Core migrations at container
   start-up.
 
-[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v8.2.0...HEAD
+[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v8.3.0...HEAD
+[8.3.0]: https://github.com/artur-rios/heimdall-api/compare/v8.2.0...v8.3.0
 [8.2.0]: https://github.com/artur-rios/heimdall-api/compare/v8.1.0...v8.2.0
 [8.1.0]: https://github.com/artur-rios/heimdall-api/compare/v8.0.0...v8.1.0
 [8.0.0]: https://github.com/artur-rios/heimdall-api/compare/v7.1.0...v8.0.0

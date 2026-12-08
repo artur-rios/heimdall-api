@@ -36,6 +36,10 @@ public static class GoogleUserMessageMap
             // UC-27 listing (NFR-10) — invalid pagination or an over-length name/email filter.
             [PaginationMessages.InvalidPageNumber] = HttpStatusCodes.BadRequest,
             [PaginationMessages.InvalidPageSize] = HttpStatusCodes.BadRequest,
-            [PaginationMessages.FilterTooLong] = HttpStatusCodes.BadRequest
+            [PaginationMessages.FilterTooLong] = HttpStatusCodes.BadRequest,
+            // A suspended account's scope refuses its owners, but the holder reading or deleting (FR-BI-20..24).
+            // A Google User of a suspended scope is told the app is unavailable by UC-25's AF-25k, which answers
+            // through AuthMessageMap: no action of this map returns AppUnavailable.
+            [CustomerAccountMessages.AccountSuspended] = BillingStatusCodes.PaymentRequired
         });
 }

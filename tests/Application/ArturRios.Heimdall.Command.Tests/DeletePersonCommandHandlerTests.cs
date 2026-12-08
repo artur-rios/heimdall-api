@@ -54,8 +54,8 @@ public class DeletePersonCommandHandlerTests
     {
         var checker = new Mock<IScopeOwnershipChecker>();
         checker
-            .Setup(x => x.ActorMayManageScopeAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>()))
-            .ReturnsAsync(allowed);
+            .Setup(x => x.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), ScopeIntents.Delete, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(allowed ? ScopeAccess.Allowed : ScopeAccess.Denied);
 
         return checker.Object;
     }

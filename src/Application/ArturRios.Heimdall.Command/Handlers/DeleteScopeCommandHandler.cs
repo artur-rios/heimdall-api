@@ -6,6 +6,7 @@ using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Mediator.Command.Interfaces;
 using ArturRios.Output;
 using Microsoft.EntityFrameworkCore;
@@ -62,7 +63,8 @@ public class DeleteScopeCommandHandler(
     IScopeCascades scopeCascades,
     IWriteTransactions transactions,
     IInvariantLocks locks,
-    IAsyncReadOnlyRepository<CustomerAccount, long> accountReader)
+    IAsyncReadOnlyRepository<CustomerAccount, long> accountReader,
+    IScopeOwnershipChecker scopeOwnership)
     : ICommandHandlerAsync<DeleteScopeCommand, DeleteScopeCommandOutput>
 {
     public async Task<DataOutput<DeleteScopeCommandOutput?>> HandleAsync(DeleteScopeCommand command, CancellationToken cancellationToken = default)
@@ -76,6 +78,15 @@ public class DeleteScopeCommandHandler(
         if (scope is null)
         {
             return output.WithError(ScopeMessages.ScopeNotFound);
+        }
+
+        // Ruling 11 (FR-BI-20..24): an owner of a scope billed to a suspended account is refused, but for the
+        // holder's delete. Asked first, so a co-owner is told the account is suspended.
+        if (command.ActingRole == (int)Roles.ScopeAdmin &&
+            await scopeOwnership.CheckAsync(command.ActingRole, command.ActingPersonId, scope.Id, ScopeIntents.Delete, cancellationToken) ==
+            ScopeAccess.Suspended)
+        {
+            return output.WithError(CustomerAccountMessages.AccountSuspended);
         }
 
         // AF-04c (FR-BI-04): a Scope Admin deletes only a scope billed to the account they hold.

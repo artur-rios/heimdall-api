@@ -25,8 +25,8 @@ public class RevokeRegistrationInvitationCommandHandlerTests
     {
         var ownership = new Mock<IScopeOwnershipChecker>();
         ownership
-            .Setup(c => c.ActorMayManageScopeAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(owner);
+            .Setup(c => c.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), ScopeIntents.Delete, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(owner ? ScopeAccess.Allowed : ScopeAccess.Denied);
 
         return new RevokeRegistrationInvitationCommandHandler(
             _scopes, _invitations, ownership.Object, new InMemoryRegistrationInvitations(_invitations));

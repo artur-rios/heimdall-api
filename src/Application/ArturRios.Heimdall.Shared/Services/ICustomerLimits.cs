@@ -6,6 +6,7 @@ public enum LimitRefusal
     None,
     NotActive,
     PaymentOverdue,
+    Suspended,
     UserLimitReached,
     ScopeLimitReached
 }

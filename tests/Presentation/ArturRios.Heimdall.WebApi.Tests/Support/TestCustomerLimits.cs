@@ -12,5 +12,6 @@ public static class TestCustomerLimits
         new EfRepository<CustomerAccount, long>(context),
         new EfRepository<Scope, long>(context),
         new EfRepository<Person, long>(context),
-        new EfRepository<GoogleUser, long>(context));
+        new EfRepository<GoogleUser, long>(context),
+        TimeProvider.System);
 }

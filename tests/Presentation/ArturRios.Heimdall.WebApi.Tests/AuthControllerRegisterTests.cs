@@ -327,4 +327,24 @@ public class AuthControllerRegisterTests(PostgresFixture db) : WebApiTest<Progra
         await SettleAsync();
         Assert.Empty(await PendingForAsync(scope, email));
     }
+
+    [FunctionalFact]
+    public async Task GivenSuspended_WhenAnonymousRegisters_Then403WithTheGenericCopy()
+    {
+        // Given: the caller is anonymous, so the answer never mentions the suspension
+        var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
+        var scope = await CustomerSeeds.BilledScopeAsync(
+            db, account, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites });
+        var email = UniqueEmail("suspended");
+
+        // When
+        var response = await RegisterAsync(email, scope.PublicId);
+
+        // Then
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Contains(AuthMessages.ScopeNotAcceptingAccounts, response.Body!.Errors);
+        Assert.DoesNotContain(CustomerAccountMessages.AccountSuspended, response.Body!.Errors);
+        await SettleAsync();
+        Assert.Empty(await PendingForAsync(scope, email));
+    }
 }

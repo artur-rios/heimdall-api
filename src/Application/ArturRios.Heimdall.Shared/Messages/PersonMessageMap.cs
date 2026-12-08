@@ -110,6 +110,8 @@ public static class PersonMessageMap
             [CustomerAccountMessages.AccountNotActive] = HttpStatusCodes.Forbidden,
             [CustomerAccountMessages.UserLimitReached] = HttpStatusCodes.Forbidden,
             [CustomerAccountMessages.PaymentOverdue] = HttpStatusCodes.Forbidden,
+            [CustomerAccountMessages.AccountSuspended] = BillingStatusCodes.PaymentRequired,
+            [CustomerAccountMessages.AppUnavailable] = BillingStatusCodes.PaymentRequired,
             // UC-09 AF-09h, UC-10 AF-10f (FR-BI-18).
             [CustomerAccountMessages.SubscriptionBlocksDeletion] = HttpStatusCodes.Conflict,
             // UC-22: the live holder of the account paying for the scope.

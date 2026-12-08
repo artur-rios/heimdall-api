@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
@@ -11,7 +12,10 @@ namespace ArturRios.Heimdall.Command.Services;
 ///     The cascade of a person's deletion to the billed scopes they alone own (the owner's ruling, 2026-12-04):
 ///     deleted with them, where an unbilled scope they alone own still refuses the deletion (NFR-12). Every
 ///     method runs inside the caller's transaction, under the locks of the person's scopes
-///     (<see cref="LockedPerson.LockAsync" />), so "alone" is still true when it is acted on.
+///     (<see cref="LockedPerson.LockAsync" />), so "alone" is still true when it is acted on. The person's own
+///     account is then written under its row lock (<see cref="IInvariantLocks.LockCustomerAccountAsync" />), taken
+///     after the scope locks, the order the billing pass takes them, and read again under it, so the write keeps what
+///     the provider's webhook, a grant or the pass committed while it waited.
 /// </summary>
 public interface ICustomerScopeCascade
 {
@@ -23,6 +27,22 @@ public interface ICustomerScopeCascade
     ///     which the anonymisation pass skips (FR-BI-18).
     /// </summary>
     Task<bool> SubscriptionBlocksAsync(long personId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     The persons <see cref="SubscriptionBlocksAsync" /> answers <c>true</c> for, as a query predicate, so the
+    ///     anonymisation pass leaves them out of its selection by the same test.
+    /// </summary>
+    Expression<Func<Person, bool>> SubscriptionHolders { get; }
+
+    /// <summary>
+    ///     The deletion's guard (FR-BI-18), decided under the account's lock: locks the accounts the deletion will
+    ///     write — the person's own, and with <paramref name="permanent" /> (UC-10, the erasure's completion) those its purge may leave empty —
+    ///     in ascending id order, after the caller's scope locks, then asks <see cref="SubscriptionBlocksAsync" /> of
+    ///     the account as it stands under the lock. A checkout the provider completed while the deletion waited
+    ///     refuses it, as one completed before would. Runs inside the caller's transaction.
+    /// </summary>
+    Task<bool> SubscriptionBlocksUnderLockAsync(
+        long personId, bool permanent, CancellationToken cancellationToken = default);
 
     /// <summary>
     ///     UC-09 and UC-42's suspension: soft-deletes the live billed scopes the person alone owns, through UC-04's
@@ -40,6 +60,30 @@ public interface ICustomerScopeCascade
 
     /// <summary>Deletes a holderless account no scope is billed to any more.</summary>
     Task DeleteIfOrphanedAsync(long? customerAccountId);
+
+    /// <summary>
+    ///     The billing pass's deletion (FR-BI-23, ruling 7): locks every scope billed to the account, live or logically
+    ///     deleted (<see cref="IInvariantLocks.LockAsync" />), reads the list again under the locks, and hard-deletes
+    ///     each scope on it through UC-05's purge (<see cref="ScopePurge" />), co-owned ones included. Runs inside the
+    ///     caller's transaction, before the caller locks the account's row: scope rows first, the order UC-05 takes
+    ///     them. Stops at the first purge that fails, and answers its errors: the caller rolls back.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    ///     A scope was billed to the account after the list was read and before the locks were taken: the locks,
+    ///     taken once, don't cover it. The caller rolls back, and the next run retries.
+    /// </exception>
+    Task<ScopePurgeTotals> PurgeBilledScopesAsync(long customerAccountId);
+}
+
+/// <summary>
+///     What <see cref="ICustomerScopeCascade.PurgeBilledScopesAsync" /> deleted, the public ids of the scopes among it, or
+///     the errors that stopped it.
+/// </summary>
+public sealed record ScopePurgeTotals(
+    int Scopes, int Users, int GoogleUsers, int Applications, IReadOnlyList<string> Errors)
+{
+    /// <summary>The <c>PublicId</c> of each scope deleted.</summary>
+    public IReadOnlyList<Guid> ScopeIds { get; init; } = [];
 }
 
 public class CustomerScopeCascade(
@@ -53,7 +97,8 @@ public class CustomerScopeCascade(
     IAsyncRepository<CustomerAccount, long> accountWriter,
     IAtomicWrites atomicWrites,
     IScopeCascades scopeCascades,
-    IErasedSubjects erasedSubjects) : ICustomerScopeCascade
+    IErasedSubjects erasedSubjects,
+    IInvariantLocks locks) : ICustomerScopeCascade
 {
     public Task<DeletionImpact> ImpactAsync(long personId, CancellationToken cancellationToken = default) =>
         impacts.ImpactAsync(personId, cancellationToken: cancellationToken);
@@ -61,16 +106,47 @@ public class CustomerScopeCascade(
     public Task<bool> SubscriptionBlocksAsync(long personId, CancellationToken cancellationToken = default) =>
         impacts.SubscriptionBlocksAsync(personId, cancellationToken);
 
+    public Expression<Func<Person, bool>> SubscriptionHolders => impacts.SubscriptionHolders;
+
+    public async Task<bool> SubscriptionBlocksUnderLockAsync(
+        long personId, bool permanent, CancellationToken cancellationToken = default)
+    {
+        var accountIds = new List<long>();
+
+        if (await AccountIdOfAsync(personId) is { } own)
+        {
+            accountIds.Add(own);
+        }
+
+        if (permanent)
+        {
+            var scopeIds = await impacts.SoleBilledScopeIdsAsync(personId, includeDeleted: true, cancellationToken);
+            accountIds.AddRange(await scopeReader.Query()
+                .Where(scope => scopeIds.Contains(scope.Id) && scope.CustomerAccountId != null)
+                .Select(scope => scope.CustomerAccountId!.Value)
+                .ToListAsync(cancellationToken));
+        }
+
+        await LockAscendingAsync(accountIds);
+
+        // A query, not a tracked copy: the account as the last writer under the lock committed it.
+        return await impacts.SubscriptionBlocksAsync(personId, cancellationToken);
+    }
+
     public async Task SuspendAsync(long personId, DateTime now)
     {
-        foreach (var scope in await ScopesAsync(await impacts.SoleBilledScopeIdsAsync(personId, includeDeleted: false)))
+        var scopeIds = await impacts.SoleBilledScopeIdsAsync(personId, includeDeleted: false);
+        var ownId = await AccountIdOfAsync(personId);
+        RequireHeld(scopeIds, ownId is { } own ? [own] : []);
+
+        foreach (var scope in await ScopesAsync(scopeIds))
         {
             // UC-04 steps 3-4: the scope, then its members, at one time.
             await atomicWrites.TryMarkScopeDeletedAsync(scope, now);
             await scopeCascades.MarkMembersDeletedAsync(scope.Id, now);
         }
 
-        if (await accountReader.Query().FirstOrDefaultAsync(x => x.PersonId == personId) is { } account)
+        if (ownId is not null && await LockedAccountAsync(ownId.Value, personId) is { } account)
         {
             await WithoutPlanAsync(account, now, holderless: false);
         }
@@ -79,6 +155,12 @@ public class CustomerScopeCascade(
     public async Task FinishAsync(long personId, DateTime now)
     {
         var scopes = await ScopesAsync(await impacts.SoleBilledScopeIdsAsync(personId, includeDeleted: true));
+
+        // Every account written below — the person's, and those the purged scopes were billed to, which go if left
+        // empty and holderless — must be one the guard locked, in ascending id order, before anything is deleted.
+        var ownId = await AccountIdOfAsync(personId);
+        var othersIds = scopes.Select(scope => scope.CustomerAccountId).OfType<long>().Distinct().ToList();
+        RequireHeld([.. scopes.Select(scope => scope.Id)], ownId is { } own ? [.. othersIds, own] : othersIds);
 
         foreach (var scope in scopes)
         {
@@ -91,14 +173,14 @@ public class CustomerScopeCascade(
             }
         }
 
-        if (await accountReader.Query().FirstOrDefaultAsync(x => x.PersonId == personId) is { } account)
+        if (ownId is not null && await LockedAccountAsync(ownId.Value, personId) is { } account)
         {
             await WithoutPlanAsync(account, now, holderless: true);
             await DeleteIfOrphanedAsync(account.Id);
         }
 
         // An account of somebody else's, already holderless, whose last scope this person kept alive.
-        foreach (var accountId in scopes.Select(scope => scope.CustomerAccountId).Distinct())
+        foreach (var accountId in othersIds)
         {
             await DeleteIfOrphanedAsync(accountId);
         }
@@ -123,16 +205,111 @@ public class CustomerScopeCascade(
         }
     }
 
+    public async Task<ScopePurgeTotals> PurgeBilledScopesAsync(long customerAccountId)
+    {
+        // Lock what is billed, once (IInvariantLocks takes scope locks once a transaction), then read it again: a
+        // scope moved away before its lock is not deleted. A scope billed between the read and the lock is not
+        // covered by the locks, so the deletion can't be whole: it throws, the account's transaction rolls back, and
+        // the next run starts over, locking that scope with the others.
+        var locked = await scopeReader.Query()
+            .Where(scope => scope.CustomerAccountId == customerAccountId)
+            .Select(scope => scope.Id)
+            .ToListAsync();
+
+        await locks.LockAsync(locked);
+
+        var billed = await scopeReader.Query()
+            .Where(scope => scope.CustomerAccountId == customerAccountId)
+            .Select(scope => scope.Id)
+            .ToListAsync();
+
+        if (billed.Except(locked).Any())
+        {
+            throw new InvalidOperationException(
+                "A scope was billed to the account while its scopes were being locked for deletion.");
+        }
+
+        int users = 0, googleUsers = 0, applications = 0;
+        var scopes = await ScopesAsync(billed);
+
+        foreach (var scope in scopes)
+        {
+            var purge = await ScopePurge.PurgeAsync(
+                scope, scopeWriter, personReader, googleUserReader, applicationReader, erasedSubjects, scopeCascades);
+
+            if (purge.Errors.Count > 0)
+            {
+                return new ScopePurgeTotals(0, 0, 0, 0, purge.Errors);
+            }
+
+            users += purge.UserCount;
+            googleUsers += purge.GoogleUserCount;
+            applications += purge.ApplicationCount;
+        }
+
+        return new ScopePurgeTotals(scopes.Count, users, googleUsers, applications, [])
+        {
+            ScopeIds = [.. scopes.Select(scope => scope.PublicId)]
+        };
+    }
+
+    /// <summary>
+    ///     Refuses to write a scope the caller didn't lock, or an account the guard
+    ///     (<see cref="SubscriptionBlocksUnderLockAsync" />) didn't. One the person came to own after those locks were
+    ///     taken — an ownership gained since, which takes no lock — would otherwise be written unlocked, or locked now,
+    ///     after other accounts and out of their ascending order. The exception rolls the caller's transaction back: the
+    ///     request fails as any unexpected error does, and the anonymisation pass takes the person again next run.
+    /// </summary>
+    private void RequireHeld(IReadOnlyCollection<long> scopeIds, IReadOnlyCollection<long> accountIds)
+    {
+        var scopes = scopeIds.Where(id => !locks.HoldsScopeLock(id)).ToList();
+        var accounts = accountIds.Where(id => !locks.HoldsCustomerAccountLock(id)).ToList();
+
+        if (scopes.Count > 0 || accounts.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"The deletion would write scopes [{string.Join(", ", scopes)}] and customer accounts " +
+                $"[{string.Join(", ", accounts)}] it didn't lock: the person came to own them after the locks were taken.");
+        }
+    }
+
+    /// <summary>
+    ///     Locks the accounts <paramref name="accountIds" /> in ascending id order, the order every writer of more than
+    ///     one account takes them in. A row this transaction already holds is taken again at no wait.
+    /// </summary>
+    private async Task LockAscendingAsync(IEnumerable<long> accountIds)
+    {
+        foreach (var accountId in accountIds.Distinct().Order())
+        {
+            await locks.LockCustomerAccountAsync(accountId);
+        }
+    }
+
+    private Task<long?> AccountIdOfAsync(long personId) => accountReader.Query()
+        .Where(x => x.PersonId == personId)
+        .Select(x => (long?)x.Id)
+        .FirstOrDefaultAsync();
+
+    /// <summary>
+    ///     The account <paramref name="accountId" />, read again once its lock is held, past any copy the context
+    ///     tracks: the write takes this one's place. <c>null</c> if it is no longer <paramref name="personId" />'s.
+    /// </summary>
+    private Task<CustomerAccount?> LockedAccountAsync(long accountId, long personId) => accountReader.Query()
+        .AsNoTracking()
+        .FirstOrDefaultAsync(x => x.Id == accountId && x.PersonId == personId);
+
     private async Task<List<Scope>> ScopesAsync(IReadOnlyList<long> ids) =>
         ids.Count == 0 ? [] : await scopeReader.Query().Where(scope => ids.Contains(scope.Id)).ToListAsync();
 
-    // No plan and no grant: the scopes billed to it take no new users (FR-BI-05) until someone pays.
+    // No plan and no grant: the scopes billed to it take no new users (FR-BI-05) until someone pays. No lapse either:
+    // a NoPlan account has no grace or suspension, so it shows no deletion date (UC-81) and the pass leaves it alone.
     private async Task WithoutPlanAsync(CustomerAccount account, DateTime now, bool holderless)
     {
         account.Status = CustomerAccountStatuses.NoPlan;
         account.PlanId = null;
         account.IsComplimentary = false;
         account.ComplimentaryUntil = null;
+        account.ClearLapse();
         account.UpdatedAt = now;
 
         if (holderless)

@@ -3,6 +3,7 @@ using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Query.Input;
 using ArturRios.Heimdall.Query.Output;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Mediator.Query.Interfaces;
 using ArturRios.Output;
 using Microsoft.EntityFrameworkCore;
@@ -18,7 +19,9 @@ namespace ArturRios.Heimdall.Query.Handlers;
 ///     (<c>ApplicationNotFound</c>); an application the caller may not see is AF-17b
 ///     (<c>NotAuthorizedToViewApplication</c>). Both are returned as errors rather than thrown.
 /// </summary>
-public class GetApplicationByIdQueryHandler(IAsyncReadOnlyRepository<Application, long> applicationReader)
+public class GetApplicationByIdQueryHandler(
+    IAsyncReadOnlyRepository<Application, long> applicationReader,
+    IScopeOwnershipChecker scopeOwnership)
     : IQueryHandlerAsync<GetApplicationByIdQuery, ApplicationOutput>
 {
     public async Task<DataOutput<ApplicationOutput?>> HandleAsync(GetApplicationByIdQuery query, CancellationToken cancellationToken = default)
@@ -42,6 +45,7 @@ public class GetApplicationByIdQueryHandler(IAsyncReadOnlyRepository<Application
                     CreatedAt = x.CreatedAt,
                     UpdatedAt = x.UpdatedAt
                 },
+                ScopeInternalId = x.ScopeId,
                 OwnerOwnsScope = x.Owner.ScopeOwnerships.Any(ownership => ownership.ScopeId == x.ScopeId)
             })
             .FirstOrDefaultAsync(cancellationToken);
@@ -68,6 +72,15 @@ public class GetApplicationByIdQueryHandler(IAsyncReadOnlyRepository<Application
             (application.OwnerId != query.ActingPersonId || !found!.OwnerOwnsScope))
         {
             return output.WithError(ApplicationMessages.NotAuthorizedToViewApplication);
+        }
+
+        // Ruling 11: the owner of an application in a scope billed to a suspended account reads it only when
+        // they hold the account. Asked after the owner test above, so a stranger keeps the 403.
+        if (query.ActingRole != (int)Roles.SystemAdmin &&
+            await scopeOwnership.CheckAsync(query.ActingRole, query.ActingPersonId, found!.ScopeInternalId,
+                ScopeIntents.Read, cancellationToken) == ScopeAccess.Suspended)
+        {
+            return output.WithError(CustomerAccountMessages.AccountSuspended);
         }
 
         return output

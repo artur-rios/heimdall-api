@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Auditing;
 using ArturRios.Heimdall.Command.Input;
@@ -260,6 +261,7 @@ public class AnonymiseExpiredDeletionsCommandHandler(
         result.Backlog = interrupted
             ? null
             : await CountBacklogAsync(personsFull, googleUsersFull, now, erasureCutoff, administrativeCutoff);
+        result.HeldBySubscription = await CountHeldAsync(now, erasureCutoff, administrativeCutoff);
 
         // The errors ride along with the data rather than replacing it: the identities anonymised before
         // the failure, in this batch or an earlier one, are erased, and the caller has to be able to name
@@ -298,6 +300,57 @@ public class AnonymiseExpiredDeletionsCommandHandler(
     }
 
     /// <summary>
+    ///     The persons past their window whom a live subscription holds back (FR-BI-18), counted for the run's
+    ///     summary and named, the oldest first, so the operator can have the subscriptions canceled. <c>null</c> when
+    ///     the count fails, as the backlog is, so a failed count never reads as nobody held: it is a report, and the
+    ///     run's work is done.
+    /// </summary>
+    private async Task<int?> CountHeldAsync(DateTime now, DateTime erasureCutoff, DateTime administrativeCutoff)
+    {
+        try
+        {
+            var held = PastTheirWindow(now, erasureCutoff, administrativeCutoff)
+                .Where(customerCascade.SubscriptionHolders);
+            var count = await held.CountAsync();
+
+            if (count > 0)
+            {
+                var oldest = await held.OrderBy(person => person.DeletedAt)
+                    .Select(person => person.PublicId)
+                    .Take(HeldNamed)
+                    .ToListAsync();
+
+                logger.LogWarning(
+                    "{Count} persons past their retention window are not anonymised: their customer account still " +
+                    "has a subscription (oldest: {PersonIds})", count, string.Join(",", oldest));
+            }
+
+            return count;
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Counting the persons a subscription holds back failed; this run's count is unknown");
+
+            return null;
+        }
+    }
+
+    /// <summary>How many of the persons a subscription holds back the run's warning names.</summary>
+    private const int HeldNamed = 20;
+
+    /// <summary>
+    ///     The persons the run anonymises: those past their window (<see cref="PastTheirWindow" />) whose customer
+    ///     account holds no live subscription (FR-BI-18). Those it holds are left out, not skipped, so they take no
+    ///     place in a batch: the oldest of them, picked first every run, would otherwise fill batch after batch and
+    ///     keep everyone behind them past their deadline. They are taken at the first run after the subscription ends.
+    /// </summary>
+    private IQueryable<Person> DuePersons(DateTime now, DateTime erasureCutoff, DateTime administrativeCutoff) =>
+        PastTheirWindow(now, erasureCutoff, administrativeCutoff).Where(Not(customerCascade.SubscriptionHolders));
+
+    private static Expression<Func<Person, bool>> Not(Expression<Func<Person, bool>> predicate) =>
+        Expression.Lambda<Func<Person, bool>>(Expression.Not(predicate.Body), predicate.Parameters);
+
+    /// <summary>
     ///     The logically deleted persons whose retention window has run out and who are neither
     ///     anonymised nor restricted.
     /// </summary>
@@ -309,7 +362,7 @@ public class AnonymiseExpiredDeletionsCommandHandler(
     ///     The failure mode is a silent client-side evaluation of the whole table, or an exception —
     ///     neither worth the six lines saved.
     /// </remarks>
-    private IQueryable<Person> DuePersons(DateTime now, DateTime erasureCutoff, DateTime administrativeCutoff) =>
+    private IQueryable<Person> PastTheirWindow(DateTime now, DateTime erasureCutoff, DateTime administrativeCutoff) =>
         personReader.Query()
             // A restricted record is preserved exactly as it stands rather than entering the window
             // (NFR-24): restriction and deletion are independent, so a record can be both — deleted
@@ -325,7 +378,10 @@ public class AnonymiseExpiredDeletionsCommandHandler(
                                          ? person.DeletedAt <= erasureCutoff
                                          : person.DeletedAt <= administrativeCutoff))));
 
-    /// <summary>The Google User counterpart of <see cref="DuePersons" />.</summary>
+    /// <summary>
+    ///     The Google User counterpart of <see cref="PastTheirWindow" />, and the Google Users due: a Google User holds
+    ///     no customer account, so none is held back by a subscription.
+    /// </summary>
     private IQueryable<GoogleUser> DueGoogleUsers(
         DateTime now, DateTime erasureCutoff, DateTime administrativeCutoff) =>
         googleUserReader.Query()
@@ -395,8 +451,9 @@ public class AnonymiseExpiredDeletionsCommandHandler(
         await locks.LockAsync(ownedScopeIds);
 
         // FR-BI-18: the person's subscription is still live, so the provider would keep charging an erased
-        // person. Skipped, still pending, and taken on a later run once the subscription is gone.
-        if (await customerCascade.SubscriptionBlocksAsync(person.Id))
+        // person. Skipped, still pending, and taken on a later run once the subscription is gone. Asked under the
+        // locks of the accounts the erasure writes.
+        if (await customerCascade.SubscriptionBlocksUnderLockAsync(person.Id, permanent: true))
         {
             logger.LogWarning(
                 "Anonymising person {PersonId} is skipped: their customer account still has a subscription",
@@ -476,8 +533,10 @@ public class AnonymiseExpiredDeletionsCommandHandler(
                             (locked.IsLiveSystemAdmin &&
                              await LastSystemAdminGuard.WouldLeaveNoneAsync(person.Id, personReader));
 
-                        // A live subscription (FR-BI-18) keeps the suspension waiting, as the request itself is refused.
-                        var subscribed = !stillBlocked && await customerCascade.SubscriptionBlocksAsync(person.Id);
+                        // A live subscription (FR-BI-18), asked under the account's lock, keeps the
+                        // suspension waiting, as the request itself is refused.
+                        var subscribed = !stillBlocked &&
+                            await customerCascade.SubscriptionBlocksUnderLockAsync(person.Id, permanent: false);
 
                         if (subscribed)
                         {

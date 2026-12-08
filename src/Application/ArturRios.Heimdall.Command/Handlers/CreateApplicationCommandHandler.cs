@@ -52,10 +52,17 @@ public class CreateApplicationCommandHandler(
         // AF-16e: a Scope Admin actor may only act on a scope they own; a System Admin bypasses the
         // check inside the checker. Asked before who was named, so an actor acting where they have no
         // standing is told that, rather than being told about the owner.
-        if (!await scopeOwnership.ActorMayManageScopeAsync(
-                command.ActingRole, command.ActingPersonId, scope.Id, cancellationToken))
+        var scopeAccess = await scopeOwnership.CheckAsync(
+            command.ActingRole,
+            command.ActingPersonId,
+            scope.Id,
+            ScopeIntents.Change,
+            cancellationToken);
+        if (scopeAccess != ScopeAccess.Allowed)
         {
-            return output.WithError(ApplicationMessages.NotScopeOwner);
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : ApplicationMessages.NotScopeOwner);
         }
 
         // AF-16c: a Scope Admin may only create applications they own. Decided from the command

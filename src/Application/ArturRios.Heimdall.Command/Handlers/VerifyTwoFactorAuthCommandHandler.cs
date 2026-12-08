@@ -85,8 +85,10 @@ public class VerifyTwoFactorAuthCommandHandler(
         var person = await personReader.Query()
             .Include(person => person.ScopeMembership)
             .ThenInclude(membership => membership!.Scope)
+            .ThenInclude(scope => scope.CustomerAccount)
             .Include(person => person.ScopeOwnerships)
             .ThenInclude(ownership => ownership.Scope)
+            .ThenInclude(scope => scope.CustomerAccount)
             .Include(person => person.CustomerAccount)
             // A suspended person is no longer let in, unless they are restricted: UC-11 issues a
             // restricted person a subject-rights-only token whatever else about their standing, so
@@ -163,10 +165,22 @@ public class VerifyTwoFactorAuthCommandHandler(
         var restricted = person.ProcessingRestrictedAt is not null;
 
         AuthTokenSubject? subject = null;
+        var eligibility = restricted
+            ? TokenEligibility.Eligible
+            : personAuthTokenService.BuildSubject(person, out subject);
 
-        if (!restricted && !personAuthTokenService.TryBuildSubject(person, out subject))
+        if (eligibility == TokenEligibility.NotEligible)
         {
             return output.WithError(TwoFactorMessages.ScopeNoLongerEligible);
+        }
+
+        // AF-38e (FR-BI-22): a User whose scope is billed to a Suspended account, as UC-11's AF-11j.
+        // Decided here, once both the password and the second factor checked out, so the answer goes
+        // only to someone holding both; UC-11 issued the challenge as it would for anyone. Like the
+        // refusal above, the challenge is not spent by it.
+        if (eligibility == TokenEligibility.ScopeSuspended)
+        {
+            return output.WithError(CustomerAccountMessages.AppUnavailable);
         }
 
         // FR-2F-10: the challenge is spent — by exactly one request, however many arrive together.

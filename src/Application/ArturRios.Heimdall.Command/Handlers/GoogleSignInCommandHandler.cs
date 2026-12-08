@@ -85,6 +85,7 @@ public class GoogleSignInCommandHandler(
         // setting UC-24 writes switched on. The alternative flow names all three conditions as one
         // outcome, so the filter answers for all three.
         var scope = await scopeReader.Query()
+            .Include(x => x.CustomerAccount)
             .FirstOrDefaultAsync(x =>
                 x.PublicId == command.ScopeId && !x.IsDeleted && x.GoogleSignInEnabled, cancellationToken);
 
@@ -102,8 +103,19 @@ public class GoogleSignInCommandHandler(
         // Set only by a sign-up, so the audit entry names the Google User it created (NFR-09).
         Guid? createdGoogleUserId = null;
 
+        // AF-25k (FR-BI-22): a scope billed to a Suspended account signs nobody in and takes no sign-up.
+        // The caller is told the app is unavailable, and nothing of billing. Only now, with the ID token
+        // verified, and before anything of a sign-up is read, charged or spent — and before the limits,
+        // whose refusal would be the owner-facing one.
+        var suspended = scope.CustomerAccount?.Status == CustomerAccountStatuses.Suspended;
+
         if (googleUser is null)
         {
+            if (suspended)
+            {
+                return output.WithError(CustomerAccountMessages.AppUnavailable);
+            }
+
             // UC-25 step 6 (sign-up).
             var signUp = await SignUpAsync(payload, scope, command.InvitationCode, output, cancellationToken);
 
@@ -146,6 +158,12 @@ public class GoogleSignInCommandHandler(
         else if (googleUser.IsDeleted)
         {
             return output.WithError(AuthMessages.GoogleAuthenticationFailed);
+        }
+        // AF-25k, for a returning Google User: after the checks above, as UC-11 answers AF-11j after its
+        // own, so a restricted subject keeps their subject-rights-only token.
+        else if (suspended)
+        {
+            return output.WithError(CustomerAccountMessages.AppUnavailable);
         }
 
         // FR-GO-19: the row was populated from the token at sign-up (FR-GO-09) and never touched
@@ -312,9 +330,11 @@ public class GoogleSignInCommandHandler(
         }
 
         // FR-BI-05: a billed scope at its limit takes no new Google User; those it has keep signing in.
-        if (await limits.CheckNewUserAsync(scope.Id, cancellationToken) != LimitRefusal.None)
+        var refusal = await limits.CheckNewUserAsync(scope.Id, cancellationToken);
+
+        if (refusal != LimitRefusal.None)
         {
-            return (null, output.WithError(AuthMessages.ScopeNotAcceptingAccounts));
+            return (null, output.WithError(NewUserRefusal(refusal)));
         }
 
         var creation = await googleUserWriter.CreateAsync(newGoogleUser, cancellationToken);
@@ -367,7 +387,7 @@ public class GoogleSignInCommandHandler(
         // A store failure other than the unique index is answered as the repository reports it, as the
         // codeless path answers it; the transaction is rolled back all the same.
         DataOutput<long>? failedCreation = null;
-        var limitReached = false;
+        var limitRefusal = LimitRefusal.None;
 
         var refusal = await redemption.RedeemAsync(invitation, newGoogleUser.Email, async _ =>
         {
@@ -377,10 +397,10 @@ public class GoogleSignInCommandHandler(
             }
 
             // FR-BI-05: refused, the code is not spent.
-            if (await limits.CheckNewUserAsync(newGoogleUser.ScopeId, cancellationToken) != LimitRefusal.None)
-            {
-                limitReached = true;
+            limitRefusal = await limits.CheckNewUserAsync(newGoogleUser.ScopeId, cancellationToken);
 
+            if (limitRefusal != LimitRefusal.None)
+            {
                 return (false, null, null);
             }
 
@@ -404,9 +424,9 @@ public class GoogleSignInCommandHandler(
             return (null, output.WithErrors(failedCreation.Errors));
         }
 
-        if (limitReached)
+        if (limitRefusal != LimitRefusal.None)
         {
-            return (null, output.WithError(AuthMessages.ScopeNotAcceptingAccounts));
+            return (null, output.WithError(NewUserRefusal(limitRefusal)));
         }
 
         return refusal switch
@@ -416,4 +436,13 @@ public class GoogleSignInCommandHandler(
             _ => (null, output.WithError(AuthMessages.InvitationCodeInvalid))
         };
     }
+
+    /// <summary>
+    ///     FR-BI-05's refusal of a sign-up, as an anonymous caller is told it: never why, except that a scope
+    ///     suspended since AF-25k was checked answers as AF-25k does.
+    /// </summary>
+    private static string NewUserRefusal(LimitRefusal refusal) =>
+        refusal == LimitRefusal.Suspended
+            ? CustomerAccountMessages.AppUnavailable
+            : AuthMessages.ScopeNotAcceptingAccounts;
 }

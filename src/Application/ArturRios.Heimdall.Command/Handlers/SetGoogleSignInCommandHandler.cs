@@ -55,9 +55,17 @@ public class SetGoogleSignInCommandHandler(
 
         // AF-24b (UC-24 step 4): a Scope Admin actor may only act on a scope they own; a System Admin
         // bypasses. Checked before anything is written, so a refused caller leaves no trace.
-        if (!await scopeOwnership.ActorMayManageScopeAsync(command.ActingRole, command.ActingPersonId, scope.Id, cancellationToken))
+        var scopeAccess = await scopeOwnership.CheckAsync(
+            command.ActingRole,
+            command.ActingPersonId,
+            scope.Id,
+            ScopeIntents.Change,
+            cancellationToken);
+        if (scopeAccess != ScopeAccess.Allowed)
         {
-            return output.WithError(ScopeMessages.NotScopeOwner);
+            return output.WithError(scopeAccess == ScopeAccess.Suspended
+                ? CustomerAccountMessages.AccountSuspended
+                : ScopeMessages.NotScopeOwner);
         }
 
         // Owner PublicIds for the response. A projection over the navigation (no Include needed),

@@ -60,7 +60,8 @@ public class EmailSenderRegistrationTests
         { typeof(IRegistrationLinkSender), typeof(MailgunRegistrationLinkSender), typeof(LoggingRegistrationLinkSender) },
         { typeof(IEmailChangeNoticeSender), typeof(MailgunEmailChangeNoticeSender), typeof(LoggingEmailChangeNoticeSender) },
         { typeof(IScopeInvitationNoticeSender), typeof(MailgunScopeInvitationNoticeSender), typeof(LoggingScopeInvitationNoticeSender) },
-        { typeof(IRegistrationInvitationSender), typeof(MailgunRegistrationInvitationSender), typeof(LoggingRegistrationInvitationSender) }
+        { typeof(IRegistrationInvitationSender), typeof(MailgunRegistrationInvitationSender), typeof(LoggingRegistrationInvitationSender) },
+        { typeof(ICustomerNoticeSender), typeof(MailgunCustomerNoticeSender), typeof(LoggingCustomerNoticeSender) }
     };
 
     [UnitTheory]

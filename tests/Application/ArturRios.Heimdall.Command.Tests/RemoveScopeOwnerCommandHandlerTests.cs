@@ -23,8 +23,8 @@ public class RemoveScopeOwnerCommandHandlerTests
     {
         var checker = new Mock<IScopeOwnershipChecker>();
         checker
-            .Setup(c => c.ActorMayManageScopeAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>()))
-            .ReturnsAsync(allowed);
+            .Setup(c => c.CheckAsync(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<long>(), ScopeIntents.Change, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(allowed ? ScopeAccess.Allowed : ScopeAccess.Denied);
         return checker.Object;
     }
 
@@ -512,5 +512,11 @@ public class RemoveScopeOwnerCommandHandlerTests
             scope.IsDeleted = true;
             return Task.CompletedTask;
         }
+
+        public Task LockCustomerAccountAsync(long customerAccountId) => Task.CompletedTask;
+
+        public bool HoldsScopeLock(long scopeId) => true;
+
+        public bool HoldsCustomerAccountLock(long customerAccountId) => true;
     }
 }
