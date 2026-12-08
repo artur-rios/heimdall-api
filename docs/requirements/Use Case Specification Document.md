@@ -3982,11 +3982,13 @@ sequenceDiagram
 ```
 
 1. To open an account, the System Admin names a live `ScopeAdmin` with no account, and optionally a plan and its end; the account is created `Active` on that plan as a free grant, or `NoPlan` without one.
-2. To grant, the System Admin names a plan code and, optionally, an end in the future; the account becomes `Active` on that plan, complimentary, until the end or with none. A `PastDue` or `Suspended` account is restored at once and its lapse cleared, as paying clears it (UC-79); the scopes of a suspended account are served again.
+2. To grant, the System Admin names a plan code and, optionally, an end in the future; the account becomes `Active` on that plan, complimentary, until the end or with none. A `PastDue` or `Suspended` account is restored at once and its lapse cleared, as paying clears it (UC-79); the scopes of a suspended account are served again. An account the provider still bills is not granted (AF-80g): the customer cancels first.
 3. To end a grant, the account becomes `PastDue` with a grace period of `HEIMDALL_BILLING_GRACE_DAYS` days from now and the cause `grantEnded`, keeping its plan so its usage still reads against the limits; the grant and its end are cleared (FR-BI-09, FR-BI-24). The answer is `200 OK` — "The free plan was ended. The account has its grace period to choose a plan." The same happens when the billing pass finds a grant whose end has passed: it dates the grace period from when it runs, not from the end date, so a grant that lapsed without one still gets a whole grace period. The holder is told by email (FR-BI-20).
 4. The system answers `200 OK` (`201 Created` on opening) with the account as UC-81 lists it, and audits the write with the account as target.
 
 The holder's token learns of a newly opened account at their next sign-in (FR-BI-12).
+
+A grant and its end take the account's row lock — the lock the provider's events (UC-79) and the billing pass take — in one transaction, and read the account again under it: every check, and the write, are made on the account as the last of them committed it. A grant that waited behind the deletion of a suspended account's scopes (FR-BI-23) makes the account `Active` with no scope; an end that waited behind the pass ending the same grant answers AF-80e, and the pass's grace period stands.
 
 **Alternative Flows:**
 
@@ -3998,6 +4000,7 @@ The holder's token learns of a newly opened account at their next sign-in (FR-BI
 | AF-80d | No person is named, the plan is unknown (or an end is given without one), or the end is not in the future | `400 Bad Request` — "Choose the person to open the account for." / "Choose a plan: starter, growth or scale." / "The end date must be in the future." |
 | AF-80e | Ending a grant on an account that has none | `409 Conflict` — "This account has no free plan to end." |
 | AF-80f | The caller is not a System Admin | `403 Forbidden` |
+| AF-80g | Granting to an account that has a subscription (`BillingSubscriptionId` set, whatever its status: a past-due one is still billed, the provider retrying the card) | `409 Conflict` — "This account has a subscription. The customer cancels it first, at Billing." Nothing changes; the provider's *ended* event forgets the subscription (UC-79), and the grant then goes through |
 
 ---
 

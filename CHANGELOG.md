@@ -71,6 +71,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   The pass's own cancellation coming back as an *ended* event is logged at Information, not at Warning.
 - Deleting or erasing an account's holder clears its grace period, suspension and deletion date with its plan.
 - Privacy notice: version 1.7.
+- A free grant (`PUT /api/customer-accounts/{accountId}/complimentary`, UC-80) is refused with `409` "This account
+  has a subscription. The customer cancels it first, at Billing." while the account has a subscription, whatever its
+  status (AF-80g): a past-due one is still billed, the provider retrying the card, so a grant left the customer
+  charged on a free plan. The provider's canceled event forgets the subscription, and the grant then goes through.
+
+### Fixed
+
+- A free grant and its end (UC-80) take the customer account's row lock, as the provider's webhook and the billing
+  pass do, and read the account again under it. A grant that waited behind a canceled event no longer writes the
+  ended subscription back, one behind the deletion of a suspended account's scopes no longer writes back the period
+  the deletion cleared, and an end that waited behind the pass ending the same grant answers `409` "This account has
+  no free plan to end." instead of overwriting the pass's grace period.
 
 ## [8.2.0] - 2026-12-07
 

@@ -370,7 +370,9 @@ startup line ends "billing is off, so it holds every account until a provider is
 moved: one that passed while billing was off is acted on at the first run after it is turned back on, so a grace
 period that ended suspends its account at once, and a deletion date that came deletes its scopes at once. Before
 turning billing back on after a long pause, list the `PastDue` and `Suspended` accounts (UC-81) and grant time
-(UC-80) to those that should have it.
+(UC-80) to those that should have it. An account that still has a subscription is refused the grant (AF-80g), so it
+is never charged on a free plan, until the subscription's *ended* event forgets it: the customer cancels at Billing,
+or the operator cancels it in Paddle, once billing is on (the webhook is refused while it is off).
 
 When the deletion step deletes an account's scopes, it logs at Information the account and the public ids of
 the scopes it deleted (no names, no emails), for the record of what went.
