@@ -41,6 +41,7 @@ public static class BillingRegistrationExtensions
         services
             .AddAuditedCommandHandler<RunCustomerBillingCommand, RunCustomerBillingCommandOutput,
                 RunCustomerBillingCommandHandler>();
+        services.AddHostedService<CustomerBillingService>();
 
         if (options.Provider == PaddleBillingRegistration.ProviderName)
         {
