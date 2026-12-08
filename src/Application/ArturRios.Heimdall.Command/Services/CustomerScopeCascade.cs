@@ -48,6 +48,10 @@ public interface ICustomerScopeCascade
     ///     caller's transaction, before the caller locks the account's row: scope rows first, the order UC-05 takes
     ///     them. Stops at the first purge that fails, and answers its errors: the caller rolls back.
     /// </summary>
+    /// <exception cref="InvalidOperationException">
+    ///     A scope was billed to the account after the list was read and before the locks were taken: the locks,
+    ///     taken once, don't cover it. The caller rolls back, and the next run retries.
+    /// </exception>
     Task<ScopePurgeTotals> PurgeBilledScopesAsync(long customerAccountId);
 }
 
@@ -146,30 +150,26 @@ public class CustomerScopeCascade(
 
     public async Task<ScopePurgeTotals> PurgeBilledScopesAsync(long customerAccountId)
     {
-        // Lock what is billed, then read it again: a scope moved away before its lock is not deleted, and one billed
-        // meanwhile is locked in turn, until the list read under the locks holds no scope left unlocked. That second
-        // lock, rare, is the one place a transaction takes scope locks twice (IInvariantLocks takes them once): a
-        // cycle it closed would be broken by PostgreSQL's deadlock detection, which rolls this account back for the
-        // next run, never a half-done deletion.
-        HashSet<long> locked = [];
-        List<long> billed;
+        // Lock what is billed, once (IInvariantLocks takes scope locks once a transaction), then read it again: a
+        // scope moved away before its lock is not deleted. A scope billed between the read and the lock is not
+        // covered by the locks, so the deletion can't be whole: it throws, the account's transaction rolls back, and
+        // the next run starts over, locking that scope with the others.
+        var locked = await scopeReader.Query()
+            .Where(scope => scope.CustomerAccountId == customerAccountId)
+            .Select(scope => scope.Id)
+            .ToListAsync();
 
-        while (true)
+        await locks.LockAsync(locked);
+
+        var billed = await scopeReader.Query()
+            .Where(scope => scope.CustomerAccountId == customerAccountId)
+            .Select(scope => scope.Id)
+            .ToListAsync();
+
+        if (billed.Except(locked).Any())
         {
-            billed = await scopeReader.Query()
-                .Where(scope => scope.CustomerAccountId == customerAccountId)
-                .Select(scope => scope.Id)
-                .ToListAsync();
-
-            var unlocked = billed.Where(id => !locked.Contains(id)).ToList();
-
-            if (unlocked.Count == 0)
-            {
-                break;
-            }
-
-            await locks.LockAsync(unlocked);
-            locked.UnionWith(unlocked);
+            throw new InvalidOperationException(
+                "A scope was billed to the account while its scopes were being locked for deletion.");
         }
 
         int users = 0, googleUsers = 0, applications = 0;

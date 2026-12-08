@@ -90,6 +90,14 @@ public class CustomerAccount : Entity<long>
         (account.Person.ErasureRequestedAt != null && account.Person.ErasureBlockedReason == null);
 
     /// <summary>
+    ///     Has a live holder: exactly when the account is not <see cref="Frozen" />. Its holder is there, not logically
+    ///     deleted, and not suspended for their erasure. The billing pass emails only such a holder (ruling 10).
+    /// </summary>
+    public static Expression<Func<CustomerAccount, bool>> LiveHolder { get; } = account =>
+        account.PersonId != null && !account.Person!.IsDeleted &&
+        (account.Person.ErasureRequestedAt == null || account.Person.ErasureBlockedReason != null);
+
+    /// <summary>
     ///     In force at <paramref name="now" /> (FR-BI-02): <c>Active</c>, on a plan, with a holder, and not on a free
     ///     grant that has ended.
     /// </summary>

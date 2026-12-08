@@ -3,6 +3,8 @@ using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace ArturRios.Heimdall.Data.Persistence;
 
@@ -18,25 +20,26 @@ public sealed class CustomerNotices(AppDbContext context) : ICustomerNotices
     public async Task<bool> TryRecordAsync(
         long customerAccountId, CustomerNoticeKinds kind, DateTime cycleKey, DateTime sentAt)
     {
-        // The table and column names come from the model, never from input, so building them into the SQL is
-        // safe; the values stay parameters.
+        // The table and column names come from the model, never from input, and are quoted by the provider's SQL
+        // helper, so building them into the SQL is safe whatever they are named; the values stay parameters.
+        var helper = context.GetService<ISqlGenerationHelper>();
         var entity = context.Model.FindEntityType(typeof(CustomerNotice))!;
-        var table = entity.GetSchemaQualifiedTableName();
+        var table = helper.DelimitIdentifier(entity.GetTableName()!, entity.GetSchema());
         var accountColumn = Column(nameof(CustomerNotice.CustomerAccountId));
         var kindColumn = Column(nameof(CustomerNotice.Kind));
         var cycleColumn = Column(nameof(CustomerNotice.CycleKey));
         var sentColumn = Column(nameof(CustomerNotice.SentAt));
 
-        var sql =
+        var insert =
             $$"""
               INSERT INTO {{table}} ({{accountColumn}}, {{kindColumn}}, {{cycleColumn}}, {{sentColumn}})
               VALUES ({0}, {1}, {2}, {3})
               ON CONFLICT ({{accountColumn}}, {{kindColumn}}, {{cycleColumn}}) DO NOTHING
               """;
 
-        return await context.Database.ExecuteSqlRawAsync(sql, customerAccountId, (int)kind, cycleKey, sentAt) == 1;
+        return await context.Database.ExecuteSqlRawAsync(insert, customerAccountId, (int)kind, cycleKey, sentAt) == 1;
 
         string Column(string property) =>
-            entity.FindProperty(property)!.GetColumnName();
+            helper.DelimitIdentifier(entity.FindProperty(property)!.GetColumnName());
     }
 }

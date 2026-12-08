@@ -11,13 +11,18 @@ namespace ArturRios.Heimdall.Command.Services;
 /// <param name="Date">The grace's end, the deletion's due date or the suspension's date, as the kind needs.</param>
 /// <param name="Users">The users in the account's scopes (<see cref="CustomerNoticeKinds.PlanFull" />).</param>
 /// <param name="MaxUsers">The plan's user limit (<see cref="CustomerNoticeKinds.PlanFull" />).</param>
+/// <param name="SentAt">
+///     When the notice is sent (UTC): the days a grace or deletion notice says are left are counted from it to
+///     <paramref name="Date" />.
+/// </param>
 public sealed record CustomerNoticeContent(
     CustomerNoticeKinds Kind,
     string HolderName,
     LapseCauses? Cause = null,
     DateTime? Date = null,
     int? Users = null,
-    int? MaxUsers = null);
+    int? MaxUsers = null,
+    DateTime? SentAt = null);
 
 /// <summary>
 ///     Sends a customer one of the notices about their account (stage 2c).

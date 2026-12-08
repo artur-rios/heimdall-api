@@ -39,6 +39,9 @@ public class CustomerBillingService(
                 new RunCustomerBillingCommand());
 
         var counts = result.Data;
+
+        // RowsProcessed counts what the run did: its transitions and the notices it sent. Quiet (below) sums every
+        // count instead, failures included, so a run that only failed is still logged, never taken for a quiet one.
         var processed = counts is null
             ? 0
             : counts.GrantsEnded + counts.Suspended + counts.ReturnedToNoPlan + counts.DeletionsCompleted

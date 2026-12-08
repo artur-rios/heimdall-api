@@ -89,4 +89,36 @@ public class CustomerAccountTests
         Assert.False(account.IsActiveAt(s_now));
         Assert.Equal(CustomerAccountStatuses.NoPlan, account.EffectiveStatusAt(s_now));
     }
+
+    public static TheoryData<string, bool> Holders() => new()
+    {
+        { "live", true },
+        { "none", false },
+        { "logically deleted", false },
+        { "suspended for erasure", false },
+        { "erasure blocked", true }
+    };
+
+    [UnitTheory]
+    [MemberData(nameof(Holders))]
+    public void GivenAHolder_WhenAskedIfLive_ThenExactlyWhenTheAccountIsNotFrozen(string holder, bool live)
+    {
+        // Given
+        var person = holder == "none"
+            ? null
+            : new Person
+            {
+                IsDeleted = holder == "logically deleted",
+                ErasureRequestedAt = holder is "suspended for erasure" or "erasure blocked" ? s_now : null,
+                ErasureBlockedReason = holder == "erasure blocked" ? "An unbilled scope they alone own." : null
+            };
+        var account = new CustomerAccount { PersonId = person is null ? null : 7, Person = person };
+
+        // When
+        var hasLiveHolder = CustomerAccount.LiveHolder.Compile()(account);
+
+        // Then — a billing email goes exactly where a grant may still be given (FR-BI-07)
+        Assert.Equal(live, hasLiveHolder);
+        Assert.Equal(!CustomerAccount.Frozen.Compile()(account), hasLiveHolder);
+    }
 }

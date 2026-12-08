@@ -11,6 +11,7 @@ using ArturRios.Heimdall.Data.Persistence;
 using ArturRios.Heimdall.Domain.Billing;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.WebApi.Tests.Support;
@@ -22,6 +23,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
@@ -35,7 +37,9 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 // The database is the suite's shared one, so the pass sees every account other tests left behind. The tests run
 // far in the past (2001), where no other class's dates reach, so nothing of theirs is due and the accounts seeded
 // here are the oldest due, first in every batch; and each test first retires what earlier tests of this class left
-// due in that window (InitializeAsync). Assertions name the test's own accounts, never global counts.
+// due in that window (InitializeAsync). Not every step is dated, though: the grace notices (step 4) take any PastDue
+// account still in its grace, other classes' leftovers included, and "your plan is full" any full Active account.
+// So every test seeds fresh accounts of its own, and its assertions name them, never global counts.
 [Collection(nameof(FunctionalCollection))]
 public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
 {
@@ -67,8 +71,9 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     private static WebApiHost<Program> StartHost(
-        FakeBillingProvider fake, RecordingNoticeSender sender, SettableClock clock, bool billingOn = true,
-        int? graceDays = null, RecordingLogger? logs = null)
+        FakeBillingProvider fake, RecordingNoticeSender sender, TimeProvider clock, bool billingOn = true,
+        int? graceDays = null, RecordingLogger<RunCustomerBillingCommandHandler>? logs = null,
+        int? deletionDays = null, Action<IServiceCollection>? configure = null)
     {
         var options = new WebApiHostOptions
         {
@@ -83,12 +88,19 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
                 {
                     services.AddSingleton<ILogger<RunCustomerBillingCommandHandler>>(logs);
                 }
+
+                configure?.Invoke(services);
             }
         };
 
         if (graceDays is not null)
         {
             options.Configuration[BillingOptions.GraceDaysVariable] = graceDays.Value.ToString();
+        }
+
+        if (deletionDays is not null)
+        {
+            options.Configuration[BillingOptions.DeletionDaysVariable] = deletionDays.Value.ToString();
         }
 
         return WebApiHost<Program>.Start(billingOn ? options.Enable() : options);
@@ -214,7 +226,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
             x.ComplimentaryUntil = s_now.AddDays(-400);
         });
         var sender = new RecordingNoticeSender();
-        using var host = StartHost(new FakeBillingProvider(), sender, new SettableClock(s_now));
+        using var host = StartHost(new FakeBillingProvider(), sender, new FakeTimeProvider(s_now));
 
         // When
         var result = await RunAsync(host);
@@ -243,7 +255,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         var account = await GraceEndedAsync(subscription);
         var fake = new FakeBillingProvider();
         var sender = new RecordingNoticeSender();
-        using var host = StartHost(fake, sender, new SettableClock(s_now));
+        using var host = StartHost(fake, sender, new FakeTimeProvider(s_now));
 
         // When
         var result = await RunAsync(host);
@@ -271,7 +283,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
     public async Task GivenSuspended_WhenRead_ThenDeletionIsDueNinetyDaysLater()
     {
         var account = await GraceEndedAsync(NewId("sub"));
-        using var host = StartHost(new FakeBillingProvider(), new RecordingNoticeSender(), new SettableClock(s_now));
+        using var host = StartHost(new FakeBillingProvider(), new RecordingNoticeSender(), new FakeTimeProvider(s_now));
 
         await RunAsync(host);
 
@@ -289,7 +301,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         var account = await GraceEndedAsync(subscription);
         var fake = new FakeBillingProvider { CancelSubscriptionResult = BillingResult<bool>.Unavailable() };
         var sender = new RecordingNoticeSender();
-        using var host = StartHost(fake, sender, new SettableClock(s_now));
+        using var host = StartHost(fake, sender, new FakeTimeProvider(s_now));
 
         // When
         var result = await RunAsync(host);
@@ -335,7 +347,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
 
         var fake = new FakeBillingProvider();
         var sender = new RecordingNoticeSender();
-        using var host = StartHost(fake, sender, new SettableClock(s_now), billingOn: false);
+        using var host = StartHost(fake, sender, new FakeTimeProvider(s_now), billingOn: false);
 
         // When
         var result = await RunAsync(host);
@@ -376,15 +388,20 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         var subscription = NewId("sub");
         var account = await GraceEndedAsync(subscription, provider: "retired");
         var fake = new FakeBillingProvider();
-        using var host = StartHost(fake, new RecordingNoticeSender(), new SettableClock(s_now));
+        var logs = new RecordingLogger<RunCustomerBillingCommandHandler>();
+        using var host = StartHost(fake, new RecordingNoticeSender(), new FakeTimeProvider(s_now), logs: logs);
 
         // When
         var result = await RunAsync(host);
 
-        // Then
+        // Then — suspended, which forgets the subscription; the Warning keeps what the operator must cancel, and where
         Assert.True(result.Success, string.Join("; ", result.Errors));
         Assert.DoesNotContain(subscription, fake.CanceledSubscriptions);
         Assert.Equal(CustomerAccountStatuses.Suspended, (await ReadAccountAsync(account.Id)).Status);
+        var warning = Assert.Single(logs.Entries,
+            x => x.Level == LogLevel.Warning && x.Message.Contains(account.PublicId.ToString()));
+        Assert.Contains(subscription, warning.Message);
+        Assert.Contains("retired", warning.Message);
     }
 
     [FunctionalFact]
@@ -395,7 +412,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         var account = await GraceEndedAsync(subscription, billedScope: false);
         var fake = new FakeBillingProvider();
         var sender = new RecordingNoticeSender();
-        using var host = StartHost(fake, sender, new SettableClock(s_now));
+        using var host = StartHost(fake, sender, new FakeTimeProvider(s_now));
 
         // When
         var result = await RunAsync(host);
@@ -426,7 +443,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         var subscription = NewId("sub");
         var account = await GraceEndedAsync(subscription, billedScope: false);
         var fake = new FakeBillingProvider { CancelSubscriptionResult = BillingResult<bool>.Rejected("refused") };
-        using var host = StartHost(fake, new RecordingNoticeSender(), new SettableClock(s_now));
+        using var host = StartHost(fake, new RecordingNoticeSender(), new FakeTimeProvider(s_now));
 
         // When
         var result = await RunAsync(host);
@@ -444,7 +461,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
     {
         // Given — a logically deleted scope is still billed: it is deleted with the others if nobody pays
         var account = await GraceEndedAsync(null, scopeDeleted: true);
-        using var host = StartHost(new FakeBillingProvider(), new RecordingNoticeSender(), new SettableClock(s_now));
+        using var host = StartHost(new FakeBillingProvider(), new RecordingNoticeSender(), new FakeTimeProvider(s_now));
 
         // When
         await RunAsync(host);
@@ -462,7 +479,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         var account = await GraceEndedAsync(subscription);
         var fake = new FakeBillingProvider();
         var sender = new RecordingNoticeSender();
-        using var host = StartHost(fake, sender, new SettableClock(s_now));
+        using var host = StartHost(fake, sender, new FakeTimeProvider(s_now));
         HttpStatusCode? webhook = null;
         fake.WhileCancellingSubscription = async () =>
         {
@@ -494,7 +511,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         // Given
         var account = await InGraceAsync(s_now + s_grace);
         var sender = new RecordingNoticeSender();
-        using var host = StartHost(new FakeBillingProvider(), sender, new SettableClock(s_now));
+        using var host = StartHost(new FakeBillingProvider(), sender, new FakeTimeProvider(s_now));
 
         // When — two runs
         var first = await RunAsync(host);
@@ -507,6 +524,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         Assert.Equal(CustomerNoticeKinds.GraceStarted, sent.Kind);
         Assert.Equal(LapseCauses.PaymentFailed, sent.Cause);
         Assert.Equal(s_now + s_grace, sent.Date);
+        Assert.Equal(s_now, sent.SentAt);
         Assert.Equal([CustomerNoticeKinds.GraceStarted], await NoticesAsync(account.Id));
     }
 
@@ -516,7 +534,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         // Given — a grace with a day and a half left that no run has seen
         var account = await InGraceAsync(s_now.AddHours(36));
         var sender = new RecordingNoticeSender();
-        using var host = StartHost(new FakeBillingProvider(), sender, new SettableClock(s_now));
+        using var host = StartHost(new FakeBillingProvider(), sender, new FakeTimeProvider(s_now));
 
         // When
         await RunAsync(host);
@@ -533,13 +551,13 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         // Given — a configured grace of five days, just started
         var account = await InGraceAsync(s_now.AddDays(5));
         var sender = new RecordingNoticeSender();
-        var clock = new SettableClock(s_now);
+        var clock = new FakeTimeProvider(s_now);
         using var host = StartHost(new FakeBillingProvider(), sender, clock, graceDays: 5);
 
         // When — a run every day of the grace, and one with a day and a half left
         foreach (var at in new[] { 0.0, 1, 2, 3, 3.5, 4 })
         {
-            clock.Now = s_now.AddDays(at);
+            clock.SetUtcNow(s_now.AddDays(at));
             await RunAsync(host);
         }
 
@@ -559,7 +577,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         var account = await GraceEndedAsync(subscription);
         var fake = new FakeBillingProvider();
         var sender = new RecordingNoticeSender();
-        using var host = StartHost(fake, sender, new SettableClock(s_now));
+        using var host = StartHost(fake, sender, new FakeTimeProvider(s_now));
         Task<DataOutput<RunCustomerBillingCommandOutput?>>? second = null;
         fake.WhileCancellingSubscription = async () =>
         {
@@ -596,7 +614,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
             x.LapseCause = LapseCauses.PaymentFailed;
         }, holderDeleted: true);
         var sender = new RecordingNoticeSender();
-        using var host = StartHost(new FakeBillingProvider(), sender, new SettableClock(s_now));
+        using var host = StartHost(new FakeBillingProvider(), sender, new FakeTimeProvider(s_now));
 
         // When
         var result = await RunAsync(host);
@@ -620,7 +638,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
             x.ComplimentaryUntil = s_now.AddDays(-1);
         });
         var lapsed = await GraceEndedAsync(NewId("sub"));
-        using var host = StartHost(new FakeBillingProvider(), new RecordingNoticeSender(), new SettableClock(s_now));
+        using var host = StartHost(new FakeBillingProvider(), new RecordingNoticeSender(), new FakeTimeProvider(s_now));
 
         // When
         var result = await RunAsync(host);
@@ -639,7 +657,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         var failing = await GraceEndedAsync(NewId("sub"));
         var suspended = await GraceEndedAsync(null);
         var fake = new FakeBillingProvider { CancelSubscriptionResult = BillingResult<bool>.Unavailable() };
-        using var host = StartHost(fake, new RecordingNoticeSender(), new SettableClock(s_now));
+        using var host = StartHost(fake, new RecordingNoticeSender(), new FakeTimeProvider(s_now));
 
         // When
         var result = await RunAsync(host);
@@ -658,7 +676,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         // Given — a mail server that refuses the day-0 email
         var account = await InGraceAsync(s_now + s_grace);
         var sender = new RecordingNoticeSender { Accepts = false };
-        using var host = StartHost(new FakeBillingProvider(), sender, new SettableClock(s_now));
+        using var host = StartHost(new FakeBillingProvider(), sender, new FakeTimeProvider(s_now));
 
         // When
         var first = await RunAsync(host);
@@ -741,22 +759,26 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
 
     /// <summary>
     ///     Holds the account's row lock, as the provider's webhook or a grant would, in a transaction of the test's own,
-    ///     so a run of the pass that reaches its own lock of the row waits there.
+    ///     so a run of the pass that reaches its own lock of the row waits there. Answers the holding session's process
+    ///     id too, so a wait can be told apart from another class's.
     /// </summary>
-    private async Task<(AppDbContext Context, IDbContextTransaction Transaction)> HoldAccountLockAsync(long accountId)
+    private async Task<(AppDbContext Context, IDbContextTransaction Transaction, int Pid)> HoldAccountLockAsync(
+        long accountId)
     {
         var context = db.CreateContext();
         var transaction = await context.Database.BeginTransactionAsync();
         await new InvariantLocks(context).LockCustomerAccountAsync(accountId);
+        var pid = await context.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").SingleAsync();
 
-        return (context, transaction);
+        return (context, transaction, pid);
     }
 
     /// <summary>
-    ///     Waits until <paramref name="count" /> database sessions are waiting on a lock, watching
-    ///     <c>pg_stat_activity</c> rather than sleeping a guess; fails if a run finishes first.
+    ///     Waits until <paramref name="count" /> database sessions wait on <paramref name="holderPid" />'s locks, directly
+    ///     or behind another session that does, watching <c>pg_blocking_pids</c> rather than sleeping a guess, so a lock
+    ///     wait elsewhere in the shared database is never counted; fails if a run finishes first.
     /// </summary>
-    private async Task WaitForLockWaitersAsync(int count, params Task[] runs)
+    private async Task WaitForLockWaitersAsync(int holderPid, int count, params Task[] runs)
     {
         await using var connection = new NpgsqlConnection(db.ConnectionString);
         await connection.OpenAsync();
@@ -771,10 +793,18 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
             }
 
             await using var command = new NpgsqlCommand(
-                "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'", connection);
+                """
+                WITH RECURSIVE blocked(pid) AS (
+                    SELECT pid FROM pg_stat_activity WHERE @holder = ANY(pg_blocking_pids(pid))
+                    UNION
+                    SELECT waiting.pid FROM pg_stat_activity waiting
+                    JOIN blocked ON blocked.pid = ANY(pg_blocking_pids(waiting.pid)))
+                SELECT count(*) FROM blocked
+                """, connection);
+            command.Parameters.AddWithValue("holder", holderPid);
 
             return (long)(await command.ExecuteScalarAsync())! >= count;
-        }, $"{count} sessions never waited on a lock.");
+        }, $"{count} sessions never waited on the holder's lock.");
     }
 
     [FunctionalFact]
@@ -796,7 +826,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         ];
         var googleUser = await GoogleUserAsync(live);
         var application = await ApplicationSeeds.SeedApplicationAsync(db, live, holder);
-        using var host = StartHost(new FakeBillingProvider(), new RecordingNoticeSender(), new SettableClock(s_now));
+        using var host = StartHost(new FakeBillingProvider(), new RecordingNoticeSender(), new FakeTimeProvider(s_now));
 
         // When
         var result = await RunAsync(host);
@@ -841,9 +871,9 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         var holder = await CustomerSeeds.HolderAsync(db, account);
         var first = await CustomerSeeds.BilledScopeAsync(db, account, new ScopeOptions { Name = $"named-{Guid.NewGuid():N}" });
         var second = await CustomerSeeds.BilledScopeAsync(db, account, new ScopeOptions { IsDeleted = true });
-        var logs = new RecordingLogger();
+        var logs = new RecordingLogger<RunCustomerBillingCommandHandler>();
         using var host = StartHost(
-            new FakeBillingProvider(), new RecordingNoticeSender(), new SettableClock(s_now), logs: logs);
+            new FakeBillingProvider(), new RecordingNoticeSender(), new FakeTimeProvider(s_now), logs: logs);
 
         // When
         var result = await RunAsync(host);
@@ -865,7 +895,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         var account = await DeletionDueAsync();
         await CustomerSeeds.BilledScopeAsync(db, account);
         var sender = new RecordingNoticeSender();
-        using var host = StartHost(new FakeBillingProvider(), sender, new SettableClock(s_now));
+        using var host = StartHost(new FakeBillingProvider(), sender, new FakeTimeProvider(s_now));
 
         // When — two runs
         var first = await RunAsync(host);
@@ -893,15 +923,15 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         var scope = await CustomerSeeds.BilledScopeAsync(db, account);
         var user = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope });
         var sender = new RecordingNoticeSender();
-        using var host = StartHost(new FakeBillingProvider(), sender, new SettableClock(s_now));
-        var (payment, transaction) = await HoldAccountLockAsync(account.Id);
+        using var host = StartHost(new FakeBillingProvider(), sender, new FakeTimeProvider(s_now));
+        var (payment, transaction, holderPid) = await HoldAccountLockAsync(account.Id);
         Task<DataOutput<RunCustomerBillingCommandOutput?>> run;
 
         await using (payment)
         await using (transaction)
         {
             run = RunAsync(host);
-            await WaitForLockWaitersAsync(1, run);
+            await WaitForLockWaitersAsync(holderPid, 1, run);
 
             // When — the payment restores the account and commits
             await payment.CustomerAccounts.Where(x => x.Id == account.Id).ExecuteUpdateAsync(set => set
@@ -947,7 +977,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
 
         var other = await AccountAsync(_ => { });
         var othersScope = await CustomerSeeds.BilledScopeAsync(db, other);
-        using var host = StartHost(new FakeBillingProvider(), new RecordingNoticeSender(), new SettableClock(s_now));
+        using var host = StartHost(new FakeBillingProvider(), new RecordingNoticeSender(), new FakeTimeProvider(s_now));
 
         // When
         var result = await RunAsync(host);
@@ -969,8 +999,9 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         var scope = await CustomerSeeds.BilledScopeAsync(db, account);
         await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope });
         var sender = new RecordingNoticeSender();
-        using var host = StartHost(new FakeBillingProvider(), sender, new SettableClock(s_now));
-        var (holding, transaction) = await HoldAccountLockAsync(account.Id);
+        var logs = new RecordingLogger<RunCustomerBillingCommandHandler>();
+        using var host = StartHost(new FakeBillingProvider(), sender, new FakeTimeProvider(s_now), logs: logs);
+        var (holding, transaction, holderPid) = await HoldAccountLockAsync(account.Id);
         Task<DataOutput<RunCustomerBillingCommandOutput?>> first;
         Task<DataOutput<RunCustomerBillingCommandOutput?>> second;
 
@@ -979,7 +1010,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         {
             first = RunAsync(host);
             second = RunAsync(host);
-            await WaitForLockWaitersAsync(2, first, second);
+            await WaitForLockWaitersAsync(holderPid, 2, first, second);
 
             // When — the row is let go
             await transaction.RollbackAsync();
@@ -995,6 +1026,12 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         Assert.Equal(["CustomerAccountStatusChanged:suspended->noPlan"], await StatusChangesAsync(account.PublicId));
         Assert.Single(sender.To(await HolderEmailAsync(account)));
         Assert.Equal([CustomerNoticeKinds.ScopesDeleted], await NoticesAsync(account.Id));
+
+        // and the run that came second says the account was handled by the other, not that it was restored
+        var accountId = account.PublicId.ToString();
+        Assert.DoesNotContain(logs.Entries, x => x.Level >= LogLevel.Warning && x.Message.Contains(accountId));
+        Assert.Single(logs.Entries, x => x.Level == LogLevel.Information && x.Message.Contains(accountId)
+                                         && x.Message.Contains("already handled by another run"));
     }
 
     [FunctionalFact]
@@ -1009,7 +1046,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
                 .ExecuteUpdateAsync(set => set.SetProperty(x => x.PersonId, (long?)null));
         }
 
-        using var host = StartHost(new FakeBillingProvider(), new RecordingNoticeSender(), new SettableClock(s_now));
+        using var host = StartHost(new FakeBillingProvider(), new RecordingNoticeSender(), new FakeTimeProvider(s_now));
 
         // When
         var result = await RunAsync(host);
@@ -1035,7 +1072,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
             x.LapseCause = LapseCauses.PaymentFailed;
         });
         var sender = new RecordingNoticeSender();
-        using var host = StartHost(new FakeBillingProvider(), sender, new SettableClock(s_now));
+        using var host = StartHost(new FakeBillingProvider(), sender, new FakeTimeProvider(s_now));
 
         // When — two runs
         var first = await RunAsync(host);
@@ -1062,12 +1099,12 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
             x.CurrentPeriodEndsAt = s_now.AddDays(20);
         });
         var sender = new RecordingNoticeSender();
-        var clock = new SettableClock(s_now);
+        var clock = new FakeTimeProvider(s_now);
         using var host = StartHost(new FakeBillingProvider(), sender, clock);
 
         // When — a run now, and one a day later
         var first = await RunAsync(host);
-        clock.Now = s_now.AddDays(1);
+        clock.SetUtcNow(s_now.AddDays(1));
         var second = await RunAsync(host);
 
         // Then
@@ -1090,7 +1127,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
             x.CurrentPeriodEndsAt = s_now.AddDays(20);
         });
         var sender = new RecordingNoticeSender();
-        var clock = new SettableClock(s_now);
+        var clock = new FakeTimeProvider(s_now);
         using var host = StartHost(new FakeBillingProvider(), sender, clock);
         await RunAsync(host);
 
@@ -1101,7 +1138,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
                 .ExecuteUpdateAsync(set => set.SetProperty(x => x.CurrentPeriodEndsAt, s_now.AddDays(51)));
         }
 
-        clock.Now = s_now.AddDays(21);
+        clock.SetUtcNow(s_now.AddDays(21));
         var result = await RunAsync(host);
 
         // Then
@@ -1119,7 +1156,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         // Given — a free grant with no end and no billing period
         var account = await FullPlanAsync(x => x.IsComplimentary = true);
         var sender = new RecordingNoticeSender();
-        var clock = new SettableClock(s_now);
+        var clock = new FakeTimeProvider(s_now);
         using var host = StartHost(new FakeBillingProvider(), sender, clock);
 
         // When — runs on 1 March, at the end of March, and as April starts
@@ -1129,7 +1166,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
                      new DateTime(2001, 4, 1, 0, 0, 0, DateTimeKind.Utc)
                  })
         {
-            clock.Now = at;
+            clock.SetUtcNow(at);
             var result = await RunAsync(host);
             Assert.True(result.Success, string.Join("; ", result.Errors));
         }
@@ -1154,13 +1191,13 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
             x.CurrentPeriodEndsAt = oldPeriodEnd;
         });
         var sender = new RecordingNoticeSender();
-        var clock = new SettableClock(s_now);
+        var clock = new FakeTimeProvider(s_now);
         using var host = StartHost(new FakeBillingProvider(), sender, clock);
 
         // When — a run in March, and one in April
         foreach (var at in new[] { s_now, new DateTime(2001, 4, 2, 12, 0, 0, DateTimeKind.Utc) })
         {
-            clock.Now = at;
+            clock.SetUtcNow(at);
             var result = await RunAsync(host);
             Assert.True(result.Success, string.Join("; ", result.Errors));
         }
@@ -1174,28 +1211,257 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
             await CycleKeysAsync(account.Id, CustomerNoticeKinds.PlanFull));
     }
 
-    /// <summary>Records what the pass's handler logs, formatted.</summary>
-    private sealed class RecordingLogger : ILogger<RunCustomerBillingCommandHandler>
+    // The deferred review findings: a cancel that already happened, a batch stuck on failing cancels, the live
+    // holder, the claim released before another run takes it, and the deletion stage's reminders.
+
+    [FunctionalFact]
+    public async Task GivenACancelRefusedForASubscriptionAlreadyCanceled_WhenGraceEnds_ThenSuspended()
     {
-        private readonly ConcurrentQueue<(LogLevel Level, string Message)> _entries = new();
+        // Given — an earlier run's cancel went through but its write didn't: the provider now refuses the cancel of a
+        // canceled subscription, and says, when asked, that it is canceled
+        var subscription = NewId("sub");
+        var account = await GraceEndedAsync(subscription);
+        var fake = new FakeBillingProvider
+        {
+            CancelSubscriptionResult = BillingResult<bool>.Rejected("subscription_is_canceled_action_invalid"),
+            SubscriptionStateResult =
+                BillingResult<SubscriptionCancellationStates>.Ok(SubscriptionCancellationStates.Canceled)
+        };
+        var sender = new RecordingNoticeSender();
+        using var host = StartHost(fake, sender, new FakeTimeProvider(s_now));
 
-        public IReadOnlyCollection<(LogLevel Level, string Message)> Entries => _entries;
+        // When
+        var result = await RunAsync(host);
 
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-            Func<TState, Exception?, string> formatter) =>
-            _entries.Enqueue((logLevel, formatter(state, exception)));
+        // Then — as after a cancel that succeeded: suspended, the subscription forgotten, told so
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(0, result.Data!.CancelFailures);
+        Assert.Contains(subscription, fake.SubscriptionStateReads);
+        var stored = await ReadAccountAsync(account.Id);
+        Assert.Equal(CustomerAccountStatuses.Suspended, stored.Status);
+        Assert.Null(stored.BillingSubscriptionId);
+        Assert.Equal(CustomerNoticeKinds.Suspended, Assert.Single(sender.To(await HolderEmailAsync(account))).Kind);
+        Assert.Equal(["CustomerAccountStatusChanged:pastDue->suspended"], await StatusChangesAsync(account.PublicId));
     }
 
-    /// <summary>A clock the test moves.</summary>
-    private sealed class SettableClock(DateTime now) : TimeProvider
+    [FunctionalFact]
+    public async Task GivenACancelRefusedForALiveSubscription_WhenGraceEnds_ThenStillPastDue()
     {
-        public DateTime Now { get; set; } = now;
+        // Given — the provider refuses the cancel, and the subscription is not canceled there
+        var subscription = NewId("sub");
+        var account = await GraceEndedAsync(subscription);
+        var fake = new FakeBillingProvider
+        {
+            CancelSubscriptionResult = BillingResult<bool>.Rejected("refused"),
+            SubscriptionStateResult =
+                BillingResult<SubscriptionCancellationStates>.Ok(SubscriptionCancellationStates.NotCanceled)
+        };
+        using var host = StartHost(fake, new RecordingNoticeSender(), new FakeTimeProvider(s_now));
 
-        public override DateTimeOffset GetUtcNow() => new(Now, TimeSpan.Zero);
+        // When
+        var result = await RunAsync(host);
+
+        // Then — the cancel's failure stands
+        Assert.False(result.Success);
+        Assert.Equal(1, result.Data!.CancelFailures);
+        Assert.Contains(subscription, fake.SubscriptionStateReads);
+        var stored = await ReadAccountAsync(account.Id);
+        Assert.Equal(CustomerAccountStatuses.PastDue, stored.Status);
+        Assert.Equal(subscription, stored.BillingSubscriptionId);
+        Assert.Empty(await StatusChangesAsync(account.PublicId));
+    }
+
+    [FunctionalFact]
+    public async Task GivenMoreAccountsStuckOnTheirCancelThanABatch_WhenANewerGraceEnds_ThenItIsStillSuspended()
+    {
+        // Given — 101 accounts whose cancel the provider keeps failing, all due before a fresh one with nothing to
+        // cancel
+        var stuck = new List<CustomerAccount>();
+
+        for (var i = 0; i < RunCustomerBillingCommandHandler.BatchSize + 1; i++)
+        {
+            stuck.Add(await AccountAsync(x =>
+            {
+                x.Status = CustomerAccountStatuses.PastDue;
+                x.GraceEndsAt = s_now.AddHours(-2);
+                x.LapseCause = LapseCauses.PaymentFailed;
+                x.BillingSubscriptionId = NewId("sub");
+                x.BillingCustomerId = "ctm_pass";
+                x.BillingProvider = "fake";
+                x.BillingCycle = BillingCycles.Monthly;
+            }, billedScope: false));
+        }
+
+        var fresh = await AccountAsync(x =>
+        {
+            x.Status = CustomerAccountStatuses.PastDue;
+            x.GraceEndsAt = s_now.AddMinutes(-30);
+            x.LapseCause = LapseCauses.PaymentFailed;
+        });
+        var fake = new FakeBillingProvider { CancelSubscriptionResult = BillingResult<bool>.Unavailable() };
+        using var host = StartHost(fake, new RecordingNoticeSender(), new FakeTimeProvider(s_now));
+
+        // When
+        var result = await RunAsync(host);
+
+        // Then — the stuck accounts don't fill the batch: the fresh one is reached and suspended
+        Assert.Equal(CustomerAccountStatuses.Suspended, (await ReadAccountAsync(fresh.Id)).Status);
+        Assert.True(result.Data!.CancelFailures >= stuck.Count);
+        Assert.Equal(CustomerAccountStatuses.PastDue, (await ReadAccountAsync(stuck[^1].Id)).Status);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAHolderSuspendedForErasure_WhenGraceStarts_ThenNoEmail()
+    {
+        // Given — one holder whose erasure is under way, and one whose erasure request is blocked (NFR-12), which
+        // suspends nothing (CustomerAccount.Frozen)
+        var erasing = await InGraceAsync(s_now + s_grace);
+        var blocked = await InGraceAsync(s_now + s_grace);
+        await using (var context = db.CreateContext())
+        {
+            await context.Persons.Where(x => x.Id == erasing.PersonId).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.ErasureRequestedAt, s_now.AddDays(-1)));
+            await context.Persons.Where(x => x.Id == blocked.PersonId).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.ErasureRequestedAt, s_now.AddDays(-1))
+                .SetProperty(x => x.ErasureBlockedReason, "An unbilled scope they alone own."));
+        }
+
+        var sender = new RecordingNoticeSender();
+        using var host = StartHost(new FakeBillingProvider(), sender, new FakeTimeProvider(s_now));
+
+        // When
+        var result = await RunAsync(host);
+
+        // Then — the holder being erased is told nothing, as a gone holder isn't; the blocked one is told
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Empty(sender.To(await HolderEmailAsync(erasing)));
+        Assert.Empty(await NoticesAsync(erasing.Id));
+        Assert.Equal(CustomerNoticeKinds.GraceStarted, Assert.Single(sender.To(await HolderEmailAsync(blocked))).Kind);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAClaimReleasedByARunThatSuspended_WhenAnotherRunClaimsIt_ThenTheAccountIsLeftAsHandled()
+    {
+        // Given — a second run read the account as due while the first was canceling, and reaches its claim only
+        // once the first has suspended the account and released the claim
+        var subscription = NewId("sub");
+        var account = await GraceEndedAsync(subscription);
+        var fake = new FakeBillingProvider();
+        var sender = new RecordingNoticeSender();
+        var gate = new ClaimGate();
+        var logs = new RecordingLogger<RunCustomerBillingCommandHandler>();
+        using var host = StartHost(fake, sender, new FakeTimeProvider(s_now), logs: logs, configure: services =>
+            services.AddScoped<ICustomerBillingClaims>(provider =>
+                new GatedClaims(new CustomerBillingClaims(provider.GetRequiredService<AppDbContext>()), gate)));
+        Task<DataOutput<RunCustomerBillingCommandOutput?>>? second = null;
+        fake.WhileCancellingSubscription = async () =>
+        {
+            if (second is null && fake.CanceledSubscriptions.Contains(subscription))
+            {
+                second = RunAsync(host);
+                await gate.Arrived.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            }
+        };
+
+        // When — the first run finishes, then the second takes the released claim
+        var first = await RunAsync(host);
+        gate.Release.SetResult();
+        Assert.NotNull(second);
+        var secondResult = await second.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Then — the second reads the account again under its claim and finds it handled, so it goes no further
+        // (no cancel, no locked write that would read it as "restored"): one cancel, one suspension, one email
+        Assert.True(first.Success, string.Join("; ", first.Errors));
+        Assert.True(secondResult.Success, string.Join("; ", secondResult.Errors));
+        Assert.Single(fake.CanceledSubscriptions, x => x == subscription);
+        Assert.Equal(CustomerAccountStatuses.Suspended, (await ReadAccountAsync(account.Id)).Status);
+        Assert.Equal(["CustomerAccountStatusChanged:pastDue->suspended"], await StatusChangesAsync(account.PublicId));
+        Assert.Single(sender.To(await HolderEmailAsync(account)));
+        Assert.DoesNotContain(logs.Entries,
+            x => x.Level >= LogLevel.Warning && x.Message.Contains(account.PublicId.ToString()));
+    }
+
+    [FunctionalFact]
+    public async Task GivenSuspendedWithFiveDaysLeft_WhenThePassRuns_ThenTheSevenDaysLeftEmailIsSent()
+    {
+        // Given — its deletion five days away, no reminder sent yet
+        var account = await AccountAsync(x =>
+        {
+            x.Status = CustomerAccountStatuses.Suspended;
+            x.SuspendedAt = s_now.AddDays(-85);
+            x.DeletionDueAt = s_now.AddDays(5);
+            x.LapseCause = LapseCauses.PaymentFailed;
+        });
+        var sender = new RecordingNoticeSender();
+        using var host = StartHost(new FakeBillingProvider(), sender, new FakeTimeProvider(s_now));
+
+        // When
+        var result = await RunAsync(host);
+
+        // Then — only the latest due, keyed by the suspension
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var sent = Assert.Single(sender.To(await HolderEmailAsync(account)));
+        Assert.Equal(CustomerNoticeKinds.DeletionSevenDaysLeft, sent.Kind);
+        Assert.Equal(s_now.AddDays(5), sent.Date);
+        Assert.Equal([s_now.AddDays(-85)], await CycleKeysAsync(account.Id, CustomerNoticeKinds.DeletionSevenDaysLeft));
+    }
+
+    [FunctionalFact]
+    public async Task GivenADeletionPeriodOfThirtyDays_WhenThePassRuns_ThenNoThirtyDaysLeftEmailIsEverSent()
+    {
+        // Given — a configured deletion period of thirty days, the suspension just written
+        var account = await AccountAsync(x =>
+        {
+            x.Status = CustomerAccountStatuses.Suspended;
+            x.SuspendedAt = s_now;
+            x.DeletionDueAt = s_now.AddDays(30);
+            x.LapseCause = LapseCauses.PaymentFailed;
+        });
+        var sender = new RecordingNoticeSender();
+        var clock = new FakeTimeProvider(s_now);
+        using var host = StartHost(new FakeBillingProvider(), sender, clock, deletionDays: 30);
+
+        // When — a run at the suspension, every few days, and with six days left
+        foreach (var at in new[] { 0.0, 1, 5, 10, 20, 24 })
+        {
+            clock.SetUtcNow(s_now.AddDays(at));
+            await RunAsync(host);
+        }
+
+        // Then
+        Assert.Equal(
+            [CustomerNoticeKinds.Suspended, CustomerNoticeKinds.DeletionSevenDaysLeft],
+            sender.To(await HolderEmailAsync(account)).Select(x => x.Kind));
+        Assert.DoesNotContain(CustomerNoticeKinds.DeletionThirtyDaysLeft, await NoticesAsync(account.Id));
+    }
+
+    /// <summary>Lets the first claim through, and holds the second until the test releases it.</summary>
+    private sealed class ClaimGate
+    {
+        private int _claims;
+
+        public TaskCompletionSource Arrived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task PassAsync()
+        {
+            if (Interlocked.Increment(ref _claims) == 2)
+            {
+                Arrived.SetResult();
+                await Release.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            }
+        }
+    }
+
+    private sealed class GatedClaims(ICustomerBillingClaims inner, ClaimGate gate) : ICustomerBillingClaims
+    {
+        public async Task<IAsyncDisposable?> TryClaimAsync(long customerAccountId)
+        {
+            await gate.PassAsync();
+
+            return await inner.TryClaimAsync(customerAccountId);
+        }
     }
 
     /// <summary>Records every notice the pass asks to send, accepting it or not as the test says.</summary>

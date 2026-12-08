@@ -2,8 +2,10 @@ using System.Net;
 using ArturRios.Configuration.Enums;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
+using ArturRios.Heimdall.Data.Persistence;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Query.Output;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.Shared.Services;
@@ -512,5 +514,54 @@ public class CustomerScopeCascadeTests(PostgresFixture db) : WebApiTest<Program>
         }
 
         Assert.NotNull((await PersonAsync(customer.Holder))!.AnonymisedAt);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAScopeBilledBetweenTheReadAndTheLock_WhenTheBilledScopesArePurged_ThenItThrowsAndNothingIsDeleted()
+    {
+        // Given — a billed scope, and another billed to the same account by someone else right after the purge read
+        // the list, before its locks were taken
+        var account = await CustomerSeeds.AccountAsync(db);
+        var billed = await CustomerSeeds.BilledScopeAsync(db, account);
+        var late = await Seeds.ScopeAsync(db);
+
+        await using var context = db.CreateContext();
+        var locks = new BillingWhileLocking(new InvariantLocks(context), async () =>
+        {
+            await using var other = db.CreateContext();
+            await other.Scopes.Where(x => x.Id == late.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(scope => scope.CustomerAccountId, account.Id));
+        });
+        var cascade = TestCustomerScopeCascade.For(context, locks);
+
+        // When — the locks are taken once; the list read under them holds a scope they don't cover
+        await using (var transaction = await context.Database.BeginTransactionAsync())
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => cascade.PurgeBilledScopesAsync(account.Id));
+            await transaction.RollbackAsync();
+        }
+
+        // Then — the scope locks were taken once, and both scopes are still there for the next run
+        Assert.Equal(1, locks.ScopeLocks);
+        Assert.NotNull(await ScopeAsync(billed));
+        Assert.NotNull(await ScopeAsync(late));
+    }
+
+    /// <summary>Bills a scope to the account, from another session, the first time scope locks are taken.</summary>
+    private sealed class BillingWhileLocking(IInvariantLocks inner, Func<Task> billMeanwhile) : IInvariantLocks
+    {
+        public int ScopeLocks { get; private set; }
+
+        public async Task LockAsync(IReadOnlyCollection<long> scopeIds, bool systemAdmins = false)
+        {
+            if (++ScopeLocks == 1)
+            {
+                await billMeanwhile();
+            }
+
+            await inner.LockAsync(scopeIds, systemAdmins);
+        }
+
+        public Task LockCustomerAccountAsync(long customerAccountId) => inner.LockCustomerAccountAsync(customerAccountId);
     }
 }

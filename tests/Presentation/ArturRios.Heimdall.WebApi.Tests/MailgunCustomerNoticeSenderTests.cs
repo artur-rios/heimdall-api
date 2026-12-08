@@ -16,7 +16,8 @@ public class MailgunCustomerNoticeSenderTests
     private const string Recipient = "ada@test.local";
 
     private static readonly CustomerNoticeContent s_content = new(
-        CustomerNoticeKinds.GraceStarted, "Ada", LapseCauses.PaymentFailed, new DateTime(2026, 12, 22, 0, 0, 0, DateTimeKind.Utc));
+        CustomerNoticeKinds.GraceStarted, "Ada", LapseCauses.PaymentFailed, new DateTime(2026, 12, 22, 0, 0, 0, DateTimeKind.Utc),
+        SentAt: new DateTime(2026, 12, 8, 0, 0, 0, DateTimeKind.Utc));
 
     private sealed class StubEmailService : IEmailService
     {

@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using ArturRios.Heimdall.Command.Billing;
+using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Data.Persistence;
@@ -16,6 +17,7 @@ using ArturRios.Util.Test.Functional;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
@@ -31,13 +33,23 @@ public class BillingWebhookTests(PostgresFixture db)
 
     private static readonly DateTime s_periodEnd = new(2027, 12, 5, 10, 0, 0, DateTimeKind.Utc);
 
-    private static WebApiHost<Program> StartHost(FakeBillingProvider fake, bool billingOn = true, TimeProvider? clock = null)
+    private static WebApiHost<Program> StartHost(
+        FakeBillingProvider fake, bool billingOn = true, TimeProvider? clock = null,
+        RecordingLogger<ReceiveBillingEventCommandHandler>? logs = null)
     {
         var options = new WebApiHostOptions
         {
             EnvironmentName = "local",
             TimeProvider = clock,
-            ConfigureServices = services => services.AddSingleton<IBillingProvider>(fake)
+            ConfigureServices = services =>
+            {
+                services.AddSingleton<IBillingProvider>(fake);
+
+                if (logs is not null)
+                {
+                    services.AddSingleton<ILogger<ReceiveBillingEventCommandHandler>>(logs);
+                }
+            }
         };
 
         return WebApiHost<Program>.Start(billingOn ? options.Enable() : options);
@@ -208,7 +220,8 @@ public class BillingWebhookTests(PostgresFixture db)
         var providerEvent = Event(SubscriptionStates.PastDue, canceled, account.PublicId,
             new DateTime(2026, 12, 3, 10, 0, 0, DateTimeKind.Utc), planCode: "starter");
         var fake = new FakeBillingProvider { WebhookResult = Reading(providerEvent) };
-        using var host = StartHost(fake);
+        var logs = new RecordingLogger<ReceiveBillingEventCommandHandler>();
+        using var host = StartHost(fake, logs: logs);
 
         // When — the canceled subscription's late past-due event
         var (status, _) = await PostAsync(host);
@@ -226,6 +239,9 @@ public class BillingWebhookTests(PostgresFixture db)
         Assert.False(Assert.Single(await ReadEventsAsync(providerEvent.EventId)).Applied);
         Assert.Empty(await StatusChangesAsync(account.PublicId));
 
+        // Then — a past-due subscription on a suspended account is not the pass's own cancel: a Warning
+        Assert.Single(logs.Entries, x => x.Level == LogLevel.Warning && x.Message.Contains(providerEvent.EventId));
+
         // Then — the holder may still check out, to pay and be restored
         var holder = await CustomerSeeds.HolderAsync(db, account);
         var (checkout, body) = await PostAsync(
@@ -236,6 +252,42 @@ public class BillingWebhookTests(PostgresFixture db)
             });
         Assert.Equal(HttpStatusCode.OK, checkout);
         Assert.DoesNotContain(CustomerAccountMessages.SubscriptionExists, Errors(body));
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedAccount_WhenThePassesOwnCancelComesBack_ThenItIsRecordedAtInformation()
+    {
+        // Given — suspended by the pass, which canceled and forgot its subscription
+        var canceled = NewId("sub");
+        var account = await AccountAsync(CustomerAccountStatuses.Suspended, Plan.StarterId);
+        var suspendedAt = new DateTime(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc);
+        await using (var context = db.CreateContext())
+        {
+            context.Attach(account);
+            account.SuspendedAt = suspendedAt;
+            account.DeletionDueAt = suspendedAt.AddDays(90);
+            account.LapseCause = LapseCauses.PaymentFailed;
+            await context.SaveChangesAsync();
+        }
+
+        var providerEvent = Event(SubscriptionStates.Ended, canceled, account.PublicId,
+            new DateTime(2026, 12, 2, 10, 0, 1, DateTimeKind.Utc), planCode: "starter");
+        var fake = new FakeBillingProvider { WebhookResult = Reading(providerEvent) };
+        var logs = new RecordingLogger<ReceiveBillingEventCommandHandler>();
+        using var host = StartHost(fake, logs: logs);
+
+        // When — the provider's canceled event for the subscription the pass just canceled
+        var (status, _) = await PostAsync(host);
+
+        // Then — recorded, not applied, and nothing to warn of: it comes back on nearly every suspension
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(CustomerAccountStatuses.Suspended, (await ReadAccountAsync(account.Id)).Status);
+        Assert.False(Assert.Single(await ReadEventsAsync(providerEvent.EventId)).Applied);
+        Assert.DoesNotContain(logs.Entries,
+            x => x.Level >= LogLevel.Warning && x.Message.Contains(providerEvent.EventId));
+        Assert.Single(logs.Entries, x => x.Level == LogLevel.Information
+                                         && x.Message.Contains(providerEvent.EventId)
+                                         && x.Message.Contains("recorded, not applied"));
     }
 
     private async Task<CustomerAccount> AccountWithPendingCheckoutAsync()

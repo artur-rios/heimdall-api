@@ -81,6 +81,12 @@ public class RunCustomerBillingCommandHandler(
     /// <summary>The most accounts one step of one run takes (ruling 9).</summary>
     public const int BatchSize = 100;
 
+    /// <summary>
+    ///     The most due accounts step 2 reads in one run: <see cref="BatchSize" /> of them may be suspended or returned
+    ///     to <c>NoPlan</c>, and the rest are there for the accounts stuck on a cancel the provider keeps failing.
+    /// </summary>
+    public const int GraceEndedReads = 3 * BatchSize;
+
     private static readonly TimeSpan s_sevenDays = TimeSpan.FromDays(7);
     private static readonly TimeSpan s_twoDays = TimeSpan.FromDays(2);
     private static readonly TimeSpan s_thirtyDays = TimeSpan.FromDays(30);
@@ -183,18 +189,35 @@ public class RunCustomerBillingCommandHandler(
     ///     Step 2 (FR-BI-21): a grace period that has ended. The subscription is canceled at the provider first; the
     ///     account is then suspended, or returned to <c>NoPlan</c> when it is billed for no scope.
     /// </summary>
+    /// <remarks>
+    ///     An account whose cancel fails stays <c>PastDue</c> with its old grace end, so it stays at the head of the
+    ///     oldest-due order run after run. Only the accounts the step moves count toward its <see cref="BatchSize" />:
+    ///     it reads up to <see cref="GraceEndedReads" /> due accounts, oldest first, and stops once it has moved
+    ///     <see cref="BatchSize" />. An account whose grace ended later is therefore reached as long as fewer than
+    ///     <see cref="GraceEndedReads" /> minus <see cref="BatchSize" /> accounts ahead of it are stuck, and the
+    ///     provider is still called at most <see cref="GraceEndedReads" /> times a run.
+    /// </remarks>
     private async Task EndGracesAsync(RunCustomerBillingCommandOutput result, DateTime now, CancellationToken ct)
     {
         var due = await accounts.Query().AsNoTracking()
             .Where(x => x.Status == CustomerAccountStatuses.PastDue && x.GraceEndsAt <= now)
             .OrderBy(x => x.GraceEndsAt).ThenBy(x => x.Id)
             .Select(x => new DueAccount(x.Id, x.PublicId))
-            .Take(BatchSize)
+            .Take(GraceEndedReads)
             .ToListAsync(ct);
+
+        var moved = 0;
 
         foreach (var account in due)
         {
+            if (moved >= BatchSize)
+            {
+                break;
+            }
+
+            var before = result.Suspended + result.ReturnedToNoPlan;
             await ForAccountAsync(result, "grace ended", account, () => EndGraceAsync(result, account, now, ct));
+            moved += result.Suspended + result.ReturnedToNoPlan - before;
         }
     }
 
@@ -268,7 +291,7 @@ public class RunCustomerBillingCommandHandler(
                 locked.Suspend(now, billing.DeletionPeriod);
                 await SaveAsync(locked, now, ct);
                 notice = await RecordNoticeAsync(
-                    locked, CustomerNoticeKinds.Suspended, locked.SuspendedAt!.Value, locked.DeletionDueAt, now);
+                    locked, CustomerNoticeKinds.Suspended, locked.SuspendedAt!.Value, locked.DeletionDueAt, now, ct);
                 await transaction.CommitAsync();
 
                 result.Suspended++;
@@ -293,8 +316,9 @@ public class RunCustomerBillingCommandHandler(
 
     /// <summary>
     ///     Cancels the account's subscription at the configured provider, when it has one, and answers whether the
-    ///     account may be written and which subscription the provider canceled, if it was asked to. Any outcome but
-    ///     success leaves it <c>PastDue</c> and is counted (ruling 4).
+    ///     account may be written and which subscription the provider canceled, if it was asked to. A refused cancel
+    ///     of a subscription the provider says is canceled already counts as a success; any other outcome leaves the
+    ///     account <c>PastDue</c> and is counted (ruling 4).
     /// </summary>
     private async Task<CancelResult> CancelSubscriptionAsync(
         RunCustomerBillingCommandOutput result, CustomerAccount account, CancellationToken ct)
@@ -305,9 +329,11 @@ public class RunCustomerBillingCommandHandler(
         {
             if (account.BillingSubscriptionId is not null)
             {
+                // Suspend forgets the subscription, so this line is the only record of what the operator must cancel,
+                // and where: a subscription id is the provider's, not personal data.
                 logger.LogWarning(
-                    "Account {AccountId}'s subscription is held at {Provider}, no longer configured: it is not canceled here, and the operator cancels it there.",
-                    account.PublicId, account.BillingProvider);
+                    "Account {AccountId}'s subscription {SubscriptionId} is held at {Provider}, no longer configured: it is not canceled here, and the operator cancels it there.",
+                    account.PublicId, account.BillingSubscriptionId, account.BillingProvider);
             }
 
             return new CancelResult(true, null);
@@ -319,6 +345,20 @@ public class RunCustomerBillingCommandHandler(
 
         if (cancel.Outcome == BillingOutcomes.Ok)
         {
+            return new CancelResult(true, subscriptionId);
+        }
+
+        // A refusal may be of a cancel that already happened: an earlier run's cancel went through, but its write
+        // didn't. The provider refuses to cancel a canceled subscription (every refusal is Rejected, ruling F), so
+        // without this read the account would stay past due, failing every run, until the canceled event cleared it.
+        if (cancel.Outcome == BillingOutcomes.Rejected
+            && await billingProvider.GetSubscriptionStateAsync(subscriptionId, ct) is
+            { Outcome: BillingOutcomes.Ok, Value: SubscriptionCancellationStates.Canceled })
+        {
+            logger.LogInformation(
+                "Account {AccountId}'s subscription was already canceled at {Provider}: the account is written as after a cancel.",
+                account.PublicId, configured);
+
             return new CancelResult(true, subscriptionId);
         }
 
@@ -376,11 +416,21 @@ public class RunCustomerBillingCommandHandler(
 
             var locked = await ReadAsync(due.Id, ct);
 
-            if (locked is null || !DeletionDue(locked, now))
+            if (locked is null || locked is { Status: CustomerAccountStatuses.NoPlan, SuspendedAt: null })
+            {
+                // Another run deleted its scopes first (or deleted the account with them): nothing is left to do.
+                logger.LogInformation(
+                    "Account {AccountId}'s deletion was already handled by another run of the billing pass: skipped.",
+                    due.PublicId);
+
+                return;
+            }
+
+            if (!DeletionDue(locked, now))
             {
                 logger.LogWarning(
                     "Account {AccountId} was restored while its scopes were being deleted: nothing is deleted, and it is left {Status}.",
-                    due.PublicId, locked?.Status);
+                    due.PublicId, locked.Status);
 
                 return;
             }
@@ -397,13 +447,16 @@ public class RunCustomerBillingCommandHandler(
 
             // Keyed and dated by the suspension being ended (ruling 7).
             var suspendedAt = locked.SuspendedAt!.Value;
-            notice = await RecordNoticeAsync(locked, CustomerNoticeKinds.ScopesDeleted, suspendedAt, suspendedAt, now);
+            notice = await RecordNoticeAsync(
+                locked, CustomerNoticeKinds.ScopesDeleted, suspendedAt, suspendedAt, now, ct);
 
             // The provider's customer is kept, so the portal still shows the invoices.
             locked.ReturnToNoPlan();
             await SaveAsync(locked, now, ct);
 
-            // A holderless account with no scope left goes, as after UC-05 (UC-82).
+            // A holderless account with no scope left goes, as after UC-05 (UC-82). Its suspended->noPlan entry below
+            // is kept all the same, though the account itself was deleted: it is the deletion's trace, and it names
+            // only the account's public id.
             await customerCascade.DeleteIfOrphanedAsync(locked.Id);
             await transaction.CommitAsync();
 
@@ -433,8 +486,8 @@ public class RunCustomerBillingCommandHandler(
         var sevenDaysFrom = now + s_sevenDays;
 
         var due = await accounts.Query().AsNoTracking()
-            .Where(x => x.Status == CustomerAccountStatuses.PastDue && x.GraceEndsAt > now
-                                                                    && x.PersonId != null && !x.Person!.IsDeleted)
+            .Where(x => x.Status == CustomerAccountStatuses.PastDue && x.GraceEndsAt > now)
+            .Where(CustomerAccount.LiveHolder)
             .Select(x => new
             {
                 x.Id,
@@ -478,7 +531,7 @@ public class RunCustomerBillingCommandHandler(
                 return;
             }
 
-            notice = await RecordNoticeAsync(account, DueGraceNotice(endsAt, now), endsAt, endsAt, now);
+            notice = await RecordNoticeAsync(account, DueGraceNotice(endsAt, now), endsAt, endsAt, now, ct);
             await transaction.CommitAsync();
         }
 
@@ -516,8 +569,8 @@ public class RunCustomerBillingCommandHandler(
         var thirtyDaysFrom = now + s_thirtyDays;
 
         var due = await accounts.Query().AsNoTracking()
-            .Where(x => x.Status == CustomerAccountStatuses.Suspended && x.SuspendedAt != null && x.DeletionDueAt > now
-                        && x.PersonId != null && !x.Person!.IsDeleted)
+            .Where(x => x.Status == CustomerAccountStatuses.Suspended && x.SuspendedAt != null && x.DeletionDueAt > now)
+            .Where(CustomerAccount.LiveHolder)
             .Select(x => new
             {
                 x.Id,
@@ -567,7 +620,7 @@ public class RunCustomerBillingCommandHandler(
             }
 
             notice = await RecordNoticeAsync(
-                account, DueSuspensionNotice(deletionDueAt, now), suspendedAt, deletionDueAt, now);
+                account, DueSuspensionNotice(deletionDueAt, now), suspendedAt, deletionDueAt, now, ct);
             await transaction.CommitAsync();
         }
 
@@ -608,8 +661,8 @@ public class RunCustomerBillingCommandHandler(
 
         var due = await accounts.Query().AsNoTracking()
             .Where(x => x.Status == CustomerAccountStatuses.Active && x.PlanId != null
-                        && (!x.IsComplimentary || x.ComplimentaryUntil == null || x.ComplimentaryUntil > now)
-                        && x.PersonId != null && !x.Person!.IsDeleted)
+                        && (!x.IsComplimentary || x.ComplimentaryUntil == null || x.ComplimentaryUntil > now))
+            .Where(CustomerAccount.LiveHolder)
             .Select(x => new
             {
                 x.Id,
@@ -670,7 +723,7 @@ public class RunCustomerBillingCommandHandler(
             }
 
             notice = await RecordNoticeAsync(
-                account, CustomerNoticeKinds.PlanFull, PlanFullCycleKey(account, now), null, now,
+                account, CustomerNoticeKinds.PlanFull, PlanFullCycleKey(account, now), null, now, ct,
                 usage.Users, account.Plan.MaxUsers);
             await transaction.CommitAsync();
         }
@@ -693,16 +746,18 @@ public class RunCustomerBillingCommandHandler(
 
     /// <summary>
     ///     Records the notice in the open transaction, and answers what to send once it commits: <c>null</c> when the
-    ///     account has no live holder (ruling 10) or the notice was already recorded.
+    ///     account has no live holder (ruling 10, <see cref="CustomerAccount.LiveHolder" />) or the notice was already
+    ///     recorded. The notice counts its days left from <paramref name="now" />, when it is sent.
     /// </summary>
     private async Task<PendingNotice?> RecordNoticeAsync(
         CustomerAccount account, CustomerNoticeKinds kind, DateTime cycleKey, DateTime? date, DateTime now,
-        int? users = null, int? maxUsers = null)
+        CancellationToken ct, int? users = null, int? maxUsers = null)
     {
         var holder = await accounts.Query()
-            .Where(x => x.Id == account.Id && x.PersonId != null && !x.Person!.IsDeleted)
+            .Where(x => x.Id == account.Id)
+            .Where(CustomerAccount.LiveHolder)
             .Select(x => new { x.Person!.Name, x.Person.Email })
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(ct);
 
         if (holder is null || !await notices.TryRecordAsync(account.Id, kind, cycleKey, now))
         {
@@ -710,7 +765,7 @@ public class RunCustomerBillingCommandHandler(
         }
 
         return new PendingNotice(holder.Email,
-            new CustomerNoticeContent(kind, holder.Name, account.LapseCause, date, users, maxUsers));
+            new CustomerNoticeContent(kind, holder.Name, account.LapseCause, date, users, maxUsers, now));
     }
 
     /// <summary>Sends a notice recorded and committed; a failed send is counted and not retried.</summary>

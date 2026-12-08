@@ -188,7 +188,11 @@ public class ReceiveBillingEventCommandHandler(
         // the account, its ordering time included, stays exactly as the suspension left it.
         if (!account.TakesSubscriptionState(subscription.State))
         {
-            logger.LogWarning(
+            // An ended subscription is what the pass's own cancel sends back after nearly every suspension, and a
+            // suspended account holds no subscription to end: nothing to act on. Any other state — a past-due
+            // subscription on an account whose subscription the pass canceled — is unexpected, so it stays a Warning.
+            logger.Log(
+                subscription.State == SubscriptionStates.Ended ? LogLevel.Information : LogLevel.Warning,
                 "A {Provider} event {EventId} ({EventType}) is not an active subscription, and account {AccountId} is suspended: recorded, not applied.",
                 provider, providerEvent.EventId, providerEvent.EventType, account.PublicId);
 
