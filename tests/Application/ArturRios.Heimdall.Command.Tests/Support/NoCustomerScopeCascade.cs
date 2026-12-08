@@ -14,6 +14,9 @@ public sealed class NoCustomerScopeCascade : ICustomerScopeCascade
     public Task<bool> SubscriptionBlocksAsync(long personId, CancellationToken cancellationToken = default) =>
         Task.FromResult(false);
 
+    public Task<bool> SubscriptionBlocksUnderLockAsync(
+        long personId, bool permanent, CancellationToken cancellationToken = default) => Task.FromResult(false);
+
     public Task SuspendAsync(long personId, DateTime now) => Task.CompletedTask;
 
     public Task FinishAsync(long personId, DateTime now) => Task.CompletedTask;

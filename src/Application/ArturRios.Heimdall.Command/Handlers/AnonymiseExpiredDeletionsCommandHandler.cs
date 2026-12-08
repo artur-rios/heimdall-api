@@ -395,8 +395,9 @@ public class AnonymiseExpiredDeletionsCommandHandler(
         await locks.LockAsync(ownedScopeIds);
 
         // FR-BI-18: the person's subscription is still live, so the provider would keep charging an erased
-        // person. Skipped, still pending, and taken on a later run once the subscription is gone.
-        if (await customerCascade.SubscriptionBlocksAsync(person.Id))
+        // person. Skipped, still pending, and taken on a later run once the subscription is gone. Asked under the
+        // locks of the accounts the erasure writes (ruling AF).
+        if (await customerCascade.SubscriptionBlocksUnderLockAsync(person.Id, permanent: true))
         {
             logger.LogWarning(
                 "Anonymising person {PersonId} is skipped: their customer account still has a subscription",
@@ -476,8 +477,10 @@ public class AnonymiseExpiredDeletionsCommandHandler(
                             (locked.IsLiveSystemAdmin &&
                              await LastSystemAdminGuard.WouldLeaveNoneAsync(person.Id, personReader));
 
-                        // A live subscription (FR-BI-18) keeps the suspension waiting, as the request itself is refused.
-                        var subscribed = !stillBlocked && await customerCascade.SubscriptionBlocksAsync(person.Id);
+                        // A live subscription (FR-BI-18), asked under the account's lock (ruling AF), keeps the
+                        // suspension waiting, as the request itself is refused.
+                        var subscribed = !stillBlocked &&
+                            await customerCascade.SubscriptionBlocksUnderLockAsync(person.Id, permanent: false);
 
                         if (subscribed)
                         {

@@ -107,8 +107,8 @@ public class DeletePersonCommandHandler(
         }
 
         // AF-09h (FR-BI-18): a live subscription must be canceled first, so the provider keeps no charge on a
-        // person who is gone. Asked under the locks, before anything is written.
-        if (await customerCascade.SubscriptionBlocksAsync(person.Id, cancellationToken))
+        // person who is gone. Asked under the locks, the account's included (ruling AF), before anything is written.
+        if (await customerCascade.SubscriptionBlocksUnderLockAsync(person.Id, permanent: false, cancellationToken))
         {
             return output.WithError(CustomerAccountMessages.SubscriptionBlocksDeletion);
         }

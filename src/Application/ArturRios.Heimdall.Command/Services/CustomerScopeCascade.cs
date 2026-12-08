@@ -28,6 +28,16 @@ public interface ICustomerScopeCascade
     Task<bool> SubscriptionBlocksAsync(long personId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    ///     The deletion's guard (FR-BI-18, ruling AF): locks the accounts the deletion will write — the person's own,
+    ///     and with <paramref name="permanent" /> (UC-10, the erasure's completion) those its purge may leave empty —
+    ///     in ascending id order, after the caller's scope locks, then asks <see cref="SubscriptionBlocksAsync" /> of
+    ///     the account as it stands under the lock. A checkout the provider completed while the deletion waited
+    ///     refuses it, as one completed before would. Runs inside the caller's transaction.
+    /// </summary>
+    Task<bool> SubscriptionBlocksUnderLockAsync(
+        long personId, bool permanent, CancellationToken cancellationToken = default);
+
+    /// <summary>
     ///     UC-09 and UC-42's suspension: soft-deletes the live billed scopes the person alone owns, through UC-04's
     ///     cascade, then leaves the person's own account without a plan or grant, so the scopes others still own
     ///     take no new users.
@@ -89,6 +99,31 @@ public class CustomerScopeCascade(
     public Task<bool> SubscriptionBlocksAsync(long personId, CancellationToken cancellationToken = default) =>
         impacts.SubscriptionBlocksAsync(personId, cancellationToken);
 
+    public async Task<bool> SubscriptionBlocksUnderLockAsync(
+        long personId, bool permanent, CancellationToken cancellationToken = default)
+    {
+        var accountIds = new List<long>();
+
+        if (await AccountIdOfAsync(personId) is { } own)
+        {
+            accountIds.Add(own);
+        }
+
+        if (permanent)
+        {
+            var scopeIds = await impacts.SoleBilledScopeIdsAsync(personId, includeDeleted: true, cancellationToken);
+            accountIds.AddRange(await scopeReader.Query()
+                .Where(scope => scopeIds.Contains(scope.Id) && scope.CustomerAccountId != null)
+                .Select(scope => scope.CustomerAccountId!.Value)
+                .ToListAsync(cancellationToken));
+        }
+
+        await LockAscendingAsync(accountIds);
+
+        // A query, not a tracked copy: the account as the last writer under the lock committed it.
+        return await impacts.SubscriptionBlocksAsync(personId, cancellationToken);
+    }
+
     public async Task SuspendAsync(long personId, DateTime now)
     {
         foreach (var scope in await ScopesAsync(await impacts.SoleBilledScopeIdsAsync(personId, includeDeleted: false)))
@@ -123,12 +158,7 @@ public class CustomerScopeCascade(
         // empty and holderless — is locked first, in ascending id order, as a scope's move locks its two.
         var ownId = await AccountIdOfAsync(personId);
         var othersIds = scopes.Select(scope => scope.CustomerAccountId).OfType<long>().Distinct().ToList();
-        var written = ownId is { } own ? othersIds.Append(own) : othersIds;
-
-        foreach (var accountId in written.Distinct().Order())
-        {
-            await locks.LockCustomerAccountAsync(accountId);
-        }
+        await LockAscendingAsync(ownId is { } own ? othersIds.Append(own) : othersIds);
 
         if (ownId is not null && await LockedAccountAsync(ownId.Value, personId) is { } account)
         {
@@ -226,6 +256,18 @@ public class CustomerScopeCascade(
         await locks.LockCustomerAccountAsync(accountId);
 
         return await LockedAccountAsync(accountId, personId);
+    }
+
+    /// <summary>
+    ///     Locks the accounts <paramref name="accountIds" /> in ascending id order, the order every writer of more than
+    ///     one account takes them in. A row this transaction already holds is taken again at no wait.
+    /// </summary>
+    private async Task LockAscendingAsync(IEnumerable<long> accountIds)
+    {
+        foreach (var accountId in accountIds.Distinct().Order())
+        {
+            await locks.LockCustomerAccountAsync(accountId);
+        }
     }
 
     private Task<long?> AccountIdOfAsync(long personId) => accountReader.Query()

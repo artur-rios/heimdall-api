@@ -2,6 +2,7 @@ using System.Net;
 using ArturRios.Configuration.Enums;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
+using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Data.Persistence;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
@@ -11,6 +12,7 @@ using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Output;
+using ArturRios.Util.Http;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Functional;
 using Microsoft.EntityFrameworkCore;
@@ -572,6 +574,114 @@ public class CustomerScopeCascadeTests(PostgresFixture db) : WebApiTest<Program>
         }
 
         Assert.NotNull((await PersonAsync(customer.Holder))!.AnonymisedAt);
+    }
+
+    // Ruling AF: the subscription guard (FR-BI-18) is asked under the account's row lock, so a checkout that completes
+    // while the deletion waits for the lock refuses it, rather than leaving a live subscription on an account without
+    // a plan or a holder.
+    [FunctionalTheory]
+    [InlineData("delete")]
+    [InlineData("hard")]
+    [InlineData("erasure")]
+    public async Task GivenACheckoutCompletingWhileTheAccountIsHeld_WhenTheHolderIsDeleted_ThenItWaitsAnd409sAndNothingIsDeleted(
+        string kind)
+    {
+        // Given
+        var customer = await CustomerAsync();
+        var (webhook, transaction, holderPid) = await LockWaits.HoldAccountLockAsync(db, customer.Account.Id);
+        var subscription = $"sub_{Guid.NewGuid():N}";
+        Task<HttpOutput<DataOutput<object?>?>> deletion;
+
+        await using (webhook)
+        await using (transaction)
+        {
+            deletion = kind switch
+            {
+                "erasure" => EraseAsync(customer.Holder),
+                "hard" => AsSystemAdmin(() =>
+                    Gateway.DeleteAsync<DataOutput<object?>>($"/api/persons/{customer.Holder.PublicId}/hard")),
+                _ => AsSystemAdmin(() =>
+                    Gateway.DeleteAsync<DataOutput<object?>>($"/api/persons/{customer.Holder.PublicId}"))
+            };
+            await LockWaits.WaitForLockWaitersAsync(db, holderPid, 1, deletion);
+
+            // When — the provider's webhook records the subscription the checkout started, and commits
+            await SubscribeWithAsync(webhook, customer.Account, subscription);
+            await transaction.CommitAsync();
+        }
+
+        var response = await deletion.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Then
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal([CustomerAccountMessages.SubscriptionBlocksDeletion], response.Body!.Errors);
+        var holder = (await PersonAsync(customer.Holder))!;
+        Assert.False(holder.IsDeleted);
+        Assert.Null(holder.ErasureRequestedAt);
+        Assert.False((await ScopeAsync(customer.Sole))!.IsDeleted);
+        Assert.False((await PersonAsync(customer.SoleMember))!.IsDeleted);
+        var account = (await AccountAsync(customer.Account))!;
+        Assert.Equal(CustomerAccountStatuses.Active, account.Status);
+        Assert.Equal(subscription, account.BillingSubscriptionId);
+        Assert.Equal(customer.Holder.Id, account.PersonId);
+    }
+
+    [FunctionalFact]
+    public async Task GivenACheckoutCompletingWhileTheAccountIsHeld_WhenTheAnonymisationPassRuns_ThenThePersonIsSkipped()
+    {
+        // Given a customer suspended long ago, past the window
+        var customer = await CustomerAsync();
+        Assert.Equal(HttpStatusCode.OK, await DeleteAsync(customer.Holder));
+        await using (var context = db.CreateContext())
+        {
+            await context.Persons.Where(x => x.Id == customer.Holder.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(p => p.DeletedAt, DateTime.UtcNow.AddDays(-400)));
+        }
+
+        var (webhook, transaction, holderPid) = await LockWaits.HoldAccountLockAsync(db, customer.Account.Id);
+        var subscription = $"sub_{Guid.NewGuid():N}";
+        Task pass;
+
+        await using (webhook)
+        await using (transaction)
+        {
+            pass = Task.Run(async () =>
+            {
+                await using var context = db.CreateContext();
+                await IdentityAnonymisationTests.Handler(context).HandleAsync(new AnonymiseExpiredDeletionsCommand());
+            });
+            await LockWaits.WaitForLockWaitersAsync(db, holderPid, 1, pass);
+
+            // When — a subscription lands on the account while the pass waits for it
+            await SubscribeWithAsync(webhook, customer.Account, subscription);
+            await transaction.CommitAsync();
+        }
+
+        await pass.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Then
+        Assert.Null((await PersonAsync(customer.Holder))!.AnonymisedAt);
+        Assert.NotNull(await ScopeAsync(customer.Sole));
+        Assert.Equal(subscription, (await AccountAsync(customer.Account))!.BillingSubscriptionId);
+    }
+
+    private static Task SubscribeWithAsync(AppDbContext context, CustomerAccount account, string subscription) =>
+        context.CustomerAccounts.Where(x => x.Id == account.Id).ExecuteUpdateAsync(set => set
+            .SetProperty(x => x.BillingSubscriptionId, subscription)
+            .SetProperty(x => x.BillingProvider, "fake")
+            .SetProperty(x => x.PendingCheckoutId, (string?)null)
+            .SetProperty(x => x.PendingCheckoutProvider, (string?)null));
+
+    private Task<HttpOutput<DataOutput<object?>?>> AsSystemAdmin(Func<Task<HttpOutput<DataOutput<object?>?>>> send)
+    {
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+        return send();
+    }
+
+    private Task<HttpOutput<DataOutput<object?>?>> EraseAsync(Person holder)
+    {
+        Authorize(TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin));
+        return Gateway.PostAsync<DataOutput<object?>>("/api/auth/erasure-request", new { password = Seeds.Password });
     }
 
     [FunctionalFact]
