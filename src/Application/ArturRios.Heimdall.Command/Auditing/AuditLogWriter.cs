@@ -17,6 +17,7 @@ public class AuditLogWriter(IAsyncRepository<AuditLog, long> repository, IActorA
             PublicId = Guid.NewGuid(),
             ActorPersonId = actorAccessor.ActorPersonId,
             ActorRole = actorAccessor.ActorRole,
+            ActorApplicationId = actorAccessor.ActorApplicationId,
             Action = action,
             TargetId = targetId,
             Succeeded = succeeded,

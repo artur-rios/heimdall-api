@@ -93,6 +93,7 @@ public class ListAuditLogQueryHandler(
                 RecordedAt = x.CreatedAt,
                 ActorId = x.ActorPersonId,
                 ActorRole = x.ActorRole,
+                ActorApplicationId = x.ActorApplicationId,
                 Action = x.Action,
                 TargetId = x.TargetId,
                 Succeeded = x.Succeeded,

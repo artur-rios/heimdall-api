@@ -12,4 +12,10 @@ public interface IActorAccessor
 
     /// <summary>The acting caller's role value (see <c>Roles</c>); <c>null</c> on an anonymous request.</summary>
     int? ActorRole { get; }
+
+    /// <summary>
+    ///     The acting application's <c>PublicId</c> when an application's own token made the request (FR-AP-18);
+    ///     <c>null</c> otherwise.
+    /// </summary>
+    Guid? ActorApplicationId { get; }
 }
