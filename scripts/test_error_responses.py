@@ -116,6 +116,20 @@ class DeriveTests(unittest.TestCase):
 
         self.assertEqual({"404": ["WidgetMessages.WidgetNotFound"]}, catalog["Widget_Update"])
 
+    def test_given_a_twin_hidden_from_the_document_when_derived_then_only_the_published_action_is_listed(self):
+        twin = CONTROLLER.replace(
+            "    [HttpPut(\"widgets/{id:guid}\")]\n    public async",
+            "    [HttpPut(\"widgets/{id:guid}\")]\n    [AllowAnonymous]\n    [ApiExplorerSettings(IgnoreApi = true)]\n"
+            "    public async").replace("> Update(", "> UpdateAsApplication(")
+        self.assertIn("IgnoreApi", twin)
+        controller = CONTROLLER.replace("\n}\n", "\n\n" + twin.split("{\n", 1)[1])
+
+        catalog = self.derive(
+            handler("return output.WithError(WidgetMessages.WidgetNotFound);"),
+            {"src/Presentation/ArturRios.Heimdall.WebApi/Controllers/WidgetController.cs": controller})
+
+        self.assertEqual(["Widget_Update"], sorted(catalog))
+
     def test_given_a_message_split_over_lines_when_derived_then_its_text_is_looked_up(self):
         catalog = self.derive(handler("return output.WithError(WidgetMessages.NameTaken);"))
 
