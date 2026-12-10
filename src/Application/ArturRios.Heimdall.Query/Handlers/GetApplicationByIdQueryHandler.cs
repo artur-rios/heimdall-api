@@ -42,6 +42,7 @@ public class GetApplicationByIdQueryHandler(
                     ScopeId = x.Scope.PublicId,
                     OwnerId = x.Owner.PublicId,
                     IsDeleted = x.IsDeleted,
+                    CanSendRegistrationInvitations = x.CanSendRegistrationInvitations,
                     CreatedAt = x.CreatedAt,
                     UpdatedAt = x.UpdatedAt
                 },

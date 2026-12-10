@@ -1,0 +1,27 @@
+meta {
+  name: Allow sending registration invitations
+  type: http
+  seq: 12
+}
+
+put {
+  url: {{host}}/api/scopes/{{scopeId}}/applications/{{applicationId}}/registration-invitations
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "enabled": true
+  }
+}
+
+docs {
+  UC-83. System Admin, or any Scope Admin who owns the scope.
+
+  Off for every application until an owner turns it on. With it on, the application's own token sends, lists and revokes on the scope's registration-invitations routes ('Send registration invitations as the application').
+}

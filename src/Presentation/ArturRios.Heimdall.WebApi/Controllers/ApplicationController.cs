@@ -102,6 +102,28 @@ public class ApplicationController(CommandMediator commandMediator, QueryMediato
     }
 
     /// <summary>
+    ///     Allows or stops the application sending, listing and revoking its scope's registration invitations with
+    ///     its own token (UC-83, FR-AP-17), with <c>{ "enabled": true }</c> or <c>false</c>. Off by default. Any
+    ///     owner of the scope may set it, or a System Admin. Turning it off leaves the invitations the application
+    ///     already sent working; owners revoke any of them from the scope's list.
+    /// </summary>
+    [HttpPut("{id:guid}/registration-invitations")]
+    [RoleRequirement((int)Roles.SystemAdmin, (int)Roles.ScopeAdmin)]
+    public async Task<ActionResult<DataOutput<SetApplicationInvitationPermissionCommandOutput?>>>
+        SetRegistrationInvitations(Guid scopeId, Guid id, [FromBody] SetApplicationInvitationPermissionCommand command)
+    {
+        command.ScopeId = scopeId;
+        command.Id = id;
+        HttpContext.ApplyActor(command);
+
+        var result = await commandMediator
+            .ExecuteCommandAsync<SetApplicationInvitationPermissionCommand,
+                SetApplicationInvitationPermissionCommandOutput>(command);
+
+        return result.ToActionResult(statusMap: ApplicationMessageMap.StatusCodes);
+    }
+
+    /// <summary>
     ///     Logically deletes an application by setting <c>IsDeleted = true</c> (UC-19, FR-AP-07). A
     ///     <c>User</c> can own no application (FR-AP-03) and so is refused by the attribute; among the
     ///     remaining actors the rule is data-dependent and lives in the handler — a System Admin

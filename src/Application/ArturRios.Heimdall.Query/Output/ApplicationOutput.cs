@@ -24,6 +24,12 @@ public class ApplicationOutput : QueryOutput
     /// <summary>Whether the application is logically deleted.</summary>
     public bool IsDeleted { get; init; }
 
+    /// <summary>
+    ///     Whether the application may send, list and revoke its scope's registration invitations with its own token
+    ///     (UC-83, FR-AP-17).
+    /// </summary>
+    public bool CanSendRegistrationInvitations { get; init; }
+
     /// <summary>Creation timestamp.</summary>
     public DateTime CreatedAt { get; set; }
 

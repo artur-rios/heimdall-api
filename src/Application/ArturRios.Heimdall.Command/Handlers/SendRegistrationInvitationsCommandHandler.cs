@@ -38,6 +38,7 @@ public class SendRegistrationInvitationsCommandHandler(
     IAsyncReadOnlyRepository<GoogleUser, long> googleUserReader,
     IAsyncReadOnlyRepository<RegistrationInvitation, long> invitationReader,
     IScopeOwnershipChecker scopeOwnership,
+    IApplicationActorChecker applications,
     IRegistrationInvitations invitations,
     IRegistrationInvitationSender sender,
     IWaitingList waitingList,
@@ -62,8 +63,40 @@ public class SendRegistrationInvitationsCommandHandler(
 
         Scope? scope = null;
         RegistrationModes mode;
+        Inviter inviter;
 
-        if (command.ScopeId is { } scopeId)
+        if (command.ActingApplication is { } principal)
+        {
+            // FR-AP-18: an application acts on its own scope alone, and only with the permission (UC-83). Its token
+            // is checked live in place of AF-64d, AF-64e and AF-64q: a scope deleted or suspended since makes the
+            // token no longer honoured, so the application learns nothing it did not know.
+            if (command.ScopeId is not { } applicationScopeId)
+            {
+                return output.WithError(ApplicationTokenMessages.TokenNotAccepted);
+            }
+
+            var check = await applications.CheckInvitationsAsync(principal, applicationScopeId, cancellationToken);
+
+            if (check.Application is not { } application)
+            {
+                return output.WithError(check.Access == ApplicationActorAccess.Forbidden
+                    ? RegistrationInvitationMessages.ApplicationMayNotInvite
+                    : ApplicationTokenMessages.TokenNotAccepted);
+            }
+
+            scope = await scopeReader.Query()
+                .FirstOrDefaultAsync(x => x.Id == application.ScopeId && !x.IsDeleted, cancellationToken);
+
+            if (scope is null)
+            {
+                // Deleted between the check and this read.
+                return output.WithError(ApplicationTokenMessages.TokenNotAccepted);
+            }
+
+            mode = scope.RegistrationMode;
+            inviter = new Inviter(null, application.Id, application.Name);
+        }
+        else if (command.ScopeId is { } scopeId)
         {
             // AF-64d, then AF-64e, in FR-RI-04's order: a stranger learns nothing about a scope that is gone.
             scope = await scopeReader.Query()
@@ -88,6 +121,7 @@ public class SendRegistrationInvitationsCommandHandler(
             }
 
             mode = scope.RegistrationMode;
+            inviter = await PersonInviterAsync(command.ActingPersonId, cancellationToken);
         }
         else
         {
@@ -98,6 +132,7 @@ public class SendRegistrationInvitationsCommandHandler(
                            ?? throw new InvalidOperationException("The system settings row is missing.");
 
             mode = settings.RegistrationMode;
+            inviter = await PersonInviterAsync(command.ActingPersonId, cancellationToken);
         }
 
         // AF-64f (FR-RI-02).
@@ -111,8 +146,6 @@ public class SendRegistrationInvitationsCommandHandler(
             command.TargetKind()!.Value,
             command.ComplimentaryPlan is { } plan ? Plan.SeededIds[plan.Trim()] : null,
             command.ComplimentaryUntil is { } until ? UtcInstant.Of(until) : null);
-        var inviter = await personReader.Query()
-            .FirstOrDefaultAsync(x => x.PublicId == command.ActingPersonId, cancellationToken);
         var now = DateTime.UtcNow;
         var lifetime = TimeSpan.FromSeconds(
             command.LifetimeInSeconds ?? SendRegistrationInvitationsCommand.DefaultLifetimeInSeconds);
@@ -136,7 +169,7 @@ public class SendRegistrationInvitationsCommandHandler(
 
     /// <summary>UC-64 step 5 and 6 for one address (FR-RI-13): only a <c>Sent</c> one changes anything.</summary>
     private async Task<InvitationSendResult> SendOneAsync(
-        string email, Scope? scope, InvitationTerms terms, Person? inviter, DateTime now, TimeSpan lifetime,
+        string email, Scope? scope, InvitationTerms terms, Inviter inviter, DateTime now, TimeSpan lifetime,
         CancellationToken cancellationToken)
     {
         if (!PersonFieldRules.IsPersonEmail(email))
@@ -165,12 +198,12 @@ public class SendRegistrationInvitationsCommandHandler(
 
         // FR-RI-09: the code exists only in the email; the invitation holds its digest.
         var code = InvitationCode.New();
-        var invitation = await invitations.OpenAsync(scopeId, email, code.Hash, inviter?.Id, now, now + lifetime,
-            terms.Kind, terms.ComplimentaryPlanId, terms.ComplimentaryUntil);
+        var invitation = await invitations.OpenAsync(scopeId, email, code.Hash, inviter.PersonId, now, now + lifetime,
+            terms.Kind, terms.ComplimentaryPlanId, terms.ComplimentaryUntil, inviter.ApplicationId);
 
         // AF-64j: the sender logs a failed delivery and never throws, so the invitation stands as Sent.
         await sender.SendAsync(new RegistrationInvitationEmail(
-            email, code.Display, scope?.Name ?? HeimdallName, inviter?.Name ?? UnnamedInviter, invitation.ExpiresAt,
+            email, code.Display, scope?.Name ?? HeimdallName, inviter.Name ?? UnnamedInviter, invitation.ExpiresAt,
             scope?.PublicId, scope?.RegistrationInvitationUrl, terms.Kind));
 
         // FR-RI-25: the waiting list shows who has been invited to become a customer, so nobody is invited twice.
@@ -209,6 +242,21 @@ public class SendRegistrationInvitationsCommandHandler(
                || await googleUserReader.Query().AnyAsync(googleUser =>
                    googleUser.ScopeId == scope.Id && googleUser.Email.ToLower() == address, cancellationToken);
     }
+
+    /// <summary>The acting person as the invitations' sender; their name, when they are still on record, signs the email.</summary>
+    private async Task<Inviter> PersonInviterAsync(Guid actingPersonId, CancellationToken cancellationToken)
+    {
+        var person = await personReader.Query()
+            .FirstOrDefaultAsync(x => x.PublicId == actingPersonId, cancellationToken);
+
+        return new Inviter(person?.Id, null, person?.Name);
+    }
+
+    /// <summary>
+    ///     Who sends one request's invitations (FR-RI-26): a person, or an application with its own token, never
+    ///     both; <see cref="Name" /> signs the email.
+    /// </summary>
+    private sealed record Inviter(long? PersonId, long? ApplicationId, string? Name);
 
     /// <summary>What every invitation of one request is (FR-RI-25).</summary>
     private sealed record InvitationTerms(

@@ -16,7 +16,9 @@ public class OpenApiContractTests
     // PasswordRecoveryCommand and GoogleSignInCommand take a genuine client-supplied ScopeId on
     // routes with no {scopeId} segment, which is why the route-collision test below keys off the
     // operation's own path parameters instead of a name blocklist.
-    private static readonly string[] s_serverPopulated = ["actingPersonId", "actingRole"];
+    // actingApplication is an object (FR-AP-18): ApiExplorer would publish its members as
+    // "ActingApplication.ApplicationId" and so on, so a name counts by its first segment.
+    private static readonly string[] s_serverPopulated = ["actingPersonId", "actingRole", "actingApplication"];
 
     private static readonly string[] s_httpMethods =
         ["get", "put", "post", "delete", "patch", "options", "head"];
@@ -131,7 +133,7 @@ public class OpenApiContractTests
     }
 
     private static bool IsServerPopulated(string name) =>
-        s_serverPopulated.Contains(name, StringComparer.OrdinalIgnoreCase);
+        s_serverPopulated.Contains(name.Split('.')[0], StringComparer.OrdinalIgnoreCase);
 
     private static string Report(List<string> violations) =>
         $"The published contract exposes {violations.Count} server-populated field(s):"

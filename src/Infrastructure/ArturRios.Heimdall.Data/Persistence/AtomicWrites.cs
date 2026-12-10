@@ -739,6 +739,23 @@ public sealed class AtomicWrites(AppDbContext context) : IAtomicWrites
         return written;
     }
 
+    public async Task<bool> TrySetApplicationInvitationPermissionAsync(Application application, bool enabled, DateTime now)
+    {
+        var written = await context.Applications
+            .Where(x => x.Id == application.Id && !x.IsDeleted && !x.Scope.IsDeleted)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.CanSendRegistrationInvitations, enabled)
+                .SetProperty(x => x.UpdatedAt, now)) == 1;
+
+        if (written)
+        {
+            Accept(application, x => x.CanSendRegistrationInvitations, enabled);
+            Accept(application, x => x.UpdatedAt, now);
+        }
+
+        return written;
+    }
+
     public async Task<bool> TrySetGoogleSignInAsync(Scope scope, bool enabled, DateTime now)
     {
         var written = await context.Scopes

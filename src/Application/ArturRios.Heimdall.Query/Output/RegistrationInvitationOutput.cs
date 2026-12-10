@@ -43,4 +43,13 @@ public class RegistrationInvitationOutput : QueryOutput
 
     /// <summary>The sender's name, under the same condition as <see cref="InvitedById" />.</summary>
     public string? InvitedByName { get; init; }
+
+    /// <summary>
+    ///     The application that sent it with its own token (FR-RI-26), while the application exists; <c>null</c> when a
+    ///     person sent it. Never set with <see cref="InvitedById" />.
+    /// </summary>
+    public Guid? InvitedByApplicationId { get; init; }
+
+    /// <summary>That application's name; <c>null</c> when <see cref="InvitedByApplicationId" /> is.</summary>
+    public string? InvitedByApplicationName { get; init; }
 }

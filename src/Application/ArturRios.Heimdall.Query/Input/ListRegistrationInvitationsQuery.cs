@@ -24,4 +24,11 @@ public class ListRegistrationInvitationsQuery : BaseQuery, IActorScoped
 
     [JsonIgnore]
     public int ActingRole { get; set; }
+
+    /// <summary>
+    ///     The application acting with its own token (FR-AP-18), set by the controller's application action and
+    ///     cleared by its person action, so it never comes from the request; <c>null</c> when a person acts.
+    /// </summary>
+    [JsonIgnore]
+    public ApplicationTokenPrincipal? ActingApplication { get; set; }
 }

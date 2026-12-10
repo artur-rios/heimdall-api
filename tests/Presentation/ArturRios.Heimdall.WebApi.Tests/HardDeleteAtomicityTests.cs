@@ -184,5 +184,6 @@ public class HardDeleteAtomicityTests(PostgresFixture db)
     {
         public Guid? ActorPersonId => PostgresFixture.StandInPersonIds[Roles.SystemAdmin];
         public int? ActorRole => (int)Roles.SystemAdmin;
+        public Guid? ActorApplicationId => null;
     }
 }

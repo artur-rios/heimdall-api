@@ -66,4 +66,10 @@ public static class ApplicationMessages
 
     /// <summary>UC-20 success: the application was permanently (hard) deleted.</summary>
     public const string ApplicationHardDeletedSuccessfully = "Application hard deleted successfully.";
+
+    /// <summary>UC-83 success: the application's invitation permission was set.</summary>
+    public const string InvitationPermissionUpdated = "Application invitation permission updated successfully.";
+
+    /// <summary>AF-83a: the request did not say whether the application may send invitations.</summary>
+    public const string EnabledRequired = "Say whether the application may send registration invitations.";
 }

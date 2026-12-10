@@ -248,7 +248,8 @@ with a Google account sign up to it; turn the scope's Google sign-in off first i
 **Sending invitations is serial.** A send (UC-64) mails its addresses one after another inside the
 request, so a Hermes that hangs keeps the request open — each email up to the Hermes client's
 25-second timeout. The wait is bounded by the 50-address cap, and how many such requests one actor
-makes by the account-creation rate limit (thirty a minute).
+makes — a person, or an application with its own token (FR-AP-18), each counted on its own — by the
+account-creation rate limit (thirty a minute).
 
 The supported database setup gives each environment an owner role of its own for the migrations
 (`HEIMDALL_MIGRATIONS_CONNECTIONSTRING`) and an API login that owns nothing and has only the row

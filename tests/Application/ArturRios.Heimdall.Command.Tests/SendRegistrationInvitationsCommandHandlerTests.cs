@@ -33,6 +33,8 @@ public class SendRegistrationInvitationsCommandHandlerTests
     private readonly RecordingRegistrationInvitationSender _sender = new();
     private readonly Mock<IWaitingList> _waitingList = new();
 
+    private readonly Mock<IApplicationActorChecker> _applications = new(MockBehavior.Strict);
+
     private SendRegistrationInvitationsCommandHandler Handler(bool owner = true, string? cooldownSeconds = null)
     {
         var ownership = new Mock<IScopeOwnershipChecker>();
@@ -42,8 +44,8 @@ public class SendRegistrationInvitationsCommandHandlerTests
 
         return new SendRegistrationInvitationsCommandHandler(
             new SendRegistrationInvitationsCommandValidator(), _scopes, _settings, _persons, _googleUsers, _invitations,
-            ownership.Object, new InMemoryRegistrationInvitations(_invitations), _sender, _waitingList.Object,
-            AdminEmailOptions.From(cooldownSeconds));
+            ownership.Object, _applications.Object, new InMemoryRegistrationInvitations(_invitations), _sender,
+            _waitingList.Object, AdminEmailOptions.From(cooldownSeconds));
     }
 
     private async Task<Scope> ScopeAsync(
@@ -678,5 +680,182 @@ public class SendRegistrationInvitationsCommandHandlerTests
 
         // Then
         _waitingList.Verify(x => x.MarkInvitedAsync(It.IsAny<string>(), It.IsAny<DateTime>()), Times.Never);
+    }
+
+    // FR-AP-18, FR-RI-26: an application of the scope sends with its own token once an owner allowed it (UC-83).
+
+    private static readonly ApplicationTokenPrincipal s_token =
+        new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow.AddMinutes(10));
+
+    private void TheGateSays(Scope scope, ApplicationActorAccess access, string name = "Moneta")
+    {
+        var application = new LiveApplication(
+            42, s_token.ApplicationId, name, scope.Id, scope.PublicId, s_token.CredentialId, true);
+        _applications
+            .Setup(c => c.CheckInvitationsAsync(s_token, scope.PublicId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ApplicationActorCheck(
+                access, access == ApplicationActorAccess.Allowed ? application : null));
+    }
+
+    private static SendRegistrationInvitationsCommand ApplicationCommand(
+        Scope scope, IEnumerable<string> emails, int? lifetimeInSeconds = null) => new()
+        {
+            ScopeId = scope.PublicId,
+            Emails = [.. emails],
+            LifetimeInSeconds = lifetimeInSeconds,
+            ActingApplication = s_token
+        };
+
+    [UnitFact]
+    public async Task GivenAnAllowedApplication_WhenSending_ThenTheInvitationNamesTheApplicationAndNoPerson()
+    {
+        // Given
+        var scope = await ScopeAsync(invitationUrl: "https://moneta.test/sign-up");
+        TheGateSays(scope, ApplicationActorAccess.Allowed);
+
+        // When
+        var output = await Handler().HandleAsync(ApplicationCommand(scope, ["seller@test.local"]));
+
+        // Then it is sent as a person's would be, under the scope's link, with the application as sender
+        Assert.True(output.Success);
+        Assert.Equal(InvitationSendOutcomes.Sent, Assert.Single(output.Data!.Results).Outcome);
+        var stored = Assert.Single(_invitations.Query());
+        Assert.Equal(scope.Id, stored.ScopeId);
+        Assert.Equal(42, stored.InvitedByApplicationId);
+        Assert.Null(stored.InvitedByPersonId);
+        Assert.Equal("https://moneta.test/sign-up", Assert.Single(_sender.Sent).ScopeLinkBase);
+    }
+
+    [UnitFact]
+    public async Task GivenAnAllowedApplication_WhenSending_ThenTheEmailNamesTheApplicationAsInviter()
+    {
+        // Given
+        var scope = await ScopeAsync();
+        TheGateSays(scope, ApplicationActorAccess.Allowed, "Moneta");
+
+        // When
+        await Handler().HandleAsync(ApplicationCommand(scope, ["seller@test.local"]));
+
+        // Then
+        Assert.Equal("Moneta", Assert.Single(_sender.Sent).InviterName);
+    }
+
+    [UnitTheory]
+    [InlineData(ApplicationActorAccess.Forbidden, HttpStatusCodes.Forbidden)]
+    [InlineData(ApplicationActorAccess.NotAccepted, HttpStatusCodes.Unauthorized)]
+    public async Task GivenAnApplicationTheGateRefuses_WhenSending_ThenRefusedAndNothingSent(
+        ApplicationActorAccess access, int status)
+    {
+        // Given
+        var scope = await ScopeAsync();
+        TheGateSays(scope, access);
+
+        // When
+        var output = await Handler().HandleAsync(ApplicationCommand(scope, ["seller@test.local"]));
+
+        // Then
+        Assert.False(output.Success);
+        var message = Assert.Single(output.Errors);
+        Assert.Equal(
+            access == ApplicationActorAccess.Forbidden
+                ? RegistrationInvitationMessages.ApplicationMayNotInvite
+                : ApplicationTokenMessages.TokenNotAccepted,
+            message);
+        Assert.Equal(status, StatusOf(message));
+        Assert.Empty(_invitations.Query());
+        Assert.Empty(_sender.Sent);
+    }
+
+    [UnitFact]
+    public async Task GivenAnAllowedApplicationAndAClosedScope_WhenSending_ThenConflict()
+    {
+        // Given
+        var scope = await ScopeAsync(RegistrationModes.Closed);
+        TheGateSays(scope, ApplicationActorAccess.Allowed);
+
+        // When
+        var output = await Handler().HandleAsync(ApplicationCommand(scope, ["seller@test.local"]));
+
+        // Then (AF-64f)
+        Assert.Contains(RegistrationInvitationMessages.InvitationsNotAccepted, output.Errors);
+        Assert.Empty(_sender.Sent);
+    }
+
+    [UnitFact]
+    public async Task GivenAnApplicationAndFiftyOneAddresses_WhenSending_ThenBadRequestBeforeTheGate()
+    {
+        // Given a gate that would refuse anything it were asked (the strict mock has no setup)
+        var scope = await ScopeAsync();
+
+        // When
+        var output = await Handler().HandleAsync(
+            ApplicationCommand(scope, Enumerable.Range(0, 51).Select(i => $"p{i}@test.local")));
+
+        // Then (AF-64b) the bounds are answered first, as for a person
+        Assert.Contains(RegistrationInvitationMessages.TooManyEmails, output.Errors);
+    }
+
+    [UnitFact]
+    public async Task GivenAnApplicationOnHeimdallsRoute_WhenSending_ThenNotAccepted()
+    {
+        // Given a command no controller builds: an application aiming at Heimdall itself
+        var command = new SendRegistrationInvitationsCommand
+        {
+            ScopeId = null,
+            Kind = "systemAdmin",
+            Emails = ["a@test.local"],
+            ActingApplication = s_token
+        };
+
+        // When
+        var output = await Handler().HandleAsync(command);
+
+        // Then
+        Assert.Contains(ApplicationTokenMessages.TokenNotAccepted, output.Errors);
+        Assert.Empty(_sender.Sent);
+    }
+
+    [UnitFact]
+    public async Task GivenAPersonsOpenInvitation_WhenAnApplicationInvitesTheSameAddressWithNoCooldown_ThenOnlyItsIsOpen()
+    {
+        // Given an owner's invitation, under a cooldown of none
+        var scope = await ScopeAsync();
+        var owner = await PersonAsync("owner@test.local", Roles.ScopeAdmin);
+        var earlier = await Handler(cooldownSeconds: "0").HandleAsync(
+            Command(scope.PublicId, ["seller@test.local"], actingRole: Roles.ScopeAdmin, actingPersonId: owner.PublicId));
+        Assert.True(earlier.Success);
+        var personsInvitation = Assert.Single(_invitations.Query());
+        TheGateSays(scope, ApplicationActorAccess.Allowed);
+
+        // When the application invites the same address
+        var output = await Handler(cooldownSeconds: "0").HandleAsync(ApplicationCommand(scope, ["seller@test.local"]));
+
+        // Then the newest supersedes the older, whoever sent each: one working code
+        Assert.Equal(InvitationSendOutcomes.Sent, Assert.Single(output.Data!.Results).Outcome);
+        Assert.NotNull(personsInvitation.RevokedAt);
+        var open = Assert.Single(_invitations.Query(), x => x.RevokedAt == null);
+        Assert.Equal(42, open.InvitedByApplicationId);
+    }
+
+    [UnitFact]
+    public async Task GivenAnApplicationsOpenInvitation_WhenAnOwnerInvitesTheSameAddressWithNoCooldown_ThenOnlyTheOwnersIsOpen()
+    {
+        // Given
+        var scope = await ScopeAsync();
+        var owner = await PersonAsync("owner@test.local", Roles.ScopeAdmin);
+        TheGateSays(scope, ApplicationActorAccess.Allowed);
+        Assert.True((await Handler(cooldownSeconds: "0").HandleAsync(
+            ApplicationCommand(scope, ["seller@test.local"]))).Success);
+        var applicationsInvitation = Assert.Single(_invitations.Query());
+
+        // When
+        var output = await Handler(cooldownSeconds: "0").HandleAsync(
+            Command(scope.PublicId, ["seller@test.local"], actingRole: Roles.ScopeAdmin, actingPersonId: owner.PublicId));
+
+        // Then
+        Assert.Equal(InvitationSendOutcomes.Sent, Assert.Single(output.Data!.Results).Outcome);
+        Assert.NotNull(applicationsInvitation.RevokedAt);
+        var open = Assert.Single(_invitations.Query(), x => x.RevokedAt == null);
+        Assert.Equal(owner.Id, open.InvitedByPersonId);
     }
 }

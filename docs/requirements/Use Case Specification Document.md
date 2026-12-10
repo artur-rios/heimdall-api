@@ -11,7 +11,7 @@ description: "The actor-facing use cases, each with its main flow and numbered a
 
 ### 1.1 Purpose
 
-This document specifies the actor-facing use cases for the **Heimdall API** — UC-01 through UC-29 and UC-31 through UC-82. UC-76 to UC-79 specify paying through a payment provider (Paddle is the current one); the use cases describe "the payment provider", so a second provider changes none of them. Each describes actor interactions, preconditions, postconditions, main flows, and alternative/exception flows.
+This document specifies the actor-facing use cases for the **Heimdall API** — UC-01 through UC-29 and UC-31 through UC-83. UC-76 to UC-79 specify paying through a payment provider (Paddle is the current one); the use cases describe "the payment provider", so a second provider changes none of them. Each describes actor interactions, preconditions, postconditions, main flows, and alternative/exception flows.
 
 What a customer's missed payments do — grace, suspension and the deletion of the scopes — is time-driven, so it has no use case of its own: the hourly billing pass (FR-BI-20, FR-BI-21, FR-BI-23, FR-BI-24; the Operations & Infrastructure Document describes its running) acts, and its effects show in UC-75, UC-79, UC-80 and UC-81 and in the `402 Payment Required` flows that FR-BI-22 adds to the use cases of a scope, of its sign-in and of its applications.
 
@@ -47,6 +47,7 @@ graph LR
         GIP(("Google Identity Platform"))
         PP(("Payment Provider"))
         BP(("Billing Pass"))
+        CA(("Client Application"))
     end
 
     subgraph "Scope Management"
@@ -86,6 +87,7 @@ graph LR
         UC18[UC-18: Update Application]
         UC19[UC-19: Logical Delete Application]
         UC20[UC-20: Hard Delete Application]
+        UC83[UC-83: Allow an Application to Send Registration Invitations]
     end
 
     subgraph "Google Sign-In"
@@ -173,6 +175,8 @@ graph LR
     UC36 --> ES
     UC38 --> ES
     SA & SCA --> UC62 & UC64 & UC65 & UC66
+    SA & SCA --> UC83
+    CA --> UC64 & UC65 & UC66
     SA --> UC63
     UC64 --> ES
     AN --> UC67 & UC68 & UC69
@@ -2455,7 +2459,7 @@ sequenceDiagram
 
 1. A System Admin requests the audit trail, optionally filtering by an inclusive range of when entries were recorded (`from`, `to`, UTC; a value without an offset is read as UTC), by the actor's identifier, by the exact action (the command's type name, e.g. `CreateScopeCommand`), by the affected entity's identifier, and by outcome (`succeeded`), and paging the result (FR-AT-01). Filters combine with AND; an empty `action` is no filter.
 2. The system validates the request: the range must not run backwards, the action must fit its column (200 characters), and the page must be within NFR-10's bounds.
-3. The system returns the matching entries newest first, ties broken by the order they were written, each with its identifier, when it was recorded, the actor and their role, the action, the target, whether it succeeded and, for a refusal, the canonical reason (FR-AT-02).
+3. The system returns the matching entries newest first, ties broken by the order they were written, each with its identifier, when it was recorded, the actor and their role — or, for an application that acted with its own token (FR-AP-18), the application's identifier (`actorApplicationId`) and no person —, the action, the target, whether it succeeded and, for a refusal, the canonical reason (FR-AT-02).
 
 **Alternative Flows:**
 
@@ -3163,7 +3167,7 @@ sequenceDiagram
 | ------- | ------- |
 | **ID** | UC-64 |
 | **Name** | Send Registration Invitations |
-| **Actors** | System Admin, Scope Admin (existing owner) for a scope; System Admin for Heimdall; Email Service |
+| **Actors** | System Admin, Scope Admin (existing owner) or the scope's own application once allowed (UC-83) for a scope; System Admin for Heimdall; Email Service |
 | **Description** | Invite up to 50 addresses at once to register — in a scope, as `User`s, via `POST /api/scopes/{id}/registration-invitations`, or in Heimdall, as `SystemAdmin`s or customers, via `POST /api/system/registration-invitations` — with `{ emails, lifetimeInSeconds? }`, and for Heimdall a required `kind` (`systemAdmin` or `customer`) and, for a customer, an optional free plan `{ complimentaryPlan, complimentaryUntil? }` (FR-RI-25). A scope's invitations are of kind `ScopeUser`. Each invited address is emailed its own single-use code; a `Sent` customer invitation marks the address's waiting-list entry invited (`InvitedAt`) |
 | **Preconditions** | Actor is authenticated and may manage the target (for a scope, a System Admin or an owner; for Heimdall, a System Admin); a scope target exists and is not logically deleted; the target's mode accepts invitations (FR-RI-02) |
 | **Postconditions** | Each `Sent` address has one open invitation, bound to it and the target, whose code was emailed and is stored only as its digest; an earlier unused, unrevoked invitation of that address to the target is revoked; each new invitation is audited with the invitation as target. Nothing changes for any other address |
@@ -3224,12 +3228,26 @@ sequenceDiagram
 | AF-64o | The free plan is not one of `starter`, `growth` or `scale` | `400 Bad Request` — "Unknown plan." Nothing is sent |
 | AF-64p | The free plan's end is not in the future | `400 Bad Request` — "The free plan must end in the future." Nothing is sent |
 | AF-64q | The scope is billed to an account that is `Suspended` and the actor is an owner, the account's holder included (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is written. A System Admin is not refused |
+| AF-64r | An application's token is no longer honoured: invalid or expired, its credential revoked or expired, its application or scope deleted or disagreeing with it, or its scope's account `Suspended` | `401 Unauthorized` — "The application token was not accepted." Nothing is sent. A deleted scope answers this, not AF-64d: the application learns nothing it did not know |
+| AF-64s | An application's token is honoured, but the route names another scope, or the permission is off (UC-83) | `403 Forbidden` — "This application may not manage this scope's registration invitations." Nothing is sent |
+
+**Application path (FR-AP-18, FR-RI-26).** An application of the scope sends with its own token (UC-56) on
+the scope route, once an owner has allowed it (UC-83); Heimdall's route never accepts one. Steps 1, 2 and 4
+to 7 are as above. Step 3 becomes the token's live check, UC-57's: the credential live, the application
+and its scope not deleted and agreeing with the token, and the scope's account not `Suspended`; then the
+route's scope must be the application's and the permission on. Each invitation records the application as
+its sender (`InvitedByApplicationId`, never a person), the email names the application as the inviter, and
+the audit entries name it as the actor. A later send to the same address, past the cooldown, supersedes the
+application's invitation whoever sends it, and the application's supersedes a person's, as two owners'
+do (AF-64i). AF-64d, AF-64e and AF-64q do not apply to an application: AF-64r and AF-64s replace them.
 
 > **On the mail an address can be sent.** The 50-address cap bounds one request, and the per-address
 > cooldown bounds how often one target can mail one address, so an owner's session cannot be used to
 > flood an inbox. The cooldown reuses the administrator-mail setting rather than adding a new one. The
 > account-creation rate limit (AF-64k) bounds how many requests one actor sends: it counts requests, not
-> addresses, so its worst case is about 1,500 mails a minute per actor (Threat Model TH-51).
+> addresses, so its worst case is about 1,500 mails a minute per actor (Threat Model TH-51). An application is
+> counted on its own (`application:{id}`), never by its address, so two applications, or an application and
+> the scope's owners, never spend each other's budget (TH-69).
 
 ---
 
@@ -3239,7 +3257,7 @@ sequenceDiagram
 | ------- | ------- |
 | **ID** | UC-65 |
 | **Name** | List Registration Invitations |
-| **Actors** | System Admin, Scope Admin (existing owner) for a scope; System Admin for Heimdall |
+| **Actors** | System Admin, Scope Admin (existing owner) or the scope's own application once allowed (UC-83) for a scope; System Admin for Heimdall |
 | **Description** | List a target's registration invitations — `GET /api/scopes/{id}/registration-invitations` or `GET /api/system/registration-invitations` — paginated, newest first, optionally filtered by status |
 | **Preconditions** | Actor is authenticated and may manage the target, as in UC-64; a scope target exists and is not logically deleted |
 | **Postconditions** | None; the use case reads |
@@ -3260,7 +3278,7 @@ sequenceDiagram
 
 1. The actor requests a target's invitations, paging the result and optionally naming one status: `Pending`, `Used`, `Exhausted`, `Expired` or `Revoked`.
 2. For a scope, the system confirms it exists, is not logically deleted, and that the actor may manage it.
-3. The system answers with the target's invitations of that status, or of every status, newest first (FR-RI-16). Each has its identifier, address, status, when it was created and expires, when it was used or revoked, and the identifier and name of whoever sent it, withheld while that person's processing is restricted (NFR-24) and absent once they are removed or anonymised.
+3. The system answers with the target's invitations of that status, or of every status, newest first (FR-RI-16). Each has its identifier, address, status, when it was created and expires, when it was used or revoked, and the identifier and name of whoever sent it, withheld while that person's processing is restricted (NFR-24) and absent once they are removed or anonymised. An invitation an application sent carries instead the application's identifier and name (`invitedByApplicationId`, `invitedByApplicationName`, FR-RI-26), while the application exists, deleted or not.
 4. Each status is the first that applies of: `Used` (the code was spent); `Exhausted` (5 wrong-address attempts); `Expired` (`ExpiresAt` no later than `RevokedAt`, or than now when it is not revoked); `Revoked`; `Pending`. So an invitation that ran out before a newer one replaced it lists as `Expired`, not `Revoked`.
 
 **Alternative Flows:**
@@ -3272,6 +3290,7 @@ sequenceDiagram
 | AF-65c | The page or the status is invalid | `400 Bad Request` — the pagination message, or for a status that is not one of the five, "The request is malformed." |
 | AF-65d | No invitation matches | `200 OK` with an empty page |
 | AF-65e | The scope is billed to an account that is `Suspended` and the actor is an owner other than the account's holder (FR-BI-22) | `402 Payment Required` — "This account is suspended." The holder and a System Admin read as before |
+| AF-65f | An application lists with its own token (FR-AP-18) | Step 2 is UC-64's application check, refused as AF-64r and AF-64s; the list holds only the invitations the application sent, with the same filters, order and paging |
 
 > **On the code.** The list never shows a code or its digest, and nothing else does: the code exists
 > only in the email (FR-RI-09). An owner who has lost one sends a new invitation, which revokes the
@@ -3285,7 +3304,7 @@ sequenceDiagram
 | ------- | ------- |
 | **ID** | UC-66 |
 | **Name** | Revoke a Registration Invitation |
-| **Actors** | System Admin, Scope Admin (existing owner) for a scope; System Admin for Heimdall |
+| **Actors** | System Admin, Scope Admin (existing owner) or the scope's own application once allowed (UC-83) for a scope; System Admin for Heimdall |
 | **Description** | Make an open invitation's code stop working, via `DELETE /api/scopes/{id}/registration-invitations/{invitationId}` or `DELETE /api/system/registration-invitations/{invitationId}` |
 | **Preconditions** | Actor is authenticated and may manage the target, as in UC-64; the invitation belongs to the target and is open |
 | **Postconditions** | The invitation is revoked (`RevokedAt` set) and its code answers as invalid everywhere; the revocation is audited with the invitation as target |
@@ -3322,6 +3341,7 @@ sequenceDiagram
 | AF-66e | The invitation was already revoked, before it expired | `409 Conflict` — "This invitation was already revoked." |
 | AF-66f | The invitation has expired or was exhausted (FR-RI-11), including one revoked after it expired: the reason follows UC-65's status order (FR-RI-17) | `409 Conflict` — "This invitation has already expired." |
 | AF-66g | The scope is billed to an account that is `Suspended` and the actor is an owner other than the account's holder (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is deleted. The holder and a System Admin delete as before |
+| AF-66h | An application revokes with its own token (FR-AP-18) | Step 2 is UC-64's application check, refused as AF-64r and AF-64s; an invitation the application did not send answers as AF-66c, `404 Not Found`. The revocation is audited with the application as the actor |
 
 ---
 
@@ -4087,6 +4107,57 @@ A move takes the scope's lock, then the row locks of the account the scope leave
 
 ---
 
+### UC-83: Allow an Application to Send Registration Invitations
+
+| Field | Value |
+| ------- | ------- |
+| **ID** | UC-83 |
+| **Name** | Allow an Application to Send Registration Invitations |
+| **Actors** | System Admin, Scope Admin (any owner of the application's scope) |
+| **Description** | Turn on or off an application's permission to send, list and revoke its scope's registration invitations with its own token (FR-AP-17, FR-AP-18), via `PUT /api/scopes/{scopeId}/applications/{id}/registration-invitations` `{ enabled }`. The permission is off for every application until an owner turns it on |
+| **Preconditions** | Actor is authenticated as a System Admin or an owner of the scope; the application and its scope exist and are not logically deleted |
+| **Postconditions** | The application's `CanSendRegistrationInvitations` is the value given; the change is audited with the application as target |
+
+**Main Flow:**
+
+```mermaid
+sequenceDiagram
+    actor A as System Admin / Scope Owner
+    participant API as Heimdall API
+    participant DB as Database
+
+    A->>API: PUT /api/scopes/{scopeId}/applications/{id}/registration-invitations { enabled }
+    API->>DB: Find the live application in the live scope, confirm the actor owns the scope
+    API->>DB: Set CanSendRegistrationInvitations, UpdatedAt — only while both are live
+    API->>DB: Write the audit entry (target: the application)
+    API-->>A: 200 OK { id, canSendRegistrationInvitations }
+```
+
+1. The actor says whether the application may send its scope's invitations.
+2. The system finds the application in the scope named, confirms neither is logically deleted, and that the actor is a System Admin or an owner of the scope — any owner, not only the application's.
+3. The system writes the flag and `UpdatedAt` by one conditional write that takes only while the application and its scope are live, audits it with the application as target, and answers `200 OK` — "Application invitation permission updated successfully." with the application's identifier and the flag. Setting the value it already has succeeds and changes nothing.
+
+The scope's registration mode is not checked here: the mode may change later, and each send checks it at
+the time (AF-64f). Turning the permission off stops the application sending, listing and revoking at
+once, on its next request; the invitations it already sent keep working, and the scope's owners still
+see and revoke them (FR-RI-26).
+
+**Alternative Flows:**
+
+| ID | Condition | Outcome |
+| ---- | ----------- | --------- |
+| AF-83a | `enabled` is missing | `400 Bad Request` — "Say whether the application may send registration invitations." |
+| AF-83b | The application is not found, is logically deleted, or is not in the scope named, or the scope is logically deleted | `404 Not Found` — "Application not found." |
+| AF-83c | The actor is a Scope Admin who does not own the scope, or a `User` | `403 Forbidden` — "You are not an owner of the target scope." (a `User` by the role gate) |
+| AF-83d | The scope is billed to an account that is `Suspended` and the actor is an owner (FR-BI-22) | `402 Payment Required` — "This account is suspended." A System Admin is not refused |
+
+> **On who may turn it on.** Any owner of the scope may, where only an application's own owner may update
+> it (UC-18): the permission is about the scope's registrations, which every owner of the scope already
+> manages (UC-64 to UC-66). The application's page (UC-17) shows a Scope Admin only their own
+> applications, so a co-owner who is not the application's owner sets it through the API.
+
+---
+
 ## 3. Use Case — Requirements Traceability
 
 | Use Case | Requirements Covered |
@@ -4148,9 +4219,9 @@ A move takes the scope's lock, then the row locks of the account the scope leave
 | UC-61: Decline a Scope Owner Invitation | FR-SC-17, NFR-09, NFR-24 |
 | UC-62: Set a Scope's Registration Mode | FR-SR-01, FR-SR-02, FR-RI-01 through FR-RI-05, NFR-09, FR-BI-22 |
 | UC-63: Set Heimdall's Registration Mode | FR-RI-05, FR-RI-06, NFR-09 |
-| UC-64: Send Registration Invitations | FR-RI-02, FR-RI-08, FR-RI-09, FR-RI-12 through FR-RI-15, FR-SR-10, NFR-09, NFR-22, FR-RI-25, FR-BI-22 |
-| UC-65: List Registration Invitations | FR-RI-16, FR-BI-22 |
-| UC-66: Revoke a Registration Invitation | FR-RI-17, NFR-09, NFR-27, FR-BI-22 |
+| UC-64: Send Registration Invitations | FR-RI-02, FR-RI-08, FR-RI-09, FR-RI-12 through FR-RI-15, FR-SR-10, NFR-09, NFR-22, FR-RI-25, FR-RI-26, FR-AP-18, FR-BI-22 |
+| UC-65: List Registration Invitations | FR-RI-16, FR-RI-26, FR-AP-18, FR-BI-22 |
+| UC-66: Revoke a Registration Invitation | FR-RI-17, FR-AP-18, NFR-09, NFR-27, FR-BI-22 |
 | UC-67: Check an Invitation Code | FR-RI-09, FR-RI-18, FR-RI-19, FR-RI-25 |
 | UC-68: Register by Invitation | FR-RI-09 through FR-RI-11, FR-RI-20, FR-RI-21, FR-SR-03, NFR-23, NFR-27, FR-BI-05, FR-RI-25 |
 | UC-69: Register as a System Admin by Invitation | FR-RI-06, FR-RI-09 through FR-RI-11, FR-RI-21, FR-RI-22, FR-PE-09, NFR-23, NFR-27, FR-RI-25 |
@@ -4167,6 +4238,7 @@ A move takes the scope's lock, then the row locks of the account the scope leave
 | UC-80: Grant a Complimentary Plan | FR-BI-09, NFR-09, FR-BI-20, FR-BI-24 |
 | UC-81: List Customer Accounts | FR-BI-10, FR-BI-02 |
 | UC-82: Move a Scope to Another Customer Account | FR-BI-11, NFR-09 |
+| UC-83: Allow an Application to Send Registration Invitations | FR-AP-17, FR-AP-18, NFR-09, FR-BI-22 |
 
 ---
 

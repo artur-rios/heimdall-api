@@ -25,6 +25,9 @@ public static class RegistrationInvitationMessageMap
             [RegistrationInvitationMessages.PlanUnknown] = HttpStatusCodes.BadRequest,
             [RegistrationInvitationMessages.ComplimentaryUntilInPast] = HttpStatusCodes.BadRequest,
             [RegistrationInvitationMessages.InvitationsNotAccepted] = HttpStatusCodes.Conflict,
+            // FR-AP-18: an application's token no longer honoured (UC-57's answer), or honoured but not here.
+            [ApplicationTokenMessages.TokenNotAccepted] = HttpStatusCodes.Unauthorized,
+            [RegistrationInvitationMessages.ApplicationMayNotInvite] = HttpStatusCodes.Forbidden,
             [RegistrationInvitationMessages.InvitationsProcessed] = HttpStatusCodes.Ok,
             // UC-66: revoking, and the three states an invitation cannot be revoked from.
             [RegistrationInvitationMessages.InvitationNotFound] = HttpStatusCodes.NotFound,

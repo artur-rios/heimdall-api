@@ -311,4 +311,24 @@ public class ListScopeApplicationsQueryHandlerTests
         Assert.Equal(3, output.TotalItems);
         Assert.Equal([alpha.PublicId, bravo.PublicId], output.Data!.Select(x => x.Id));
     }
+
+    [UnitFact]
+    public async Task GivenOneOfTwoApplicationsAllowedToInvite_WhenListed_ThenEachSaysWhetherItMay()
+    {
+        // Given (UC-83)
+        var scope = Scope(1);
+        var owner = Owner(10, scope);
+        var allowed = App(100, scope, owner, "Alpha");
+        allowed.CanSendRegistrationInvitations = true;
+        var other = App(101, scope, owner, "Beta");
+        var handler = new ListScopeApplicationsQueryHandler(
+            await ScopesWith(scope), await ApplicationsWith(allowed, other), Ownership(allowed: true),
+            new ListScopeApplicationsQueryValidator());
+
+        // When
+        var output = await handler.HandleAsync(QueryFor(scope, (int)Roles.SystemAdmin, Guid.NewGuid()));
+
+        // Then
+        Assert.Equal([true, false], output.Data!.Select(x => x.CanSendRegistrationInvitations));
+    }
 }

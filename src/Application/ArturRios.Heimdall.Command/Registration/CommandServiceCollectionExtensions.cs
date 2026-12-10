@@ -151,6 +151,9 @@ public static class CommandServiceCollectionExtensions
         services.AddAuditedCommandHandler<CreateApplicationCommand, CreateApplicationCommandOutput, CreateApplicationCommandHandler>();
         services.AddScoped<IValidator<UpdateApplicationCommand>, UpdateApplicationCommandValidator>();
         services.AddAuditedCommandHandler<UpdateApplicationCommand, UpdateApplicationCommandOutput, UpdateApplicationCommandHandler>();
+        services.AddScoped<IValidator<SetApplicationInvitationPermissionCommand>, SetApplicationInvitationPermissionCommandValidator>();
+        services.AddAuditedCommandHandler<SetApplicationInvitationPermissionCommand,
+            SetApplicationInvitationPermissionCommandOutput, SetApplicationInvitationPermissionCommandHandler>();
         services.AddAuditedCommandHandler<DeleteApplicationCommand, DeleteApplicationCommandOutput, DeleteApplicationCommandHandler>();
         services.AddAuditedCommandHandler<HardDeleteApplicationCommand, HardDeleteApplicationCommandOutput, HardDeleteApplicationCommandHandler>();
         services.AddScoped<IValidator<IssueApplicationCredentialCommand>, IssueApplicationCredentialCommandValidator>();

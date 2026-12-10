@@ -3,6 +3,7 @@ using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Query.Input;
 using ArturRios.Heimdall.Query.Output;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.WebApi.Security;
 using ArturRios.Mediator.Command;
 using ArturRios.Mediator.Query;
 using ArturRios.Output;
@@ -54,25 +55,11 @@ public class ApplicationTokenController(CommandMediator commandMediator, QueryMe
     [AllowAnonymous]
     public async Task<ActionResult<DataOutput<ApplicationTokenCheckOutput?>>> Self()
     {
-        var query = new CheckApplicationTokenQuery { Token = BearerToken(Request) };
+        var query = new CheckApplicationTokenQuery { Token = Request.BearerToken() };
 
         var result = await queryMediator
             .ExecuteQueryAsync<CheckApplicationTokenQuery, ApplicationTokenCheckOutput>(query, HttpContext.RequestAborted);
 
         return result.ToActionResult(statusMap: ApplicationTokenMessageMap.StatusCodes);
-    }
-
-    /// <summary>
-    ///     The token of a <c>Bearer</c> <c>Authorization</c> header, or <c>null</c>. The scheme is
-    ///     matched case-insensitively (RFC 9110 §11.1); any other scheme, or none, is no token.
-    /// </summary>
-    private static string? BearerToken(HttpRequest request)
-    {
-        const string scheme = "Bearer ";
-        var header = request.Headers.Authorization.ToString();
-
-        return header.StartsWith(scheme, StringComparison.OrdinalIgnoreCase)
-            ? header[scheme.Length..].Trim()
-            : null;
     }
 }

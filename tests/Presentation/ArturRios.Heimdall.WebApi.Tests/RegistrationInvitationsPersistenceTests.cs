@@ -442,4 +442,24 @@ public class RegistrationInvitationsPersistenceTests(PostgresFixture db)
         Assert.Equal(Plan.ScaleId, stored.ComplimentaryPlanId);
         Assert.Equal(until, stored.ComplimentaryUntil!.Value, TimeSpan.FromMilliseconds(1));
     }
+
+    [FunctionalFact]
+    public async Task GivenAnApplicationSender_WhenOpened_ThenInvitedByApplicationIdIsStoredAndNoPerson()
+    {
+        // Given an application of an invite-only scope (FR-RI-26)
+        var (scope, _, application) = await ApplicationSeeds.SeedOwnedApplicationAsync(db);
+        var email = NewAddress();
+        var now = DateTime.UtcNow;
+
+        // When it opens an invitation
+        await using var context = db.CreateContext();
+        var opened = await new RegistrationInvitations(context).OpenAsync(
+            scope.Id, email, InvitationCode.New().Hash, null, now, now.AddDays(7), RegistrationInvitationKinds.ScopeUser,
+            invitedByApplicationId: application.Id);
+
+        // Then the row names the application as its sender
+        var stored = await StoredAsync(opened);
+        Assert.Equal(application.Id, stored.InvitedByApplicationId);
+        Assert.Null(stored.InvitedByPersonId);
+    }
 }

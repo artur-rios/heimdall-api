@@ -45,6 +45,17 @@ Content-Type: application/json
   "ownerId": "{{personId}}"
 }
 
+### Allow the application to send its scope's registration invitations (UC-83) — System Admin or any owner of the scope.
+# Off for every application until an owner turns it on. With it on, the application's own token
+# sends, lists and revokes on the scope's /registration-invitations routes (see below).
+PUT {{host}}/api/scopes/{{scopeId}}/applications/{{applicationId}}/registration-invitations
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "enabled": true
+}
+
 ### Logically delete an application (UC-19) — System Admin or owning Scope Admin.
 DELETE {{host}}/api/scopes/{{scopeId}}/applications/{{applicationId}}
 Authorization: Bearer {{token}}
@@ -92,6 +103,22 @@ Content-Type: application/json
 
 ### Check the application token live (UC-57).
 GET {{host}}/api/applications/self
+Authorization: Bearer {{applicationToken}}
+
+### Send registration invitations as the application (UC-64, FR-AP-18).
+# Needs the permission above. Only the application's own scope; 403 for another scope or with the
+# permission off, 401 once the token is no longer honoured. The invitation names the application
+# as its sender, and the application lists and revokes only its own. Rate-limited per application.
+POST {{host}}/api/scopes/{{scopeId}}/registration-invitations
+Authorization: Bearer {{applicationToken}}
+Content-Type: application/json
+
+{
+  "emails": ["invitee@example.com"]
+}
+
+### List the invitations the application sent (UC-65, FR-AP-18).
+GET {{host}}/api/scopes/{{scopeId}}/registration-invitations?pageNumber=1&pageSize=20
 Authorization: Bearer {{applicationToken}}
 
 ### Revoke the credential (UC-55). The token above then fails the live check.

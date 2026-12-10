@@ -20,6 +20,12 @@ public class AuditLogEntryOutput : QueryOutput
     /// <summary>The acting person's role value (see <c>Roles</c>); <c>null</c> whenever <see cref="ActorId" /> is.</summary>
     public int? ActorRole { get; init; }
 
+    /// <summary>
+    ///     The acting application's public id when an application's own token made the request (FR-AP-18);
+    ///     <see cref="ActorId" /> and <see cref="ActorRole" /> are then <c>null</c>. <c>null</c> otherwise.
+    /// </summary>
+    public Guid? ActorApplicationId { get; init; }
+
     /// <summary>The command's type name, e.g. <c>CreateScopeCommand</c>.</summary>
     public string Action { get; init; } = string.Empty;
 

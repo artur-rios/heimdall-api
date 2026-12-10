@@ -49,4 +49,10 @@ public static class RegistrationInvitationMessages
 
     /// <summary>UC-66 success.</summary>
     public const string InvitationRevoked = "Invitation revoked.";
+
+    /// <summary>
+    ///     FR-AP-18: an application's token is honoured, but not for this scope's invitations — it is another scope's
+    ///     application, or no owner has allowed it (UC-83).
+    /// </summary>
+    public const string ApplicationMayNotInvite = "This application may not manage this scope's registration invitations.";
 }
