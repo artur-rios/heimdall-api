@@ -30,6 +30,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An application's invitations name it as the inviter in their email, and keep working after the permission is
   turned off or the application is deleted; the scope's owners still see and revoke them.
 
+### Security
+
+- GHSA-jhxf-6qff-p2jg (CVE-2026-128145, a .NET denial of service): `Microsoft.Bcl.Cryptography` is pinned to the
+  fixed 10.0.16, and the runtime image moves from `aspnet:10.0.15` to `aspnet:10.0.16`.
+
 ## [8.3.0] - 2026-12-08
 
 ### Upgrading
