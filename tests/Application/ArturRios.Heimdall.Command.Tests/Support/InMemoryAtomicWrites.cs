@@ -481,6 +481,19 @@ public sealed class InMemoryAtomicWrites : IAtomicWrites
         return Task.FromResult(ScopeUpdateOutcome.Updated);
     }
 
+    public Task<bool> TrySetApplicationInvitationPermissionAsync(Application application, bool enabled, DateTime now)
+    {
+        if (application.IsDeleted || application.Scope.IsDeleted)
+        {
+            return Task.FromResult(false);
+        }
+
+        application.CanSendRegistrationInvitations = enabled;
+        application.UpdatedAt = now;
+
+        return Task.FromResult(true);
+    }
+
     public Task<bool> TrySetGoogleSignInAsync(Scope scope, bool enabled, DateTime now) =>
         SetScopeAsync(scope, now, () => scope.GoogleSignInEnabled = enabled,
             () => !enabled || scope.RegistrationMode != RegistrationModes.Closed);

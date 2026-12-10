@@ -303,4 +303,22 @@ public class GetApplicationByIdQueryHandlerTests
         // Then - the owner test answers first
         Assert.Equal([ApplicationMessages.NotAuthorizedToViewApplication], output.Errors);
     }
+
+    [UnitFact]
+    public async Task GivenAnApplicationAllowedToInvite_WhenRead_ThenTheOutputSaysSo()
+    {
+        // Given an application an owner allowed to send registration invitations (UC-83)
+        var scope = Scope(1);
+        var owner = Owner(10, scope);
+        var application = App(100, scope, owner);
+        application.CanSendRegistrationInvitations = true;
+        var handler = new GetApplicationByIdQueryHandler(await ApplicationsWith(application), Ownership());
+
+        // When
+        var output = await handler.HandleAsync(
+            QueryFor(scope, application, (int)Roles.SystemAdmin, Guid.NewGuid()));
+
+        // Then
+        Assert.True(output.Data!.CanSendRegistrationInvitations);
+    }
 }
