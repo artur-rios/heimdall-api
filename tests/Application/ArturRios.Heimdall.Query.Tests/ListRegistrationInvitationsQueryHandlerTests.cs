@@ -5,10 +5,12 @@ using ArturRios.Heimdall.Query.Handlers;
 using ArturRios.Heimdall.Query.Input;
 using ArturRios.Heimdall.Query.Input.Validation;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Security;
 using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
 using Moq;
+using Application = ArturRios.Heimdall.Domain.Entities.Application;
 
 namespace ArturRios.Heimdall.Query.Tests;
 
@@ -70,8 +72,10 @@ public class ListRegistrationInvitationsQueryHandlerTests
 
     private static ListRegistrationInvitationsQueryHandler Handler(
         AsyncFakeRepository<Scope, long> scopes, AsyncFakeRepository<RegistrationInvitation, long> invitations,
-        bool ownershipAllowed = true) =>
-        new(scopes, invitations, Ownership(ownershipAllowed), new ListRegistrationInvitationsQueryValidator());
+        bool ownershipAllowed = true, IApplicationActorChecker? applications = null) =>
+        new(scopes, invitations, Ownership(ownershipAllowed),
+            applications ?? new Mock<IApplicationActorChecker>(MockBehavior.Strict).Object,
+            new ListRegistrationInvitationsQueryValidator());
 
     private static ListRegistrationInvitationsQuery Query(
         Scope? scope, RegistrationInvitationStatuses? status = null, int pageSize = 20) => new()
@@ -309,5 +313,112 @@ public class ListRegistrationInvitationsQueryHandlerTests
         Assert.Equal(until, listed[0].ComplimentaryUntil);
         Assert.Equal(RegistrationInvitationKinds.SystemAdmin, listed[1].Kind);
         Assert.Null(listed[1].ComplimentaryPlan);
+    }
+
+    // FR-AP-18, FR-RI-26: an application lists only the invitations it sent; owners see which application sent what.
+
+    private static readonly ApplicationTokenPrincipal s_token =
+        new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow.AddMinutes(10));
+
+    private static Application SendingApplication(Scope scope) => new()
+    {
+        Id = 42,
+        PublicId = s_token.ApplicationId,
+        Name = "Moneta",
+        ScopeId = scope.Id,
+        Scope = scope
+    };
+
+    private static IApplicationActorChecker Gate(Scope scope, ApplicationActorAccess access)
+    {
+        var checker = new Mock<IApplicationActorChecker>();
+        checker
+            .Setup(c => c.CheckInvitationsAsync(s_token, scope.PublicId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ApplicationActorCheck(access, access == ApplicationActorAccess.Allowed
+                ? new LiveApplication(42, s_token.ApplicationId, "Moneta", scope.Id, scope.PublicId,
+                    s_token.CredentialId, true)
+                : null));
+        return checker.Object;
+    }
+
+    private static RegistrationInvitation SentBy(RegistrationInvitation invitation, Application application) => new()
+    {
+        Id = invitation.Id,
+        PublicId = invitation.PublicId,
+        ScopeId = invitation.ScopeId,
+        Email = invitation.Email,
+        CodeHash = invitation.CodeHash,
+        CreatedAt = invitation.CreatedAt,
+        ExpiresAt = invitation.ExpiresAt,
+        InvitedByApplicationId = application.Id,
+        InvitedByApplication = application
+    };
+
+    [UnitFact]
+    public async Task GivenInvitationsFromAPersonAndTheApplication_WhenTheApplicationLists_ThenOnlyItsOwn()
+    {
+        // Given
+        var scope = Scope(1);
+        var application = SendingApplication(scope);
+        var owner = new Person { Id = 9, PublicId = Guid.NewGuid(), Name = "Owner" };
+        var its = SentBy(Invitation(1, scope.Id), application);
+        var persons = Invitation(2, scope.Id, invitedBy: owner);
+        var handler = Handler(await RepositoryWith(scope), await RepositoryWith(its, persons),
+            applications: Gate(scope, ApplicationActorAccess.Allowed));
+        var query = Query(scope);
+        query.ActingApplication = s_token;
+
+        // When
+        var output = await handler.HandleAsync(query);
+
+        // Then
+        Assert.True(output.Success);
+        var listed = Assert.Single(output.Data!);
+        Assert.Equal(its.PublicId, listed.Id);
+        Assert.Equal(s_token.ApplicationId, listed.InvitedByApplicationId);
+        Assert.Equal("Moneta", listed.InvitedByApplicationName);
+    }
+
+    [UnitFact]
+    public async Task GivenAnApplicationsInvitation_WhenAnOwnerLists_ThenTheApplicationIsNamedAndNoPerson()
+    {
+        // Given
+        var scope = Scope(1);
+        var its = SentBy(Invitation(1, scope.Id), SendingApplication(scope));
+        var handler = Handler(await RepositoryWith(scope), await RepositoryWith(its));
+
+        // When a person lists the scope's invitations
+        var output = await handler.HandleAsync(Query(scope));
+
+        // Then
+        var listed = Assert.Single(output.Data!);
+        Assert.Equal(s_token.ApplicationId, listed.InvitedByApplicationId);
+        Assert.Equal("Moneta", listed.InvitedByApplicationName);
+        Assert.Null(listed.InvitedById);
+        Assert.Null(listed.InvitedByName);
+    }
+
+    [UnitTheory]
+    [InlineData(ApplicationActorAccess.Forbidden)]
+    [InlineData(ApplicationActorAccess.NotAccepted)]
+    public async Task GivenAnApplicationTheGateRefuses_WhenListing_ThenRefused(ApplicationActorAccess access)
+    {
+        // Given
+        var scope = Scope(1);
+        var handler = Handler(await RepositoryWith(scope), await RepositoryWith(Invitation(1, scope.Id)),
+            applications: Gate(scope, access));
+        var query = Query(scope);
+        query.ActingApplication = s_token;
+
+        // When
+        var output = await handler.HandleAsync(query);
+
+        // Then
+        Assert.False(output.Success);
+        Assert.Contains(
+            access == ApplicationActorAccess.Forbidden
+                ? RegistrationInvitationMessages.ApplicationMayNotInvite
+                : ApplicationTokenMessages.TokenNotAccepted,
+            output.Errors);
     }
 }

@@ -24,9 +24,14 @@ public interface IRegistrationInvitations
     /// <param name="kind">What the code registers (FR-RI-25): <c>ScopeUser</c> exactly when a scope is the target.</param>
     /// <param name="complimentaryPlanId">A <c>Customer</c> invitation's free plan, or <c>null</c>.</param>
     /// <param name="complimentaryUntil">When that free plan ends, or <c>null</c>.</param>
+    /// <param name="invitedByApplicationId">
+    ///     The application that sent it with its own token (FR-RI-26), or <c>null</c>; never with
+    ///     <paramref name="invitedByPersonId" />.
+    /// </param>
     Task<RegistrationInvitation> OpenAsync(
         long? scopeId, string email, string codeHash, long? invitedByPersonId, DateTime now, DateTime expiresAt,
-        RegistrationInvitationKinds kind, long? complimentaryPlanId = null, DateTime? complimentaryUntil = null);
+        RegistrationInvitationKinds kind, long? complimentaryPlanId = null, DateTime? complimentaryUntil = null,
+        long? invitedByApplicationId = null);
 
     /// <summary>The invitation stored under <paramref name="codeHash" />, open or not; <c>null</c> when none is.</summary>
     Task<RegistrationInvitation?> FindByHashAsync(string codeHash);

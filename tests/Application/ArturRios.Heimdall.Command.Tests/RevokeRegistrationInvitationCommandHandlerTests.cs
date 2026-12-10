@@ -4,7 +4,9 @@ using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Security;
 using ArturRios.Heimdall.Shared.Services;
+using ArturRios.Util.Http;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
 using Moq;
@@ -20,6 +22,7 @@ public class RevokeRegistrationInvitationCommandHandlerTests
 
     private readonly AsyncFakeRepository<Scope, long> _scopes = new();
     private readonly AsyncFakeRepository<RegistrationInvitation, long> _invitations = new();
+    private readonly Mock<IApplicationActorChecker> _applications = new(MockBehavior.Strict);
 
     private RevokeRegistrationInvitationCommandHandler Handler(bool owner = true)
     {
@@ -29,7 +32,8 @@ public class RevokeRegistrationInvitationCommandHandlerTests
             .ReturnsAsync(owner ? ScopeAccess.Allowed : ScopeAccess.Denied);
 
         return new RevokeRegistrationInvitationCommandHandler(
-            _scopes, _invitations, ownership.Object, new InMemoryRegistrationInvitations(_invitations));
+            _scopes, _invitations, ownership.Object, _applications.Object,
+            new InMemoryRegistrationInvitations(_invitations));
     }
 
     private async Task<Scope> ScopeAsync(bool isDeleted = false)
@@ -233,6 +237,90 @@ public class RevokeRegistrationInvitationCommandHandlerTests
 
         // Then (AF-66b)
         Assert.Equal(ScopeMessages.NotScopeOwner, Assert.Single(output.Errors));
+        Assert.Null(invitation.RevokedAt);
+    }
+
+    // FR-AP-18: an application revokes only the invitations it sent.
+
+    private static readonly ApplicationTokenPrincipal s_token =
+        new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow.AddMinutes(10));
+
+    private void TheGateAllows(Scope scope) =>
+        _applications
+            .Setup(c => c.CheckInvitationsAsync(s_token, scope.PublicId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ApplicationActorCheck(ApplicationActorAccess.Allowed,
+                new LiveApplication(42, s_token.ApplicationId, "Moneta", scope.Id, scope.PublicId,
+                    s_token.CredentialId, true)));
+
+    private async Task<RegistrationInvitation> ApplicationsInvitationAsync(Scope scope)
+    {
+        var invitation = new RegistrationInvitation
+        {
+            PublicId = Guid.NewGuid(),
+            ScopeId = scope.Id,
+            Kind = RegistrationInvitationKinds.ScopeUser,
+            Email = "seller@test.local",
+            CodeHash = Guid.NewGuid().ToString("N"),
+            CreatedAt = s_now.AddDays(-1),
+            ExpiresAt = s_now.AddDays(1),
+            InvitedByApplicationId = 42
+        };
+        await _invitations.CreateAsync(invitation);
+        return invitation;
+    }
+
+    private static RevokeRegistrationInvitationCommand ApplicationCommand(Scope scope, RegistrationInvitation invitation) =>
+        new() { ScopeId = scope.PublicId, InvitationId = invitation.PublicId, ActingApplication = s_token };
+
+    [UnitFact]
+    public async Task GivenItsOwnPendingInvitation_WhenTheApplicationRevokes_ThenRevoked()
+    {
+        // Given
+        var scope = await ScopeAsync();
+        var invitation = await ApplicationsInvitationAsync(scope);
+        TheGateAllows(scope);
+
+        // When
+        var output = await Handler().HandleAsync(ApplicationCommand(scope, invitation));
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Contains(RegistrationInvitationMessages.InvitationRevoked, output.Messages);
+        Assert.NotNull(invitation.RevokedAt);
+    }
+
+    [UnitFact]
+    public async Task GivenAPersonsInvitation_WhenTheApplicationRevokes_ThenNotFound()
+    {
+        // Given an invitation a person sent
+        var scope = await ScopeAsync();
+        var invitation = await InvitationAsync(scope);
+        TheGateAllows(scope);
+
+        // When
+        var output = await Handler().HandleAsync(ApplicationCommand(scope, invitation));
+
+        // Then it is as absent to the application as another scope's
+        Assert.Contains(RegistrationInvitationMessages.InvitationNotFound, output.Errors);
+        Assert.Equal(HttpStatusCodes.NotFound, StatusOf(RegistrationInvitationMessages.InvitationNotFound));
+        Assert.Null(invitation.RevokedAt);
+    }
+
+    [UnitFact]
+    public async Task GivenAnApplicationTheGateForbids_WhenRevoking_ThenForbiddenAndNothingWritten()
+    {
+        // Given
+        var scope = await ScopeAsync();
+        var invitation = await ApplicationsInvitationAsync(scope);
+        _applications
+            .Setup(c => c.CheckInvitationsAsync(s_token, scope.PublicId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ApplicationActorCheck(ApplicationActorAccess.Forbidden, null));
+
+        // When
+        var output = await Handler().HandleAsync(ApplicationCommand(scope, invitation));
+
+        // Then
+        Assert.Contains(RegistrationInvitationMessages.ApplicationMayNotInvite, output.Errors);
         Assert.Null(invitation.RevokedAt);
     }
 }

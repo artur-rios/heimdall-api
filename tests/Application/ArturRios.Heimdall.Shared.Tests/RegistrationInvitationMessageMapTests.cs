@@ -128,4 +128,18 @@ public class RegistrationInvitationMessageMapTests
             ],
             texts);
     }
+
+    [UnitFact]
+    public void GivenAnApplicationsRefusals_WhenResolved_ThenTheyAre401And403()
+    {
+        // Given (FR-AP-18)
+        var map = RegistrationInvitationMessageMap.StatusCodes;
+
+        // When / Then: a token no longer honoured, and one honoured but not here
+        Assert.Equal(HttpStatusCodes.Unauthorized, map[ApplicationTokenMessages.TokenNotAccepted]);
+        Assert.Equal(HttpStatusCodes.Forbidden, map[RegistrationInvitationMessages.ApplicationMayNotInvite]);
+        Assert.Equal(
+            "This application may not manage this scope's registration invitations.",
+            RegistrationInvitationMessages.ApplicationMayNotInvite);
+    }
 }

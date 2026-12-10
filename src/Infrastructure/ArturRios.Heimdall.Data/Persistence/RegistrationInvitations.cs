@@ -22,7 +22,8 @@ public sealed class RegistrationInvitations(AppDbContext context) : IRegistratio
 {
     public async Task<RegistrationInvitation> OpenAsync(
         long? scopeId, string email, string codeHash, long? invitedByPersonId, DateTime now, DateTime expiresAt,
-        RegistrationInvitationKinds kind, long? complimentaryPlanId = null, DateTime? complimentaryUntil = null)
+        RegistrationInvitationKinds kind, long? complimentaryPlanId = null, DateTime? complimentaryUntil = null,
+        long? invitedByApplicationId = null)
     {
         RegistrationInvitation New() => new()
         {
@@ -34,6 +35,7 @@ public sealed class RegistrationInvitations(AppDbContext context) : IRegistratio
             Email = email,
             CodeHash = codeHash,
             InvitedByPersonId = invitedByPersonId,
+            InvitedByApplicationId = invitedByApplicationId,
             CreatedAt = now,
             ExpiresAt = expiresAt
         };
