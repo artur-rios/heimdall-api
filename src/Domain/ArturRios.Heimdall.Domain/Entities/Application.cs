@@ -31,6 +31,12 @@ public class Application : Entity<long>
     /// <summary>Foreign key to the owning <see cref="Person" /> (internal Id). Required.</summary>
     public long OwnerId { get; set; }
 
+    /// <summary>
+    ///     Whether the application may send, list and revoke its scope's registration invitations with its own
+    ///     token (UC-83, FR-AP-17). Off until an owner of the scope or a System Admin turns it on.
+    /// </summary>
+    public bool CanSendRegistrationInvitations { get; set; }
+
     /// <summary>Creation timestamp.</summary>
     public DateTime CreatedAt { get; init; }
 

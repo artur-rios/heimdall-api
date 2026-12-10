@@ -33,6 +33,12 @@ namespace ArturRios.Heimdall.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
+                    b.Property<bool>("CanSendRegistrationInvitations")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("can_send_registration_invitations");
+
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -194,6 +200,10 @@ namespace ArturRios.Heimdall.Data.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("action");
+
+                    b.Property<Guid?>("ActorApplicationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_application_id");
 
                     b.Property<Guid?>("ActorPersonId")
                         .HasColumnType("uuid")
@@ -1160,6 +1170,10 @@ namespace ArturRios.Heimdall.Data.Migrations
                         .HasDefaultValue(0)
                         .HasColumnName("failed_attempts");
 
+                    b.Property<long?>("InvitedByApplicationId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("invited_by_application_id");
+
                     b.Property<long?>("InvitedByPersonId")
                         .HasColumnType("bigint")
                         .HasColumnName("invited_by_person_id");
@@ -1202,6 +1216,9 @@ namespace ArturRios.Heimdall.Data.Migrations
                     b.HasIndex("ComplimentaryPlanId")
                         .HasDatabaseName("ix_registration_invitation_complimentary_plan_id");
 
+                    b.HasIndex("InvitedByApplicationId")
+                        .HasDatabaseName("ix_registration_invitation_invited_by_application_id");
+
                     b.HasIndex("InvitedByPersonId")
                         .HasDatabaseName("ix_registration_invitation_invited_by_person_id");
 
@@ -1223,6 +1240,8 @@ namespace ArturRios.Heimdall.Data.Migrations
                             t.HasCheckConstraint("ck_registration_invitation_kind_matches_target", "(scope_id IS NOT NULL) = (kind = 2)");
 
                             t.HasCheckConstraint("ck_registration_invitation_one_end", "used_at IS NULL OR revoked_at IS NULL");
+
+                            t.HasCheckConstraint("ck_registration_invitation_one_sender", "invited_by_person_id IS NULL OR invited_by_application_id IS NULL");
                         });
                 });
 
@@ -1967,6 +1986,12 @@ namespace ArturRios.Heimdall.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_registration_invitation_plans_complimentary_plan_id");
 
+                    b.HasOne("ArturRios.Heimdall.Domain.Entities.Application", "InvitedByApplication")
+                        .WithMany()
+                        .HasForeignKey("InvitedByApplicationId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_registration_invitation_application_invited_by_application_");
+
                     b.HasOne("ArturRios.Heimdall.Domain.Entities.Person", "InvitedBy")
                         .WithMany()
                         .HasForeignKey("InvitedByPersonId")
@@ -1982,6 +2007,8 @@ namespace ArturRios.Heimdall.Data.Migrations
                     b.Navigation("ComplimentaryPlan");
 
                     b.Navigation("InvitedBy");
+
+                    b.Navigation("InvitedByApplication");
 
                     b.Navigation("Scope");
                 });
