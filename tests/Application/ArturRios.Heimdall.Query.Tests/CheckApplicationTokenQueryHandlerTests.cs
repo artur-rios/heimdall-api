@@ -4,6 +4,7 @@ using ArturRios.Heimdall.Query.Handlers;
 using ArturRios.Heimdall.Query.Input;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.Shared.Security;
+using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
 using Moq;
@@ -20,7 +21,8 @@ public class CheckApplicationTokenQueryHandlerTests
     private readonly Mock<IApplicationTokenValidator> _validator = new();
     private readonly DateTime _expiresAt = DateTime.UtcNow.AddMinutes(10);
 
-    private CheckApplicationTokenQueryHandler Handler() => new(_validator.Object, _credentials);
+    private CheckApplicationTokenQueryHandler Handler() =>
+        new(_validator.Object, new ApplicationActorChecker(_credentials));
 
     private async Task<ApplicationCredential> SeedAsync(
         bool applicationDeleted = false, bool scopeDeleted = false, DateTime? expiresAt = null, DateTime? revokedAt = null,

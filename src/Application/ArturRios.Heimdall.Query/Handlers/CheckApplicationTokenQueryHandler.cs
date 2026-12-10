@@ -1,13 +1,10 @@
-using ArturRios.Data.Relational.Core.Interfaces;
-using ArturRios.Heimdall.Domain.Entities;
-using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Query.Input;
 using ArturRios.Heimdall.Query.Output;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.Shared.Security;
+using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Mediator.Query.Interfaces;
 using ArturRios.Output;
-using Microsoft.EntityFrameworkCore;
 
 namespace ArturRios.Heimdall.Query.Handlers;
 
@@ -24,7 +21,7 @@ namespace ArturRios.Heimdall.Query.Handlers;
 /// </remarks>
 public class CheckApplicationTokenQueryHandler(
     IApplicationTokenValidator validator,
-    IAsyncReadOnlyRepository<ApplicationCredential, long> credentialReader)
+    IApplicationActorChecker applications)
     : IQueryHandlerAsync<CheckApplicationTokenQuery, ApplicationTokenCheckOutput>
 {
     public async Task<DataOutput<ApplicationTokenCheckOutput?>> HandleAsync(
@@ -39,31 +36,20 @@ public class CheckApplicationTokenQueryHandler(
             return output.WithError(ApplicationTokenMessages.TokenNotAccepted);
         }
 
-        var now = DateTime.UtcNow;
-        var check = await credentialReader.Query()
-            .Where(ApplicationCredential.LiveAt(now))
-            .Where(x => x.PublicId == principal.CredentialId &&
-                        x.Application.PublicId == principal.ApplicationId &&
-                        !x.Application.IsDeleted &&
-                        x.Application.Scope.PublicId == principal.ScopeId &&
-                        !x.Application.Scope.IsDeleted &&
-                        // AF-57b (FR-BI-22): an application in a scope billed to a Suspended account is
-                        // inactive. Its tokens are not revoked (ruling 13): this check refuses them until
-                        // the account is restored, and answers as for any other inactive token.
-                        (x.Application.Scope.CustomerAccount == null ||
-                         x.Application.Scope.CustomerAccount.Status != CustomerAccountStatuses.Suspended))
-            .Select(x => new ApplicationTokenCheckOutput
+        // AF-57a, AF-57b: the credential, the application and its scope live and agreeing with the token, and
+        // the scope's account not Suspended.
+        var application = await applications.FindLiveAsync(principal, cancellationToken);
+
+        return application is null
+            ? output.WithError(ApplicationTokenMessages.TokenNotAccepted)
+            : output.WithData(new ApplicationTokenCheckOutput
             {
-                ApplicationId = x.Application.PublicId,
-                Name = x.Application.Name,
-                ScopeId = x.Application.Scope.PublicId,
-                CredentialId = x.PublicId,
+                ApplicationId = application.PublicId,
+                Name = application.Name,
+                ScopeId = application.ScopePublicId,
+                CredentialId = application.CredentialPublicId,
                 ExpiresAt = principal.ExpiresAt
             })
-            .FirstOrDefaultAsync(cancellationToken);
-
-        return check is null
-            ? output.WithError(ApplicationTokenMessages.TokenNotAccepted)
-            : output.WithData(check).WithMessage(ApplicationTokenMessages.TokenAccepted);
+                .WithMessage(ApplicationTokenMessages.TokenAccepted);
     }
 }

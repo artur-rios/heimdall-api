@@ -55,6 +55,7 @@ public static class WebApiServiceCollectionExtensions
     public static IServiceCollection AddTokenIssuing(this IServiceCollection services)
     {
         services.AddScoped<IScopeOwnershipChecker, ScopeOwnershipChecker>();
+        services.AddScoped<IApplicationActorChecker, ApplicationActorChecker>();
         // FR-BI-05, FR-BI-06: what a customer account may still add.
         services.AddScoped<ICustomerLimits, CustomerLimits>();
         services.AddScoped<DeletionImpactReader>();
