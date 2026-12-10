@@ -356,4 +356,21 @@ public class RegistrationInvitationControllerApplicationTests(PostgresFixture db
         var owners = await Gateway.Client.PostAsJsonAsync(Route(scope.PublicId), new { emails = new[] { NewAddress() } });
         Assert.Equal(HttpStatusCode.OK, owners.StatusCode);
     }
+
+    [FunctionalFact]
+    public async Task GivenASystemAdminNamingAnApplicationInTheQuery_WhenListingHeimdalls_ThenTheListIsAnswered()
+    {
+        // Given an allowed application a System Admin names on Heimdall's own route
+        var (scope, _, application, credential, _) = await SeedAsync();
+        Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
+
+        // When the query string names the application as the actor
+        var response = await Gateway.Client.GetAsync(
+            $"/api/system/registration-invitations?ActingApplication.ApplicationId={application.PublicId}" +
+            $"&ActingApplication.ScopeId={scope.PublicId}&ActingApplication.CredentialId={credential.PublicId}" +
+            $"&ActingApplication.ExpiresAt={DateTime.UtcNow.AddHours(1):O}");
+
+        // Then it is not bound: the System Admin is answered the list, not the application path's 401
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
 }
