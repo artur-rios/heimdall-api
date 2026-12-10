@@ -1,0 +1,31 @@
+meta {
+  name: Send registration invitations as the application
+  type: http
+  seq: 13
+}
+
+post {
+  url: {{host}}/api/scopes/{{scopeId}}/registration-invitations
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{applicationToken}}
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "emails": ["invitee@example.com"]
+  }
+}
+
+docs {
+  UC-64, FR-AP-18. The application's own token, after 'Allow sending registration invitations'.
+
+  Only the application's own scope: another scope, or the permission off, answers 403; a token no longer honoured answers 401. The invitation names the application as its sender, and the application lists and revokes only its own. Rate-limited per application.
+}

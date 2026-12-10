@@ -7,6 +7,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Upgrading
+
+- **Migration:** `AddApplicationRegistrationInvitations` adds `can_send_registration_invitations` (false) to
+  `application`, `invited_by_application_id` to `registration_invitation` and `actor_application_id` to `audit_log`,
+  and keeps the new audit column immutable like the rest of the entry. It runs at the deploy like every migration.
+- The new keys below are additions: a client whose generated models reject unknown keys needs regenerating.
+
+### Added
+
+- An application may send its scope's registration invitations (FR-AP-17, FR-AP-18, #341). A System Admin, or any
+  owner of the scope, turns the permission on or off with
+  `PUT /api/scopes/{scopeId}/applications/{id}/registration-invitations` `{ enabled }` (UC-83); it is off for every
+  application until then.
+- With it on, the application's own token (UC-56) is accepted by `POST`, `GET` and
+  `DELETE /api/scopes/{id}/registration-invitations` for its own scope only: `401` once the token is no longer
+  honoured, `403` — "This application may not manage this scope's registration invitations." for another scope or
+  with the permission off. Everything else about sending is unchanged. The application lists and revokes only the
+  invitations it sent, and is rate-limited per application. Every other route still refuses an application token.
+- `canSendRegistrationInvitations` on applications; `invitedByApplicationId` and `invitedByApplicationName` on
+  registration invitations; `actorApplicationId` on audit entries, which name the application that acted.
+- An application's invitations name it as the inviter in their email, and keep working after the permission is
+  turned off or the application is deleted; the scope's owners still see and revoke them.
+
 ## [8.3.0] - 2026-12-08
 
 ### Upgrading
