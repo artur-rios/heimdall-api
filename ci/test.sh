@@ -50,6 +50,12 @@ dotnet format "$SOLUTION" --verify-no-changes --no-restore --exclude-diagnostics
 # Built once so both test runs can use --no-build.
 dotnet build "$SOLUTION" --configuration Release --no-restore
 
+# The committed OpenAPI document (docs/openapi/heimdall.json) is current: what the `check` check runs (ci/check.sh),
+# here so the Web API is not built a second time for it. scripts/openapi.py builds its generator
+# (tools/ArturRios.Heimdall.OpenApiGen, outside the solution) in Release, so the Web API it references is the build
+# above, up to date; then it regenerates the document into a temporary file and compares the bytes.
+python3 scripts/openapi.py --check
+
 # A change to an entity or its map committed without `dotnet ef migrations add` builds, and fails on the first
 # deployment that needs the column. The command reads no database, but the design-time factory insists on a
 # connection string, so a placeholder is passed: nothing connects to it. The tool is the version
