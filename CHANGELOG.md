@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Security
+
+- The `Microsoft.Bcl.Cryptography` pin that 8.4.0 added for GHSA-jhxf-6qff-p2jg is gone: `ArturRios.Jwt` 1.5.0 →
+  1.5.1, `ArturRios.Util.WebApi` 6.0.2 → 6.0.3 and, test-only, `ArturRios.Util.Test` 6.1.2 → 6.1.3 require the fixed
+  10.0.16 themselves. Every project still resolves 10.0.16.
+
 ## [8.4.0] - 2026-12-10
 
 ### Upgrading
