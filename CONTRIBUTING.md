@@ -178,7 +178,8 @@ it after changing anything it describes:
 python scripts/openapi.py
 ```
 
-The `check` check ([`ci/check.sh`](./ci/check.sh)) fails the build if it is out of date —
+The `test` check ([`ci/test.sh`](./ci/test.sh)) runs `python scripts/openapi.py --check`, which fails the
+build if it is out of date —
 otherwise a controller change would keep being published with the old document, since heimdall-docs
 publishes the committed file and nothing else regenerates it.
 
