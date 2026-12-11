@@ -403,4 +403,30 @@ public class ListAuditLogQueryHandlerTests
         Assert.False(output.Success);
         Assert.Contains(PaginationMessages.InvalidPageSize, output.Errors);
     }
+
+    [UnitFact]
+    public async Task GivenAnEntryAnApplicationMade_WhenListingAuditLog_ThenItNamesTheApplication()
+    {
+        // Given (FR-AP-18)
+        var applicationId = Guid.NewGuid();
+        var entry = Entry(1, s_t0, "RegistrationInvitationSent");
+        var stored = new AuditLog
+        {
+            Id = entry.Id,
+            PublicId = entry.PublicId,
+            CreatedAt = entry.CreatedAt,
+            Action = entry.Action,
+            Succeeded = true,
+            ActorApplicationId = applicationId
+        };
+        var handler = Handler(await EntriesWith(stored));
+
+        // When
+        var output = await handler.HandleAsync(Query());
+
+        // Then
+        var listed = Assert.Single(output.Data!);
+        Assert.Equal(applicationId, listed.ActorApplicationId);
+        Assert.Null(listed.ActorId);
+    }
 }

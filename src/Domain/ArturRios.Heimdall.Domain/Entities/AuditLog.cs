@@ -54,6 +54,13 @@ public class AuditLog : Entity<long>
     /// </summary>
     public int? ActorRole { get; set; }
 
+    /// <summary>
+    ///     The acting application's <c>PublicId</c> when an application's own token made the request (FR-AP-18),
+    ///     <c>null</c> otherwise; <see cref="ActorPersonId" /> and <see cref="ActorRole" /> are then <c>null</c>.
+    ///     An application is not a person, so this is never cleared: the database refuses any change to it.
+    /// </summary>
+    public Guid? ActorApplicationId { get; init; }
+
     /// <summary>The command's CLR type name, e.g. <c>"CreateApplicationCommand"</c>.</summary>
     [MaxLength(200)]
     public string Action { get; init; } = string.Empty;

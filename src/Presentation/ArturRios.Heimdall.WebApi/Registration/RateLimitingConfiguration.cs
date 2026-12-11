@@ -137,6 +137,28 @@ public static class RateLimitingConfiguration
     ///         refused by the endpoint anyway and must not use up a bound administrators share.
     ///     </para>
     /// </remarks>
+    /// <summary>
+    ///     The account-creation bucket a request is counted in: the acting person's; else the acting application's,
+    ///     when its own token validated offline (<see cref="ApplicationActor" />, FR-AP-18); else the address, as the
+    ///     credential endpoints count it.
+    /// </summary>
+    /// <remarks>
+    ///     An application is counted per application and never per address: it calls from its own servers, where
+    ///     every application of an operator may share one address. A forged token naming an application is no actor,
+    ///     so it is counted by its address and spends nothing of the application's (TH-69).
+    /// </remarks>
+    public static string AccountCreationPartitionKey(HttpContext httpContext, TrustedCallerOptions callers)
+    {
+        if (httpContext.GetUser<IdentityUser>() is { } person)
+        {
+            return $"actor:{person.Id}";
+        }
+
+        return httpContext.GetApplicationActor() is { } application
+            ? $"application:{application.ApplicationId}"
+            : AuthRateLimitPartition.KeyFor(httpContext, callers);
+    }
+
     private static void AddAccountCreationRateLimiting(RateLimiterOptions options, TrustedCallerOptions callers)
     {
         FixedWindowRateLimiterOptions Window(string _) => new()
@@ -147,15 +169,9 @@ public static class RateLimitingConfiguration
         };
 
         options.AddPolicy(AccountCreationRateLimitPolicy, httpContext =>
-        {
-            var actor = httpContext.GetUser<IdentityUser>();
-
-            return RateLimitPartition.GetFixedWindowLimiter(
-                partitionKey: actor is null
-                    ? AuthRateLimitPartition.KeyFor(httpContext, callers)
-                    : $"actor:{actor.Id}",
-                factory: Window);
-        });
+            RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: AccountCreationPartitionKey(httpContext, callers),
+                factory: Window));
 
         options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
             httpContext.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName ==

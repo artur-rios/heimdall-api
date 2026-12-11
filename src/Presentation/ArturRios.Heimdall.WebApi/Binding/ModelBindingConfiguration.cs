@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
 
 namespace ArturRios.Heimdall.WebApi.Binding;
@@ -47,6 +48,11 @@ public class ServerPopulatedBindingMetadataProvider : IBindingMetadataProvider
         if (context.Attributes.OfType<JsonIgnoreAttribute>().Any())
         {
             context.BindingMetadata.IsBindingAllowed = false;
+
+            // IsBindingAllowed keeps the binder off the property, but ApiExplorer still walks into the
+            // members of an object-typed one (ActingApplication, FR-AP-18) and publishes each as a query
+            // parameter. A source that is not the request is what it leaves out.
+            context.BindingMetadata.BindingSource = BindingSource.Special;
         }
     }
 }

@@ -13,4 +13,6 @@ public class HttpContextActorAccessor(IHttpContextAccessor httpContextAccessor) 
     public Guid? ActorPersonId => httpContextAccessor.HttpContext?.GetUser<IdentityUser>()?.Id;
 
     public int? ActorRole => httpContextAccessor.HttpContext?.GetUser<IdentityUser>()?.RoleId;
+
+    public Guid? ActorApplicationId => httpContextAccessor.HttpContext?.GetApplicationActor()?.ApplicationId;
 }

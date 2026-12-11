@@ -19,6 +19,9 @@ internal static class ApplicationDbMap
 
         application.Property(x => x.IsDeleted).HasDefaultValue(false);
 
+        // Off unless an owner of the scope or a System Admin turns it on (UC-83, FR-AP-17).
+        application.Property(x => x.CanSendRegistrationInvitations).HasDefaultValue(false);
+
         application.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
         application.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
 

@@ -49,6 +49,7 @@ public class AccountCreationRateLimitPolicyTests
         string[] actions =
         [
             nameof(RegistrationInvitationController.SendForScope),
+            nameof(RegistrationInvitationController.SendForScopeAsApplication),
             nameof(RegistrationInvitationController.SendForHeimdall)
         ];
 

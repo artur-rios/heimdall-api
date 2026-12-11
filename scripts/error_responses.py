@@ -195,7 +195,11 @@ class Source:
 
 
 def actions(source):
-    """Every controller member that dispatches through the mediator: (operation id, its source)."""
+    """Every controller member that dispatches through the mediator: (operation id, its source).
+
+    A member hidden from the document (`[ApiExplorerSettings(IgnoreApi = true)]`) has no operation, so it has no
+    entry: an application token's twin of a person's action, which shares its route and is documented by it.
+    """
     controllers = source.root / "src/Presentation/ArturRios.Heimdall.WebApi/Controllers"
 
     for path in sorted(controllers.glob("*Controller.cs")):
@@ -208,7 +212,14 @@ def actions(source):
                 end = next(line for line in range(index, len(lines)) if lines[line].rstrip() == "    }")
                 member = "\n".join(lines[index:end + 1])
 
-                if MEDIATOR_INPUT.search(member):
+                attributes = index
+
+                while attributes > 0 and lines[attributes - 1].startswith("    ["):
+                    attributes -= 1
+
+                hidden = any("IgnoreApi = true" in line for line in lines[attributes:index])
+
+                if MEDIATOR_INPUT.search(member) and not hidden:
                     yield f"{controller}_{METHOD_NAME.search(member).group(1)}", strip_comments(member)
 
                 index = end

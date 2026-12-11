@@ -118,6 +118,9 @@ public class Startup : WebApiStartup
         // rate-limited endpoints are anonymous, so AuthenticationMiddleware passes them through to
         // this point rather than spending anything on them first; the few authenticated ones that
         // check a password or a second factor pay only for reading the bearer token.
+        // FR-AP-18: an application's own token, on the routes that take one, is validated offline here and made
+        // the request's actor, after authentication and before the limiter, which counts it per application.
+        app.UseMiddleware<ApplicationTokenMiddleware>();
         app.UseRateLimiter();
 
         Log.Information("App configured successfully");

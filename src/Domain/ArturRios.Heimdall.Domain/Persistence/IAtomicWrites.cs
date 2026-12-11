@@ -377,6 +377,17 @@ public interface IAtomicWrites
     Task<bool> TrySetGoogleSignInAsync(Scope scope, bool enabled, DateTime now);
 
     /// <summary>
+    ///     UC-83: sets whether the application may manage its scope's registration invitations, and stamps
+    ///     <c>UpdatedAt</c>, only while neither the application nor its scope is logically deleted. <c>false</c>
+    ///     means one of them was deleted since it was read, and nothing was written.
+    /// </summary>
+    /// <remarks>
+    ///     Targeted for the reason <see cref="TryUpdateScopeDetailsAsync" /> is (#205): a save of the row read
+    ///     would write back its name, owner and deletion flag as read, reviving an application deleted since.
+    /// </remarks>
+    Task<bool> TrySetApplicationInvitationPermissionAsync(Application application, bool enabled, DateTime now);
+
+    /// <summary>
     ///     UC-76, AF-76j/k: stores the checkout just created as the account's pending one, with
     ///     <c>UpdatedAt</c>, and no other column, while the account's pending checkout, subscription and newest
     ///     applied event are still as <paramref name="account" /> read them. <c>false</c> means the account changed

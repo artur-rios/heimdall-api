@@ -147,6 +147,21 @@
       "ApplicationMessages.ScopeNotFound"
     ]
   },
+  "Application_SetRegistrationInvitations": {
+    "400": [
+      "ApplicationMessages.EnabledRequired",
+      "IValidator"
+    ],
+    "402": [
+      "CustomerAccountMessages.AccountSuspended"
+    ],
+    "403": [
+      "ApplicationMessages.NotScopeOwner"
+    ],
+    "404": [
+      "ApplicationMessages.ApplicationNotFound"
+    ]
+  },
   "Application_Update": {
     "400": [
       "ApplicationMessages.NameRequired",
@@ -1022,10 +1037,14 @@
     "400": [
       "IValidator"
     ],
+    "401": [
+      "ApplicationTokenMessages.TokenNotAccepted"
+    ],
     "402": [
       "CustomerAccountMessages.AccountSuspended"
     ],
     "403": [
+      "RegistrationInvitationMessages.ApplicationMayNotInvite",
       "ScopeMessages.NotScopeOwner"
     ],
     "404": [
@@ -1036,10 +1055,14 @@
     "400": [
       "IValidator"
     ],
+    "401": [
+      "ApplicationTokenMessages.TokenNotAccepted"
+    ],
     "402": [
       "CustomerAccountMessages.AccountSuspended"
     ],
     "403": [
+      "RegistrationInvitationMessages.ApplicationMayNotInvite",
       "ScopeMessages.NotScopeOwner"
     ],
     "404": [
@@ -1047,10 +1070,14 @@
     ]
   },
   "RegistrationInvitation_RevokeForHeimdall": {
+    "401": [
+      "ApplicationTokenMessages.TokenNotAccepted"
+    ],
     "402": [
       "CustomerAccountMessages.AccountSuspended"
     ],
     "403": [
+      "RegistrationInvitationMessages.ApplicationMayNotInvite",
       "ScopeMessages.NotScopeOwner"
     ],
     "404": [
@@ -1064,10 +1091,14 @@
     ]
   },
   "RegistrationInvitation_RevokeForScope": {
+    "401": [
+      "ApplicationTokenMessages.TokenNotAccepted"
+    ],
     "402": [
       "CustomerAccountMessages.AccountSuspended"
     ],
     "403": [
+      "RegistrationInvitationMessages.ApplicationMayNotInvite",
       "ScopeMessages.NotScopeOwner"
     ],
     "404": [
@@ -1092,10 +1123,14 @@
       "RegistrationInvitationMessages.PlanUnknown",
       "RegistrationInvitationMessages.TooManyEmails"
     ],
+    "401": [
+      "ApplicationTokenMessages.TokenNotAccepted"
+    ],
     "402": [
       "CustomerAccountMessages.AccountSuspended"
     ],
     "403": [
+      "RegistrationInvitationMessages.ApplicationMayNotInvite",
       "ScopeMessages.NotScopeOwner"
     ],
     "404": [
@@ -1117,10 +1152,14 @@
       "RegistrationInvitationMessages.PlanUnknown",
       "RegistrationInvitationMessages.TooManyEmails"
     ],
+    "401": [
+      "ApplicationTokenMessages.TokenNotAccepted"
+    ],
     "402": [
       "CustomerAccountMessages.AccountSuspended"
     ],
     "403": [
+      "RegistrationInvitationMessages.ApplicationMayNotInvite",
       "ScopeMessages.NotScopeOwner"
     ],
     "404": [

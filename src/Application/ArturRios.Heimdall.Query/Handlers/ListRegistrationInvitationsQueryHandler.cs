@@ -34,6 +34,7 @@ public class ListRegistrationInvitationsQueryHandler(
     IAsyncReadOnlyRepository<Scope, long> scopeReader,
     IAsyncReadOnlyRepository<RegistrationInvitation, long> invitationReader,
     IScopeOwnershipChecker scopeOwnership,
+    IApplicationActorChecker applications,
     IValidator<ListRegistrationInvitationsQuery> validator)
     : IPaginatedQueryHandlerAsync<ListRegistrationInvitationsQuery, RegistrationInvitationOutput>
 {
@@ -51,8 +52,29 @@ public class ListRegistrationInvitationsQueryHandler(
         }
 
         long? targetScopeId = null;
+        long? sendingApplicationId = null;
 
-        if (query.ScopeId is { } publicId)
+        if (query.ActingApplication is { } principal)
+        {
+            // FR-AP-18: an application lists its own scope's invitations, and only those it sent.
+            if (query.ScopeId is not { } applicationScopeId)
+            {
+                return output.WithError(ApplicationTokenMessages.TokenNotAccepted);
+            }
+
+            var check = await applications.CheckInvitationsAsync(principal, applicationScopeId, cancellationToken);
+
+            if (check.Application is not { } application)
+            {
+                return output.WithError(check.Access == ApplicationActorAccess.Forbidden
+                    ? RegistrationInvitationMessages.ApplicationMayNotInvite
+                    : ApplicationTokenMessages.TokenNotAccepted);
+            }
+
+            targetScopeId = application.ScopeId;
+            sendingApplicationId = application.Id;
+        }
+        else if (query.ScopeId is { } publicId)
         {
             // AF-65a.
             var scope = await scopeReader.Query()
@@ -84,6 +106,11 @@ public class ListRegistrationInvitationsQueryHandler(
         var now = DateTime.UtcNow;
 
         var invitations = invitationReader.Query().Where(x => x.ScopeId == targetScopeId);
+
+        if (sendingApplicationId is { } applicationId)
+        {
+            invitations = invitations.Where(x => x.InvitedByApplicationId == applicationId);
+        }
 
         if (query.Status is { } status)
         {
@@ -121,7 +148,10 @@ public class ListRegistrationInvitationsQueryHandler(
                     : null,
                 InvitedByName = x.InvitedBy != null && !x.InvitedBy.IsDeleted && x.InvitedBy.ProcessingRestrictedAt == null
                     ? x.InvitedBy.Name
-                    : null
+                    : null,
+                // FR-RI-26: an application is not a person, so it is named while it exists, deleted or not.
+                InvitedByApplicationId = x.InvitedByApplication != null ? x.InvitedByApplication.PublicId : null,
+                InvitedByApplicationName = x.InvitedByApplication != null ? x.InvitedByApplication.Name : null
             });
 
         return await projected.PaginateAsync(

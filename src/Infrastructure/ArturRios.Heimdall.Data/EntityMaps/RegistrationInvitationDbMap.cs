@@ -23,6 +23,10 @@ internal static class RegistrationInvitationDbMap
                 "ck_registration_invitation_complimentary_customer_only",
                 "(complimentary_plan_id IS NULL AND complimentary_until IS NULL) OR " +
                 "(kind = 1 AND complimentary_plan_id IS NOT NULL)");
+            // A person or an application sends it, never both (FR-RI-26).
+            table.HasCheckConstraint(
+                "ck_registration_invitation_one_sender",
+                "invited_by_person_id IS NULL OR invited_by_application_id IS NULL");
         });
 
         // Internal bigint Id as the key. The registrant's reference is the mailed code; the target's owners'
@@ -65,6 +69,14 @@ internal static class RegistrationInvitationDbMap
         invitation.HasOne(x => x.InvitedBy)
             .WithMany()
             .HasForeignKey(x => x.InvitedByPersonId)
+            .IsRequired(false)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        // Nor does the sending application's: its invitations keep working after it is deleted, as a removed
+        // person's do. The application's list (UC-65) filters on this column.
+        invitation.HasOne(x => x.InvitedByApplication)
+            .WithMany()
+            .HasForeignKey(x => x.InvitedByApplicationId)
             .IsRequired(false)
             .OnDelete(DeleteBehavior.SetNull);
     }

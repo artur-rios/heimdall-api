@@ -34,6 +34,6 @@ internal static class AuditLogDbMap
         auditLog.Property(x => x.Action).IsRequired();
         auditLog.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
 
-        // ActorPersonId/ActorRole/TargetId are plain nullable columns — no FK, no required navigation.
+        // ActorPersonId/ActorRole/ActorApplicationId/TargetId are plain nullable columns — no FK, no required navigation.
     }
 }

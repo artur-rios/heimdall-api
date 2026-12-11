@@ -668,13 +668,18 @@ public partial class OpenApiResponseContractTests
         typeof(ScopeMessageMap).Assembly.GetType($"{typeof(ScopeMessageMap).Namespace}.{name}")
         ?? throw new InvalidOperationException($"{name} is not in {typeof(ScopeMessageMap).Namespace}");
 
-    /// <summary>Every routed action, by the operation id SwaggerConfiguration gives it.</summary>
+    /// <summary>
+    ///     Every routed action the document publishes, by the operation id SwaggerConfiguration gives it. An action
+    ///     hidden from it (<c>ApiExplorerSettings(IgnoreApi = true)</c>) has no operation: an application token's twin
+    ///     of a person's action (FR-AP-18), which shares its route and is documented by it.
+    /// </summary>
     private static IEnumerable<(string OperationId, MethodInfo Action)> Actions() =>
         typeof(ScopeController).Assembly.GetTypes()
             .Where(type => type.IsSubclassOf(typeof(ControllerBase)) && !type.IsAbstract)
             .SelectMany(type => type
                 .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-                .Where(method => method.GetCustomAttributes<HttpMethodAttribute>().Any())
+                .Where(method => method.GetCustomAttributes<HttpMethodAttribute>().Any()
+                                 && method.GetCustomAttribute<ApiExplorerSettingsAttribute>()?.IgnoreApi != true)
                 .Select(method => ($"{type.Name[..^"Controller".Length]}_{method.Name}", method)));
 
     /// <summary>

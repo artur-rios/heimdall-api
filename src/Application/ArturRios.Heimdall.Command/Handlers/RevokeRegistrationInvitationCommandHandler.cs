@@ -28,6 +28,7 @@ public class RevokeRegistrationInvitationCommandHandler(
     IAsyncReadOnlyRepository<Scope, long> scopeReader,
     IAsyncReadOnlyRepository<RegistrationInvitation, long> invitationReader,
     IScopeOwnershipChecker scopeOwnership,
+    IApplicationActorChecker applications,
     IRegistrationInvitations invitations)
     : ICommandHandlerAsync<RevokeRegistrationInvitationCommand, RevokeRegistrationInvitationCommandOutput>
 {
@@ -36,8 +37,29 @@ public class RevokeRegistrationInvitationCommandHandler(
     {
         var output = DataOutput<RevokeRegistrationInvitationCommandOutput?>.New;
         long? targetScopeId = null;
+        long? sendingApplicationId = null;
 
-        if (command.ScopeId is { } scopeId)
+        if (command.ActingApplication is { } principal)
+        {
+            // FR-AP-18: an application revokes in its own scope, and only what it sent.
+            if (command.ScopeId is not { } applicationScopeId)
+            {
+                return output.WithError(ApplicationTokenMessages.TokenNotAccepted);
+            }
+
+            var check = await applications.CheckInvitationsAsync(principal, applicationScopeId, cancellationToken);
+
+            if (check.Application is not { } application)
+            {
+                return output.WithError(check.Access == ApplicationActorAccess.Forbidden
+                    ? RegistrationInvitationMessages.ApplicationMayNotInvite
+                    : ApplicationTokenMessages.TokenNotAccepted);
+            }
+
+            targetScopeId = application.ScopeId;
+            sendingApplicationId = application.Id;
+        }
+        else if (command.ScopeId is { } scopeId)
         {
             // AF-66a, then AF-66b, in FR-RI-04's order: a stranger learns nothing about a scope that is gone.
             var scope = await scopeReader.Query()
@@ -64,8 +86,9 @@ public class RevokeRegistrationInvitationCommandHandler(
             targetScopeId = scope.Id;
         }
 
-        // AF-66c: another target's invitation is as absent as an unknown one.
-        var invitation = await FindAsync(command.InvitationId, targetScopeId, cancellationToken);
+        // AF-66c: another target's invitation is as absent as an unknown one, and so, to an application, is one it
+        // did not send.
+        var invitation = await FindAsync(command.InvitationId, targetScopeId, sendingApplicationId, cancellationToken);
 
         if (invitation is null)
         {
@@ -83,7 +106,7 @@ public class RevokeRegistrationInvitationCommandHandler(
         }
 
         // AF-66d to AF-66f: say why, from the row as it is now rather than as it was read.
-        var current = await FindAsync(command.InvitationId, targetScopeId, cancellationToken);
+        var current = await FindAsync(command.InvitationId, targetScopeId, sendingApplicationId, cancellationToken);
 
         if (current is null)
         {
@@ -98,6 +121,9 @@ public class RevokeRegistrationInvitationCommandHandler(
         });
     }
 
-    private Task<RegistrationInvitation?> FindAsync(Guid publicId, long? scopeId, CancellationToken cancellationToken) =>
-        invitationReader.Query().FirstOrDefaultAsync(x => x.PublicId == publicId && x.ScopeId == scopeId, cancellationToken);
+    private Task<RegistrationInvitation?> FindAsync(
+        Guid publicId, long? scopeId, long? sendingApplicationId, CancellationToken cancellationToken) =>
+        invitationReader.Query().FirstOrDefaultAsync(x =>
+            x.PublicId == publicId && x.ScopeId == scopeId &&
+            (sendingApplicationId == null || x.InvitedByApplicationId == sendingApplicationId), cancellationToken);
 }

@@ -107,4 +107,24 @@ public class AuditLogWriterTests
         Assert.Contains("insert failed", exception.Message);
         Assert.Contains("DeletePersonCommand", exception.Message);
     }
+
+    [UnitFact]
+    public async Task GivenAnApplicationActor_WhenWritingEntry_ThenTheEntryNamesTheApplicationAndNoPerson()
+    {
+        // Given a request an application's own token made (FR-AP-18)
+        var repository = new AsyncFakeRepository<AuditLog, long>();
+        var applicationId = Guid.NewGuid();
+        var actor = new Mock<IActorAccessor>();
+        actor.SetupGet(a => a.ActorApplicationId).Returns(applicationId);
+        var writer = new AuditLogWriter(repository, actor.Object);
+
+        // When
+        await writer.WriteAsync("RegistrationInvitationSent", Guid.NewGuid(), succeeded: true, failureReason: null);
+
+        // Then
+        var stored = (await repository.GetAllAsync()).Data!.Single();
+        Assert.Equal(applicationId, stored.ActorApplicationId);
+        Assert.Null(stored.ActorPersonId);
+        Assert.Null(stored.ActorRole);
+    }
 }

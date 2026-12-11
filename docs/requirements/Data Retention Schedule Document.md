@@ -298,6 +298,10 @@ resolves to a natural person the entry is not personal data (Recital 26, LGPD Ar
 limitation stops applying to it and the trail keeps its shape, ordering and correlation for as long
 as it is useful.
 
+`ActorApplicationId`, set when an application acted with its own token (FR-AP-18), names an
+application, not a person, so it is not part of the attribution NFR-21 clears and is kept with the
+rest of the entry. An application's entries hold no personal data in their actor columns at all.
+
 **Pseudonymised in place, and never deleted.** The pass sets the attribution, and any person target,
 to `NULL` on the entry itself; nothing else in the row changes. It can do only that because the
 trigger described in §7.1 permits only that, and only once due. `DELETE` and `TRUNCATE` stay refused

@@ -63,6 +63,13 @@ public class RegistrationInvitation : Entity<long>
     /// </summary>
     public long? InvitedByPersonId { get; set; }
 
+    /// <summary>
+    ///     Foreign key to the application that sent it with its own token (internal Id, FR-RI-26); <c>null</c> when a
+    ///     person sent it. Never set with <see cref="InvitedByPersonId" />. Set to null by the database when the
+    ///     application is hard-deleted: the invitation stands.
+    /// </summary>
+    public long? InvitedByApplicationId { get; init; }
+
     public DateTime CreatedAt { get; init; }
 
     /// <summary>When it stops working: <see cref="CreatedAt" /> plus the lifetime chosen at send (FR-RI-12).</summary>
@@ -86,6 +93,8 @@ public class RegistrationInvitation : Entity<long>
     public Scope? Scope { get; init; }
 
     public Person? InvitedBy { get; init; }
+
+    public Application? InvitedByApplication { get; init; }
 
     /// <summary>
     ///     Open at <paramref name="now" /> (FR-RI-10): neither used nor revoked, its expiry still ahead, and
