@@ -12,7 +12,7 @@
 #   python3 scripts/pipeline_config.py describe heimdall-api <this repository's checkout>
 
 checks:
-  test:                                  # Python helper tests, restore, vulnerability scan, build, migrations, tests, coverage (ci/test.sh)
+  test:                                  # Python helper tests, restore, vulnerability scan, build, OpenAPI document, migrations, tests, coverage (ci/test.sh)
     image: mcr.microsoft.com/dotnet/sdk:10.0.404@sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d
     run: ci/test.sh
     docker: true                         # the functional suite starts PostgreSQL through Testcontainers
@@ -25,6 +25,22 @@ checks:
     image: docker:29.9.3-cli@sha256:5a7af0dcb0e46c803efe9b45371dd21cb500e5b4453250394ac6f06d49b6e6f1
     run: ci/docker.sh
     docker: true                         # the CI engine's socket: the image is built by it
+    # Only what the image build reads besides the source files. A source-only change compiles what `test` already
+    # compiled, in the same Release configuration, so it is left to `test`; the develop deploy still builds the image.
+    # The project files are here because the Dockerfile copies each one by name for its restore layer: a new or
+    # renamed project builds in `test` and fails here.
+    paths:                               # the Dockerfile, its context, and the files it copies besides the sources
+      - "Dockerfile"
+      - ".dockerignore"
+      - "docker/**"
+      - "ci/docker.sh"
+      - ".config/dotnet-tools.json"
+      - "Directory.Build.shared.props"
+      - "Directory.Packages.props"
+      - "src/Directory.Build.props"
+      - "src/**/*.csproj"
+  # ci/test.sh now runs scripts/openapi.py --check after its build, reusing it, so this check repeats what `test`
+  # does. It stays defined because the catalog entry still requires it; it goes when a yggdrasil release drops it.
   check:                                 # the committed OpenAPI document is up to date (ci/check.sh)
     image: mcr.microsoft.com/dotnet/sdk:10.0.404@sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d
     run: ci/check.sh
@@ -53,7 +69,7 @@ sync:
   paths:
     # From the `test` archive:
     - { from: docs/coverage-report, to: static/api/coverage-report }
-    # Generated, and kept up to date by the `check` check:
+    # Generated, and kept up to date by the `test` check (scripts/openapi.py --check):
     - { from: docs/openapi/heimdall.json, to: static/api/openapi/heimdall.json }
     # Written here, by hand:
     - { from: docs/requirements, to: content/en/docs/api/requirements/documents }
