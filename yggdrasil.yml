@@ -4,7 +4,7 @@
 # the names of Jenkins credentials. The commands are scripts under ci/ that run from the repository's root, so you can
 # run them on your own machine too.
 #
-# One catalog entry, the API (`heimdall-api`: checks test, docker, check). The documentation site is not built from
+# One catalog entry, the API (`heimdall-api`: checks test, docker). The documentation site is not built from
 # this repository: it lives in heimdall-docs, which shows this repository's requirements, OpenAPI document and
 # coverage report as copies.
 #
@@ -39,22 +39,6 @@ checks:
       - "Directory.Packages.props"
       - "src/Directory.Build.props"
       - "src/**/*.csproj"
-  # ci/test.sh now runs scripts/openapi.py --check after its build, reusing it, so this check repeats what `test`
-  # does. It stays defined because the catalog entry still requires it; it goes when a yggdrasil release drops it.
-  check:                                 # the committed OpenAPI document is up to date (ci/check.sh)
-    image: mcr.microsoft.com/dotnet/sdk:10.0.404@sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d
-    run: ci/check.sh
-    # The generator and what it reflects over. They name the generator rather than all of tools/, because the
-    # load-test tool also lives there and cannot change what the published document says. error_responses.py
-    # derives the catalog of handler error statuses the document is built from.
-    paths:
-      - "src/**"
-      - "tools/ArturRios.Heimdall.OpenApiGen/**"
-      - "scripts/openapi.py"
-      - "scripts/error_responses.py"
-      - "docs/openapi/**"
-      - "ci/check.sh"
-      - "ci/python.sh"
 
 # What heimdall-docs shows of this repository. On a push to main whose checks passed, the pipeline copies each
 # `from` into heimdall-docs and pushes the commit straight to its main, so the copies there stay current without a
