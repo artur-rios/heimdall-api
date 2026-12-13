@@ -10,7 +10,7 @@ using ArturRios.Util.WebApi.Security.Extensions;
 using Microsoft.AspNetCore.RateLimiting;
 using Serilog;
 
-namespace ArturRios.Heimdall.WebApi;
+namespace ArturRios.Heimdall.WebApi.Registration;
 
 public static class RateLimitingConfiguration
 {

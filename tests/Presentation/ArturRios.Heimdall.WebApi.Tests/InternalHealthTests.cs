@@ -8,6 +8,7 @@ using ArturRios.Heimdall.Query.HealthChecks;
 using ArturRios.Heimdall.WebApi.Email;
 using ArturRios.Heimdall.WebApi.Metrics;
 using ArturRios.Heimdall.WebApi.Monitoring;
+using ArturRios.Heimdall.WebApi.Registration;
 using ArturRios.Output;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;

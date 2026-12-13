@@ -6,7 +6,7 @@ using ArturRios.Heimdall.WebApi.Binding;
 using ArturRios.Heimdall.WebApi.Monitoring;
 using ArturRios.Heimdall.WebApi.Security;
 
-namespace ArturRios.Heimdall.WebApi;
+namespace ArturRios.Heimdall.WebApi.Registration;
 
 public static class WebApiServiceCollectionExtensions
 {

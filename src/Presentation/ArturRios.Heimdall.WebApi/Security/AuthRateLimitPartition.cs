@@ -1,4 +1,5 @@
 using System.Net;
+using ArturRios.Heimdall.WebApi.Registration;
 
 namespace ArturRios.Heimdall.WebApi.Security;
 

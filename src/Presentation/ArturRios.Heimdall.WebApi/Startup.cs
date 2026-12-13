@@ -8,6 +8,7 @@ using ArturRios.Heimdall.Data.Seeding;
 using ArturRios.Heimdall.Query.Registration;
 using ArturRios.Heimdall.WebApi.Documentation;
 using ArturRios.Heimdall.WebApi.Metrics;
+using ArturRios.Heimdall.WebApi.Registration;
 using ArturRios.Heimdall.WebApi.Security;
 using ArturRios.Util.WebApi.Configuration;
 using Microsoft.AspNetCore.Diagnostics;
