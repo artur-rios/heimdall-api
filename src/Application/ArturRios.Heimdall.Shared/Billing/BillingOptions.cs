@@ -12,7 +12,7 @@ public sealed class BillingOptions
     public const string GraceDaysVariable = "HEIMDALL_BILLING_GRACE_DAYS";
     public const string DeletionDaysVariable = "HEIMDALL_BILLING_DELETION_DAYS";
 
-    /// <summary>The provider the tests substitute, accepted only in the environments of <see cref="TestEnvironments" />.</summary>
+    /// <summary>The provider the tests substitute, accepted only in the environments of <see cref="s_testEnvironments" />.</summary>
     public const string FakeProvider = "fake";
 
     /// <summary>Days a suspended account waits for payment before its scopes are deleted, by default.</summary>
@@ -21,10 +21,8 @@ public sealed class BillingOptions
     private const int DefaultGraceDays = 14;
     private const int MaxDeletionDays = 365;
 
-    private static readonly string[] s_testEnvironments = ["local", "Testing"];
-
     /// <summary>The environments where <c>fake</c> is accepted.</summary>
-    public static IReadOnlyList<string> TestEnvironments => s_testEnvironments;
+    private static readonly string[] s_testEnvironments = ["local", "Testing"];
 
     /// <summary>The chosen provider, or null when billing is off.</summary>
     public string? Provider { get; init; }

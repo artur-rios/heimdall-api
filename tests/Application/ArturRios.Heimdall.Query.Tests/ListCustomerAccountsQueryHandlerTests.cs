@@ -103,7 +103,7 @@ public class ListCustomerAccountsQueryHandlerTests
 
         var output = await Handler().HandleAsync(Query());
 
-        Assert.Equal(2, output.Data!.Count());
+        Assert.Equal(2, output.Data!.Count);
         var listed = output.Data!.Single(x => x.Id == account.PublicId);
         Assert.Equal("growth", listed.Plan);
         Assert.Equal("Growth", listed.PlanName);

@@ -1462,10 +1462,10 @@ public sealed class AtomicWrites(AppDbContext context) : IAtomicWrites
         lockouts >= 0 && lockouts < lockedOutUntil.Count - 1 ? lockedOutUntil[lockouts] : lockedOutUntil[^1];
 
     private static MemberExpression Boxed(DateTime value) =>
-        Expression.Field(Expression.Constant(new StrongBox<DateTime?>(value)), nameof(StrongBox<DateTime?>.Value));
+        Expression.Field(Expression.Constant(new StrongBox<DateTime?>(value)), nameof(StrongBox<>.Value));
 
     private static MemberExpression Boxed(int value) =>
-        Expression.Field(Expression.Constant(new StrongBox<int>(value)), nameof(StrongBox<int>.Value));
+        Expression.Field(Expression.Constant(new StrongBox<int>(value)), nameof(StrongBox<>.Value));
 
     /// <summary>
     ///     Brings the caller's instance in line with a write the change tracker did not see: the new

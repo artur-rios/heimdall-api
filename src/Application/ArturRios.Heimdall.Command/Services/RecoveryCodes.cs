@@ -96,8 +96,8 @@ public static class RecoveryCodes
 
         return stripped.Length switch
         {
-            Length => CurrentDigest(stripped.ToString()),
-            LegacyLength => LegacyDigest(stripped.ToString()),
+            Length => CurrentDigest(stripped),
+            LegacyLength => LegacyDigest(stripped),
             _ => null
         };
     }

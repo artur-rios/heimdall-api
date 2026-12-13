@@ -49,7 +49,7 @@ public class ServerErrorLoggingFilter(ILogger<ServerErrorLoggingFilter> logger) 
             return;
         }
 
-        if (context.ActionDescriptor.EndpointMetadata?.OfType<SuppressServerErrorLogAttribute>().Any() == true)
+        if (context.ActionDescriptor.EndpointMetadata.OfType<SuppressServerErrorLogAttribute>().Any())
         {
             return;
         }

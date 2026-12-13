@@ -571,7 +571,7 @@ public class RegistrationProcessorTests
     }
 
     [UnitFact]
-    public async Task GivenAnAddressInAnyCaseOrSpacing_WhenItsDigestIsTaken_ThenItIsTheSameDigest()
+    public void GivenAnAddressInAnyCaseOrSpacing_WhenItsDigestIsTaken_ThenItIsTheSameDigest()
     {
         // Given / When
         var plain = AttemptNoticeBudget.AddressHashOf("taken@test.local");
