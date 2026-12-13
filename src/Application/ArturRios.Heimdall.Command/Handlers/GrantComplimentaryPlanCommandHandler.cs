@@ -66,8 +66,8 @@ public class GrantComplimentaryPlanCommandHandler(
         }
 
         // A subscription another provider holds, kept through the grant, for the Warning after the commit.
-        string? elsewhere = null;
-        string? elsewhereProvider = null;
+        string? elsewhere;
+        string? elsewhereProvider;
 
         // Leaving this block by any return before the commit rolls back: a refusal writes nothing.
         await using (var transaction = await transactions.BeginAsync())

@@ -1,4 +1,5 @@
 using System.Net;
+using ArturRios.Heimdall.WebApi.Registration;
 using ArturRios.Util.Test.Attributes;
 
 namespace ArturRios.Heimdall.WebApi.Tests;

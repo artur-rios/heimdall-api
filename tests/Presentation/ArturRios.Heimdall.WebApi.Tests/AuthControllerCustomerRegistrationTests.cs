@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using ArturRios.Configuration.Enums;
 using ArturRios.Heimdall.Command.Input;
-using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;

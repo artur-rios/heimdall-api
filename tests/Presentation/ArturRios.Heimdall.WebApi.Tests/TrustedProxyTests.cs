@@ -1,5 +1,6 @@
 using System.Net;
 using ArturRios.Heimdall.WebApi.Metrics;
+using ArturRios.Heimdall.WebApi.Registration;
 using ArturRios.Heimdall.WebApi.Security;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.WebApi.Extensions;
@@ -48,7 +49,7 @@ public class TrustedProxyTests
         Assert.True(options.Configured);
         Assert.Equal([IPAddress.Parse("172.18.0.2"), IPAddress.IPv6Loopback], options.Proxies);
         Assert.Equal(
-            [System.Net.IPNetwork.Parse("10.0.0.0/8"), System.Net.IPNetwork.Parse("fd00::/8")],
+            [IPNetwork.Parse("10.0.0.0/8"), IPNetwork.Parse("fd00::/8")],
             options.Networks);
         Assert.Empty(options.InvalidEntries);
     }

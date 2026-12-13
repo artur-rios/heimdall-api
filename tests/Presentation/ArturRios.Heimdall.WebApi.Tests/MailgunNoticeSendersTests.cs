@@ -21,13 +21,11 @@ public class MailgunNoticeSendersTests
         public string? To { get; private set; }
         public string? Subject { get; private set; }
         public string? Body { get; private set; }
-        public bool Called { get; private set; }
         public string? ErrorToReport { get; init; }
         public Exception? ExceptionToThrow { get; init; }
 
         public Task<ProcessOutput> SendEmailAsync(string to, string subject, string body)
         {
-            Called = true;
             To = to;
             Subject = subject;
             Body = body;

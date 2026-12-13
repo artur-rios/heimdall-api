@@ -6,7 +6,7 @@ using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.WebApi.Billing;
 
-namespace ArturRios.Heimdall.WebApi;
+namespace ArturRios.Heimdall.WebApi.Registration;
 
 public static class BillingRegistrationExtensions
 {

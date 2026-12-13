@@ -2,6 +2,7 @@ using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.WebApi.Billing;
+using ArturRios.Heimdall.WebApi.Registration;
 using ArturRios.Heimdall.WebApi.Retention;
 using ArturRios.Mediator.Command;
 using ArturRios.Mediator.Command.Interfaces;

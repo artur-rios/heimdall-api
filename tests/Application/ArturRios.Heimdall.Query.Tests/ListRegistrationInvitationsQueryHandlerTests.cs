@@ -184,7 +184,7 @@ public class ListRegistrationInvitationsQueryHandlerTests
 
         // Then
         Assert.Equal(3, output.TotalItems);
-        Assert.Equal(2, output.Data!.Count());
+        Assert.Equal(2, output.Data!.Count);
     }
 
     [UnitFact]

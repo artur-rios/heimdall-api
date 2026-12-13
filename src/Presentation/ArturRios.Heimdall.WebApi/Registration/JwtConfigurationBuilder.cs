@@ -1,7 +1,7 @@
 using ArturRios.Heimdall.WebApi.Security;
 using ArturRios.Jwt;
 
-namespace ArturRios.Heimdall.WebApi;
+namespace ArturRios.Heimdall.WebApi.Registration;
 
 internal static class JwtConfigurationBuilder
 {

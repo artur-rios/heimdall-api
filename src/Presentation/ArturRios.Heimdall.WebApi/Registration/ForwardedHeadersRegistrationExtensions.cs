@@ -1,7 +1,7 @@
 using ArturRios.Heimdall.WebApi.Security;
 using Serilog;
 
-namespace ArturRios.Heimdall.WebApi;
+namespace ArturRios.Heimdall.WebApi.Registration;
 
 public static class ForwardedHeadersRegistrationExtensions
 {

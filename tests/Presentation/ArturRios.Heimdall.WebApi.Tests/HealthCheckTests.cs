@@ -4,6 +4,7 @@ using ArturRios.Configuration.Enums;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.WebApi.Controllers;
 using ArturRios.Heimdall.WebApi.Metrics;
+using ArturRios.Heimdall.WebApi.Registration;
 using ArturRios.Heimdall.WebApi.Security;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Output;

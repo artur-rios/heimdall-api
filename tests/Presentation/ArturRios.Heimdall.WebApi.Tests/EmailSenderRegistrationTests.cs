@@ -1,5 +1,6 @@
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.WebApi.Email;
+using ArturRios.Heimdall.WebApi.Registration;
 using ArturRios.Messaging.Email;
 using ArturRios.Util.Test.Attributes;
 using Microsoft.Extensions.DependencyInjection;

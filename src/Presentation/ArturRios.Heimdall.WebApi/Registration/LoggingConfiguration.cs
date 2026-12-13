@@ -5,7 +5,7 @@ using Serilog;
 using Serilog.Events;
 using Serilog.Formatting.Json;
 
-namespace ArturRios.Heimdall.WebApi;
+namespace ArturRios.Heimdall.WebApi.Registration;
 
 internal static class LoggingConfiguration
 {

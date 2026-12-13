@@ -1,4 +1,3 @@
-using ArturRios.Data.Relational.Core.Entities;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Query.Handlers;

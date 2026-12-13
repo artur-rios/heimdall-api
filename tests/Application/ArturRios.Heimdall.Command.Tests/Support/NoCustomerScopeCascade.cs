@@ -1,7 +1,6 @@
 using System.Linq.Expressions;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Domain.Entities;
-using ArturRios.Heimdall.Shared.Services;
 
 namespace ArturRios.Heimdall.Command.Tests.Support;
 
@@ -9,9 +8,6 @@ namespace ArturRios.Heimdall.Command.Tests.Support;
 public sealed class NoCustomerScopeCascade : ICustomerScopeCascade
 {
     public static NoCustomerScopeCascade Instance { get; } = new();
-
-    public Task<DeletionImpact> ImpactAsync(long personId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(new DeletionImpact([], [], []));
 
     public Task<bool> SubscriptionBlocksAsync(long personId, CancellationToken cancellationToken = default) =>
         Task.FromResult(false);

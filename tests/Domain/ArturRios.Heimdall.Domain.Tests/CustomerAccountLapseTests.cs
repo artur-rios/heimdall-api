@@ -1,4 +1,3 @@
-using ArturRios.Heimdall.Domain.Billing;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Util.Test.Attributes;

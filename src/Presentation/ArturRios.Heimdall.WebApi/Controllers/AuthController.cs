@@ -5,6 +5,7 @@ using ArturRios.Heimdall.Query.Input;
 using ArturRios.Heimdall.Query.Output;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.WebApi.Controllers.Requests;
+using ArturRios.Heimdall.WebApi.Registration;
 using ArturRios.Heimdall.WebApi.Security;
 using ArturRios.Mediator.Command;
 using ArturRios.Mediator.Query;

@@ -85,7 +85,7 @@ public sealed class IsolatedDatabase : IAsyncDisposable
 
         foreach (var connectionString in connectionStrings)
         {
-            using var pooled = new NpgsqlConnection(connectionString);
+            await using var pooled = new NpgsqlConnection(connectionString);
             NpgsqlConnection.ClearPool(pooled);
         }
 

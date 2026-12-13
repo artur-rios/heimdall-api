@@ -10,7 +10,7 @@ using ArturRios.Util.WebApi.Security.Extensions;
 using Microsoft.AspNetCore.RateLimiting;
 using Serilog;
 
-namespace ArturRios.Heimdall.WebApi;
+namespace ArturRios.Heimdall.WebApi.Registration;
 
 public static class RateLimitingConfiguration
 {
@@ -104,8 +104,10 @@ public static class RateLimitingConfiguration
     ///     away by the endpoint's own checks and must not use up a bound administrators share.
     /// </summary>
     private static bool CountsAgainstCreationAddress(IdentityUser? actor) =>
-        actor is { MfaPending: false, SubjectRightsOnly: false } &&
-        actor.RoleId is (int)Roles.SystemAdmin or (int)Roles.ScopeAdmin;
+        actor is
+        {
+            MfaPending: false, SubjectRightsOnly: false, RoleId: (int)Roles.SystemAdmin or (int)Roles.ScopeAdmin
+        };
 
     /// <summary>
     ///     Throttles the three endpoints that create a person with a password (<c>POST /api/persons</c>,

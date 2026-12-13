@@ -90,11 +90,11 @@ public class DeletionImpactReader(
 
         return new DeletionImpact(
             [.. owned.Where(x => x.Billed && (permanent || !x.IsDeleted) && !billedOthers.ContainsKey(x.Id))
-                .OrderBy(x => x.Name).Select(x => Impact(x.Id, x.PublicId, x.Name, x.Users, x.Applications))],
+                .OrderBy(x => x.Name, StringComparer.InvariantCulture).Select(x => Impact(x.Id, x.PublicId, x.Name, x.Users, x.Applications))],
             [.. owned.Where(x => x.Billed && x.PaidByThem && !x.IsDeleted && billedOthers.ContainsKey(x.Id))
-                .OrderBy(x => x.Name).Select(x => Impact(x.Id, x.PublicId, x.Name, x.Users, x.Applications))],
+                .OrderBy(x => x.Name, StringComparer.InvariantCulture).Select(x => Impact(x.Id, x.PublicId, x.Name, x.Users, x.Applications))],
             [.. owned.Where(x => !x.Billed && !unbilledOthers.ContainsKey(x.Id))
-                .OrderBy(x => x.Name).Select(x => Impact(x.Id, x.PublicId, x.Name, x.Users, x.Applications))],
+                .OrderBy(x => x.Name, StringComparer.InvariantCulture).Select(x => Impact(x.Id, x.PublicId, x.Name, x.Users, x.Applications))],
             await SubscriptionBlocksAsync(personId, cancellationToken));
     }
 

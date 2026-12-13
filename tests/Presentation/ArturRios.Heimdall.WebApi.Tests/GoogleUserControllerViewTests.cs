@@ -288,7 +288,7 @@ public class GoogleUserControllerViewTests(PostgresFixture db) : WebApiTest<Prog
 
         // Then
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(2, response.Body!.Data!.Count());
+        Assert.Equal(2, response.Body!.Data!.Count);
     }
 
     [FunctionalFact]

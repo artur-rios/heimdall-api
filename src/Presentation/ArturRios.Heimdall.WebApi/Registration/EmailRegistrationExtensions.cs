@@ -7,7 +7,7 @@ using ArturRios.Heimdall.WebApi.Email;
 using ArturRios.Messaging.Email;
 using Serilog;
 
-namespace ArturRios.Heimdall.WebApi;
+namespace ArturRios.Heimdall.WebApi.Registration;
 
 public static class EmailRegistrationExtensions
 {

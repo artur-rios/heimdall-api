@@ -1,5 +1,6 @@
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Shared.Security;
+using ArturRios.Heimdall.WebApi.Registration;
 
 namespace ArturRios.Heimdall.WebApi.Email;
 

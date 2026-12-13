@@ -19,9 +19,6 @@ namespace ArturRios.Heimdall.Command.Services;
 /// </summary>
 public interface ICustomerScopeCascade
 {
-    /// <summary>The preview, by the rule the deletions use.</summary>
-    Task<DeletionImpact> ImpactAsync(long personId, CancellationToken cancellationToken = default);
-
     /// <summary>
     ///     Whether the person's customer account has a subscription, which refuses UC-09, UC-10 and UC-42, and
     ///     which the anonymisation pass skips (FR-BI-18).
@@ -100,9 +97,6 @@ public class CustomerScopeCascade(
     IErasedSubjects erasedSubjects,
     IInvariantLocks locks) : ICustomerScopeCascade
 {
-    public Task<DeletionImpact> ImpactAsync(long personId, CancellationToken cancellationToken = default) =>
-        impacts.ImpactAsync(personId, cancellationToken: cancellationToken);
-
     public Task<bool> SubscriptionBlocksAsync(long personId, CancellationToken cancellationToken = default) =>
         impacts.SubscriptionBlocksAsync(personId, cancellationToken);
 

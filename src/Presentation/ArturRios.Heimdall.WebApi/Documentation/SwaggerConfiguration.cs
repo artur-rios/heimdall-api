@@ -472,10 +472,7 @@ public sealed class LineEndingDocumentFilter : IDocumentFilter
 
         foreach (var tag in document.Tags ?? Enumerable.Empty<OpenApiTag>())
         {
-            if (tag is OpenApiTag concrete)
-            {
-                concrete.Description = Normalize(concrete.Description);
-            }
+            tag.Description = Normalize(tag.Description);
         }
 
         foreach (var scheme in document.Components?.SecuritySchemes?.Values ?? [])
