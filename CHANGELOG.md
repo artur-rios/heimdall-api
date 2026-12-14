@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- EF Core, ASP.NET Core Data Protection and `Microsoft.Extensions.*` 10.0.15 → 10.0.16, with the `dotnet-ef` tool, and
+  test-only `Microsoft.NET.Test.Sdk` 18.12.0 → 18.13.0. The HTTP API and the database schema are unchanged.
+
 ### Security
 
 - The `Microsoft.Bcl.Cryptography` pin that 8.4.0 added for GHSA-jhxf-6qff-p2jg is gone: `ArturRios.Jwt` 1.5.0 →
