@@ -1,7 +1,7 @@
-using ArturRios.Heimdall.Domain.Email;
 using System.ComponentModel.DataAnnotations;
 using System.Linq.Expressions;
 using ArturRios.Data.Relational.Core.Entities;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Enums;
 
 namespace ArturRios.Heimdall.Domain.Entities;
