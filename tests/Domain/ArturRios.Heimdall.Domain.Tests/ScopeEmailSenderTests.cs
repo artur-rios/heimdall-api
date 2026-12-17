@@ -40,7 +40,9 @@ public class ScopeEmailSenderTests
         // Given
         var scope = new Scope
         {
-            Name = "Moneta", EmailSenderAddress = "moneta@mg.example.com", EmailSenderName = "Moneta"
+            Name = "Moneta",
+            EmailSenderAddress = "moneta@mg.example.com",
+            EmailSenderName = "Moneta"
         };
 
         // When

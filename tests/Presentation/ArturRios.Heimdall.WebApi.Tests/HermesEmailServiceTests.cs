@@ -41,7 +41,8 @@ public class HermesEmailServiceTests
     }
 
     private static HermesEmailService Service(HttpMessageHandler handler, string baseUrl = BaseUrl) =>
-        new(new HttpClient(handler), new EmailDeliveryOptions { HermesBaseUrl = baseUrl, HermesApiKey = ApiKey });
+        new(new HttpClient(handler), new EmailDeliveryOptions { HermesBaseUrl = baseUrl, HermesApiKey = ApiKey },
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<HermesEmailService>.Instance);
 
     [UnitFact]
     public async Task GivenHermesAccepts_WhenSending_ThenTheOutputIsASuccess()
@@ -159,7 +160,8 @@ public class HermesEmailServiceTests
 
         using var client = new HttpClient();
         var service = new HermesEmailService(
-            client, new EmailDeliveryOptions { HermesBaseUrl = server.Urls.First(), HermesApiKey = ApiKey });
+            client, new EmailDeliveryOptions { HermesBaseUrl = server.Urls.First(), HermesApiKey = ApiKey },
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<HermesEmailService>.Instance);
 
         var output = await service.SendEmailAsync(Recipient, Subject, Body);
 
