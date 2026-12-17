@@ -7,7 +7,7 @@ description: "What Heimdall does with personal data, told to the people it belon
 
 # Privacy Notice — Heimdall API
 
-**Version 1.7 — 8 December 2026**
+**Version 1.8 — 17 December 2026**
 
 ## 1. What this is
 
@@ -95,9 +95,10 @@ happening.
 | **Mailgun** (United States) | Receives your email address to deliver verification, password reset, invitation, two-factor and, for a customer, payment and suspension messages |
 | **The organisation whose system you use** | Sees the accounts in its own scope, and the invitations it sent: the address, who sent it, and whether it was used |
 | **The hosting provider** (Brazil) | Stores the database |
-| **The payment provider** (currently Paddle, the merchant of record) | If you pay for a plan, you buy it from the payment provider, not from Heimdall: it takes your payment, your card and billing details, and the tax, and is **an independent controller** of that data, under its own privacy notice, which it shows you at checkout. We send it your plan choice and your customer account's anonymous public identifier — no name, no email address, nothing about your scopes or users — and it sends us back its identifier for you and your subscription, the plan, the cycle and when the period ends, and whether your payment succeeded. The people who use your apps never reach it |
+| **Moneta**, our billing system | If you pay for a plan, you buy it from us, the operator of Heimdall, and pay through Moneta, our own billing system. When you first check out we send Moneta your email address, the plan and cycle you chose and your customer account's anonymous public identifier — nothing about your scopes or users. On Moneta's checkout you give your name, your billing country and, if you wish, a tax number; Moneta keeps them, with your subscription, your bills and payments, and only what identifies your card to you (its brand and last digits), for as long as the law on accounting and tax records requires. Moneta bills our other apps too: if you pay for more than one of them with the same email address, Moneta knows you as one customer, and its customer area shows all your subscriptions to them. Moneta sends us back its identifier for you and your subscription, the plan, the cycle and when the period ends, and whether your payment succeeded. The people who use your apps never reach it |
+| **Stripe** (United States) | Processes your card payment for us: you type your card into Stripe's own form, so your card number never reaches Moneta or Heimdall. Stripe acts as our processor for the payment, and as a controller for its own fraud prevention and legal duties, under its own privacy policy |
 
-Data is held in **Brazil**, and your email address is sent to the **United States** to deliver the
+Data is held in **Brazil**. If you pay for a plan, your card payment is processed by Stripe in the **United States**, an international transfer made to perform the purchase you asked for — LGPD Art. 33 IX with Art. 7 V, and where it applies, the standard contractual clauses in Stripe's terms. Your email address is also sent to the **United States** to deliver the
 messages above. That is an international transfer, made because sending you the email that activates
 or restores your account is part of running the account you asked for — LGPD Art. 33 IX with Art. 7
 V, and where it applies, the standard contractual clauses in Sinch's own terms. The detail is in
@@ -161,6 +162,7 @@ recorded against your account.
 
 | Version | Date | Change |
 | --- | --- | --- |
+| 1.8 | 17 December 2026 | Paying for a plan: you now buy it from us, through Moneta, our own billing system, and Stripe processes your card as our processor; we send Moneta your email address when you first check out; what Moneta keeps, and that one customer in Moneta may hold subscriptions to several of our apps. Paddle is no longer used |
 | 1.7 | 8 December 2026 | When a customer's payment fails or its plan ends: why the grace period began, when it ends, when the account was suspended and when its scopes will be deleted, and a record of each reminder emailed; that a customer's scopes, and every account in them, are deleted 90 days after the suspension unless the customer pays first; and that the apps of a suspended customer can't sign anyone in |
 | 1.6 | 5 December 2026 | Paying for a plan: the payment provider (currently Paddle, the merchant of record) as an independent controller of your payment data; the identifiers it gives us for you and your subscription, your billing cycle and when your period ends, and a record of each notice it sends us, kept 365 days |
 | 1.5 | 4 December 2026 | Customer accounts: which plan you are on, any free plan and when it ends, and the apps (scopes) it pays for; what deleting a customer takes with it |

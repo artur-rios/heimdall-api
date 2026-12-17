@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The Privacy Notice is version 1.8: a customer now buys a plan from the operator through Moneta, the operator's
+  own billing system, with Stripe processing the card as the operator's processor, and Heimdall sends Moneta the
+  holder's email address at the first checkout. The legal basis records the new version.
+- The billing requirements, use cases and operations describe payments through Moneta, which decides renewals,
+  retries, suspension and cancellation; Heimdall follows its events and keeps the grace period of an ended
+  subscription or grant and the deletion of scopes. The code follows in the next pull request.
+
 ## [8.5.1] - 2026-12-17
 
 ### Changed
