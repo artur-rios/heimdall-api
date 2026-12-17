@@ -163,11 +163,11 @@ the ID token is validated offline against Google's cached public certificates an
 data subject is ever sent to Google. It is a *source* of personal data, not a recipient — see Data
 Protection Document §6.1.
 
-**The payment provider is not a sub-processor.** A customer who pays for a plan buys it from the payment
-provider (currently Paddle, the merchant of record), which takes the payment as an independent controller
-under its own notice and receives from Heimdall only the customer account's random public identifier and the
-plan chosen. Your users' data, whether held under this agreement or not, never reaches it: not their
-names, addresses, credentials or the content of your scope. It is therefore not on this list, and a change of payment provider needs no notice under §5.2 for
+**The billing system is not a sub-processor.** A customer who pays for a plan buys it from the operator of
+Heimdall, through Moneta, the operator's own billing system, with Stripe processing the card for the operator.
+Both handle only the customer's own purchase, which is the operator's data as seller, and receive from Heimdall
+only the customer account's random public identifier, the plan chosen and the customer's own email address. Your users' data, whether held under this agreement or not, never reaches them: not their
+names, addresses, credentials or the content of your scope. Neither is therefore on this list, and a change of payment provider needs no notice under §5.2 for
 that reason, though it would be recorded in Data Protection Document §6. A customer's own account, with its billing identifiers, is Heimdall's
 own data (Data Protection Document §3), not the Controller's end-user data.
 
