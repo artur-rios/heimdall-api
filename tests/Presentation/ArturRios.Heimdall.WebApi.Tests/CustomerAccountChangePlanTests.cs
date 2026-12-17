@@ -323,4 +323,21 @@ public class CustomerAccountChangePlanTests(PostgresFixture db)
             a => a.Action == nameof(ChangePlanCommand) && a.TargetId == account.PublicId);
         Assert.True(entry.Succeeded);
     }
+
+    // FR-BI-15: Moneta charges a bigger plan at once and moves a smaller one to the renewal; the answer says both.
+    [FunctionalFact]
+    public async Task GivenSubscription_WhenPlanChanges_ThenAcceptedWithTheNewMessage()
+    {
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (_, token) = await SubscriberAsync();
+
+        var (status, body) = await PutAsync(host, token, Body("growth", "monthly"));
+
+        Assert.Equal(HttpStatusCode.Accepted, status);
+        Assert.Contains(
+            "Your plan change was sent: a bigger plan shows on your account once its payment is confirmed, and a smaller one from your next renewal.",
+            Messages(body));
+        Assert.False(string.IsNullOrWhiteSpace(Assert.Single(fake.IdempotencyKeys)));
+    }
 }

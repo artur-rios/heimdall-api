@@ -59,6 +59,15 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
         Action<CustomerAccount>? change = null, long? planId = null,
         CustomerAccountStatuses status = CustomerAccountStatuses.NoPlan)
     {
+        var (account, token, _) = await HolderAndPersonAsync(change, planId, status);
+
+        return (account, token);
+    }
+
+    private async Task<(CustomerAccount Account, string Token, Person Holder)> HolderAndPersonAsync(
+        Action<CustomerAccount>? change = null, long? planId = null,
+        CustomerAccountStatuses status = CustomerAccountStatuses.NoPlan)
+    {
         var account = await CustomerSeeds.AccountAsync(db, planId, status);
         var holder = await CustomerSeeds.HolderAsync(db, account);
 
@@ -70,7 +79,7 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
             await context.SaveChangesAsync();
         }
 
-        return (account, TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin));
+        return (account, TestTokens.For(holder.PublicId, (int)Roles.ScopeAdmin), holder);
     }
 
     private async Task<CustomerAccount> ReloadAsync(CustomerAccount account)
@@ -510,5 +519,134 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
         var entry = await context.AuditLogs.AsNoTracking().SingleAsync(
             a => a.Action == nameof(StartCheckoutCommand) && a.TargetId == account.PublicId);
         Assert.True(entry.Succeeded);
+    }
+
+    // FR-BI-14: a first checkout sends the holder's email, so the provider's customer is created with it; a known
+    // customer is named by its id instead, and the email is not sent again.
+    [FunctionalFact]
+    public async Task GivenAccountWithoutProviderCustomer_WhenCheckoutStarts_ThenHolderEmailIsSent()
+    {
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (account, token, holder) = await HolderAndPersonAsync();
+
+        var (status, _) = await PostAsync(host, token, Body("starter", "monthly"));
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var request = Assert.Single(fake.Checkouts);
+        Assert.Equal(holder.Email, request.CustomerEmail);
+        Assert.Null(request.CustomerId);
+        Assert.Equal(account.PublicId.ToString(), request.Reference);
+        Assert.Equal(CheckoutStyles.Hosted, request.Style);
+        Assert.Equal(1, request.Quantity);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAccountWithProviderCustomer_WhenCheckoutStarts_ThenCustomerIdIsSentAndNoEmail()
+    {
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (_, token) = await HolderAsync(a =>
+        {
+            a.BillingCustomerId = "cus_known";
+            a.BillingProvider = fake.Name;
+        });
+
+        var (status, _) = await PostAsync(host, token, Body("growth", "monthly"));
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var request = Assert.Single(fake.Checkouts);
+        Assert.Equal("cus_known", request.CustomerId);
+        Assert.Null(request.CustomerEmail);
+    }
+
+    // AF-76j: a previous checkout being processed is as good as paid: no second one starts.
+    [FunctionalFact]
+    public async Task GivenPreviousCheckoutProcessing_WhenCheckoutStarts_ThenConflictPaymentBeingConfirmed()
+    {
+        var fake = new FakeBillingProvider
+        {
+            CheckoutStateResult = FakeBillingProvider.CheckoutState(CheckoutStates.Processing)
+        };
+        using var host = StartHost(fake);
+        var (_, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "chk_processing"));
+
+        var (status, body) = await PostAsync(host, token, Body("starter", "monthly"));
+
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.Equal([CustomerAccountMessages.PaymentBeingConfirmed], Errors(body));
+        Assert.Empty(fake.CanceledCheckouts);
+        Assert.Empty(fake.Checkouts);
+    }
+
+    [FunctionalFact]
+    public async Task GivenPreviousCheckoutOpenAndCancelAnswersAlreadyPaid_WhenCheckoutStarts_ThenConflict()
+    {
+        var fake = new FakeBillingProvider
+        {
+            CheckoutStateResult = FakeBillingProvider.CheckoutState(CheckoutStates.Open),
+            CancelCheckoutResult = FakeBillingProvider.CheckoutCancelled(CheckoutCancellationStates.AlreadyPaid)
+        };
+        using var host = StartHost(fake);
+        var (_, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "chk_paid_meanwhile"));
+
+        var (status, body) = await PostAsync(host, token, Body("starter", "monthly"));
+
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.Equal([CustomerAccountMessages.PaymentBeingConfirmed], Errors(body));
+        Assert.Empty(fake.Checkouts);
+    }
+
+    [FunctionalFact]
+    public async Task GivenPreviousCheckoutOpenAndNotCancelable_WhenCheckoutStarts_ThenServiceUnavailable()
+    {
+        var fake = new FakeBillingProvider
+        {
+            CheckoutStateResult = FakeBillingProvider.CheckoutState(CheckoutStates.Open),
+            CancelCheckoutResult = FakeBillingProvider.CheckoutCancelled(CheckoutCancellationStates.NotCancelable)
+        };
+        using var host = StartHost(fake);
+        var (_, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "chk_locked"));
+
+        var (status, body) = await PostAsync(host, token, Body("starter", "monthly"));
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+        Assert.Equal([CustomerAccountMessages.BillingUnavailable], Errors(body));
+        Assert.Empty(fake.Checkouts);
+    }
+
+    [FunctionalFact]
+    public async Task GivenPreviousCheckoutOpenAndAlreadyExpired_WhenCheckoutStarts_ThenANewOneStarts()
+    {
+        var fake = new FakeBillingProvider
+        {
+            CheckoutStateResult = FakeBillingProvider.CheckoutState(CheckoutStates.Open),
+            CancelCheckoutResult = FakeBillingProvider.CheckoutCancelled(CheckoutCancellationStates.AlreadyExpired)
+        };
+        using var host = StartHost(fake);
+        var (_, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "chk_expired_meanwhile"));
+
+        var (status, _) = await PostAsync(host, token, Body("starter", "monthly"));
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Single(fake.Checkouts);
+    }
+
+    // One idempotency key per user action: a retry of one call is applied once, and two actions never collide.
+    [FunctionalFact]
+    public async Task GivenTwoCheckouts_WhenStarted_ThenEachCarriesItsOwnIdempotencyKey()
+    {
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (_, first) = await HolderAsync();
+        var (_, second) = await HolderAsync();
+
+        await PostAsync(host, first, Body("starter", "monthly"));
+        await PostAsync(host, second, Body("starter", "monthly"));
+
+        var keys = fake.IdempotencyKeys.ToList();
+        Assert.Equal(2, keys.Count);
+        Assert.All(keys, key => Assert.False(string.IsNullOrWhiteSpace(key)));
+        Assert.NotEqual(keys[0], keys[1]);
     }
 }

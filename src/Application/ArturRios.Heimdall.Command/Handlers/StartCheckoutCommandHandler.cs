@@ -48,6 +48,7 @@ public class StartCheckoutCommandHandler(
 
         // Ids another provider gave mean nothing to this one: they are read as absent.
         var account = await accountReader.Query().AsNoTracking()
+            .Include(x => x.Person)
             .Where(x => x.Person != null && x.Person.PublicId == command.ActingPersonId)
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -75,11 +76,14 @@ public class StartCheckoutCommandHandler(
             return output.WithError(refusal);
         }
 
-        // The plan code is lowercase for the provider, whose lookup is exact; the price is its configuration's.
+        // The plan code is lowercase for the provider, whose lookup is exact; the price is its configuration's. The
+        // account's public id is the reference the provider proves and gives back on every event (FR-BI-17). A known
+        // customer is named by its id; a first checkout sends the holder's email instead, to create it (FR-BI-14).
+        var customerId = account.BillingCustomerIdAt(provider.Name);
         var request = CheckoutRequest.ForSubscription(
             BillingChoice.NormalisePlan(command.Plan)!, BillingChoice.ParseCycle(command.Cycle)!.Value.ToBilling(),
             account.PublicId.ToString(), CheckoutStyles.Hosted,
-            customerId: account.BillingCustomerIdAt(provider.Name));
+            customerId: customerId, customerEmail: customerId is null ? account.Person!.Email : null);
         var result = await provider.CreateCheckoutAsync(request, NewIdempotencyKey(), cancellationToken);
 
         if (result.Outcome != BillingOutcomes.Ok || result.Value?.Url is null)
@@ -117,9 +121,10 @@ public class StartCheckoutCommandHandler(
     }
 
     /// <summary>
-    ///     Asks where the previous checkout stands and settles it: <c>null</c> when a new one may start (it was closed,
-    ///     or open and is now canceled), else the refusal. A provider that cannot answer refuses, rather than risk a
-    ///     second payment.
+    ///     Asks where the previous checkout stands and settles it: <c>null</c> when a new one may start (it failed,
+    ///     expired or was canceled, or was open and is now canceled or expired), else the refusal: paid or being
+    ///     processed is a payment being confirmed. A provider that cannot answer, or a checkout it can't cancel while
+    ///     its payment is under way, refuses, rather than risk a second payment.
     /// </summary>
     private async Task<string?> SettlePreviousAsync(string checkoutId, CancellationToken ct)
     {
@@ -134,7 +139,8 @@ public class StartCheckoutCommandHandler(
 
         switch (state.Value!.State)
         {
-            case CheckoutStates.Paid:
+            // Processing counts as paid: its payment may still land (AF-76j).
+            case CheckoutStates.Paid or CheckoutStates.Processing:
                 return CustomerAccountMessages.PaymentBeingConfirmed;
 
             case CheckoutStates.Open:
@@ -142,14 +148,29 @@ public class StartCheckoutCommandHandler(
 
                 if (cancel.Outcome != BillingOutcomes.Ok)
                 {
-                    // Paid between the read and the cancel, most likely: the next attempt reads it as paid.
                     LogRejection(cancel.Outcome, "cancel the previous checkout", cancel.ErrorCode);
 
                     return CustomerAccountMessages.BillingUnavailable;
                 }
 
-                return null;
+                switch (cancel.Value!.State)
+                {
+                    case CheckoutCancellationStates.AlreadyPaid:
+                        return CustomerAccountMessages.PaymentBeingConfirmed;
 
+                    case CheckoutCancellationStates.NotCancelable:
+                        // Its payment is under way and the provider can't stop it now; it ends either way soon.
+                        logger.LogWarning(
+                            "The previous checkout {CheckoutId} could not be canceled while its payment is under way.",
+                            checkoutId);
+
+                        return CustomerAccountMessages.BillingUnavailable;
+
+                    default:
+                        return null;
+                }
+
+            // Failed, expired or canceled: nothing can be paid through it any more.
             default:
                 return null;
         }
