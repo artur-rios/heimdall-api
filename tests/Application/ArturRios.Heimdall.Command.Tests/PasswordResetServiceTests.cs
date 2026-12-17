@@ -227,7 +227,13 @@ public class PasswordResetServiceTests
     {
         // Given
         var other = new Scope { Name = "Other", EmailSenderAddress = "other@mg.example.com" };
-        var scope = new Scope { Name = "Moneta", EmailSenderAddress = "moneta@mg.example.com", EmailSenderName = "Moneta" };
+        var scope = new Scope
+        {
+            PublicId = Guid.NewGuid(),
+            Name = "Moneta",
+            EmailSenderAddress = "moneta@mg.example.com",
+            EmailSenderName = "Moneta"
+        };
         var (service, sender) = await ServiceAsync(other, scope);
 
         // When
@@ -235,7 +241,7 @@ public class PasswordResetServiceTests
 
         // Then
         sender.Verify(s => s.SendAsync("user@test.local", It.IsAny<string>(), It.IsAny<string?>(),
-            new EmailSender("moneta@mg.example.com", "Moneta")), Times.Once);
+            new EmailSender("moneta@mg.example.com", "Moneta", scope.PublicId)), Times.Once);
     }
 
     [UnitFact]

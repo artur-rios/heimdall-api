@@ -432,4 +432,90 @@ public class SetScopeEmailLinksCommandHandlerTests
         Assert.Null(scopes.Query().Single().EmailSenderAddress);
         senders.Verify(l => l.ListAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
+
+    // TH-71: Hermes lists every address Heimdall may use, first-party applications' included, so an owner — a
+    // customer among them — may not choose one; only a System Admin assigns a scope its sender.
+    [UnitTheory]
+    [InlineData("moneta@mg.example.com", null)]
+    [InlineData(null, "Moneta")]
+    public async Task GivenAScopeAdmin_WhenChangingTheSender_ThenAnswersSenderSystemAdminOnlyAndNothingChanges(
+        string? address, string? name)
+    {
+        // Given
+        var (scopes, scope) = await ScopeStoreAsync();
+        var senders = Senders(HermesSendersState.Listed, "moneta@mg.example.com");
+        var command = address is null
+            ? new SetScopeEmailLinksCommand
+            {
+                Id = scope.PublicId,
+                EmailVerificationUrl = VerifyUrl,
+                SenderName = name,
+                ActingRole = (int)Roles.ScopeAdmin,
+                ActingPersonId = Guid.NewGuid()
+            }
+            : new SetScopeEmailLinksCommand
+            {
+                Id = scope.PublicId,
+                EmailVerificationUrl = VerifyUrl,
+                SenderAddress = address,
+                ActingRole = (int)Roles.ScopeAdmin,
+                ActingPersonId = Guid.NewGuid()
+            };
+
+        // When
+        var output = await Handler(scopes, senders: senders).HandleAsync(command);
+
+        // Then
+        Assert.False(output.Success);
+        Assert.Equal([ScopeMessages.SenderSystemAdminOnly], output.Errors);
+        var stored = scopes.Query().Single();
+        Assert.Null(stored.EmailSenderAddress);
+        Assert.Null(stored.EmailSenderName);
+        Assert.Null(stored.EmailVerificationUrl);
+    }
+
+    [UnitFact]
+    public async Task GivenAScopeAdmin_WhenSendingTheStoredSenderUnchanged_ThenTheLinksAreSaved()
+    {
+        // Given
+        var (scopes, scope) = await ScopeStoreAsync();
+        scope.EmailSenderAddress = "moneta@mg.example.com";
+        scope.EmailSenderName = "Moneta";
+
+        // When — Hermes is not even reachable: an unchanged address is not asked about again
+        var output = await Handler(scopes, senders: Senders(HermesSendersState.Unavailable)).HandleAsync(
+            new SetScopeEmailLinksCommand
+            {
+                Id = scope.PublicId,
+                EmailVerificationUrl = VerifyUrl,
+                SenderAddress = "Moneta@mg.example.com",
+                SenderName = " Moneta ",
+                ActingRole = (int)Roles.ScopeAdmin,
+                ActingPersonId = Guid.NewGuid()
+            });
+
+        // Then
+        Assert.True(output.Success);
+        var stored = scopes.Query().Single();
+        Assert.Equal(VerifyUrl, stored.EmailVerificationUrl);
+        Assert.Equal("moneta@mg.example.com", stored.EmailSenderAddress);
+    }
+
+    // A name alone is sent to Hermes too, which before 1.2.0 refuses the whole email for it: a Hermes that
+    // can't list its senders is one that can't be trusted with a name either.
+    [UnitFact]
+    public async Task GivenHermesUnavailable_WhenSettingOnlyAName_ThenAnswersEmailServiceUnreachableAndNothingChanges()
+    {
+        // Given
+        var (scopes, scope) = await ScopeStoreAsync();
+
+        // When
+        var output = await Handler(scopes, senders: Senders(HermesSendersState.Unavailable))
+            .HandleAsync(SenderCommand(scope.PublicId, null, "Moneta"));
+
+        // Then
+        Assert.False(output.Success);
+        Assert.Equal([ScopeMessages.EmailServiceUnreachable], output.Errors);
+        Assert.Null(scopes.Query().Single().EmailSenderName);
+    }
 }

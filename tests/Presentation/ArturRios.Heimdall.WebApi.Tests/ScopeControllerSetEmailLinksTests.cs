@@ -177,7 +177,7 @@ public class ScopeControllerSetEmailLinksTests(PostgresFixture db) : WebApiTest<
     }
 
     [FunctionalFact]
-    public async Task GivenAnOwner_WhenSettingTheSender_ThenTheScopeAnswersIt()
+    public async Task GivenASystemAdmin_WhenSettingTheSender_ThenTheScopeAnswersIt()
     {
         // Given a deployment without Hermes, where any valid address is accepted (FR-SR-16)
         var scope = await Seeds.ScopeAsync(db);
@@ -209,5 +209,26 @@ public class ScopeControllerSetEmailLinksTests(PostgresFixture db) : WebApiTest<
         // Then
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Null((await PersistedAsync(scope)).EmailSenderName);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAScopeOwner_WhenSettingTheSender_ThenForbiddenAndNothingIsStored()
+    {
+        // Given — TH-71: an owner, a customer among them, may not choose an address Heimdall's client may use
+        var scope = await Seeds.ScopeAsync(db);
+        var owner = await Seeds.PersonAsync(
+            db, Roles.ScopeAdmin, new PersonOptions { Name = "Owner", EmailPrefix = "owner", Owns = [scope] });
+        Authorize(TestTokens.For(owner.PublicId, (int)Roles.ScopeAdmin));
+
+        // When
+        var response = await PutBodyAsync(scope.PublicId,
+            new { emailVerificationUrl = VerifyUrl, senderAddress = "moneta@mg.example.com", senderName = "Moneta" });
+
+        // Then
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(["Only a System Admin may change a scope's email sender."], response.Body!.Errors);
+        var persisted = await PersistedAsync(scope);
+        Assert.Null(persisted.EmailSenderAddress);
+        Assert.Null(persisted.EmailVerificationUrl);
     }
 }

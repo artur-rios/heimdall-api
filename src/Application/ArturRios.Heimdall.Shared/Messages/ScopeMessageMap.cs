@@ -59,6 +59,7 @@ public static class ScopeMessageMap
             [ScopeMessages.EmailServiceUnreachable] = HttpStatusCodes.ServiceUnavailable,
             // AF-24b — actor is not an owner of the target scope.
             [ScopeMessages.NotScopeOwner] = HttpStatusCodes.Forbidden,
+            [ScopeMessages.SenderSystemAdminOnly] = HttpStatusCodes.Forbidden,
             // UC-24 (NFR-10) — the request omitted the value to set.
             [ScopeMessages.EnabledRequired] = HttpStatusCodes.BadRequest,
             // UC-49 main flow and AF-49c — pending registrations listed, an empty page included.

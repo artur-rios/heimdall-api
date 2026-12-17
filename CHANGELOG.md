@@ -21,15 +21,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- A scope can choose who its email comes from (FR-SR-16, FR-SR-17): `senderAddress` and `senderName` on
-  `PUT /api/scopes/{id}/email-links`, and on every scope output. An omitted field keeps its value; `null` or an empty
-  one clears it. An address Hermes does not list for Heimdall answers `400` — "Heimdall may not send from this
+- A scope can have its own email sender (FR-SR-16, FR-SR-17): `senderAddress` and `senderName` on
+  `PUT /api/scopes/{id}/email-links`, and on every scope output. Only a System Admin may change them; an owner's
+  change answers `403` — "Only a System Admin may change a scope's email sender." (TH-71), while an owner's request
+  that sends them back unchanged still saves its links. An omitted field keeps its value; `null` or an empty one
+  clears it. An address Hermes does not list for Heimdall answers `400` — "Heimdall may not send from this
   address."; a Hermes that can't be reached answers `503` and nothing changes. Without Hermes any valid address is
   accepted.
 - Every email to a scope's users, and every invitation to the scope, goes out from that sender: verification,
   password reset, two-factor codes, the email-change notice, the restriction-lift notice, registration links and
   notices, and registration invitations. Heimdall's own administrators keep Heimdall's sender. If Hermes refuses the
-  scope's sender, the email is sent once more from Heimdall's and a warning is logged.
+  scope's sender, the email is sent once more from Heimdall's and a warning naming the scope is logged.
 - An application sending its scope's invitations with its own token may ask for `"delivery": "caller"` (FR-RI-27,
   FR-RI-28): Heimdall mails nothing, applies no cooldown, and answers each sent invitation's `code` once, for the
   application to deliver itself. It is never stored or logged. A person asking for it gets `400` — "Only an

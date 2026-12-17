@@ -873,7 +873,7 @@ public class SendRegistrationInvitationsCommandHandlerTests
 
         // Then
         Assert.True(output.Success);
-        Assert.Equal(new EmailSender("moneta@mg.example.com", "Moneta"), Assert.Single(_sender.Sent).Sender);
+        Assert.Equal(new EmailSender("moneta@mg.example.com", "Moneta", scope.PublicId), Assert.Single(_sender.Sent).Sender);
     }
 
     [UnitFact]

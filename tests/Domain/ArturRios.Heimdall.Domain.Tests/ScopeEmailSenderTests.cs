@@ -31,7 +31,7 @@ public class ScopeEmailSenderTests
         var sender = scope.EmailSender();
 
         // Then
-        Assert.Equal(new EmailSender(null, "Moneta"), sender);
+        Assert.Equal(new EmailSender(null, "Moneta", scope.PublicId), sender);
     }
 
     [UnitFact]
@@ -40,6 +40,7 @@ public class ScopeEmailSenderTests
         // Given
         var scope = new Scope
         {
+            PublicId = Guid.NewGuid(),
             Name = "Moneta",
             EmailSenderAddress = "moneta@mg.example.com",
             EmailSenderName = "Moneta"
@@ -49,7 +50,7 @@ public class ScopeEmailSenderTests
         var sender = scope.EmailSender();
 
         // Then
-        Assert.Equal(new EmailSender("moneta@mg.example.com", "Moneta"), sender);
+        Assert.Equal(new EmailSender("moneta@mg.example.com", "Moneta", scope.PublicId), sender);
     }
 
     [UnitFact]

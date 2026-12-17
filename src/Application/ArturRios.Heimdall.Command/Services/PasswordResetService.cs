@@ -60,13 +60,13 @@ public class PasswordResetService(
         {
             var settings = await scopeReader.Query()
                 .Where(scope => scope.Id == scopeId)
-                .Select(scope => new { scope.PasswordResetUrl, scope.EmailSenderAddress, scope.EmailSenderName })
+                .Select(scope => new { scope.PasswordResetUrl, scope.EmailSenderAddress, scope.EmailSenderName, scope.PublicId })
                 .FirstOrDefaultAsync();
 
             linkBase = settings?.PasswordResetUrl;
             from = settings is null || (settings.EmailSenderAddress is null && settings.EmailSenderName is null)
                 ? null
-                : new EmailSender(settings.EmailSenderAddress, settings.EmailSenderName);
+                : new EmailSender(settings.EmailSenderAddress, settings.EmailSenderName, settings.PublicId);
         }
 
         await sender.SendAsync(person.Email, token, linkBase, from);

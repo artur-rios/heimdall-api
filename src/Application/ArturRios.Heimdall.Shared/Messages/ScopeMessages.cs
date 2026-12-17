@@ -123,6 +123,12 @@ public static class ScopeMessages
     public const string SenderNameInvalid =
         "The sender name must be 1 to 64 characters, with no line breaks and none of \" < > @ \\.";
 
+    /// <summary>
+    ///     FR-SR-16, TH-71: Hermes lists every address Heimdall may use, first-party applications' included, so only
+    ///     a System Admin assigns a scope its sender; an owner may send the stored one back unchanged.
+    /// </summary>
+    public const string SenderSystemAdminOnly = "Only a System Admin may change a scope's email sender.";
+
     /// <summary>FR-SR-16: Hermes does not list the address among those Heimdall may send from.</summary>
     public const string SenderNotListed = "Heimdall may not send from this address.";
 

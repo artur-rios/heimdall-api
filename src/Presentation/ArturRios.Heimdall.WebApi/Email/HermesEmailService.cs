@@ -26,6 +26,12 @@ public class HermesEmailService(HttpClient httpClient, EmailDeliveryOptions opti
     /// <summary>Hermes' answer to a sender its client may not use (Hermes FR-SN-02).</summary>
     public const string SenderRefused = "This client may not send from this address.";
 
+    /// <summary>
+    ///     Hermes' answer to a body it can't read — a Hermes before 1.2.0 answers it to the sender fields it does
+    ///     not know.
+    /// </summary>
+    public const string InvalidBody = "The request body is not a valid send request.";
+
     public Task<ProcessOutput> SendEmailAsync(string to, string subject, string body) =>
         SendEmailAsync(to, subject, body, null, CancellationToken.None);
 
@@ -37,10 +43,14 @@ public class HermesEmailService(HttpClient httpClient, EmailDeliveryOptions opti
     {
         var (status, refusedSender) = await PostAsync(to, subject, body, sender, cancellationToken).ConfigureAwait(false);
 
-        if (refusedSender && sender?.Address is not null)
+        // FR-SR-17: a sender Hermes refuses — no longer listed, or a Hermes before 1.2.0 that knows neither field —
+        // costs the scope its sender for this email, never the email itself.
+        if (refusedSender && sender is { } refused && (refused.Address ?? refused.Name) is not null)
         {
-            logger.LogWarning("Hermes refused the sender of a scope email; sent from the default sender");
             (status, _) = await PostAsync(to, subject, body, null, cancellationToken).ConfigureAwait(false);
+            logger.LogWarning(
+                "Hermes refused the sender of scope {ScopeId}'s email; sent again from the default sender: {Status}",
+                refused.ScopeId, (int)status);
         }
 
         var output = new ProcessOutput();
@@ -91,7 +101,7 @@ public class HermesEmailService(HttpClient httpClient, EmailDeliveryOptions opti
 
             return document.RootElement.TryGetProperty("errors", out var errors) &&
                    errors.ValueKind == JsonValueKind.Array &&
-                   errors.EnumerateArray().Any(error => error.GetString() == SenderRefused);
+                   errors.EnumerateArray().Any(error => error.GetString() is SenderRefused or InvalidBody);
         }
         catch (JsonException)
         {

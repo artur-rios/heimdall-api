@@ -603,7 +603,7 @@ public class RegistrationProcessorTests
         await fixture.Processor().ProcessAsync(Request(scope));
 
         // Then
-        Assert.Equal(new EmailSender("moneta@mg.example.com", "Moneta"), Assert.Single(fixture.Links.Senders));
+        Assert.Equal(new EmailSender("moneta@mg.example.com", "Moneta", scope.PublicId), Assert.Single(fixture.Links.Senders));
     }
 
     [UnitFact]
@@ -619,6 +619,6 @@ public class RegistrationProcessorTests
         await fixture.Processor().ProcessAsync(Request(scope));
 
         // Then
-        Assert.Equal(new EmailSender("moneta@mg.example.com", null), Assert.Single(fixture.Attempts.Senders));
+        Assert.Equal(new EmailSender("moneta@mg.example.com", null, scope.PublicId), Assert.Single(fixture.Attempts.Senders));
     }
 }

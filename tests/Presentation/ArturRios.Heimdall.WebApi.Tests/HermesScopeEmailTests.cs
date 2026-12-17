@@ -116,15 +116,18 @@ public class HermesScopeEmailTests
         var logger = new RecordingLogger<HermesEmailService>();
 
         // When
+        var scopeId = Guid.NewGuid();
         var output = await Service(handler, logger).SendEmailAsync(Recipient, "Subject", "Body",
-            new EmailSender("moneta@mg.example.com", "Moneta"), CancellationToken.None);
+            new EmailSender("moneta@mg.example.com", "Moneta", scopeId), CancellationToken.None);
 
-        // Then
+        // Then — the warning names the scope whose sender to fix, and what the second attempt got
         Assert.True(output.Success);
         Assert.Equal(2, handler.Requests.Count);
         Assert.Equal(["to", "subject", "body"], Fields(handler.Requests[1].Content!).Keys);
         var warning = Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Warning);
-        Assert.Equal("Hermes refused the sender of a scope email; sent from the default sender", warning.Text);
+        Assert.Equal(
+            $"Hermes refused the sender of scope {scopeId}'s email; sent again from the default sender: 202",
+            warning.Text);
         Assert.DoesNotContain(logger.Entries, entry => entry.Text.Contains("moneta@mg.example.com"));
     }
 
@@ -260,5 +263,25 @@ public class HermesScopeEmailTests
         Assert.True(notified);
         Assert.Equal(new EmailSender("moneta@mg.example.com", "Moneta"), service.Sender);
         Assert.Equal(0, service.PlainCalls);
+    }
+
+    // Hermes before 1.2.0 knows neither field and refuses the whole body for them.
+    [UnitFact]
+    public async Task GivenAnOlderHermesRefusingTheBody_WhenSendingWithOnlyAName_ThenItSendsAgainWithoutIt()
+    {
+        // Given
+        var handler = new StubHandler(
+            (HttpStatusCode.BadRequest,
+                """{"errors":["The request body is not a valid send request."],"success":false}"""),
+            (HttpStatusCode.Accepted, ""));
+
+        // When
+        var output = await Service(handler).SendEmailAsync(Recipient, "Subject", "Body",
+            new EmailSender(null, "Moneta", Guid.NewGuid()), CancellationToken.None);
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal(["to", "subject", "body"], Fields(handler.Requests[1].Content!).Keys);
     }
 }

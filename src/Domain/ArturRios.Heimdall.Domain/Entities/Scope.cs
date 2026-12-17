@@ -157,5 +157,5 @@ public class Scope : Entity<long>
 
     /// <summary>The sender of this scope's users' emails (FR-SR-17), or <c>null</c> when it has chosen none.</summary>
     public EmailSender? EmailSender() =>
-        EmailSenderAddress is null && EmailSenderName is null ? null : new EmailSender(EmailSenderAddress, EmailSenderName);
+        EmailSenderAddress is null && EmailSenderName is null ? null : new EmailSender(EmailSenderAddress, EmailSenderName, PublicId);
 }

@@ -14,12 +14,12 @@ public class ScopeEmailSenders(
     {
         var sender = await scopeReader.Query()
             .Where(scope => scope.Id == scopeId)
-            .Select(scope => new { scope.EmailSenderAddress, scope.EmailSenderName })
+            .Select(scope => new { scope.EmailSenderAddress, scope.EmailSenderName, scope.PublicId })
             .FirstOrDefaultAsync(cancellationToken);
 
         return sender is null || (sender.EmailSenderAddress is null && sender.EmailSenderName is null)
             ? null
-            : new EmailSender(sender.EmailSenderAddress, sender.EmailSenderName);
+            : new EmailSender(sender.EmailSenderAddress, sender.EmailSenderName, sender.PublicId);
     }
 
     public Task<EmailSender?> ForPersonAsync(Person person, CancellationToken cancellationToken = default) =>

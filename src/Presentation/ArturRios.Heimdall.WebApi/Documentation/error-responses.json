@@ -1464,7 +1464,8 @@
       "CustomerAccountMessages.AccountSuspended"
     ],
     "403": [
-      "ScopeMessages.NotScopeOwner"
+      "ScopeMessages.NotScopeOwner",
+      "ScopeMessages.SenderSystemAdminOnly"
     ],
     "404": [
       "ScopeMessages.ScopeNotFound"

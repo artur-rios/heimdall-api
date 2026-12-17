@@ -3,6 +3,7 @@ using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.Shared.Services;
@@ -61,11 +62,24 @@ public class SetScopeEmailLinksCommandHandler(
                 : ScopeMessages.NotScopeOwner);
         }
 
-        // FR-SR-16: an address is stored only when Hermes lets Heimdall send from it. Hermes is asked after the
-        // ownership check, so only those who may change the scope can learn which addresses it lists.
         var senderAddress = command.SenderAddressSpecified ? Normalised(command.SenderAddress) : null;
+        var senderName = command.SenderNameSpecified ? Normalised(command.SenderName) : null;
+        var addressChanges = command.SenderAddressSpecified &&
+                             !string.Equals(senderAddress, scope.EmailSenderAddress, StringComparison.OrdinalIgnoreCase);
+        var nameChanges = command.SenderNameSpecified && senderName != scope.EmailSenderName;
 
-        if (senderAddress is not null)
+        // FR-SR-16, TH-71: Hermes lists every address Heimdall may use, first-party applications' included, so a
+        // scope's owner — a customer among them — may not choose one; only a System Admin assigns a sender. An
+        // owner's client sending the stored sender back unchanged is not refused.
+        if ((addressChanges || nameChanges) && command.ActingRole != (int)Roles.SystemAdmin)
+        {
+            return output.WithError(ScopeMessages.SenderSystemAdminOnly);
+        }
+
+        // FR-SR-16: a new address is stored only when Hermes lets Heimdall send from it, and a new name only when
+        // Hermes can be reached at all: a Hermes that can't list its senders (one before 1.2.0 among them) would
+        // refuse every email that carried it. An unchanged address is not asked about again.
+        if ((addressChanges && senderAddress is not null) || (nameChanges && senderName is not null))
         {
             var senders = await hermesSenders.ListAsync(cancellationToken);
 
@@ -74,7 +88,7 @@ public class SetScopeEmailLinksCommandHandler(
                 return output.WithError(ScopeMessages.EmailServiceUnreachable);
             }
 
-            if (senders.State == HermesSendersState.Listed &&
+            if (addressChanges && senderAddress is not null && senders.State == HermesSendersState.Listed &&
                 !senders.Addresses.Contains(senderAddress, StringComparer.OrdinalIgnoreCase))
             {
                 return output.WithError(ScopeMessages.SenderNotListed);
@@ -92,7 +106,7 @@ public class SetScopeEmailLinksCommandHandler(
         if (!await atomicWrites.TrySetEmailLinksAsync(scope, Normalised(command.EmailVerificationUrl),
                 Normalised(command.PasswordResetUrl), Normalised(command.RegistrationInvitationUrl),
                 command.RegistrationInvitationUrlSpecified, DateTime.UtcNow, senderAddress,
-                command.SenderAddressSpecified, Normalised(command.SenderName), command.SenderNameSpecified))
+                addressChanges, senderName, nameChanges))
         {
             return output.WithError(ScopeMessages.ScopeNotFound);
         }
