@@ -1,4 +1,5 @@
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Messaging.Email;
 
 namespace ArturRios.Heimdall.WebApi.Email;
@@ -16,7 +17,7 @@ public class MailgunRegistrationAttemptSender(
 
     protected override string Purpose => "registration attempt";
 
-    public Task SendAsync(string email, bool googleAccount)
+    public Task SendAsync(string email, bool googleAccount, EmailSender? sender)
     {
         var instead = googleAccount
             ? "Your account signs in with Google. Use \"Continue with Google\" to sign in."
@@ -30,6 +31,6 @@ public class MailgunRegistrationAttemptSender(
                     If it was not you, you do not need to do anything. Nothing about your account has changed.
                     """;
 
-        return DeliverAsync(email, Subject, body);
+        return DeliverAsync(email, Subject, body, sender);
     }
 }

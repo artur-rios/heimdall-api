@@ -1,4 +1,5 @@
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Shared.Security;
 
 namespace ArturRios.Heimdall.WebApi.Email;
@@ -11,7 +12,7 @@ namespace ArturRios.Heimdall.WebApi.Email;
 public class LoggingRestrictionLiftNotifier(ILogger<LoggingRestrictionLiftNotifier> logger)
     : IRestrictionLiftNotifier
 {
-    public Task<bool> NotifyAsync(string email)
+    public Task<bool> NotifyAsync(string email, EmailSender? sender)
     {
         logger.LogInformation("Restriction lift notification issued for {EmailRef}", LogSafeEmail.Reference(email));
 

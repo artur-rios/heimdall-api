@@ -411,10 +411,13 @@ public interface IAtomicWrites
     /// </summary>
     /// <remarks>
     ///     FR-SR-10: an older client's body carries no invitation link, and must not erase the stored one, so
-    ///     the caller says whether the body named it at all.
+    ///     the caller says whether the body named it at all. The scope's sender (FR-SR-16) follows the same rule:
+    ///     <c>EmailSenderAddress</c> and <c>EmailSenderName</c> are written only when their flag is <c>true</c>.
     /// </remarks>
     Task<bool> TrySetEmailLinksAsync(Scope scope, string? emailVerificationUrl, string? passwordResetUrl,
-        string? registrationInvitationUrl, bool writeRegistrationInvitationUrl, DateTime now);
+        string? registrationInvitationUrl, bool writeRegistrationInvitationUrl, DateTime now,
+        string? senderAddress = null, bool writeSenderAddress = false, string? senderName = null,
+        bool writeSenderName = false);
 
     /// <summary>
     ///     UC-28: logically deletes the Google User — <c>IsDeleted</c>, <c>DeletedAt</c>,

@@ -1,4 +1,5 @@
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
@@ -22,7 +23,7 @@ public class RegistrationDispatcherTests
     {
         public List<string> Recipients { get; } = [];
 
-        public Task SendAsync(string email, string token, string? linkBase)
+        public Task SendAsync(string email, string token, string? linkBase, EmailSender? sender)
         {
             if (failFor.Contains(email))
             {
@@ -40,7 +41,7 @@ public class RegistrationDispatcherTests
 
     private sealed class NoopAttemptSender : IRegistrationAttemptSender
     {
-        public Task SendAsync(string email, bool googleAccount) => Task.CompletedTask;
+        public Task SendAsync(string email, bool googleAccount, EmailSender? sender) => Task.CompletedTask;
     }
 
     private sealed class AdmittingBudgets : IAttemptNoticeBudgets

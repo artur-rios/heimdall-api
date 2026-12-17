@@ -1,4 +1,5 @@
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
@@ -22,8 +23,8 @@ public class EmailVerificationServiceTests
         var tokens = new AsyncFakeRepository<EmailVerificationToken, long>();
         var sender = new Mock<IEmailVerificationSender>();
 
-        sender.Setup(s => s.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()))
-            .Callback<string, string, string?>((_, token, _) => delivered.Add(token))
+        sender.Setup(s => s.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<EmailSender?>()))
+            .Callback<string, string, string?, EmailSender?>((_, token, _, _) => delivered.Add(token))
             .Returns(Task.CompletedTask);
 
         var options = new EmailVerificationOptions { TokenLifetime = TimeSpan.FromHours(1) };
@@ -51,7 +52,7 @@ public class EmailVerificationServiceTests
 
         // Then — the sender received the person's email, and what was stored is that token's digest
         // rather than the token (TH-14)
-        sender.Verify(s => s.SendAsync(person.Email, sent, null), Times.Once);
+        sender.Verify(s => s.SendAsync(person.Email, sent, null, It.IsAny<EmailSender?>()), Times.Once);
         Assert.Equal(SingleUseTokenHash.Of(sent), stored.TokenHash);
     }
 
@@ -85,7 +86,7 @@ public class EmailVerificationServiceTests
         await service.IssueAndSendAsync(person);
 
         sender.Verify(
-            s => s.SendAsync("user@test.local", It.IsAny<string>(), "https://fortuna.test/verify-email"),
+            s => s.SendAsync("user@test.local", It.IsAny<string>(), "https://fortuna.test/verify-email", It.IsAny<EmailSender?>()),
             Times.Once);
     }
 
@@ -97,7 +98,7 @@ public class EmailVerificationServiceTests
 
         await service.IssueAndSendAsync(new Person { Email = "user@test.local", ScopeId = scope.Id });
 
-        sender.Verify(s => s.SendAsync("user@test.local", It.IsAny<string>(), null), Times.Once);
+        sender.Verify(s => s.SendAsync("user@test.local", It.IsAny<string>(), null, It.IsAny<EmailSender?>()), Times.Once);
     }
 
     [UnitFact]
@@ -109,6 +110,42 @@ public class EmailVerificationServiceTests
 
         await service.IssueAndSendAsync(new Person { Email = "admin@test.local", ScopeId = null });
 
-        sender.Verify(s => s.SendAsync("admin@test.local", It.IsAny<string>(), null), Times.Once);
+        sender.Verify(s => s.SendAsync("admin@test.local", It.IsAny<string>(), null, It.IsAny<EmailSender?>()), Times.Once);
+    }
+
+    [UnitFact]
+    public async Task GivenAUserOfAScopeWithASender_WhenVerifying_ThenTheEmailCarriesTheScopeSender()
+    {
+        // Given
+        var other = new Scope { Name = "Other", EmailSenderAddress = "other@mg.example.com" };
+        var scope = new Scope
+        {
+            PublicId = Guid.NewGuid(),
+            Name = "Moneta",
+            EmailSenderAddress = "moneta@mg.example.com",
+            EmailSenderName = "Moneta"
+        };
+        var (service, sender) = await ServiceAsync(other, scope);
+
+        // When
+        await service.IssueAndSendAsync(new Person { Email = "user@test.local", ScopeId = scope.Id });
+
+        // Then
+        sender.Verify(s => s.SendAsync("user@test.local", It.IsAny<string>(), It.IsAny<string?>(),
+            new EmailSender("moneta@mg.example.com", "Moneta", scope.PublicId)), Times.Once);
+    }
+
+    [UnitFact]
+    public async Task GivenAScopeAdmin_WhenVerifying_ThenTheEmailHasNoSender()
+    {
+        // Given
+        var (service, sender) = await ServiceAsync(
+            new Scope { Name = "Moneta", EmailSenderAddress = "moneta@mg.example.com", EmailSenderName = "Moneta" });
+
+        // When
+        await service.IssueAndSendAsync(new Person { Email = "admin@test.local", ScopeId = null });
+
+        // Then
+        sender.Verify(s => s.SendAsync("admin@test.local", It.IsAny<string>(), null, null), Times.Once);
     }
 }

@@ -10,7 +10,8 @@ namespace ArturRios.Heimdall.Command.Services;
 public class TwoFactorEmailCodeIssuer(
     IAsyncReadOnlyRepository<TwoFactorEmailCode, long> emailCodeReader,
     IAsyncRepository<TwoFactorEmailCode, long> emailCodeWriter,
-    ITwoFactorEmailSender emailSender) : ITwoFactorEmailCodeIssuer
+    ITwoFactorEmailSender emailSender,
+    IScopeEmailSenders scopeEmailSenders) : ITwoFactorEmailCodeIssuer
 {
     private const int CodeLength = 6;
 
@@ -53,7 +54,8 @@ public class TwoFactorEmailCodeIssuer(
         // not reported. A caller who receives nothing asks for another (UC-46) or logs in again;
         // telling them the send failed would say something about the address, and telling them it
         // succeeded would not be true of the inbox anyway.
-        await emailSender.SendAsync(email, code);
+        // FR-SR-17: a User's code comes from their scope's sender, an administrator's from Heimdall's.
+        await emailSender.SendAsync(email, code, await scopeEmailSenders.ForPersonIdAsync(twoFactorAuth.PersonId));
 
         return null;
     }

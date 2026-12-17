@@ -51,8 +51,15 @@ public static class ScopeMessageMap
             [ScopeMessages.EmailLinksUpdatedSuccessfully] = HttpStatusCodes.Ok,
             // A scope email link is not an absolute http(s) URL within the column length.
             [ScopeMessages.EmailLinkInvalid] = HttpStatusCodes.BadRequest,
+            // FR-SR-16 — the scope's sender is unusable, or not one Hermes lets Heimdall use.
+            [ScopeMessages.SenderAddressInvalid] = HttpStatusCodes.BadRequest,
+            [ScopeMessages.SenderNameInvalid] = HttpStatusCodes.BadRequest,
+            [ScopeMessages.SenderNotListed] = HttpStatusCodes.BadRequest,
+            // FR-SR-16 — Hermes could not be asked, so the sender is not stored on a guess.
+            [ScopeMessages.EmailServiceUnreachable] = HttpStatusCodes.ServiceUnavailable,
             // AF-24b — actor is not an owner of the target scope.
             [ScopeMessages.NotScopeOwner] = HttpStatusCodes.Forbidden,
+            [ScopeMessages.SenderSystemAdminOnly] = HttpStatusCodes.Forbidden,
             // UC-24 (NFR-10) — the request omitted the value to set.
             [ScopeMessages.EnabledRequired] = HttpStatusCodes.BadRequest,
             // UC-49 main flow and AF-49c — pending registrations listed, an empty page included.

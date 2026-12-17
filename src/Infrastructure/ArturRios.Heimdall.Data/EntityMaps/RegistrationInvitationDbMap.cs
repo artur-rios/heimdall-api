@@ -1,4 +1,5 @@
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -42,6 +43,7 @@ internal static class RegistrationInvitationDbMap
         invitation.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
         invitation.Property(x => x.ExpiresAt).IsRequired();
         invitation.Property(x => x.FailedAttempts).HasDefaultValue(0);
+        invitation.Property(x => x.Delivery).HasDefaultValue(RegistrationInvitationDeliveries.Email);
 
         // At most one open invitation per target and address (FR-RI-08): a partial unique index over
         // (COALESCE(scope_id, 0), lower(email)) WHERE used_at IS NULL AND revoked_at IS NULL, named

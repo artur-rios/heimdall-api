@@ -78,7 +78,7 @@ public class MailgunSenderTests
         var emailService = new StubEmailService();
 
         // When
-        await ResetSender(emailService).SendAsync(Recipient, Token, linkBase: null);
+        await ResetSender(emailService).SendAsync(Recipient, Token, linkBase: null, null);
 
         // Then
         Assert.Equal(Recipient, emailService.To);
@@ -93,7 +93,7 @@ public class MailgunSenderTests
         var emailService = new StubEmailService();
 
         // When
-        await VerificationSender(emailService).SendAsync(Recipient, Token, linkBase: null);
+        await VerificationSender(emailService).SendAsync(Recipient, Token, linkBase: null, null);
 
         // Then
         Assert.Equal(Recipient, emailService.To);
@@ -109,7 +109,7 @@ public class MailgunSenderTests
         var emailService = new StubEmailService();
 
         // When
-        await ResetSender(emailService, resetUrl: "").SendAsync(Recipient, Token, linkBase: null);
+        await ResetSender(emailService, resetUrl: "").SendAsync(Recipient, Token, linkBase: null, null);
 
         // Then
         Assert.Contains(Token, emailService.Body);
@@ -123,7 +123,7 @@ public class MailgunSenderTests
         var emailService = new StubEmailService();
 
         // When
-        await ResetSender(emailService, "https://app.test/reset?lang=en").SendAsync(Recipient, Token, linkBase: null);
+        await ResetSender(emailService, "https://app.test/reset?lang=en").SendAsync(Recipient, Token, linkBase: null, null);
 
         // Then
         Assert.Contains($"https://app.test/reset?lang=en&token={Token}", emailService.Body);
@@ -156,7 +156,7 @@ public class MailgunSenderTests
         var emailService = new StubEmailService { ErrorToReport = "401 Unauthorized" };
 
         // When / Then — the caller's response must not vary with this
-        await ResetSender(emailService).SendAsync(Recipient, Token, linkBase: null);
+        await ResetSender(emailService).SendAsync(Recipient, Token, linkBase: null, null);
 
         Assert.True(emailService.Called);
     }
@@ -168,7 +168,7 @@ public class MailgunSenderTests
         var emailService = new StubEmailService { ExceptionToThrow = new HttpRequestException("down") };
 
         // When / Then
-        await ResetSender(emailService).SendAsync(Recipient, Token, linkBase: null);
+        await ResetSender(emailService).SendAsync(Recipient, Token, linkBase: null, null);
 
         Assert.True(emailService.Called);
     }
@@ -181,7 +181,7 @@ public class MailgunSenderTests
         var emailService = new StubEmailService { ExceptionToThrow = new HttpRequestException("down") };
 
         // When / Then
-        await VerificationSender(emailService).SendAsync(Recipient, Token, linkBase: null);
+        await VerificationSender(emailService).SendAsync(Recipient, Token, linkBase: null, null);
 
         Assert.True(emailService.Called);
     }
@@ -194,7 +194,7 @@ public class MailgunSenderTests
     {
         var emailService = new StubEmailService();
 
-        await ResetSender(emailService).SendAsync(Recipient, Token, "https://fortuna.test/password-reset");
+        await ResetSender(emailService).SendAsync(Recipient, Token, "https://fortuna.test/password-reset", null);
 
         Assert.Contains($"https://fortuna.test/password-reset?token={Token}", emailService.Body);
         Assert.DoesNotContain("app.test", emailService.Body);
@@ -208,7 +208,7 @@ public class MailgunSenderTests
     {
         var emailService = new StubEmailService();
 
-        await ResetSender(emailService).SendAsync(Recipient, Token, linkBase);
+        await ResetSender(emailService).SendAsync(Recipient, Token, linkBase, null);
 
         Assert.Contains($"https://app.test/reset?token={Token}", emailService.Body);
     }
@@ -219,7 +219,7 @@ public class MailgunSenderTests
         var emailService = new StubEmailService();
 
         await ResetSender(emailService, resetUrl: "")
-            .SendAsync(Recipient, Token, "https://fortuna.test/password-reset");
+            .SendAsync(Recipient, Token, "https://fortuna.test/password-reset", null);
 
         Assert.Contains($"https://fortuna.test/password-reset?token={Token}", emailService.Body);
     }
@@ -229,7 +229,7 @@ public class MailgunSenderTests
     {
         var emailService = new StubEmailService();
 
-        await ResetSender(emailService, resetUrl: "").SendAsync(Recipient, Token, linkBase: null);
+        await ResetSender(emailService, resetUrl: "").SendAsync(Recipient, Token, linkBase: null, null);
 
         Assert.Contains(Token, emailService.Body);
         Assert.DoesNotContain("http", emailService.Body);
@@ -240,7 +240,7 @@ public class MailgunSenderTests
     {
         var emailService = new StubEmailService();
 
-        await ResetSender(emailService).SendAsync(Recipient, Token, "https://fortuna.test/reset?lang=pt");
+        await ResetSender(emailService).SendAsync(Recipient, Token, "https://fortuna.test/reset?lang=pt", null);
 
         Assert.Contains($"https://fortuna.test/reset?lang=pt&token={Token}", emailService.Body);
     }
@@ -250,7 +250,7 @@ public class MailgunSenderTests
     {
         var emailService = new StubEmailService();
 
-        await VerificationSender(emailService).SendAsync(Recipient, Token, "https://fortuna.test/verify-email");
+        await VerificationSender(emailService).SendAsync(Recipient, Token, "https://fortuna.test/verify-email", null);
 
         Assert.Contains($"https://fortuna.test/verify-email?token={Token}", emailService.Body);
         Assert.DoesNotContain("app.test", emailService.Body);
@@ -263,7 +263,7 @@ public class MailgunSenderTests
     {
         var emailService = new StubEmailService();
 
-        await VerificationSender(emailService).SendAsync(Recipient, Token, linkBase);
+        await VerificationSender(emailService).SendAsync(Recipient, Token, linkBase, null);
 
         Assert.Contains($"https://app.test/verify?token={Token}", emailService.Body);
     }
@@ -273,7 +273,7 @@ public class MailgunSenderTests
     {
         var emailService = new StubEmailService();
 
-        await VerificationSender(emailService, verificationUrl: "").SendAsync(Recipient, Token, linkBase: null);
+        await VerificationSender(emailService, verificationUrl: "").SendAsync(Recipient, Token, linkBase: null, null);
 
         Assert.Contains(Token, emailService.Body);
         Assert.DoesNotContain("http", emailService.Body);
@@ -284,7 +284,7 @@ public class MailgunSenderTests
     {
         var emailService = new StubEmailService();
 
-        await RegistrationSender(emailService).SendAsync(Recipient, Token, "https://fortuna.test/verify-email");
+        await RegistrationSender(emailService).SendAsync(Recipient, Token, "https://fortuna.test/verify-email", null);
 
         Assert.Contains($"https://fortuna.test/verify-email?token={Token}", emailService.Body);
         Assert.DoesNotContain("app.test", emailService.Body);
@@ -298,7 +298,7 @@ public class MailgunSenderTests
     {
         var emailService = new StubEmailService();
 
-        await RegistrationSender(emailService).SendAsync(Recipient, Token, linkBase);
+        await RegistrationSender(emailService).SendAsync(Recipient, Token, linkBase, null);
 
         Assert.Contains($"https://app.test/verify?token={Token}", emailService.Body);
     }
@@ -308,7 +308,7 @@ public class MailgunSenderTests
     {
         var emailService = new StubEmailService();
 
-        await RegistrationSender(emailService, verificationUrl: "").SendAsync(Recipient, Token, linkBase: null);
+        await RegistrationSender(emailService, verificationUrl: "").SendAsync(Recipient, Token, linkBase: null, null);
 
         Assert.Contains(Token, emailService.Body);
         Assert.DoesNotContain("http", emailService.Body);
@@ -326,7 +326,7 @@ public class MailgunSenderTests
         var emailService = new StubEmailService();
 
         // When
-        await NoticeSender(emailService).SendAsync(Recipient);
+        await NoticeSender(emailService).SendAsync(Recipient, null);
 
         // Then — the old address, told what happened and what to do if it was not them
         Assert.Equal(Recipient, emailService.To);
@@ -346,7 +346,7 @@ public class MailgunSenderTests
         var emailService = new StubEmailService { ExceptionToThrow = new HttpRequestException("down") };
 
         // When / Then
-        await NoticeSender(emailService).SendAsync(Recipient);
+        await NoticeSender(emailService).SendAsync(Recipient, null);
 
         Assert.True(emailService.Called);
     }

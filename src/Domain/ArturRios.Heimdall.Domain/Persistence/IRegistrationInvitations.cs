@@ -34,10 +34,12 @@ public interface IRegistrationInvitations
     ///     The application that sent it with its own token (FR-RI-26), or <c>null</c>; never with
     ///     <paramref name="invitedByPersonId" />.
     /// </param>
+    /// <param name="delivery">How its code reaches the invitee (FR-RI-27).</param>
     Task<RegistrationInvitation> OpenAsync(
         long? scopeId, string email, string codeHash, long? invitedByPersonId, DateTime now, DateTime expiresAt,
         RegistrationInvitationKinds kind, long? complimentaryPlanId = null, DateTime? complimentaryUntil = null,
-        long? invitedByApplicationId = null);
+        long? invitedByApplicationId = null,
+        RegistrationInvitationDeliveries delivery = RegistrationInvitationDeliveries.Email);
 
     /// <summary>The invitation stored under <paramref name="codeHash" />, open or not; <c>null</c> when none is.</summary>
     Task<RegistrationInvitation?> FindByHashAsync(string codeHash);

@@ -127,4 +127,51 @@ public class SetScopeEmailLinksCommandValidatorTests
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.ErrorMessage == ScopeMessages.EmailLinkInvalid);
     }
+
+    [UnitTheory]
+    [InlineData("not-an-address")]
+    [InlineData("a@b.example, c@d.example")]
+    [InlineData("Moneta <moneta@mg.example.com>")]
+    public void GivenAnInvalidSenderAddress_WhenValidating_ThenTheErrorIsSenderAddressInvalid(string address)
+    {
+        var result = new SetScopeEmailLinksCommandValidator().Validate(new SetScopeEmailLinksCommand { SenderAddress = address });
+
+        Assert.Contains(result.Errors, e => e.ErrorMessage == "The sender address must be one valid email address.");
+    }
+
+    [UnitTheory]
+    [InlineData("A\nB")]
+    [InlineData("A<B")]
+    [InlineData("a@b")]
+    [InlineData("A\"B")]
+    [InlineData("A\\B")]
+    public void GivenAnInvalidSenderName_WhenValidating_ThenTheErrorIsSenderNameInvalid(string name)
+    {
+        var result = new SetScopeEmailLinksCommandValidator().Validate(new SetScopeEmailLinksCommand { SenderName = name });
+
+        Assert.Contains(result.Errors,
+            e => e.ErrorMessage == "The sender name must be 1 to 64 characters, with no line breaks and none of \" < > @ \\.");
+    }
+
+    [UnitFact]
+    public void GivenASenderNameOf65Characters_WhenValidating_ThenTheErrorIsSenderNameInvalid()
+    {
+        var result = new SetScopeEmailLinksCommandValidator().Validate(
+            new SetScopeEmailLinksCommand { SenderName = new string('a', 65) });
+
+        Assert.Contains(result.Errors, e => e.ErrorMessage == ScopeMessages.SenderNameInvalid);
+    }
+
+    [UnitTheory]
+    [InlineData("moneta@mg.example.com", "Moneta Billing")]
+    [InlineData(null, null)]
+    [InlineData("", "")]
+    [InlineData("  moneta@mg.example.com ", "  Moneta ")]
+    public void GivenAUsableOrClearedSender_WhenValidating_ThenItIsAccepted(string? address, string? name)
+    {
+        var result = new SetScopeEmailLinksCommandValidator().Validate(
+            new SetScopeEmailLinksCommand { SenderAddress = address, SenderName = name });
+
+        Assert.True(result.IsValid);
+    }
 }

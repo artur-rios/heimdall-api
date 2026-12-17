@@ -21,6 +21,9 @@ public static class RegistrationInvitationMessageMap
             [RegistrationInvitationMessages.LifetimeOutOfRange] = HttpStatusCodes.BadRequest,
             [RegistrationInvitationMessages.KindRequired] = HttpStatusCodes.BadRequest,
             [RegistrationInvitationMessages.KindNotAllowed] = HttpStatusCodes.BadRequest,
+            // FR-RI-27 (AF-64t, AF-64u): an unknown delivery, or a person asking for the codes.
+            [RegistrationInvitationMessages.DeliveryUnknown] = HttpStatusCodes.BadRequest,
+            [RegistrationInvitationMessages.CallerDeliveryForApplicationsOnly] = HttpStatusCodes.BadRequest,
             [RegistrationInvitationMessages.ComplimentaryNotAllowed] = HttpStatusCodes.BadRequest,
             [RegistrationInvitationMessages.PlanUnknown] = HttpStatusCodes.BadRequest,
             [RegistrationInvitationMessages.ComplimentaryUntilInPast] = HttpStatusCodes.BadRequest,

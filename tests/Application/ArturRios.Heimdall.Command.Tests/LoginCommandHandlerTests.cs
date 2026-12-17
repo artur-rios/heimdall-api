@@ -149,7 +149,7 @@ public class LoginCommandHandlerTests
                 // The real issuer over the fake repositories, not a mock of it: these tests assert
                 // what lands in EmailCodes — that the prior code was retired and a fresh one written
                 // — which is the behaviour the issuer owns. A mock would only prove it was called.
-                new TwoFactorEmailCodeIssuer(EmailCodes, EmailCodes, Mock.Of<ITwoFactorEmailSender>()),
+                new TwoFactorEmailCodeIssuer(EmailCodes, EmailCodes, Mock.Of<ITwoFactorEmailSender>(), StubScopeEmailSenders.None),
                 ChallengeTokenIssuer,
                 new PersonAuthTokenService(TokenIssuer));
     }
@@ -169,7 +169,7 @@ public class LoginCommandHandlerTests
             persons,
             twoFactorAuths,
             InMemoryAtomicWrites.Instance,
-            new TwoFactorEmailCodeIssuer(emailCodes, emailCodes, Mock.Of<ITwoFactorEmailSender>()),
+            new TwoFactorEmailCodeIssuer(emailCodes, emailCodes, Mock.Of<ITwoFactorEmailSender>(), StubScopeEmailSenders.None),
             new RecordingChallengeTokenIssuer(),
             new PersonAuthTokenService(issuer));
     }
@@ -499,7 +499,7 @@ public class LoginCommandHandlerTests
             persons,
             twoFactorAuths,
             InMemoryAtomicWrites.Instance,
-            new TwoFactorEmailCodeIssuer(emailCodes, emailCodes, Mock.Of<ITwoFactorEmailSender>()),
+            new TwoFactorEmailCodeIssuer(emailCodes, emailCodes, Mock.Of<ITwoFactorEmailSender>(), StubScopeEmailSenders.None),
             new RecordingChallengeTokenIssuer(),
             new PersonAuthTokenService(issuer));
 

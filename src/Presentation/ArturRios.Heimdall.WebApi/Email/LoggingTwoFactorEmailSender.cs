@@ -1,4 +1,5 @@
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Shared.Security;
 
 namespace ArturRios.Heimdall.WebApi.Email;
@@ -12,7 +13,7 @@ namespace ArturRios.Heimdall.WebApi.Email;
 public class LoggingTwoFactorEmailSender(ILogger<LoggingTwoFactorEmailSender> logger)
     : ITwoFactorEmailSender
 {
-    public Task SendAsync(string email, string code)
+    public Task SendAsync(string email, string code, EmailSender? sender)
     {
         logger.LogInformation("Two-factor email code issued for {EmailRef}: {Code}", LogSafeEmail.Reference(email), code);
 

@@ -54,7 +54,8 @@ public class UpdatePersonCommandHandler(
     ITwoFactorFactorVerifier factorVerifier,
     IEmailChangeNoticeSender emailChangeNoticeSender,
     AdminEmailOptions emailOptions,
-    IRetryAfterAdvisor retryAfter)
+    IRetryAfterAdvisor retryAfter,
+    IScopeEmailSenders scopeEmailSenders)
     : ICommandHandlerAsync<UpdatePersonCommand, UpdatePersonCommandOutput>
 {
     /// <summary>The length of an authenticator-app or email code, which is all digits; a recovery code is not.</summary>
@@ -278,7 +279,7 @@ public class UpdatePersonCommandHandler(
             // notice cannot disclose the new one; a failed delivery is the sender's to log, and does
             // not fail an update that has already been made. Sent even when the retirement failed:
             // the address has changed either way, and its owner is owed the notice.
-            await emailChangeNoticeSender.SendAsync(previousEmail);
+            await emailChangeNoticeSender.SendAsync(previousEmail, await scopeEmailSenders.ForPersonAsync(person, cancellationToken));
 
             if (retirement is not null)
             {

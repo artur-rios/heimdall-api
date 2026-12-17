@@ -66,6 +66,20 @@ Content-Type: application/json
   "mode": "InviteOnly"
 }
 
+### Set the scope's email links and sender (FR-SR-16, FR-SR-17) — System Admin (the sender), or the owning Scope Admin (the links).
+# An omitted field keeps its value; null or "" clears it. The sender address must be one Hermes lists
+# for Heimdall's client (400 otherwise, 503 when Hermes can't be reached); every email to the scope's
+# users and invitees then comes from it.
+PUT {{host}}/api/scopes/{{scopeId}}/email-links
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "passwordResetUrl": "https://moneta.example.com/reset-password",
+  "senderAddress": "moneta@example.com",
+  "senderName": "Moneta"
+}
+
 ### List the scope's pending self-registrations (UC-49) — System Admin or the owning Scope Admin.
 # Newest first; never the password hash, salt or token. Stores the first one's id as
 # pendingRegistrationId for the discard below.

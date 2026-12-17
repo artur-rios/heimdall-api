@@ -26,6 +26,14 @@ public class SendRegistrationInvitationsCommandValidator : AbstractValidator<Sen
 
         // FR-RI-25, AF-64l to AF-64p: a Heimdall send names its kind and a scope's never does; only a customer
         // invitation carries a free plan, a seeded one, ending in the future if it ends.
+        // FR-RI-27 (AF-64u, AF-64t): a delivery it knows, and the codes only for an application.
+        RuleFor(command => command.TargetDelivery())
+            .NotNull()
+            .WithMessage(RegistrationInvitationMessages.DeliveryUnknown)
+            .Must(delivery => delivery != RegistrationInvitationDeliveries.Caller)
+            .When(command => command.ActingApplication is null, ApplyConditionTo.CurrentValidator)
+            .WithMessage(RegistrationInvitationMessages.CallerDeliveryForApplicationsOnly);
+
         RuleFor(command => command.Kind)
             .Must(kind => kind is null)
             .When(command => command.ScopeId is not null)

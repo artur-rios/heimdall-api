@@ -4,6 +4,7 @@ using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Input.Validation;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Command.Tests.Support;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
@@ -697,12 +698,13 @@ public class SendRegistrationInvitationsCommandHandlerTests
     }
 
     private static SendRegistrationInvitationsCommand ApplicationCommand(
-        Scope scope, IEnumerable<string> emails, int? lifetimeInSeconds = null) => new()
+        Scope scope, IEnumerable<string> emails, int? lifetimeInSeconds = null, string? delivery = null) => new()
         {
             ScopeId = scope.PublicId,
             Emails = [.. emails],
             LifetimeInSeconds = lifetimeInSeconds,
-            ActingApplication = s_token
+            ActingApplication = s_token,
+            Delivery = delivery
         };
 
     [UnitFact]
@@ -856,5 +858,122 @@ public class SendRegistrationInvitationsCommandHandlerTests
         Assert.NotNull(applicationsInvitation.RevokedAt);
         var open = Assert.Single(_invitations.Query(), x => x.RevokedAt == null);
         Assert.Equal(owner.Id, open.InvitedByPersonId);
+    }
+
+    [UnitFact]
+    public async Task GivenAScopeInvitation_WhenSendingByEmail_ThenTheEmailCarriesTheScopeSender()
+    {
+        // Given
+        var scope = await ScopeAsync();
+        scope.EmailSenderAddress = "moneta@mg.example.com";
+        scope.EmailSenderName = "Moneta";
+
+        // When
+        var output = await Handler().HandleAsync(Command(scope.PublicId, ["new@test.local"]));
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Equal(new EmailSender("moneta@mg.example.com", "Moneta", scope.PublicId), Assert.Single(_sender.Sent).Sender);
+    }
+
+    [UnitFact]
+    public async Task GivenAHeimdallInvitation_WhenSending_ThenTheEmailHasNoSender()
+    {
+        // Given
+        await HeimdallAsync(RegistrationModes.InviteOnly);
+        var inviter = await PersonAsync("grace@test.local", Roles.SystemAdmin, name: "Grace");
+
+        // When
+        await Handler().HandleAsync(Command(null, ["new@test.local"], actingPersonId: inviter.PublicId));
+
+        // Then
+        Assert.Null(Assert.Single(_sender.Sent).Sender);
+    }
+
+    [UnitFact]
+    public async Task GivenAnApplicationAskingCaller_WhenSending_ThenNoEmailIsSentAndTheResultCarriesTheCode()
+    {
+        // Given
+        var scope = await ScopeAsync();
+        TheGateSays(scope, ApplicationActorAccess.Allowed);
+
+        // When
+        var output = await Handler().HandleAsync(ApplicationCommand(scope, ["seller@test.local"], delivery: "caller"));
+
+        // Then
+        Assert.True(output.Success);
+        var result = Assert.Single(output.Data!.Results);
+        Assert.Equal(InvitationSendOutcomes.Sent, result.Outcome);
+        Assert.Matches("^[A-Z0-9]{4}(-[A-Z0-9]{4}){3}$", result.Code);
+        Assert.Equal(InvitationCode.HashOf(result.Code!), Assert.Single(_invitations.Query()).CodeHash);
+        Assert.Empty(_sender.Sent);
+    }
+
+    [UnitFact]
+    public async Task GivenAnAddressInvitedAMinuteAgo_WhenSendingWithCaller_ThenItIsSentAndTheEarlierCodeRevoked()
+    {
+        // Given
+        var scope = await ScopeAsync();
+        TheGateSays(scope, ApplicationActorAccess.Allowed);
+        await Handler().HandleAsync(ApplicationCommand(scope, ["seller@test.local"], delivery: "caller"));
+
+        // When
+        var output = await Handler().HandleAsync(ApplicationCommand(scope, ["seller@test.local"], delivery: "caller"));
+
+        // Then
+        var result = Assert.Single(output.Data!.Results);
+        Assert.Equal(InvitationSendOutcomes.Sent, result.Outcome);
+        Assert.NotNull(result.Code);
+        var invitations = _invitations.Query().OrderBy(x => x.Id).ToList();
+        Assert.Equal(2, invitations.Count);
+        Assert.NotNull(invitations[0].RevokedAt);
+        Assert.Null(invitations[1].RevokedAt);
+    }
+
+    [UnitFact]
+    public async Task GivenAnAlreadyRegisteredAddress_WhenSendingWithCaller_ThenNoCodeIsReturned()
+    {
+        // Given
+        var scope = await ScopeAsync();
+        TheGateSays(scope, ApplicationActorAccess.Allowed);
+        await PersonAsync("taken@test.local", memberOf: scope);
+
+        // When
+        var output = await Handler().HandleAsync(ApplicationCommand(scope, ["taken@test.local"], delivery: "caller"));
+
+        // Then
+        var result = Assert.Single(output.Data!.Results);
+        Assert.Equal(InvitationSendOutcomes.AlreadyRegistered, result.Outcome);
+        Assert.Null(result.Code);
+    }
+
+    [UnitFact]
+    public async Task GivenEmailDelivery_WhenSending_ThenTheResultHasNoCode()
+    {
+        // Given
+        var scope = await ScopeAsync();
+        TheGateSays(scope, ApplicationActorAccess.Allowed);
+
+        // When
+        var output = await Handler().HandleAsync(ApplicationCommand(scope, ["seller@test.local"], delivery: "email"));
+
+        // Then
+        Assert.Null(Assert.Single(output.Data!.Results).Code);
+        Assert.Single(_sender.Sent);
+        Assert.Equal(RegistrationInvitationDeliveries.Email, Assert.Single(_invitations.Query()).Delivery);
+    }
+
+    [UnitFact]
+    public async Task GivenCallerDelivery_WhenSending_ThenTheInvitationRecordsCaller()
+    {
+        // Given
+        var scope = await ScopeAsync();
+        TheGateSays(scope, ApplicationActorAccess.Allowed);
+
+        // When
+        await Handler().HandleAsync(ApplicationCommand(scope, ["seller@test.local"], delivery: "Caller"));
+
+        // Then
+        Assert.Equal(RegistrationInvitationDeliveries.Caller, Assert.Single(_invitations.Query()).Delivery);
     }
 }

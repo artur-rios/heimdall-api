@@ -1,4 +1,5 @@
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Shared.Security;
 
 namespace ArturRios.Heimdall.WebApi.Email;
@@ -12,7 +13,7 @@ namespace ArturRios.Heimdall.WebApi.Email;
 public class LoggingPasswordResetSender(ILogger<LoggingPasswordResetSender> logger)
     : IPasswordResetSender
 {
-    public Task SendAsync(string email, string token, string? linkBase)
+    public Task SendAsync(string email, string token, string? linkBase, EmailSender? sender)
     {
         logger.LogInformation(
             "Password reset token issued for {EmailRef}: {Token} (link base: {LinkBase})",

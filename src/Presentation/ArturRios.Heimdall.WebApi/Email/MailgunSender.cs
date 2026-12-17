@@ -1,3 +1,4 @@
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Shared.Security;
 using ArturRios.Messaging.Email;
 
@@ -27,11 +28,17 @@ public abstract class MailgunSender(IEmailService emailService, ILogger logger)
     /// <summary>What this sender delivers, for log messages. E.g. "password reset".</summary>
     protected abstract string Purpose { get; }
 
-    protected async Task DeliverAsync(string email, string subject, string body)
+    /// <summary>
+    ///     Sends the email, from <paramref name="sender" /> when the scope chose one (FR-SR-17) and the email service
+    ///     can send from it; otherwise from Heimdall's own sender.
+    /// </summary>
+    protected async Task DeliverAsync(string email, string subject, string body, EmailSender? sender = null)
     {
         try
         {
-            var result = await emailService.SendEmailAsync(email, subject, body);
+            var result = sender is not null && emailService is IScopeEmailService scoped
+                ? await scoped.SendEmailAsync(email, subject, body, sender)
+                : await emailService.SendEmailAsync(email, subject, body);
 
             if (!result.Success)
             {

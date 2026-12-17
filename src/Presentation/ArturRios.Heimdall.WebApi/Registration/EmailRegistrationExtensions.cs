@@ -65,6 +65,8 @@ public static class EmailRegistrationExtensions
             services.AddScoped<IRegistrationInvitationSender, LoggingRegistrationInvitationSender>();
             services.AddScoped<IWaitingListConfirmationSender, LoggingWaitingListConfirmationSender>();
             services.AddScoped<ICustomerNoticeSender, LoggingCustomerNoticeSender>();
+            // FR-SR-16: without Hermes there is no list to check a scope's sender against.
+            services.AddSingleton<IHermesSenderList, UnconfiguredHermesSenderList>();
 
             return services;
         }
@@ -72,6 +74,10 @@ public static class EmailRegistrationExtensions
         // A typed client, so the service reuses pooled connections instead of creating an HttpClient per send. Above
         // what Hermes can take: up to 10 seconds for its owner alert, then 10 for the message.
         services.AddHttpClient<IEmailService, HermesEmailService>(client => client.Timeout = s_hermesTimeout);
+        // FR-SR-17: the scoped senders reach the same service, which can send from a scope's chosen sender.
+        services.AddScoped<IScopeEmailService>(provider => (HermesEmailService)provider.GetRequiredService<IEmailService>());
+        // FR-SR-16: a scope's sender must be one Hermes lists for Heimdall's client.
+        services.AddHttpClient<IHermesSenderList, HermesSenderList>(client => client.Timeout = s_hermesTimeout);
         services.AddScoped<IEmailVerificationSender, MailgunEmailVerificationSender>();
         services.AddScoped<IPasswordResetSender, MailgunPasswordResetSender>();
         services.AddScoped<ITwoFactorEmailSender, MailgunTwoFactorEmailSender>();
@@ -95,6 +101,8 @@ public static class EmailRegistrationExtensions
     public static IServiceCollection AddAccountEmailFlows(this IServiceCollection services)
     {
         services.AddSingleton(EmailVerificationOptions.FromEnvironment());
+        // FR-SR-17: the sender of a scope's users' emails, for the senders that do not already read the scope.
+        services.AddScoped<IScopeEmailSenders, ScopeEmailSenders>();
         services.AddScoped<IEmailVerificationService, EmailVerificationService>();
         services.AddSingleton(PasswordResetOptions.FromEnvironment());
         services.AddScoped<IPasswordResetService, PasswordResetService>();

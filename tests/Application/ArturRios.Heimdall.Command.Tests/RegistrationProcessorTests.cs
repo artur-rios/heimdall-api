@@ -1,6 +1,7 @@
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Command.Tests.Support;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Output;
@@ -24,10 +25,13 @@ public class RegistrationProcessorTests
 
         public List<string?> LinkBases { get; } = [];
 
-        public Task SendAsync(string email, string token, string? linkBase)
+        public List<EmailSender?> Senders { get; } = [];
+
+        public Task SendAsync(string email, string token, string? linkBase, EmailSender? sender)
         {
             Sent.Add((email, token));
             LinkBases.Add(linkBase);
+            Senders.Add(sender);
             return Task.CompletedTask;
         }
     }
@@ -36,9 +40,12 @@ public class RegistrationProcessorTests
     {
         public List<(string Email, bool GoogleAccount)> Sent { get; } = [];
 
-        public Task SendAsync(string email, bool googleAccount)
+        public List<EmailSender?> Senders { get; } = [];
+
+        public Task SendAsync(string email, bool googleAccount, EmailSender? sender)
         {
             Sent.Add((email, googleAccount));
+            Senders.Add(sender);
             return Task.CompletedTask;
         }
     }
@@ -581,5 +588,37 @@ public class RegistrationProcessorTests
         Assert.Equal(plain, varied);
         Assert.Equal(64, plain.Length);
         Assert.DoesNotContain("test.local", plain);
+    }
+
+    [UnitFact]
+    public async Task GivenAScopeWithASender_WhenProcessingAFreeAddress_ThenTheLinkCarriesTheScopeSender()
+    {
+        // Given
+        var fixture = new Fixture();
+        var scope = await fixture.ScopeAsync();
+        scope.EmailSenderAddress = "moneta@mg.example.com";
+        scope.EmailSenderName = "Moneta";
+
+        // When
+        await fixture.Processor().ProcessAsync(Request(scope));
+
+        // Then
+        Assert.Equal(new EmailSender("moneta@mg.example.com", "Moneta", scope.PublicId), Assert.Single(fixture.Links.Senders));
+    }
+
+    [UnitFact]
+    public async Task GivenAScopeWithASender_WhenProcessingAHeldAddress_ThenTheNoticeCarriesTheScopeSender()
+    {
+        // Given
+        var fixture = new Fixture();
+        var scope = await fixture.ScopeAsync();
+        scope.EmailSenderAddress = "moneta@mg.example.com";
+        await fixture.UserAsync(scope, "new@test.local");
+
+        // When
+        await fixture.Processor().ProcessAsync(Request(scope));
+
+        // Then
+        Assert.Equal(new EmailSender("moneta@mg.example.com", null, scope.PublicId), Assert.Single(fixture.Attempts.Senders));
     }
 }

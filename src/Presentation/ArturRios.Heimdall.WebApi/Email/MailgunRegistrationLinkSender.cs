@@ -1,4 +1,5 @@
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Messaging.Email;
 
 namespace ArturRios.Heimdall.WebApi.Email;
@@ -18,7 +19,7 @@ public class MailgunRegistrationLinkSender(
 
     protected override string Purpose => "registration link";
 
-    public Task SendAsync(string email, string token, string? linkBase)
+    public Task SendAsync(string email, string token, string? linkBase, EmailSender? sender)
     {
         // The scope's own link wins; without one the deployment-wide setting applies.
         var link = EmailDeliveryOptions.BuildLink(
@@ -40,6 +41,6 @@ public class MailgunRegistrationLinkSender(
                If you did not ask for this, ignore this email. No account is created unless the link is used with that password.
                """;
 
-        return DeliverAsync(email, Subject, body);
+        return DeliverAsync(email, Subject, body, sender);
     }
 }

@@ -1,3 +1,5 @@
+using System.Net.Mail;
+using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Shared.Messages;
 using FluentValidation;
 
@@ -24,6 +26,44 @@ public class SetScopeEmailLinksCommandValidator : AbstractValidator<SetScopeEmai
         RuleFor(command => command.RegistrationInvitationUrl)
             .Must(BeUsableLink)
             .WithMessage(ScopeMessages.EmailLinkInvalid);
+
+        RuleFor(command => command.SenderAddress)
+            .Must(BeOneAddress)
+            .WithMessage(ScopeMessages.SenderAddressInvalid);
+
+        RuleFor(command => command.SenderName)
+            .Must(BeUsableName)
+            .WithMessage(ScopeMessages.SenderNameInvalid);
+    }
+
+    // FR-SR-16: a bare address, the whole value, that fits the column. MailAddress alone reads "Name <a@b>" and
+    // "a@b, c@d" as one address, so the parsed address must be all there is.
+    private static bool BeOneAddress(string? address)
+    {
+        if (string.IsNullOrWhiteSpace(address))
+        {
+            return true;
+        }
+
+        var trimmed = address.Trim();
+
+        return trimmed.Length <= Scope.EmailSenderAddressMaxLength &&
+               MailAddress.TryCreate(trimmed, out var parsed) &&
+               string.Equals(parsed.Address, trimmed, StringComparison.Ordinal);
+    }
+
+    // FR-SR-16: Hermes' own rule for a sender name, so a name stored here is never one Hermes refuses.
+    private static bool BeUsableName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return true;
+        }
+
+        var trimmed = name.Trim();
+
+        return trimmed.Length <= Scope.EmailSenderNameMaxLength &&
+               !trimmed.Any(character => char.IsControl(character) || "\"<>@\\".Contains(character));
     }
 
     // The scheme is checked, not just absoluteness, for the reason UpdateScopeCommandValidator gives

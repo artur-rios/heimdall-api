@@ -67,7 +67,7 @@ public class MailgunNoticeSendersTests
         var emailService = new StubEmailService();
         var sender = new MailgunTwoFactorEmailSender(emailService, new RecordingLogger<MailgunTwoFactorEmailSender>());
 
-        await sender.SendAsync(Recipient, "123456");
+        await sender.SendAsync(Recipient, "123456", null);
 
         Assert.Equal(Recipient, emailService.To);
         Assert.Equal("Your two-factor authentication code", emailService.Subject);
@@ -79,7 +79,7 @@ public class MailgunNoticeSendersTests
     {
         var logger = new RecordingLogger<MailgunTwoFactorEmailSender>();
 
-        await new MailgunTwoFactorEmailSender(new StubEmailService(), logger).SendAsync(Recipient, "123456");
+        await new MailgunTwoFactorEmailSender(new StubEmailService(), logger).SendAsync(Recipient, "123456", null);
 
         Assert.NotEmpty(logger.Entries);
         Assert.All(logger.Entries, entry =>
@@ -96,10 +96,10 @@ public class MailgunNoticeSendersTests
         var thrown = new RecordingLogger<MailgunTwoFactorEmailSender>();
 
         await new MailgunTwoFactorEmailSender(new StubEmailService { ErrorToReport = "401 Unauthorized" }, refused)
-            .SendAsync(Recipient, "123456");
+            .SendAsync(Recipient, "123456", null);
         await new MailgunTwoFactorEmailSender(
             new StubEmailService { ExceptionToThrow = new HttpRequestException("down") }, thrown)
-            .SendAsync(Recipient, "123456");
+            .SendAsync(Recipient, "123456", null);
 
         Assert.Contains(refused.Entries, entry => entry.Level == LogLevel.Error);
         Assert.Contains(thrown.Entries, entry => entry.Level == LogLevel.Error);
@@ -122,7 +122,7 @@ public class MailgunNoticeSendersTests
         var sender = new MailgunRegistrationAttemptSender(
             emailService, new RecordingLogger<MailgunRegistrationAttemptSender>());
 
-        await sender.SendAsync(Recipient, googleAccount);
+        await sender.SendAsync(Recipient, googleAccount, null);
 
         Assert.Equal(Recipient, emailService.To);
         Assert.Equal("Someone tried to create an account with your address", emailService.Subject);
@@ -136,10 +136,10 @@ public class MailgunNoticeSendersTests
         var thrown = new RecordingLogger<MailgunRegistrationAttemptSender>();
 
         await new MailgunRegistrationAttemptSender(new StubEmailService { ErrorToReport = "401" }, refused)
-            .SendAsync(Recipient, false);
+            .SendAsync(Recipient, false, null);
         await new MailgunRegistrationAttemptSender(
             new StubEmailService { ExceptionToThrow = new HttpRequestException("down") }, thrown)
-            .SendAsync(Recipient, false);
+            .SendAsync(Recipient, false, null);
 
         Assert.Contains(refused.Entries, entry => entry.Level == LogLevel.Error);
         Assert.Contains(thrown.Entries, entry => entry.Level == LogLevel.Error);
@@ -156,7 +156,7 @@ public class MailgunNoticeSendersTests
         var notifier = new MailgunRestrictionLiftNotifier(
             emailService, new RecordingLogger<MailgunRestrictionLiftNotifier>());
 
-        var accepted = await notifier.NotifyAsync(Recipient);
+        var accepted = await notifier.NotifyAsync(Recipient, null);
 
         Assert.True(accepted);
         Assert.Equal(Recipient, emailService.To);
@@ -170,7 +170,7 @@ public class MailgunNoticeSendersTests
         var logger = new RecordingLogger<MailgunRestrictionLiftNotifier>();
         var notifier = new MailgunRestrictionLiftNotifier(new StubEmailService { ErrorToReport = "401" }, logger);
 
-        var accepted = await notifier.NotifyAsync(Recipient);
+        var accepted = await notifier.NotifyAsync(Recipient, null);
 
         Assert.False(accepted);
         Assert.Contains(logger.Entries, entry => entry.Level == LogLevel.Error);
@@ -184,7 +184,7 @@ public class MailgunNoticeSendersTests
         var notifier = new MailgunRestrictionLiftNotifier(
             new StubEmailService { ExceptionToThrow = new HttpRequestException("down") }, logger);
 
-        var accepted = await notifier.NotifyAsync(Recipient);
+        var accepted = await notifier.NotifyAsync(Recipient, null);
 
         Assert.False(accepted);
         Assert.Contains(logger.Entries, entry => entry.Level == LogLevel.Error);

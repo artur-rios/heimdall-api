@@ -267,6 +267,8 @@ graph LR
 | FR-SR-13 | An address shall have at most three live (unexpired) pending registrations in one scope at a time, compared case-insensitively. A registration beyond that shall store nothing and mail nothing, and shall be answered exactly as any other (FR-SR-06) | Medium |
 | FR-SR-14 | An address shall be sent at most three registration-attempt notices (FR-SR-05) in a day, whichever scopes the attempts named: the first notice opens a one-day window, and the next notice after it ends opens another. A notice beyond that shall not be sent, and the registration shall be answered exactly as any other (FR-SR-06). The count shall be kept under a SHA-256 digest of the address, never the address itself, charged before the notice is sent so that simultaneous attempts cannot exceed it (NFR-27), and purged with the single-use tokens once its window has ended (NFR-19) | Medium |
 | FR-SR-15 | A scope shall have at most `HEIMDALL_REGISTRATION_MAX_PENDING_PER_SCOPE` (1000 by default) live (unexpired) pending registrations at a time, whatever their addresses. A registration beyond that shall store nothing and mail nothing, shall be answered exactly as any other (FR-SR-06), and shall be logged at Warning with the marker `REGISTRATION_CAP_REACHED` and the scope's public identifier, never the address (NFR-22). The count is read before the registration is written, so instances processing registrations for one scope at the same moment may each exceed it by one | Medium |
+| FR-SR-16 | A scope may choose the sender of the emails Heimdall sends its Users and the addresses invited to it (FR-SR-17): an address (`EmailSenderAddress`) and a display name (`EmailSenderName`), each optional. Only a System Admin may change them (TH-71), as `senderAddress` and `senderName` on the email-links endpoint (FR-SR-10), where an omitted one keeps the stored value and an explicit `null` or empty one clears it; an owner who sends the stored values back unchanged is not refused, and one who changes either is answered `403 Forbidden` — "Only a System Admin may change a scope's email sender.", with nothing changed. The address must be one valid email address that Hermes lists for Heimdall's client (`GET /api/senders`), compared case-insensitively: `400 Bad Request` — "Heimdall may not send from this address." otherwise, and `503 Service Unavailable` — "The email service could not be reached. Nothing was changed." when Hermes cannot be asked, which a new name alone needs too (a Hermes that cannot list its senders cannot be sent a name either); an unchanged address is not asked about again; without Hermes configured any valid address is accepted. The name is 1 to 64 characters once trimmed, with no control character and none of `" < > @ \`. Failures answer `400 Bad Request` — "The sender address must be one valid email address." or "The sender name must be 1 to 64 characters, with no line breaks and none of \" < > @ \\.", and change nothing | Medium |
+| FR-SR-17 | Every email Heimdall sends to a User or Google User of a scope, or to an address invited to a scope, shall go out from the scope's sender when one is set: the sign-up confirmation, the registration-attempt notice, verification, password reset, second-factor code, email-change notice, restriction-lift notice and registration invitation. An unset address uses Heimdall's own, an unset name Hermes' configured one. Emails to Scope Admins, System Admins and customers, and Heimdall's own (waiting list, billing notices), never carry a scope's sender. When Hermes refuses the scope's address, the email is sent once more from Heimdall's own sender and a Warning names the scope, never the address | Medium |
 
 ### 3.8b Registration Invitations
 
@@ -303,6 +305,8 @@ ownership keeps its own invitations (FR-SC-14 to FR-SC-18), which are unrelated 
 | FR-RI-24 | An invitation shall be deleted with its scope (`ON DELETE CASCADE`). Its sender reference shall be set to null when the sender is hard-deleted and cleared when they are anonymised. An invitation that registered a person or a Google User shall be deleted when that identity is anonymised (NFR-20), or anonymised again after a restore (NFR-25), since it holds their address beside their id. An invitation that has ended — used, revoked, or past its expiry — shall be purged 30 days after it ended — its `UsedAt`; for an unused invitation, the earlier of its `RevokedAt` and its `ExpiresAt`, so one that expired and was revoked later (a new send revokes the address's unused invitation, expired or not) counts from its expiry; an exhausted invitation counts from its expiry, since exhaustion is not stamped — by the scheduled single-use-token purge (NFR-19) | Medium |
 | FR-RI-26 | An invitation shall record its sender: the person who sent it (`InvitedByPersonId`) or, when an application sent it with its own token (FR-AP-18), the application (`InvitedByApplicationId`) — never both, which a check constraint holds. An application's invitation names the application as the inviter in its email, and every caller of the list (UC-65) sees `invitedByApplicationId` and `invitedByApplicationName` beside `invitedById` and `invitedByName`. Its invitations outlive its right to send: turning the permission off (UC-83), revoking its credential (UC-55) or deleting it (UC-19) stops it sending, listing and revoking, but the codes it sent keep working and its scope's owners still see and revoke them; a hard delete (UC-20) clears `InvitedByApplicationId` and the invitation stands. One open invitation per address stays the rule whoever sent it: a later send to the address, past the cooldown, supersedes an application's invitation as it does a person's, and the other way round (FR-RI-13) | High |
 | FR-RI-25 | Every invitation shall have a kind: a scope's is `ScopeUser`; a Heimdall invitation is `SystemAdmin` or `Customer`, named by its sender — `kind` is required on `POST /api/system/registration-invitations`, and a missing or unknown kind is refused with `400 Bad Request` — "Choose the invitation's kind: systemAdmin or customer." A `Customer` invitation may carry a free plan and its end (`complimentaryPlan`, `complimentaryUntil`, which must lie in the future), which the account starts on (FR-BI-03); no other kind may. A code redeems only where its kind is expected: UC-69 takes `SystemAdmin`, UC-74 `Customer`, UC-68 and UC-25 `ScopeUser`; any other answers as an invalid code, without charging a wrong-address attempt. Sending a `Customer` invitation marks the address's waiting-list entry invited (`InvitedAt`) | High |
+| FR-RI-27 | A scope send (UC-64) shall take an optional `delivery`, `email` (the default) or `caller`, case-insensitively; any other value answers `400 Bad Request` — "Delivery must be email or caller." Only an application acting with its own token (FR-AP-18) may ask for `caller`: a person asking for it answers `400 Bad Request` — "Only an application may receive invitation codes." Nothing is sent either way. Every invitation shall record how it was delivered (`Delivery`: `Email` or `Caller`), and the list (UC-65) shows it | High |
+| FR-RI-28 | With `caller` delivery, no email shall be sent; each `Sent` result shall carry its `code`, in the answer to that request only, and the code shall never be written to a log line, the audit trail or the database (which keeps its digest, FR-RI-09). The cooldown (FR-RI-13's `CoolingDown`) shall not apply, since nothing is mailed; the account-creation rate limit (AF-64k) still does. `AlreadyRegistered` and `Invalid` results carry no code | High |
 
 | Mode | Password sign-up | Google sign-up (Google sign-in on) | Invitations |
 | --- | --- | --- | --- |
@@ -483,6 +487,8 @@ erDiagram
         string EmailVerificationUrl "Optional base link of this scope's verification emails, max 2048 characters; null uses the global one (FR-SR-10)"
         string PasswordResetUrl "Optional base link of this scope's password-reset emails, max 2048 characters; null uses the global one (FR-SR-10)"
         string RegistrationInvitationUrl "Optional base link of this scope's invitation emails, max 2048 characters; null uses the global one (FR-SR-10, FR-RI-14)"
+        string EmailSenderAddress "Optional address the scope's users' emails go out from, max 254 characters, one Hermes lists for Heimdall (FR-SR-16)"
+        string EmailSenderName "Optional display name of that sender, 1 to 64 characters (FR-SR-16)"
         datetime CreatedAt "Creation timestamp"
         datetime UpdatedAt "Last update timestamp"
     }
@@ -590,6 +596,7 @@ erDiagram
         datetime UsedAt "Null until the code is spent"
         datetime RevokedAt "Null unless revoked; at most one of UsedAt and RevokedAt is set"
         int FailedAttempts "Wrong-address attempts charged, 0 to 5 (FR-RI-11)"
+        int Delivery "Email (0) or Caller (1): how its code was delivered (FR-RI-27)"
         guid RegisteredPersonPublicId "Person the code created; null otherwise"
         guid RegisteredGoogleUserPublicId "Google User the code created; null otherwise"
     }
@@ -930,7 +937,7 @@ Exactly ten rows are created together at confirmation (FR-2F-05) or regeneration
 | ComplimentaryPlanId | BigInt | Foreign key to Plan.Id, optional; only on a `Customer` invitation (a check constraint): the free plan its account starts on |
 | ComplimentaryUntil | DateTime | Optional; only with `ComplimentaryPlanId`: when that grant ends |
 | Email | String | Required, the invited address, trimmed; the person-email rules and length (§4.2) |
-| CodeHash | String | Required, unique, 64 lowercase hexadecimal characters: the SHA-256 digest of the code's canonical form (FR-RI-09). The code itself exists only in the invitation email |
+| CodeHash | String | Required, unique, 64 lowercase hexadecimal characters: the SHA-256 digest of the code's canonical form (FR-RI-09). The code itself exists only in the invitation email, or in the one answer that delivered it to an application (FR-RI-28) |
 | InvitedByPersonId | BigInt | Foreign key to Person.Id (internal), optional; set to null when that person is hard-deleted, cleared when they are anonymised |
 | CreatedAt | DateTime | Auto-set on creation |
 | ExpiresAt | DateTime | Required; `CreatedAt` + the lifetime chosen at send, 3600 to 2592000 seconds (FR-RI-12) |
@@ -939,6 +946,7 @@ Exactly ten rows are created together at confirmation (FR-2F-05) or regeneration
 | FailedAttempts | Integer | Default: `0`; wrong-address attempts charged (FR-RI-11), 0 to 5 (a check constraint); written only by its conditional write |
 | RegisteredPersonPublicId | GUID | Null unless the code created a person: that person's `PublicId` |
 | RegisteredGoogleUserPublicId | GUID | Null unless the code created a Google User: that Google User's `PublicId` |
+| Delivery | Integer | Required, default `Email` (0); `Caller` (1) when an application received the code instead of an email (FR-RI-27) |
 
 At most one row per target and lower-cased address is neither used nor revoked (a partial unique index
 over the scope, Heimdall counting as one target, and `lower(Email)`). An expired or exhausted row that
@@ -1063,7 +1071,7 @@ Every `{id}`, `{scopeId}`, `{personId}` (etc.) path segment below refers to the 
 | PUT | `/api/scopes/{id}/google-signin` | Enable or disable Google Sign-In for the scope (`{ enabled: bool }`) | SystemAdmin, existing Owner |
 | PUT | `/api/scopes/{id}/registration-mode` | Set the scope's registration mode (`{ mode }`: `Closed`, `InviteOnly`, `OpenWithInvites` or `OpenWithoutInvites`) (FR-RI-04, UC-62) | SystemAdmin, existing Owner |
 | PUT | `/api/scopes/{id}/self-registration` | Kept for older clients; use `registration-mode`. `{ enabled: true }` sets `OpenWithoutInvites`, `false` sets `Closed` (FR-SR-02) | SystemAdmin, existing Owner |
-| PUT | `/api/scopes/{id}/email-links` | Set, or with null or empty clear, the scope's verification, password-reset and registration-invitation link bases; an omitted `registrationInvitationUrl` keeps the stored one (FR-SR-10) | SystemAdmin, existing Owner |
+| PUT | `/api/scopes/{id}/email-links` | Set, or with null or empty clear, the scope's verification, password-reset and registration-invitation link bases and its sender; an omitted `registrationInvitationUrl`, `senderAddress` or `senderName` keeps the stored one (FR-SR-10, FR-SR-16) | SystemAdmin, existing Owner (the sender: SystemAdmin only) |
 | GET | `/api/scopes/{id}/pending-registrations` | List the scope's self-registrations awaiting confirmation (FR-SR-11) | SystemAdmin, existing Owner |
 | DELETE | `/api/scopes/{id}/pending-registrations/{registrationId}` | Discard a pending self-registration; its link stops working (FR-SR-12) | SystemAdmin, existing Owner |
 | POST | `/api/scopes/{id}/registration-invitations` | Invite addresses to register in the scope (`{ emails, lifetimeInSeconds? }`); a result per address (FR-RI-12, FR-RI-13, UC-64); rate-limited per actor, per application and per address | SystemAdmin, existing Owner, or the scope's application allowed to (FR-AP-18) |
@@ -1672,8 +1680,8 @@ Notes on cascading behavior:
 | Password Recovery | FR-PR-01 through FR-PR-08 |
 | Email Verification | FR-EV-01 through FR-EV-08 |
 | Google Sign-In | FR-GO-01 through FR-GO-21 |
-| Self-Registration | FR-SR-01 through FR-SR-15 |
-| Registration Invitations | FR-RI-01 through FR-RI-25 |
+| Self-Registration | FR-SR-01 through FR-SR-17 |
+| Registration Invitations | FR-RI-01 through FR-RI-28 |
 | Waiting List | FR-WL-01 through FR-WL-08 |
 | Customer Accounts and Billing | FR-BI-01 through FR-BI-24 |
 | Scope Permission CRUD | FR-SP-01 through FR-SP-09 |

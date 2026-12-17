@@ -14,7 +14,10 @@ using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Output;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Functional;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Serilog;
 using static ArturRios.Heimdall.WebApi.Tests.Support.ApplicationSeeds;
 using Application = ArturRios.Heimdall.Domain.Entities.Application;
 
@@ -372,5 +375,123 @@ public class RegistrationInvitationControllerApplicationTests(PostgresFixture db
 
         // Then it is not bound: the System Admin is answered the list, not the application path's 401
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    private Task<HttpResponseMessage> SendWithDeliveryAsync(Guid scopeId, string token, string delivery, string email)
+    {
+        Authorize(token);
+        return Gateway.Client.PostAsJsonAsync(Route(scopeId), new { emails = new[] { email }, delivery });
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnAllowedApplication_WhenSendingWithCaller_ThenAnswers200WithTheCodeAndRecordsCaller()
+    {
+        // Given
+        var (scope, _, _, _, token) = await SeedAsync();
+        var email = NewAddress();
+
+        // When
+        var response = await SendWithDeliveryAsync(scope.PublicId, token, "caller", email);
+
+        // Then the code is in the answer, once, and the invitation keeps only its digest
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = (await BodyOf(response)).GetProperty("data").GetProperty("results")[0];
+        Assert.Equal("Sent", result.GetProperty("outcome").GetString());
+        var code = result.GetProperty("code").GetString()!;
+        Assert.Matches("^[A-Z0-9]{4}(-[A-Z0-9]{4}){3}$", code);
+        var stored = (await StoredAsync(email))!;
+        Assert.Equal(RegistrationInvitationDeliveries.Caller, stored.Delivery);
+        Assert.Equal(InvitationCode.HashOf(code), stored.CodeHash);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPersonToken_WhenSendingWithCaller_ThenAnswers400AndNothingStored()
+    {
+        // Given
+        var (scope, owner, _, _, _) = await SeedAsync();
+        var email = NewAddress();
+        Authorize(TestTokens.For(owner.PublicId, (int)Roles.ScopeAdmin, null, scope.PublicId));
+
+        // When
+        var response = await Gateway.Client.PostAsJsonAsync(
+            Route(scope.PublicId), new { emails = new[] { email }, delivery = "caller" });
+
+        // Then
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("Only an application may receive invitation codes.", await response.Content.ReadAsStringAsync());
+        Assert.Null(await StoredAsync(email));
+    }
+
+    [FunctionalFact]
+    public async Task GivenACallerInvitation_WhenListing_ThenItShowsDeliveryCaller()
+    {
+        // Given
+        var (scope, _, _, _, token) = await SeedAsync();
+        Assert.Equal(HttpStatusCode.OK, (await SendWithDeliveryAsync(scope.PublicId, token, "caller", NewAddress())).StatusCode);
+
+        // When
+        Authorize(token);
+        var list = await Gateway.Client.GetAsync(Route(scope.PublicId));
+
+        // Then
+        var listed = Assert.Single((await BodyOf(list)).GetProperty("data").EnumerateArray());
+        Assert.Equal("Caller", listed.GetProperty("delivery").GetString());
+    }
+
+    [FunctionalFact]
+    public async Task GivenCallerDelivery_WhenSending_ThenTheCodeIsInNoLogLineAndNothingIsMailed()
+    {
+        // Given — a host of its own, logging to a directory of its own so its lines can be read back; the
+        // logging invitation sender, which stands in for Mailgun here, writes every code it mails
+        var (scope, _, _, _, token) = await SeedAsync();
+        var caller = NewAddress();
+        var mailed = NewAddress();
+        var logDirectory = Directory.CreateTempSubdirectory("heimdall-caller-").FullName;
+        var savedLogger = Log.Logger;
+        var saved = new[] { "ASPNETCORE_ENVIRONMENT", "HEIMDALL_LOG_DIRECTORY" }
+            .ToDictionary(variable => variable, Environment.GetEnvironmentVariable);
+        string code;
+
+        try
+        {
+            Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", "local");
+            Environment.SetEnvironmentVariable("HEIMDALL_LOG_DIRECTORY", logDirectory);
+
+            await using var factory = new WebApplicationFactory<Program>()
+                .WithWebHostBuilder(builder => builder.UseEnvironment("Local"));
+            using var client = factory.CreateClient();
+            client.DefaultRequestHeaders.Authorization = new("Bearer", token);
+
+            // When
+            var response = await client.PostAsJsonAsync(
+                Route(scope.PublicId), new { emails = new[] { caller }, delivery = "caller" });
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            code = (await BodyOf(response)).GetProperty("data").GetProperty("results")[0]
+                .GetProperty("code").GetString()!;
+            Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync(
+                Route(scope.PublicId), new { emails = new[] { mailed } })).StatusCode);
+        }
+        finally
+        {
+            await Log.CloseAndFlushAsync();
+            Log.Logger = savedLogger;
+
+            foreach (var (variable, value) in saved)
+            {
+                Environment.SetEnvironmentVariable(variable, value);
+            }
+        }
+
+        try
+        {
+            // Then — the mailed one was logged as sent, so the lines were captured; the caller's code is in none
+            var lines = Directory.EnumerateFiles(logDirectory).SelectMany(File.ReadAllLines).ToList();
+            Assert.Single(lines, line => line.Contains("Registration invitation code issued"));
+            Assert.DoesNotContain(lines, line => line.Contains(code));
+        }
+        finally
+        {
+            Directory.Delete(logDirectory, recursive: true);
+        }
     }
 }
