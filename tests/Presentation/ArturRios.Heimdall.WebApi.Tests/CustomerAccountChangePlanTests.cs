@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using ArturRios.Billing;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
@@ -12,6 +13,7 @@ using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Functional;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using BillingCycles = ArturRios.Heimdall.Domain.Enums.BillingCycles;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
@@ -93,7 +95,7 @@ public class CustomerAccountChangePlanTests(PostgresFixture db)
         var change = Assert.Single(fake.PlanChanges);
         Assert.Equal(account.BillingSubscriptionId, change.SubscriptionId);
         Assert.Equal("scale", change.PlanCode);
-        Assert.Equal(BillingCycles.Monthly, change.Cycle);
+        Assert.Equal(BillingCycles.Monthly, change.Cycle.ToDomain());
         Assert.Equal(account.PublicId, body.GetProperty("data").GetProperty("id").GetGuid());
     }
 
@@ -114,20 +116,46 @@ public class CustomerAccountChangePlanTests(PostgresFixture db)
         Assert.Equal(before.BillingCycle, after.BillingCycle);
         Assert.Equal(before.BillingSubscriptionId, after.BillingSubscriptionId);
         Assert.Equal(before.UpdatedAt, after.UpdatedAt);
-        Assert.Equal(BillingCycles.Yearly, Assert.Single(fake.PlanChanges).Cycle);
+        Assert.Equal(BillingCycles.Yearly, Assert.Single(fake.PlanChanges).Cycle.ToDomain());
     }
 
     [FunctionalFact]
-    public async Task GivenTheSamePlanAndCycle_WhenChanging_Then409PlanUnchanged()
+    public async Task GivenTheAccountsOwnPlanAndCycle_WhenChanging_Then202KeptAndTheProviderIsAsked()
     {
+        // A smaller plan chosen earlier waits for the renewal while the account still shows its current one: asking
+        // the provider for the current terms again is how the customer drops it (Moneta's rule).
         var fake = new FakeBillingProvider();
         using var host = StartHost(fake);
-        var (_, token) = await SubscriberAsync();
+        var (account, token) = await SubscriberAsync();
 
         var (status, body) = await PutAsync(host, token, Body("starter", "monthly"));
 
+        Assert.Equal(HttpStatusCode.Accepted, status);
+        Assert.Contains(CustomerAccountMessages.PlanChangeKept, Messages(body));
+        var change = Assert.Single(fake.PlanChanges);
+        Assert.Equal((account.BillingSubscriptionId, "starter"), (change.SubscriptionId, change.PlanCode));
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedAccountHoldingItsSubscription_WhenChanging_Then409PayTheOpenBillFirst()
+    {
+        // Moneta suspended it for an unpaid bill: a dearer plan would be charged while the account stays suspended.
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (account, token) = await SubscriberAsync();
+        await using (var context = db.CreateContext())
+        {
+            context.Attach(account);
+            account.Status = CustomerAccountStatuses.Suspended;
+            account.SuspendedAt = DateTime.UtcNow.AddDays(-1);
+            account.LapseCause = LapseCauses.PaymentFailed;
+            await context.SaveChangesAsync();
+        }
+
+        var (status, body) = await PutAsync(host, token, Body("growth", "monthly"));
+
         Assert.Equal(HttpStatusCode.Conflict, status);
-        Assert.Equal([CustomerAccountMessages.PlanUnchanged], Errors(body));
+        Assert.Equal([CustomerAccountMessages.PayTheOpenBillFirst], Errors(body));
         Assert.Empty(fake.PlanChanges);
     }
 
@@ -143,7 +171,7 @@ public class CustomerAccountChangePlanTests(PostgresFixture db)
         Assert.Equal(HttpStatusCode.Accepted, status);
         var change = Assert.Single(fake.PlanChanges);
         Assert.Equal("starter", change.PlanCode);
-        Assert.Equal(BillingCycles.Yearly, change.Cycle);
+        Assert.Equal(BillingCycles.Yearly, change.Cycle.ToDomain());
     }
 
     [FunctionalFact]
@@ -320,5 +348,22 @@ public class CustomerAccountChangePlanTests(PostgresFixture db)
         var entry = await context.AuditLogs.AsNoTracking().SingleAsync(
             a => a.Action == nameof(ChangePlanCommand) && a.TargetId == account.PublicId);
         Assert.True(entry.Succeeded);
+    }
+
+    // FR-BI-15: Moneta charges a bigger plan at once and moves a smaller one to the renewal; the answer says both.
+    [FunctionalFact]
+    public async Task GivenSubscription_WhenPlanChanges_ThenAcceptedWithTheNewMessage()
+    {
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (_, token) = await SubscriberAsync();
+
+        var (status, body) = await PutAsync(host, token, Body("growth", "monthly"));
+
+        Assert.Equal(HttpStatusCode.Accepted, status);
+        Assert.Contains(
+            "Your plan change was sent: a change that costs more shows on your account once its payment is confirmed, and one that costs less from your next renewal.",
+            Messages(body));
+        Assert.False(string.IsNullOrWhiteSpace(Assert.Single(fake.IdempotencyKeys)));
     }
 }

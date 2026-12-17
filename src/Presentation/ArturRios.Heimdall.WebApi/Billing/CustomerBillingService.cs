@@ -1,3 +1,4 @@
+using ArturRios.Billing;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Shared.Billing;
@@ -63,11 +64,10 @@ public class CustomerBillingService(
 
     private static int Total(RunCustomerBillingCommandOutput c) =>
         c.GrantsEnded + c.Suspended + c.ReturnedToNoPlan + c.ScopesDeleted + c.DeletionsCompleted + c.NoticesSent
-        + c.NoticeFailures + c.CancelFailures + c.CanceledButRestored + c.AccountsFailed;
+        + c.NoticeFailures + c.AccountsFailed;
 
     private static string Describe(RunCustomerBillingCommandOutput c) =>
         $"{c.GrantsEnded} grants ended, {c.Suspended} suspended, {c.ReturnedToNoPlan} returned to no plan, " +
         $"{c.ScopesDeleted} scopes deleted, {c.DeletionsCompleted} deletions completed, {c.NoticesSent} notices sent, " +
-        $"{c.NoticeFailures} notice failures, {c.CancelFailures} cancel failures, " +
-        $"{c.CanceledButRestored} canceled but restored, {c.AccountsFailed} accounts failed";
+        $"{c.NoticeFailures} notice failures, {c.AccountsFailed} accounts failed";
 }

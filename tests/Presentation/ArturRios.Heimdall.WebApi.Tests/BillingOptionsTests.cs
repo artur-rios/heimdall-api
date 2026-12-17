@@ -1,3 +1,4 @@
+using ArturRios.Billing;
 using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Util.Test.Attributes;
 
@@ -71,7 +72,8 @@ public class BillingOptionsTests
     [UnitFact]
     public async Task GivenBillingOff_WhenCanceling_ThenUnavailable()
     {
-        var result = await new NullBillingProvider().CancelSubscriptionAsync("sub_01", CancellationToken.None);
+        var result = await new NullBillingProvider().CancelSubscriptionAsync(
+            "sub_01", SubscriptionCancellationTimings.Immediately, "key", CancellationToken.None);
 
         Assert.Equal(BillingOutcomes.Unavailable, result.Outcome);
     }

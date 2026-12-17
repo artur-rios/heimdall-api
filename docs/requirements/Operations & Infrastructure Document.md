@@ -296,8 +296,8 @@ account. Their values differ, so each environment's env file holds its own.
 | `HEIMDALL_MONETA_API_KEY` | With `moneta` | The Heimdall integration's API key (`mk_…`). A secret |
 | `HEIMDALL_MONETA_WEBHOOK_SECRET` | With `moneta` | The integration's webhook signing secret (`whsec_…`), which verifies each event and keys the checkout's reference proof. A secret |
 | `HEIMDALL_MONETA_PRICE_IDS` | With `moneta` | Moneta's price identifiers, as `code:monthlyPriceId:yearlyPriceId` entries separated by commas: `starter:<m>:<y>,growth:<m>:<y>,scale:<m>:<y>`. Every seeded plan code must appear exactly once, and no price identifier twice; startup fails otherwise |
-| `HEIMDALL_MONETA_SUCCESS_URL` | No | Where Moneta sends the customer once paid: heimdall-ui's `/billing?checkout=completed` |
-| `HEIMDALL_MONETA_CANCEL_URL` | No | Where Moneta sends a customer who leaves the checkout: heimdall-ui's `/billing` |
+| `HEIMDALL_MONETA_SUCCESS_URL` | With `moneta` | Where Moneta sends the customer once paid: heimdall-ui's `/billing?checkout=completed` |
+| `HEIMDALL_MONETA_CANCEL_URL` | With `moneta` | Where Moneta sends a customer who leaves the checkout: heimdall-ui's `/billing` |
 | `HEIMDALL_MONETA_RETURN_URL` | No | Where Moneta's customer area links back to: heimdall-ui's `/billing` |
 
 With `moneta`, startup fails naming each required variable that is missing or malformed. The API key and the
@@ -370,7 +370,11 @@ startup line ends "billing is off, so it holds every account until a provider is
 moved: one that passed while billing was off is acted on at the first run after it is turned back on, so a grace
 period that ended suspends its account at once, and a deletion date that came deletes its scopes at once. Before
 turning billing on, list the `PastDue` and `Suspended` accounts and those whose free grant has ended (UC-81), and
-grant time (UC-80) to those that should have it. While billing is off a grant isn't refused for a subscription the
+grant time (UC-80) to those that should have it. While billing is off the webhook answers `503`, and Moneta retries an event
+for at most three days before marking it failed: an event that failed meanwhile — a payment that would restore an
+account, a cancellation — is lost to Heimdall until it is sent again. So, right after turning billing back on, resend
+the failed events from Moneta's event list (its resend action, FR-EV-11 in Moneta's requirements); an event older than
+one already applied is recorded, not applied, so resending more than needed is harmless. While billing is off a grant isn't refused for a subscription the
 account still has: it is granted, keeps the subscription's id, and logs the Warning below. The grant holds once
 billing is back on: a *past due* or *suspended* event for that subscription is recorded, not applied, while the
 grant is in force (FR-BI-17). Cancel the subscription in Moneta anyway, so the customer isn't charged on a free

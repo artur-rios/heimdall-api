@@ -21884,6 +21884,9 @@
             ],
             "format": "date-time"
           },
+          "cancelsAtPeriodEnd": {
+            "type": "boolean"
+          },
           "graceEndsAt": {
             "type": [
               "null",
@@ -25212,25 +25215,23 @@
             "type": "integer",
             "format": "int32"
           },
-          "monthlyPrice": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PriceOutput"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "monthlyPrices": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PriceOutput"
+            }
           },
-          "yearlyPrice": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PriceOutput"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "yearlyPrices": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PriceOutput"
+            }
           }
         },
         "additionalProperties": false

@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Text.Json;
+using ArturRios.Billing;
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
@@ -30,6 +31,7 @@ public sealed record CustomerAccountView(
     DateTime CreatedAt,
     string? BillingCycle,
     DateTime? CurrentPeriodEndsAt,
+    bool CancelsAtPeriodEnd,
     DateTime? GraceEndsAt,
     bool Subscribed,
     DateTime? SuspendedAt,
@@ -124,6 +126,7 @@ public class CustomerAccountViews(
             account.CreatedAt,
             account.BillingCycle is { } cycle ? JsonNamingPolicy.CamelCase.ConvertName(cycle.ToString()) : null,
             account.CurrentPeriodEndsAt,
+            account.CancelsAtPeriodEnd,
             account.GraceEndsAt,
             account.HasSubscriptionAt(billing.ConfiguredProviderName(provider)),
             account.SuspendedAt,

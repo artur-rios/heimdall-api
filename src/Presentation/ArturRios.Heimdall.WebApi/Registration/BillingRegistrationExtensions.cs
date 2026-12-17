@@ -1,8 +1,11 @@
-using ArturRios.Heimdall.Billing.Paddle;
+using ArturRios.Billing;
+using ArturRios.Billing.Moneta.Provider;
+using ArturRios.Billing.Moneta.Registration;
 using ArturRios.Heimdall.Command.Auditing;
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
+using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.WebApi.Billing;
 
@@ -23,7 +26,7 @@ public static class BillingRegistrationExtensions
         this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {
         Func<string, string?> read = key => configuration[key];
-        var options = BillingOptions.From(read, environment.EnvironmentName, [PaddleBillingRegistration.ProviderName]);
+        var options = BillingOptions.From(read, environment.EnvironmentName, [MonetaBillingProvider.ProviderName]);
 
         services.AddSingleton(options);
         services.AddSingleton<IPlanPrices, CachedPlanPrices>();
@@ -35,9 +38,13 @@ public static class BillingRegistrationExtensions
                 RunCustomerBillingCommandHandler>();
         services.AddHostedService<CustomerBillingService>();
 
-        if (options.Provider == PaddleBillingRegistration.ProviderName)
+        if (options.Provider == MonetaBillingProvider.ProviderName)
         {
-            services.AddPaddleBilling(read);
+            RequireCheckoutAddresses(read, MonetaBillingProvider.ProviderName);
+
+            // FR-BI-19: the provider reads its own HEIMDALL_<PROVIDER>_* settings; its prices cover every plan sold.
+            services.AddMonetaBilling(read, "HEIMDALL",
+                new MonetaRegistrationOptions { PlanCodes = [.. Plan.SeededIds.Keys] });
         }
         else if (!options.Enabled)
         {
@@ -45,5 +52,26 @@ public static class BillingRegistrationExtensions
         }
 
         return services;
+    }
+
+    /// <summary>
+    ///     The provider's package takes the checkout's success and cancel addresses as optional, since an embedded
+    ///     checkout needs neither; Heimdall opens only the hosted one, which the provider refuses without both. So a
+    ///     start-up without one fails naming it (FR-BI-19), rather than starting with every checkout refused.
+    /// </summary>
+    private static void RequireCheckoutAddresses(Func<string, string?> read, string provider)
+    {
+        var prefix = $"HEIMDALL_{provider.ToUpperInvariant()}_";
+        string[] missing =
+        [
+            .. new[] { $"{prefix}SUCCESS_URL", $"{prefix}CANCEL_URL" }
+                .Where(name => string.IsNullOrWhiteSpace(read(name)))
+        ];
+
+        if (missing.Length > 0)
+        {
+            throw new InvalidOperationException(
+                $"Billing through {provider} needs {string.Join(" and ", missing)}: its hosted checkout sends the customer there.");
+        }
     }
 }

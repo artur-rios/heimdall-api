@@ -547,7 +547,7 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
     private static BillingEvent ReceivedEvent(DateTime receivedAt) =>
         new()
         {
-            Provider = "paddle",
+            Provider = "moneta",
             ProviderEventId = $"evt_{Guid.NewGuid():N}",
             EventType = "subscription.updated",
             OccurredAt = receivedAt,

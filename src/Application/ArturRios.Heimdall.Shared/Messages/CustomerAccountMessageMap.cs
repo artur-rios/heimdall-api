@@ -41,9 +41,10 @@ public static class CustomerAccountMessageMap
             [CustomerAccountMessages.CycleUnknown] = HttpStatusCodes.BadRequest,
             // UC-77: changing the plan.
             [CustomerAccountMessages.NoSubscription] = HttpStatusCodes.Conflict,
-            [CustomerAccountMessages.PlanUnchanged] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.PayTheOpenBillFirst] = HttpStatusCodes.Conflict,
             [CustomerAccountMessages.PlanChangeRefused] = HttpStatusCodes.Conflict,
             [CustomerAccountMessages.PlanChangeRequested] = HttpStatusCodes.Accepted,
+            [CustomerAccountMessages.PlanChangeKept] = HttpStatusCodes.Accepted,
             // UC-78: the billing portal.
             [CustomerAccountMessages.NoBillingCustomer] = HttpStatusCodes.Conflict,
             [PersonMessages.PersonNotFound] = HttpStatusCodes.NotFound,

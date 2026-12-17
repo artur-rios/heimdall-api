@@ -1,3 +1,4 @@
+using ArturRios.Billing;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.WebApi.Billing;
@@ -6,12 +7,13 @@ using ArturRios.Util.Test.Attributes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using BillingCycles = ArturRios.Billing.BillingCycles;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
 public class CachedPlanPricesTests
 {
-    private static readonly IReadOnlyList<PlanPrice> s_prices = [new("starter", BillingCycles.Monthly, 900, "USD")];
+    private static readonly IReadOnlyList<Price> s_prices = [new("starter", BillingCycles.Monthly, [new PriceAmount(900, "USD")])];
 
     private sealed class CountingLogger : ILogger<CachedPlanPrices>
     {
@@ -34,7 +36,7 @@ public class CachedPlanPricesTests
     private static (CachedPlanPrices Cache, FakeBillingProvider Provider, ManualTimeProvider Clock) Build(
         bool billingOn = true, ILogger<CachedPlanPrices>? logger = null)
     {
-        var provider = new FakeBillingProvider { PricesResult = BillingResult<IReadOnlyList<PlanPrice>>.Ok(s_prices) };
+        var provider = new FakeBillingProvider { PricesResult = BillingResult<IReadOnlyList<Price>>.Ok(s_prices) };
         var services = new ServiceCollection();
         services.AddTransient<IBillingProvider>(_ => provider);
         var clock = new ManualTimeProvider();
@@ -93,7 +95,7 @@ public class CachedPlanPricesTests
     {
         var (cache, provider, clock) = Build();
         await cache.GetAsync(CancellationToken.None);
-        provider.PricesResult = BillingResult<IReadOnlyList<PlanPrice>>.Unavailable();
+        provider.PricesResult = BillingResult<IReadOnlyList<Price>>.Unavailable();
 
         clock.Advance(TimeSpan.FromHours(1));
         var prices = await cache.GetAsync(CancellationToken.None);
@@ -106,7 +108,7 @@ public class CachedPlanPricesTests
     public async Task GivenAFailure_WhenAskedWithinAMinute_ThenTheProviderIsNotCalledAgain()
     {
         var (cache, provider, clock) = Build();
-        provider.PricesResult = BillingResult<IReadOnlyList<PlanPrice>>.Unavailable();
+        provider.PricesResult = BillingResult<IReadOnlyList<Price>>.Unavailable();
         var first = await cache.GetAsync(CancellationToken.None);
 
         clock.Advance(TimeSpan.FromSeconds(59));

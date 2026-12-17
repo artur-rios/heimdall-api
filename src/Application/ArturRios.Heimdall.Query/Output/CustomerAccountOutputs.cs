@@ -22,6 +22,7 @@ internal static class CustomerAccountOutputs
         CreatedAt = view.CreatedAt,
         BillingCycle = view.BillingCycle,
         CurrentPeriodEndsAt = view.CurrentPeriodEndsAt,
+        CancelsAtPeriodEnd = view.CancelsAtPeriodEnd,
         GraceEndsAt = view.GraceEndsAt,
         Subscribed = view.Subscribed,
         SuspendedAt = view.SuspendedAt,

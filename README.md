@@ -395,20 +395,25 @@ on the documentation site.
 ### Payments
 
 Billing is off until `HEIMDALL_BILLING_PROVIDER` names a provider: the customer billing endpoints and the webhook
-answer `503`, and `GET /api/plans` lists the plans without prices. With `paddle`, the five `HEIMDALL_PADDLE_*`
-settings are required, and start-up fails naming any that is missing. How to set them up, and what to do about
-billing's warnings, is in
+answer `503`, and `GET /api/plans` lists the plans without prices. With `moneta`, payments go through Moneta, the
+operator's billing system: it renews, retries a failed payment, suspends and cancels, and Heimdall follows its
+events. Every `HEIMDALL_MONETA_*` setting but the return URL is then required, and start-up fails naming any that is
+missing.
+How to set them up, and what to do about billing's warnings, is in
 [Operations & Infrastructure, §0.3](docs/requirements/Operations%20%26%20Infrastructure%20Document.md#03-payments-through-a-provider).
 
 | Variable | Value |
 | --- | --- |
-| `HEIMDALL_BILLING_PROVIDER` | Empty (billing off), or `paddle`. Any other value stops start-up |
-| `HEIMDALL_BILLING_GRACE_DAYS` | `14` — days a `PastDue` account's grace period lasts |
-| `HEIMDALL_PADDLE_ENVIRONMENT` | `sandbox` or `production` |
-| `HEIMDALL_PADDLE_API_KEY` | Paddle's server-side API key, a secret; its prefix must match the environment (`pdl_sdbx_` or `pdl_live_`) |
-| `HEIMDALL_PADDLE_WEBHOOK_SECRET` | The notification destination's secret, which verifies each event and keys the checkout's account proof. A secret |
-| `HEIMDALL_PADDLE_PRICE_IDS` | `code:monthlyPriceId:yearlyPriceId` for each of `starter`, `growth` and `scale`, comma separated; no price identifier twice |
-| `HEIMDALL_PADDLE_CHECKOUT_URL` | heimdall-ui's `/checkout` page in this environment: https, or http on localhost |
+| `HEIMDALL_BILLING_PROVIDER` | Empty (billing off), or `moneta`. Any other value stops start-up |
+| `HEIMDALL_BILLING_GRACE_DAYS` | `14` — days the grace period of an ended subscription or free plan lasts |
+| `HEIMDALL_BILLING_DELETION_DAYS` | `90` — days from a suspended account's subscription ending to the deletion of its scopes |
+| `HEIMDALL_MONETA_BASE_URL` | Moneta's API address, for example `https://moneta-api-hml.techcraftsmen.net` |
+| `HEIMDALL_MONETA_API_KEY` | The Heimdall integration's API key (`mk_…`). A secret |
+| `HEIMDALL_MONETA_WEBHOOK_SECRET` | The integration's webhook signing secret (`whsec_…`), which verifies each event and keys the checkout's reference proof. A secret |
+| `HEIMDALL_MONETA_PRICE_IDS` | `code:monthlyPriceId:yearlyPriceId` for each of `starter`, `growth` and `scale`, comma separated; no price identifier twice |
+| `HEIMDALL_MONETA_SUCCESS_URL` | Where Moneta sends the customer once paid, heimdall-ui's `/billing?checkout=completed` |
+| `HEIMDALL_MONETA_CANCEL_URL` | Where Moneta sends a customer who leaves the checkout, heimdall-ui's `/billing` |
+| `HEIMDALL_MONETA_RETURN_URL` | Optional: where Moneta's customer area links back to, heimdall-ui's `/billing` |
 
 ### Email delivery
 

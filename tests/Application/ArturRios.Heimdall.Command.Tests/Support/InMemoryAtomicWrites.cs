@@ -501,7 +501,7 @@ public sealed class InMemoryAtomicWrites : IAtomicWrites
     // One copy of the account, so nothing can change between the handler's read and this write.
     public Task<bool> TryRecordCheckoutAsync(CustomerAccount account, string provider, string checkoutId, DateTime now)
     {
-        account.RecordCheckout(provider, checkoutId);
+        account.RecordCheckout(provider, checkoutId, now);
         account.UpdatedAt = now;
 
         return Task.FromResult(true);

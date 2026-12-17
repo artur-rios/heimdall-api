@@ -33,18 +33,6 @@ public class RunCustomerBillingCommandOutput : CommandOutput, IAuditedSideEffect
     /// <summary>Notices recorded whose send failed: they stay recorded and are not sent again.</summary>
     public int NoticeFailures { get; set; }
 
-    /// <summary>
-    ///     Accounts left <c>PastDue</c> because their subscription couldn't be canceled at the provider: the run fails,
-    ///     and the next one retries them.
-    /// </summary>
-    public int CancelFailures { get; set; }
-
-    /// <summary>
-    ///     Accounts restored (an active event, a grant) while their subscription was being canceled: the provider
-    ///     canceled it all the same, so the operator must act. The run fails.
-    /// </summary>
-    public int CanceledButRestored { get; set; }
-
     /// <summary>Accounts whose step threw: skipped, logged, and retried by the next run.</summary>
     public int AccountsFailed { get; set; }
 
