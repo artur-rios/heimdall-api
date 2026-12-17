@@ -121,7 +121,7 @@ public static class ScopeMessages
     ///     a character that would let it read as an address.
     /// </summary>
     public const string SenderNameInvalid =
-        "The sender name must be 1 to 64 characters, with no line breaks and none of \" < > @ \\.";
+        "The sender name must be 1 to 64 characters, with no line breaks or invisible characters and none of \" < > @ \\.";
 
     /// <summary>
     ///     FR-SR-16, TH-71: Hermes lists every address Heimdall may use, first-party applications' included, so only

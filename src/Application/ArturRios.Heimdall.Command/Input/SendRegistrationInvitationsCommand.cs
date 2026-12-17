@@ -85,10 +85,6 @@ public class SendRegistrationInvitationsCommand : BaseCommand, IActorScoped
         };
     }
 
-    /// <summary>
-    ///     The addresses to process, in the order given: each trimmed, blanks dropped, and every later one equal to an
-    ///     earlier one but for case dropped (FR-RI-12). A method, so it never reaches the OpenAPI document.
-    /// </summary>
     /// <summary>The delivery <see cref="Delivery" /> names: <c>Email</c> when it is absent, <c>null</c> when unknown.</summary>
     public RegistrationInvitationDeliveries? TargetDelivery() =>
         string.IsNullOrWhiteSpace(Delivery)
@@ -100,6 +96,10 @@ public class SendRegistrationInvitationsCommand : BaseCommand, IActorScoped
                 _ => null
             };
 
+    /// <summary>
+    ///     The addresses to process, in the order given: each trimmed, blanks dropped, and every later one equal to an
+    ///     earlier one but for case dropped (FR-RI-12). A method, so it never reaches the OpenAPI document.
+    /// </summary>
     public IReadOnlyList<string> DistinctEmails() =>
     [
         .. (Emails ?? [])

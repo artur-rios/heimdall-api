@@ -197,7 +197,7 @@ public class EnableTwoFactorAuthCommandHandler(
         // only the code just mailed can ever be confirmed.
         if (wantsEmail)
         {
-            var reissue = await emailCodeIssuer.ReissueAsync(twoFactorAuth, person.Email);
+            var reissue = await emailCodeIssuer.ReissueAsync(twoFactorAuth, person.Email, cancellationToken);
 
             if (reissue is not null)
             {

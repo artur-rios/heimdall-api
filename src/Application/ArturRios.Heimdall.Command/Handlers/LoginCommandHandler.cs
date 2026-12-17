@@ -170,7 +170,7 @@ public class LoginCommandHandler(
 
         if (twoFactorAuth is not null)
         {
-            return await IssueChallengeAsync(output, person, twoFactorAuth);
+            return await IssueChallengeAsync(output, person, twoFactorAuth, cancellationToken);
         }
 
         if (restricted)
@@ -242,7 +242,8 @@ public class LoginCommandHandler(
     ///     cannot drift between them.
     /// </summary>
     private async Task<DataOutput<LoginCommandOutput?>> IssueChallengeAsync(
-        DataOutput<LoginCommandOutput?> output, Person person, TwoFactorAuth twoFactorAuth)
+        DataOutput<LoginCommandOutput?> output, Person person, TwoFactorAuth twoFactorAuth,
+        CancellationToken cancellationToken)
     {
         // FR-2F-10: this challenge becomes the configuration's one outstanding challenge, replacing
         // any earlier one, and UC-38 honours a challenge token only while it still names it — so a
@@ -261,7 +262,7 @@ public class LoginCommandHandler(
 
         if (twoFactorAuth.EmailEnabled)
         {
-            var emailCodeErrors = await emailCodeIssuer.ReissueAsync(twoFactorAuth, person.Email);
+            var emailCodeErrors = await emailCodeIssuer.ReissueAsync(twoFactorAuth, person.Email, cancellationToken);
 
             if (emailCodeErrors is not null)
             {

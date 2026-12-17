@@ -145,12 +145,16 @@ public class SetScopeEmailLinksCommandValidatorTests
     [InlineData("a@b")]
     [InlineData("A\"B")]
     [InlineData("A\\B")]
+    [InlineData("Moneta\u202E")]
+    [InlineData("Mon\u200Beta")]
+    [InlineData("Mon\u2028eta")]
+    [InlineData("\uFEFFMoneta")]
     public void GivenAnInvalidSenderName_WhenValidating_ThenTheErrorIsSenderNameInvalid(string name)
     {
         var result = new SetScopeEmailLinksCommandValidator().Validate(new SetScopeEmailLinksCommand { SenderName = name });
 
         Assert.Contains(result.Errors,
-            e => e.ErrorMessage == "The sender name must be 1 to 64 characters, with no line breaks and none of \" < > @ \\.");
+            e => e.ErrorMessage == "The sender name must be 1 to 64 characters, with no line breaks or invisible characters and none of \" < > @ \\.");
     }
 
     [UnitFact]

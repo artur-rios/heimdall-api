@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Mail;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Shared.Messages;
@@ -63,8 +64,14 @@ public class SetScopeEmailLinksCommandValidator : AbstractValidator<SetScopeEmai
         var trimmed = name.Trim();
 
         return trimmed.Length <= Scope.EmailSenderNameMaxLength &&
-               !trimmed.Any(character => char.IsControl(character) || "\"<>@\\".Contains(character));
+               !trimmed.Any(character => IsInvisible(character) || "\"<>@\\".Contains(character));
     }
+
+    // Hermes' rule (its FR-SN-03): a control character, or one that changes how the name reads without showing — a
+    // bidirectional override, a zero-width character, a byte order mark, a line or paragraph separator.
+    private static bool IsInvisible(char character) =>
+        char.IsControl(character) || char.GetUnicodeCategory(character) is UnicodeCategory.Format
+            or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator;
 
     // The scheme is checked, not just absoluteness, for the reason UpdateScopeCommandValidator gives
     // for the privacy notice URI: on Unix, Uri.TryCreate parses "/some/path" as an absolute file://

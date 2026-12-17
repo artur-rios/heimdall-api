@@ -11,6 +11,8 @@ internal sealed class StubScopeEmailSenders(EmailSender? sender = null) : IScope
 
     public List<long> PersonIdsAsked { get; } = [];
 
+    public List<CancellationToken> TokensAsked { get; } = [];
+
     public Task<EmailSender?> ForScopeAsync(long scopeId, CancellationToken cancellationToken = default) =>
         Task.FromResult(sender);
 
@@ -20,6 +22,7 @@ internal sealed class StubScopeEmailSenders(EmailSender? sender = null) : IScope
     public Task<EmailSender?> ForPersonIdAsync(long personId, CancellationToken cancellationToken = default)
     {
         PersonIdsAsked.Add(personId);
+        TokensAsked.Add(cancellationToken);
 
         return Task.FromResult(sender);
     }

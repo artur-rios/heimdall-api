@@ -931,6 +931,40 @@ public class SendRegistrationInvitationsCommandHandlerTests
     }
 
     [UnitFact]
+    public async Task GivenCallerDelivery_WhenSending_ThenTheAuditEntryNamesTheDeliveryWithTheInvitationAsTarget()
+    {
+        // Given
+        var scope = await ScopeAsync();
+        TheGateSays(scope, ApplicationActorAccess.Allowed);
+
+        // When
+        var output = await Handler().HandleAsync(ApplicationCommand(scope, ["seller@test.local"], delivery: "caller"));
+
+        // Then: the delivery is in the entry (FR-RI-15, FR-RI-28); the code and the address are not
+        IAuditedSideEffects sideEffects = output.Data!;
+        var entry = Assert.Single(sideEffects.AuditedSideEffectEntries(null));
+        Assert.Equal(RegistrationInvitationAuditActions.SentToCaller, entry.Action);
+        Assert.Equal(Assert.Single(output.Data!.Results).InvitationId, entry.TargetId);
+        Assert.Equal([RegistrationInvitationAuditActions.SentToCaller], sideEffects.AuditedSideEffects());
+    }
+
+    [UnitFact]
+    public async Task GivenACodeGivenToTheCallerAMinuteAgo_WhenTheAddressIsEmailed_ThenItIsSentNotCoolingDown()
+    {
+        // Given: the cooldown bounds mails (AF-64i), and a caller-delivered code mailed nothing (FR-RI-28).
+        var scope = await ScopeAsync();
+        TheGateSays(scope, ApplicationActorAccess.Allowed);
+        await Handler().HandleAsync(ApplicationCommand(scope, ["seller@test.local"], delivery: "caller"));
+
+        // When
+        var output = await Handler().HandleAsync(ApplicationCommand(scope, ["seller@test.local"], delivery: "email"));
+
+        // Then
+        Assert.Equal(InvitationSendOutcomes.Sent, Assert.Single(output.Data!.Results).Outcome);
+        Assert.Single(_sender.Sent);
+    }
+
+    [UnitFact]
     public async Task GivenAnAlreadyRegisteredAddress_WhenSendingWithCaller_ThenNoCodeIsReturned()
     {
         // Given

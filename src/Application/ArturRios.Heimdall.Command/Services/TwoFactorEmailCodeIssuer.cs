@@ -15,7 +15,8 @@ public class TwoFactorEmailCodeIssuer(
 {
     private const int CodeLength = 6;
 
-    public async Task<IEnumerable<string>?> ReissueAsync(TwoFactorAuth twoFactorAuth, string email)
+    public async Task<IEnumerable<string>?> ReissueAsync(TwoFactorAuth twoFactorAuth, string email,
+        CancellationToken cancellationToken = default)
     {
         var retirement = await RetireOutstandingAsync(twoFactorAuth.Id);
 
@@ -43,7 +44,7 @@ public class TwoFactorEmailCodeIssuer(
             Salt = salt,
             ExpiresAt = DateTime.UtcNow.Add(TwoFactorLifetimes.EmailCode),
             Used = false
-        });
+        }, cancellationToken);
 
         if (!creation.Success)
         {
@@ -55,7 +56,8 @@ public class TwoFactorEmailCodeIssuer(
         // telling them the send failed would say something about the address, and telling them it
         // succeeded would not be true of the inbox anyway.
         // FR-SR-17: a User's code comes from their scope's sender, an administrator's from Heimdall's.
-        await emailSender.SendAsync(email, code, await scopeEmailSenders.ForPersonIdAsync(twoFactorAuth.PersonId));
+        await emailSender.SendAsync(email, code, await scopeEmailSenders.ForPersonIdAsync(twoFactorAuth.PersonId,
+            cancellationToken));
 
         return null;
     }
