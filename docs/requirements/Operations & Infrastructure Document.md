@@ -296,8 +296,8 @@ account. Their values differ, so each environment's env file holds its own.
 | `HEIMDALL_MONETA_API_KEY` | With `moneta` | The Heimdall integration's API key (`mk_…`). A secret |
 | `HEIMDALL_MONETA_WEBHOOK_SECRET` | With `moneta` | The integration's webhook signing secret (`whsec_…`), which verifies each event and keys the checkout's reference proof. A secret |
 | `HEIMDALL_MONETA_PRICE_IDS` | With `moneta` | Moneta's price identifiers, as `code:monthlyPriceId:yearlyPriceId` entries separated by commas: `starter:<m>:<y>,growth:<m>:<y>,scale:<m>:<y>`. Every seeded plan code must appear exactly once, and no price identifier twice; startup fails otherwise |
-| `HEIMDALL_MONETA_SUCCESS_URL` | No | Where Moneta sends the customer once paid: heimdall-ui's `/billing?checkout=completed` |
-| `HEIMDALL_MONETA_CANCEL_URL` | No | Where Moneta sends a customer who leaves the checkout: heimdall-ui's `/billing` |
+| `HEIMDALL_MONETA_SUCCESS_URL` | With `moneta` | Where Moneta sends the customer once paid: heimdall-ui's `/billing?checkout=completed` |
+| `HEIMDALL_MONETA_CANCEL_URL` | With `moneta` | Where Moneta sends a customer who leaves the checkout: heimdall-ui's `/billing` |
 | `HEIMDALL_MONETA_RETURN_URL` | No | Where Moneta's customer area links back to: heimdall-ui's `/billing` |
 
 With `moneta`, startup fails naming each required variable that is missing or malformed. The API key and the

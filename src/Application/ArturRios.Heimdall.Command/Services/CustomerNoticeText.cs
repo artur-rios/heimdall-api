@@ -23,7 +23,6 @@ public static class CustomerNoticeText
     public static (string Subject, string Body) Compose(CustomerNoticeContent content, BillingOptions options)
     {
         var cause = content.Cause ?? LapseCauses.PaymentFailed;
-        var deletion = (int)options.DeletionPeriod.TotalDays;
         var action = cause == LapseCauses.PaymentFailed ? "update your payment method" : "choose a plan";
 
         var (subject, text) = content.Kind switch
@@ -33,13 +32,13 @@ public static class CustomerNoticeText
                 GraceReminder(DaysLeft(content), Date(content), action),
             CustomerNoticeKinds.Suspended => (
                 "Your account is suspended",
-                $"Your account is suspended. Your data will be deleted in {Days(DaysLeft(content))}, on {Format(Date(content))}; pay before then to restore everything.\n\n"
+                $"Your account is suspended. Your data will be deleted in {Days(DaysLeft(content))}, on {Format(Date(content))}; choose a plan before then to restore everything.\n\n"
                 + "Until then, the apps using your scopes can't sign anyone in. You can still sign in to Heimdall to view, export and delete the people, Google users and applications in your scopes."),
             CustomerNoticeKinds.DeletionThirtyDaysLeft or CustomerNoticeKinds.DeletionSevenDaysLeft =>
                 DeletionReminder(DaysLeft(content), Date(content)),
             CustomerNoticeKinds.ScopesDeleted => (
                 "Your scopes have been deleted",
-                $"Your scopes have been deleted.\n\nYour account was suspended on {Format(Date(content))} and not paid within {deletion} days, so every scope it paid for was deleted with everything in it. Your own Heimdall account remains: you can choose a plan and start again."),
+                $"Your scopes have been deleted.\n\nYour account was suspended on {Format(Date(content))} and no plan was chosen before its deletion date, so every scope it paid for was deleted with everything in it. Your own Heimdall account remains: you can choose a plan and start again."),
             CustomerNoticeKinds.PlanFull => (
                 "Your plan is full",
                 $"Your plan is full.\n\nYour scopes have {content.Users} users, your plan's limit of {content.MaxUsers}, so the apps using them take no new users. Existing users can still sign in. Sign in to Heimdall and open Billing to choose a larger plan."),

@@ -54,6 +54,33 @@ public class MonetaRegistrationTests
         Assert.Contains("HEIMDALL_MONETA_PRICE_IDS", error.Message);
     }
 
+    // Heimdall opens only Moneta's hosted checkout, which needs both addresses: without one every checkout would be
+    // refused, so it fails the start-up instead (FR-BI-19).
+    [UnitTheory]
+    [InlineData("HEIMDALL_MONETA_SUCCESS_URL", null)]
+    [InlineData("HEIMDALL_MONETA_SUCCESS_URL", " ")]
+    [InlineData("HEIMDALL_MONETA_CANCEL_URL", null)]
+    [InlineData("HEIMDALL_MONETA_CANCEL_URL", "")]
+    public void GivenMonetaProviderWithoutACheckoutAddress_WhenAppStarts_ThenStartupFailsNamingTheSetting(
+        string setting, string? value)
+    {
+        var settings = MonetaSettings();
+        settings[setting] = value;
+
+        var error = Assert.Throws<InvalidOperationException>(() => Register(settings));
+
+        Assert.Contains(setting, error.Message);
+    }
+
+    [UnitFact]
+    public void GivenMonetaProviderWithoutAReturnAddress_WhenAppStarts_ThenProviderIsMoneta()
+    {
+        var settings = MonetaSettings();
+        settings.Remove("HEIMDALL_MONETA_RETURN_URL");
+
+        Assert.Equal("moneta", Register(settings).Name);
+    }
+
     [UnitFact]
     public void GivenPriceIdsMissingAPlan_WhenAppStarts_ThenStartupFails()
     {

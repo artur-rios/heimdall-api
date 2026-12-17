@@ -397,7 +397,8 @@ on the documentation site.
 Billing is off until `HEIMDALL_BILLING_PROVIDER` names a provider: the customer billing endpoints and the webhook
 answer `503`, and `GET /api/plans` lists the plans without prices. With `moneta`, payments go through Moneta, the
 operator's billing system: it renews, retries a failed payment, suspends and cancels, and Heimdall follows its
-events. The first four `HEIMDALL_MONETA_*` settings are then required, and start-up fails naming any that is missing.
+events. Every `HEIMDALL_MONETA_*` setting but the return URL is then required, and start-up fails naming any that is
+missing.
 How to set them up, and what to do about billing's warnings, is in
 [Operations & Infrastructure, §0.3](docs/requirements/Operations%20%26%20Infrastructure%20Document.md#03-payments-through-a-provider).
 
@@ -410,8 +411,8 @@ How to set them up, and what to do about billing's warnings, is in
 | `HEIMDALL_MONETA_API_KEY` | The Heimdall integration's API key (`mk_…`). A secret |
 | `HEIMDALL_MONETA_WEBHOOK_SECRET` | The integration's webhook signing secret (`whsec_…`), which verifies each event and keys the checkout's reference proof. A secret |
 | `HEIMDALL_MONETA_PRICE_IDS` | `code:monthlyPriceId:yearlyPriceId` for each of `starter`, `growth` and `scale`, comma separated; no price identifier twice |
-| `HEIMDALL_MONETA_SUCCESS_URL` | Optional: where Moneta sends the customer once paid, heimdall-ui's `/billing?checkout=completed` |
-| `HEIMDALL_MONETA_CANCEL_URL` | Optional: where Moneta sends a customer who leaves the checkout, heimdall-ui's `/billing` |
+| `HEIMDALL_MONETA_SUCCESS_URL` | Where Moneta sends the customer once paid, heimdall-ui's `/billing?checkout=completed` |
+| `HEIMDALL_MONETA_CANCEL_URL` | Where Moneta sends a customer who leaves the checkout, heimdall-ui's `/billing` |
 | `HEIMDALL_MONETA_RETURN_URL` | Optional: where Moneta's customer area links back to, heimdall-ui's `/billing` |
 
 ### Email delivery

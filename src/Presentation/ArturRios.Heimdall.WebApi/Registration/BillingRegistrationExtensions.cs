@@ -40,6 +40,8 @@ public static class BillingRegistrationExtensions
 
         if (options.Provider == MonetaBillingProvider.ProviderName)
         {
+            RequireCheckoutAddresses(read, MonetaBillingProvider.ProviderName);
+
             // FR-BI-19: the provider reads its own HEIMDALL_<PROVIDER>_* settings; its prices cover every plan sold.
             services.AddMonetaBilling(read, "HEIMDALL",
                 new MonetaRegistrationOptions { PlanCodes = [.. Plan.SeededIds.Keys] });
@@ -50,5 +52,26 @@ public static class BillingRegistrationExtensions
         }
 
         return services;
+    }
+
+    /// <summary>
+    ///     The provider's package takes the checkout's success and cancel addresses as optional, since an embedded
+    ///     checkout needs neither; Heimdall opens only the hosted one, which the provider refuses without both. So a
+    ///     start-up without one fails naming it (FR-BI-19), rather than starting with every checkout refused.
+    /// </summary>
+    private static void RequireCheckoutAddresses(Func<string, string?> read, string provider)
+    {
+        var prefix = $"HEIMDALL_{provider.ToUpperInvariant()}_";
+        string[] missing =
+        [
+            .. new[] { $"{prefix}SUCCESS_URL", $"{prefix}CANCEL_URL" }
+                .Where(name => string.IsNullOrWhiteSpace(read(name)))
+        ];
+
+        if (missing.Length > 0)
+        {
+            throw new InvalidOperationException(
+                $"Billing through {provider} needs {string.Join(" and ", missing)}: its hosted checkout sends the customer there.");
+        }
     }
 }

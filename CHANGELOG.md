@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   older heimdall-ui shows the plans without prices.
 - **Operators:** `HEIMDALL_BILLING_PROVIDER=paddle` now stops start-up, and the `HEIMDALL_PADDLE_*` settings are
   gone. To take payments, set `HEIMDALL_BILLING_PROVIDER=moneta` and the `HEIMDALL_MONETA_*` settings (the base URL,
-  API key, webhook secret and price ids are required; the success, cancel and return URLs are optional), and point
+  API key, webhook secret, price ids, and success and cancel URLs are required; the return URL is optional), and point
   the Heimdall integration's webhook in Moneta at `/api/billing/moneta/webhook`. `docker-compose.yml` passes them
   through. Paddle never went live, so no subscription moves.
 - **API clients:** `GET /api/plans` lists each plan's prices as `monthlyPrices` and `yearlyPrices`, one entry per

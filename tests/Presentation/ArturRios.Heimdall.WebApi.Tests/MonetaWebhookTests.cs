@@ -45,6 +45,8 @@ public class MonetaWebhookTests(PostgresFixture db)
         options.Configuration["HEIMDALL_MONETA_API_KEY"] = "mk_test";
         options.Configuration["HEIMDALL_MONETA_WEBHOOK_SECRET"] = MonetaPayloads.Secret;
         options.Configuration["HEIMDALL_MONETA_PRICE_IDS"] = MonetaPayloads.PriceIds;
+        options.Configuration["HEIMDALL_MONETA_SUCCESS_URL"] = "https://heimdall-hml.techcraftsmen.net/billing?checkout=completed";
+        options.Configuration["HEIMDALL_MONETA_CANCEL_URL"] = "https://heimdall-hml.techcraftsmen.net/billing";
 
         return WebApiHost<Program>.Start(options);
     }
