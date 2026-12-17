@@ -31,6 +31,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   while Moneta retries it; Moneta's suspension suspends it with no deletion date, and only its cancellation starts
   the countdown to the deletion of its scopes and sends the suspension notice; paying the open bill restores it. A
   lost chargeback suspends the account as Moneta does. An ended subscription or free plan keeps its grace period.
+  An account billed for no scope is suspended too, keeping its subscription so a second checkout can't charge
+  twice; when Moneta cancels it, it returns to `NoPlan` rather than counting down to deleting nothing.
 - The billing pass calls no provider: an account whose grace has ended is suspended, or returned to `NoPlan` when
   it is billed for no scope, under its row lock; a subscription still held then is logged for the operator. The
   pass's summary no longer counts cancel failures.

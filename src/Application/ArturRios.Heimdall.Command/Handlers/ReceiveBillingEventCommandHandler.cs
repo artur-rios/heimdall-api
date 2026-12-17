@@ -253,9 +253,11 @@ public class ReceiveBillingEventCommandHandler(
                 subscription.PeriodEndsAt?.UtcDateTime, provider),
             now, billing.GracePeriod, billing.DeletionPeriod);
 
-        // An account suspended now that bills no scope has nothing held back: it leaves its plan instead, and lets the
-        // subscription go, so the customer may check out again. Logically deleted scopes count, as in the pass.
-        if (previous != CustomerAccountStatuses.Suspended && account.Status == CustomerAccountStatuses.Suspended
+        // An account billing no scope, live or logically deleted (as in the pass), has nothing to delete: once its
+        // subscription is canceled it leaves its plan instead of counting down to a deletion, and may check out
+        // again. While the provider only suspends it, it keeps the subscription and its open bill, so a second
+        // checkout is refused rather than charged twice, and paying the bill restores it (FR-BI-17).
+        if (previous == CustomerAccountStatuses.Suspended && account is { Status: CustomerAccountStatuses.Suspended, DeletionDueAt: not null }
                                                           && !await scopes.Query().AnyAsync(x => x.CustomerAccountId == account.Id, ct))
         {
             account.ReturnToNoPlan();

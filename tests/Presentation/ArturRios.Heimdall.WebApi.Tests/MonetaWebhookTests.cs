@@ -255,9 +255,10 @@ public class MonetaWebhookTests(PostgresFixture db)
     }
 
     [FunctionalFact]
-    public async Task GivenSuspendedEventForAccountBillingNoScope_WhenReceived_ThenNoPlan()
+    public async Task GivenSuspendedEventForAccountBillingNoScope_WhenReceived_ThenSuspendedHoldingTheSubscription()
     {
-        // Nothing of its is held back, so there is nothing to suspend: the account simply leaves its plan.
+        // Moneta still holds the subscription and its open bill: forgetting it would let the customer check out a
+        // second one and be charged twice. Kept, it refuses a new checkout, and paying the bill restores the account.
         using var host = StartHost();
         var subscription = NewId("sub");
         var account = await SubscriberAsync(subscription, withScope: false);
@@ -266,9 +267,59 @@ public class MonetaWebhookTests(PostgresFixture db)
 
         Assert.Equal(HttpStatusCode.OK, status);
         var after = await ReloadAsync(account);
+        Assert.Equal(CustomerAccountStatuses.Suspended, after.Status);
+        Assert.Equal(subscription, after.BillingSubscriptionId);
+        Assert.Equal("moneta", after.BillingProvider);
+        Assert.NotNull(after.SuspendedAt);
+        Assert.Null(after.DeletionDueAt);
+    }
+
+    [FunctionalFact]
+    public async Task GivenSuspendedAccountBillingNoScope_WhenMonetaSendsCanceled_ThenNoPlanWithNoDeletionCountdown()
+    {
+        // No scope to delete, so no countdown and no "will be deleted" notice: the account simply leaves its plan,
+        // free to check out again.
+        using var host = StartHost();
+        var subscription = NewId("sub");
+        var account = await SubscriberAsync(subscription, CustomerAccountStatuses.Suspended, withScope: false,
+            change: a =>
+            {
+                a.SuspendedAt = DateTime.UtcNow.AddDays(-30);
+                a.LapseCause = LapseCauses.PaymentFailed;
+            });
+
+        var (status, eventId) = await SendAsync(host, "subscription.canceled", "Canceled", subscription,
+            account.PublicId);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var after = await ReloadAsync(account);
         Assert.Equal(CustomerAccountStatuses.NoPlan, after.Status);
         Assert.Null(after.PlanId);
         Assert.Null(after.BillingSubscriptionId);
+        Assert.Null(after.SuspendedAt);
+        Assert.Null(after.DeletionDueAt);
+        Assert.True((await RecordedAsync(eventId)).Applied);
+    }
+
+    [FunctionalFact]
+    public async Task GivenSuspendedAccountBillingNoScope_WhenTheBillIsPaid_ThenActiveOnItsPlan()
+    {
+        using var host = StartHost();
+        var subscription = NewId("sub");
+        var account = await SubscriberAsync(subscription, CustomerAccountStatuses.Suspended, withScope: false,
+            change: a =>
+            {
+                a.SuspendedAt = DateTime.UtcNow.AddDays(-3);
+                a.LapseCause = LapseCauses.PaymentFailed;
+            });
+
+        var (status, _) = await SendAsync(host, "subscription.reactivated", "Active", subscription, account.PublicId);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var after = await ReloadAsync(account);
+        Assert.Equal(CustomerAccountStatuses.Active, after.Status);
+        Assert.Equal(Plan.GrowthId, after.PlanId);
+        Assert.Equal(subscription, after.BillingSubscriptionId);
         Assert.Null(after.SuspendedAt);
     }
 

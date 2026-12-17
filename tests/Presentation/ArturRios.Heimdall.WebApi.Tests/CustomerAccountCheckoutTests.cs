@@ -217,6 +217,29 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
     }
 
     [FunctionalFact]
+    public async Task GivenASuspendedAccountHoldingItsSubscription_WhenCheckingOut_Then409SubscriptionExists()
+    {
+        // Moneta suspended it for an unpaid bill and keeps the subscription: a second one would charge twice.
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (_, token) = await HolderAsync(
+            a =>
+            {
+                a.BillingSubscriptionId = $"sub_suspended_{Guid.NewGuid():N}";
+                a.BillingProvider = fake.Name;
+                a.SuspendedAt = DateTime.UtcNow.AddDays(-1);
+                a.LapseCause = LapseCauses.PaymentFailed;
+            },
+            Plan.StarterId, CustomerAccountStatuses.Suspended);
+
+        var (status, body) = await PostAsync(host, token, Body("starter", "monthly"));
+
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.Equal([CustomerAccountMessages.SubscriptionExists], Errors(body));
+        Assert.Empty(fake.Checkouts);
+    }
+
+    [FunctionalFact]
     public async Task GivenACheckout_WhenStarted_ThenTheAccountRemembersItsIdAndProvider()
     {
         var fake = new FakeBillingProvider();
