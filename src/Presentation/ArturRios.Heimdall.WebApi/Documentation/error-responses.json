@@ -1114,8 +1114,10 @@
   "RegistrationInvitation_SendForHeimdall": {
     "400": [
       "IValidator",
+      "RegistrationInvitationMessages.CallerDeliveryForApplicationsOnly",
       "RegistrationInvitationMessages.ComplimentaryNotAllowed",
       "RegistrationInvitationMessages.ComplimentaryUntilInPast",
+      "RegistrationInvitationMessages.DeliveryUnknown",
       "RegistrationInvitationMessages.EmailsRequired",
       "RegistrationInvitationMessages.KindNotAllowed",
       "RegistrationInvitationMessages.KindRequired",
@@ -1143,8 +1145,10 @@
   "RegistrationInvitation_SendForScope": {
     "400": [
       "IValidator",
+      "RegistrationInvitationMessages.CallerDeliveryForApplicationsOnly",
       "RegistrationInvitationMessages.ComplimentaryNotAllowed",
       "RegistrationInvitationMessages.ComplimentaryUntilInPast",
+      "RegistrationInvitationMessages.DeliveryUnknown",
       "RegistrationInvitationMessages.EmailsRequired",
       "RegistrationInvitationMessages.KindNotAllowed",
       "RegistrationInvitationMessages.KindRequired",

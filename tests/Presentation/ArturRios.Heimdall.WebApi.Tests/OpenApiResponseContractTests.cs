@@ -88,6 +88,7 @@ public partial class OpenApiResponseContractTests
         "CreateScopeCommandOutput.registrationMode",
         "HeimdallRegistrationModeOutput.mode",
         "InvitationSendResult.outcome",
+        "RegistrationInvitationOutput.delivery",
         "RegistrationInvitationOutput.kind",
         "RegistrationInvitationOutput.status",
         "RegistrationModeOutput.mode",

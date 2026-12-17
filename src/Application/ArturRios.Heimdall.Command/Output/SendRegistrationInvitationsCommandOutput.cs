@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using ArturRios.Heimdall.Command.Auditing;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Mediator.Command;
@@ -13,7 +14,10 @@ public sealed record InvitationSendResult(
     string Email,
     InvitationSendOutcomes Outcome,
     Guid? InvitationId,
-    DateTime? ExpiresAt);
+    DateTime? ExpiresAt,
+    // FR-RI-28: only a caller-delivered Sent result carries its code; on every other the member is left out.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Code = null);
 
 /// <summary>
 ///     Result of <see cref="Input.SendRegistrationInvitationsCommand" /> (UC-64): one result per distinct address,

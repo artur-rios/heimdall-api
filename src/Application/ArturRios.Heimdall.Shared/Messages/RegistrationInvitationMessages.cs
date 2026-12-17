@@ -25,6 +25,12 @@ public static class RegistrationInvitationMessages
     // AF-64l to AF-64p (FR-RI-25): the kind and the free plan.
     public const string KindRequired = "Choose the invitation's kind: systemAdmin or customer.";
     public const string KindNotAllowed = "A scope's invitations have no kind to choose.";
+
+    /// <summary>FR-RI-27: the send named a delivery other than <c>email</c> or <c>caller</c>.</summary>
+    public const string DeliveryUnknown = "Delivery must be email or caller.";
+
+    /// <summary>FR-RI-27 (AF-64t): a person asked for the codes; only an application acting with its own token may.</summary>
+    public const string CallerDeliveryForApplicationsOnly = "Only an application may receive invitation codes.";
     public const string ComplimentaryNotAllowed = "Only a customer invitation can carry a free plan.";
     public const string PlanUnknown = "Choose a plan: starter, growth or scale.";
     public const string ComplimentaryUntilInPast = "The free plan must end in the future.";

@@ -24027,6 +24027,12 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "code": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "additionalProperties": false
@@ -25870,6 +25876,13 @@
         },
         "additionalProperties": false
       },
+      "RegistrationInvitationDeliveries": {
+        "enum": [
+          "Email",
+          "Caller"
+        ],
+        "type": "string"
+      },
       "RegistrationInvitationKinds": {
         "enum": [
           "SystemAdmin",
@@ -25957,6 +25970,9 @@
               "null",
               "string"
             ]
+          },
+          "delivery": {
+            "$ref": "#/components/schemas/RegistrationInvitationDeliveries"
           }
         },
         "additionalProperties": false
@@ -27242,6 +27258,12 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "delivery": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "additionalProperties": false

@@ -1,6 +1,7 @@
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Input.Validation;
 using ArturRios.Heimdall.Shared.Messages;
+using ArturRios.Heimdall.Shared.Security;
 using ArturRios.Util.Test.Attributes;
 
 namespace ArturRios.Heimdall.Command.Tests;
@@ -288,5 +289,45 @@ public class SendRegistrationInvitationsCommandValidatorTests
 
         // Then
         Assert.Equal([RegistrationInvitationMessages.ComplimentaryUntilInPast], errors);
+    }
+
+    private static readonly ApplicationTokenPrincipal s_application =
+        new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow.AddMinutes(10));
+
+    private static SendRegistrationInvitationsCommand Delivered(string? delivery, bool byApplication) => new()
+    {
+        ScopeId = Guid.NewGuid(),
+        Emails = ["ada@test.local"],
+        Delivery = delivery,
+        ActingApplication = byApplication ? s_application : null
+    };
+
+    [UnitTheory]
+    [InlineData("email")]
+    [InlineData("caller")]
+    [InlineData("CALLER")]
+    [InlineData(null)]
+    public async Task GivenADelivery_WhenAnApplicationValidates_ThenItIsAccepted(string? delivery)
+    {
+        Assert.Empty(await ErrorsAsync(Delivered(delivery, byApplication: true)));
+    }
+
+    [UnitFact]
+    public async Task GivenAnUnknownDelivery_WhenValidating_ThenTheErrorIsDeliveryUnknown()
+    {
+        Assert.Equal(["Delivery must be email or caller."], await ErrorsAsync(Delivered("post", byApplication: true)));
+    }
+
+    [UnitFact]
+    public async Task GivenAPersonAskingCaller_WhenValidating_ThenTheErrorIsCallerDeliveryForApplicationsOnly()
+    {
+        Assert.Equal(["Only an application may receive invitation codes."],
+            await ErrorsAsync(Delivered("caller", byApplication: false)));
+    }
+
+    [UnitFact]
+    public async Task GivenAPersonAskingEmail_WhenValidating_ThenItIsAccepted()
+    {
+        Assert.Empty(await ErrorsAsync(Delivered("email", byApplication: false)));
     }
 }
