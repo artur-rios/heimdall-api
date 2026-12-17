@@ -1,6 +1,6 @@
 using Serilog;
 
-namespace ArturRios.Heimdall.WebApi;
+namespace ArturRios.Heimdall.WebApi.Registration;
 
 internal static class DatabaseConnectionGuard
 {

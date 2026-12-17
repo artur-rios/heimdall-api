@@ -4,6 +4,7 @@ using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Data.Persistence;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
@@ -295,7 +296,8 @@ public class GoogleUserInterleavedWriteTests(PostgresFixture db)
     private static LiftProcessingRestrictionCommandHandler Lift(AppDbContext context)
     {
         return new LiftProcessingRestrictionCommandHandler(new EfRepository<Person, long>(context),
-            new EfRepository<GoogleUser, long>(context), new NoLiftNotices(), new AtomicWrites(context));
+            new EfRepository<GoogleUser, long>(context), new NoLiftNotices(), new AtomicWrites(context),
+            new ScopeEmailSenders(new EfRepository<Scope, long>(context), new EfRepository<Person, long>(context)));
     }
 
     private static GoogleSignInCommandHandler SignIn(AppDbContext context, GoogleIdTokenPayload payload)
@@ -325,6 +327,6 @@ public class GoogleUserInterleavedWriteTests(PostgresFixture db)
 
     private sealed class NoLiftNotices : IRestrictionLiftNotifier
     {
-        public Task<bool> NotifyAsync(string email) => Task.FromResult(true);
+        public Task<bool> NotifyAsync(string email, EmailSender? sender) => Task.FromResult(true);
     }
 }

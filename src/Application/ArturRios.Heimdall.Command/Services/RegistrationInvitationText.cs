@@ -20,6 +20,7 @@ public static class RegistrationInvitationText
     ///     The body: who invited them and to what, the link when there is one, and the code, which works only with
     ///     the invited address.
     /// </summary>
+    /// <param name="email">The invitation: who sent it, what it registers, its code and when that expires.</param>
     /// <param name="link">The link carrying the code, or an empty string when no link base is configured.</param>
     public static string Body(RegistrationInvitationEmail email, string link)
     {

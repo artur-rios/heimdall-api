@@ -1,3 +1,4 @@
+using ArturRios.Heimdall.WebApi.Registration;
 using ArturRios.Heimdall.WebApi.Security;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.WebApi.Security.Authentication;

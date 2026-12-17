@@ -113,6 +113,28 @@ public static class ScopeMessages
     public const string EmailLinkInvalid =
         "Email links must be absolute http or https URLs of at most 2048 characters.";
 
+    /// <summary>FR-SR-16: the scope's sender address is not one valid email address that fits its column.</summary>
+    public const string SenderAddressInvalid = "The sender address must be one valid email address.";
+
+    /// <summary>
+    ///     FR-SR-16: the scope's sender name is longer than 64 characters once trimmed, or holds a control character or
+    ///     a character that would let it read as an address.
+    /// </summary>
+    public const string SenderNameInvalid =
+        "The sender name must be 1 to 64 characters, with no line breaks and none of \" < > @ \\.";
+
+    /// <summary>
+    ///     FR-SR-16, TH-71: Hermes lists every address Heimdall may use, first-party applications' included, so only
+    ///     a System Admin assigns a scope its sender; an owner may send the stored one back unchanged.
+    /// </summary>
+    public const string SenderSystemAdminOnly = "Only a System Admin may change a scope's email sender.";
+
+    /// <summary>FR-SR-16: Hermes does not list the address among those Heimdall may send from.</summary>
+    public const string SenderNotListed = "Heimdall may not send from this address.";
+
+    /// <summary>FR-SR-16: Hermes could not be asked whether Heimdall may send from the address.</summary>
+    public const string EmailServiceUnreachable = "The email service could not be reached. Nothing was changed.";
+
     /// <summary>AF-03g: the lawful basis value names no member of the enum.</summary>
     public const string LegalBasisUnknown = "The lawful basis is not one this system recognises.";
 

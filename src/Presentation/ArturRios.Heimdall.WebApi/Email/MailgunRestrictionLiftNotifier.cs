@@ -1,4 +1,5 @@
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Shared.Security;
 using ArturRios.Messaging.Email;
 
@@ -18,7 +19,7 @@ public class MailgunRestrictionLiftNotifier(
 {
     private const string Subject = "The restriction on your account is being lifted";
 
-    public async Task<bool> NotifyAsync(string email)
+    public async Task<bool> NotifyAsync(string email, EmailSender? sender)
     {
         const string body = """
                             You asked us to restrict processing of your data, and that restriction is
@@ -31,7 +32,9 @@ public class MailgunRestrictionLiftNotifier(
 
         try
         {
-            var result = await emailService.SendEmailAsync(email, Subject, body);
+            var result = sender is not null && emailService is IScopeEmailService scoped
+                ? await scoped.SendEmailAsync(email, Subject, body, sender)
+                : await emailService.SendEmailAsync(email, Subject, body);
 
             if (!result.Success)
             {

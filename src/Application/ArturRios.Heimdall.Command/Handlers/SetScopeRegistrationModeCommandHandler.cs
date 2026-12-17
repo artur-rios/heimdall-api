@@ -87,6 +87,8 @@ public class SetScopeRegistrationModeCommandHandler(
                 EmailVerificationUrl = scope.EmailVerificationUrl,
                 PasswordResetUrl = scope.PasswordResetUrl,
                 RegistrationInvitationUrl = scope.RegistrationInvitationUrl,
+                SenderAddress = scope.EmailSenderAddress,
+                SenderName = scope.EmailSenderName,
                 OwnerIds = ownerIds,
                 CreatedAt = scope.CreatedAt,
                 UpdatedAt = scope.UpdatedAt

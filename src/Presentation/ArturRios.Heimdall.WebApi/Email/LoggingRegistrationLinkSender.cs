@@ -1,4 +1,5 @@
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Shared.Security;
 
 namespace ArturRios.Heimdall.WebApi.Email;
@@ -13,7 +14,7 @@ namespace ArturRios.Heimdall.WebApi.Email;
 public class LoggingRegistrationLinkSender(ILogger<LoggingRegistrationLinkSender> logger)
     : IRegistrationLinkSender
 {
-    public Task SendAsync(string email, string token, string? linkBase)
+    public Task SendAsync(string email, string token, string? linkBase, EmailSender? sender)
     {
         logger.LogInformation(
             "Registration token issued for {EmailRef}: {Token} (link base: {LinkBase})",

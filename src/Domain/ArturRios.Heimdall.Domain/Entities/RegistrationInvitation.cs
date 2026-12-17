@@ -84,6 +84,9 @@ public class RegistrationInvitation : Entity<long>
     /// <summary>Wrong-address attempts charged to it, 0 to <see cref="MaxFailedAttempts" /> (FR-RI-11).</summary>
     public int FailedAttempts { get; set; }
 
+    /// <summary>How its code reached the invitee (FR-RI-27): mailed, or given to the application that sent it.</summary>
+    public RegistrationInvitationDeliveries Delivery { get; init; }
+
     /// <summary>The person its code created, for the list; <c>null</c> otherwise.</summary>
     public Guid? RegisteredPersonPublicId { get; set; }
 

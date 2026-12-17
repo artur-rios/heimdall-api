@@ -1,3 +1,5 @@
+using ArturRios.Heimdall.Domain.Email;
+
 namespace ArturRios.Heimdall.Command.Services;
 
 /// <summary>
@@ -24,5 +26,6 @@ public interface IRestrictionLiftNotifier
     ///     Attempts to inform <paramref name="email" />. Returns whether the notification was
     ///     accepted for delivery.
     /// </summary>
-    Task<bool> NotifyAsync(string email);
+    /// <param name="sender">The scope's sender (FR-SR-17), or <c>null</c> for Heimdall's own.</param>
+    Task<bool> NotifyAsync(string email, EmailSender? sender);
 }

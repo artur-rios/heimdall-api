@@ -88,6 +88,7 @@ public partial class OpenApiResponseContractTests
         "CreateScopeCommandOutput.registrationMode",
         "HeimdallRegistrationModeOutput.mode",
         "InvitationSendResult.outcome",
+        "RegistrationInvitationOutput.delivery",
         "RegistrationInvitationOutput.kind",
         "RegistrationInvitationOutput.status",
         "RegistrationModeOutput.mode",
@@ -130,7 +131,7 @@ public partial class OpenApiResponseContractTests
             operations++;
 
             var declared = SuccessStatuses(operation);
-            HashSet<int> answered = s_outsideStatusMaps.TryGetValue(operationId, out var statuses)
+            var answered = s_outsideStatusMaps.TryGetValue(operationId, out var statuses)
                 ? [.. statuses]
                 : AnsweredSuccessStatuses(operationId);
 
@@ -736,7 +737,7 @@ public partial class OpenApiResponseContractTests
     /// <summary>Exactly <c>anyOf: [{ $ref }, { type: "null" }]</c>, with nothing beside it.</summary>
     private static bool IsReferenceOrNull(JsonElement schema) =>
         KeywordNames(schema).SequenceEqual(["anyOf"])
-        && schema.GetProperty("anyOf") is { } anyOf
+        && schema.GetProperty("anyOf") is var anyOf
         && anyOf.GetArrayLength() == 2
         && KeywordNames(anyOf[0]).SequenceEqual(["$ref"])
         && IsNullType(anyOf[1]);

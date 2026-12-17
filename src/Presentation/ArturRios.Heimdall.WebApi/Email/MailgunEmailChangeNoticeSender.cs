@@ -1,4 +1,5 @@
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Messaging.Email;
 
 namespace ArturRios.Heimdall.WebApi.Email;
@@ -20,7 +21,7 @@ public class MailgunEmailChangeNoticeSender(
 
     protected override string Purpose => "email change notice";
 
-    public Task SendAsync(string previousEmail)
+    public Task SendAsync(string previousEmail, EmailSender? sender)
     {
         const string body = """
                             The email address on your account was changed, and this address no longer
@@ -31,6 +32,6 @@ public class MailgunEmailChangeNoticeSender(
                             If you did not, contact an administrator straight away.
                             """;
 
-        return DeliverAsync(previousEmail, Subject, body);
+        return DeliverAsync(previousEmail, Subject, body, sender);
     }
 }

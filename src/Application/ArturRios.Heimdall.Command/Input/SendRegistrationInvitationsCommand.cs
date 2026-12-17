@@ -47,6 +47,12 @@ public class SendRegistrationInvitationsCommand : BaseCommand, IActorScoped
     /// <summary>How long the codes stay valid, 3600 to 2592000 seconds; 604800 (seven days) when omitted.</summary>
     public int? LifetimeInSeconds { get; init; }
 
+    /// <summary>
+    ///     How the codes reach the invitees (FR-RI-27): <c>email</c> (the default) or <c>caller</c>, which only an
+    ///     application acting with its own token may ask for, case-insensitively.
+    /// </summary>
+    public string? Delivery { get; init; }
+
     [JsonIgnore]
     public Guid ActingPersonId { get; set; }
 
@@ -83,6 +89,17 @@ public class SendRegistrationInvitationsCommand : BaseCommand, IActorScoped
     ///     The addresses to process, in the order given: each trimmed, blanks dropped, and every later one equal to an
     ///     earlier one but for case dropped (FR-RI-12). A method, so it never reaches the OpenAPI document.
     /// </summary>
+    /// <summary>The delivery <see cref="Delivery" /> names: <c>Email</c> when it is absent, <c>null</c> when unknown.</summary>
+    public RegistrationInvitationDeliveries? TargetDelivery() =>
+        string.IsNullOrWhiteSpace(Delivery)
+            ? RegistrationInvitationDeliveries.Email
+            : Delivery.Trim().ToLowerInvariant() switch
+            {
+                "email" => RegistrationInvitationDeliveries.Email,
+                "caller" => RegistrationInvitationDeliveries.Caller,
+                _ => null
+            };
+
     public IReadOnlyList<string> DistinctEmails() =>
     [
         .. (Emails ?? [])

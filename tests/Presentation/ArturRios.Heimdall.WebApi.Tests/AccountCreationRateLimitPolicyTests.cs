@@ -1,5 +1,6 @@
 using System.Reflection;
 using ArturRios.Heimdall.WebApi.Controllers;
+using ArturRios.Heimdall.WebApi.Registration;
 using ArturRios.Util.Test.Attributes;
 using Microsoft.AspNetCore.RateLimiting;
 

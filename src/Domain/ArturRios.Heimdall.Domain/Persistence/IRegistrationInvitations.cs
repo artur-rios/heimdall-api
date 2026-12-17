@@ -19,8 +19,14 @@ public interface IRegistrationInvitations
     ///     expired or been exhausted keeps listing as such. When a simultaneous open of the same address wins the
     ///     partial unique index, the whole step is retried once, revoking that one in turn.
     /// </summary>
+    /// <param name="scopeId">The scope the invitation is to, or <c>null</c> for Heimdall.</param>
     /// <param name="email">The address, trimmed; stored as given.</param>
     /// <param name="codeHash">The digest of the code (FR-RI-09); the code itself is never stored.</param>
+    /// <param name="invitedByPersonId">
+    ///     The person who sent it, or <c>null</c>; never with <paramref name="invitedByApplicationId" />.
+    /// </param>
+    /// <param name="now">When the invitation is opened, and the earlier ones revoked.</param>
+    /// <param name="expiresAt">When the code stops working.</param>
     /// <param name="kind">What the code registers (FR-RI-25): <c>ScopeUser</c> exactly when a scope is the target.</param>
     /// <param name="complimentaryPlanId">A <c>Customer</c> invitation's free plan, or <c>null</c>.</param>
     /// <param name="complimentaryUntil">When that free plan ends, or <c>null</c>.</param>
@@ -28,10 +34,12 @@ public interface IRegistrationInvitations
     ///     The application that sent it with its own token (FR-RI-26), or <c>null</c>; never with
     ///     <paramref name="invitedByPersonId" />.
     /// </param>
+    /// <param name="delivery">How its code reaches the invitee (FR-RI-27).</param>
     Task<RegistrationInvitation> OpenAsync(
         long? scopeId, string email, string codeHash, long? invitedByPersonId, DateTime now, DateTime expiresAt,
         RegistrationInvitationKinds kind, long? complimentaryPlanId = null, DateTime? complimentaryUntil = null,
-        long? invitedByApplicationId = null);
+        long? invitedByApplicationId = null,
+        RegistrationInvitationDeliveries delivery = RegistrationInvitationDeliveries.Email);
 
     /// <summary>The invitation stored under <paramref name="codeHash" />, open or not; <c>null</c> when none is.</summary>
     Task<RegistrationInvitation?> FindByHashAsync(string codeHash);

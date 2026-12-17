@@ -1,4 +1,5 @@
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Messaging.Email;
 
 namespace ArturRios.Heimdall.WebApi.Email;
@@ -17,7 +18,7 @@ public class MailgunPasswordResetSender(
 
     protected override string Purpose => "password reset";
 
-    public Task SendAsync(string email, string token, string? linkBase)
+    public Task SendAsync(string email, string token, string? linkBase, EmailSender? sender)
     {
         // The scope's own link wins; without one the deployment-wide setting applies.
         var link = EmailDeliveryOptions.BuildLink(
@@ -42,6 +43,6 @@ public class MailgunPasswordResetSender(
                If it wasn't you, ignore this email — nothing has changed.
                """;
 
-        return DeliverAsync(email, Subject, body);
+        return DeliverAsync(email, Subject, body, sender);
     }
 }

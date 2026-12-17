@@ -1,3 +1,4 @@
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Enums;
 
 namespace ArturRios.Heimdall.Command.Services;
@@ -13,6 +14,7 @@ namespace ArturRios.Heimdall.Command.Services;
 ///     The scope's own invitation link base (FR-SR-10), or <c>null</c> to use the deployment's setting.
 /// </param>
 /// <param name="Kind">What the code registers (FR-RI-25), which decides the wording and, for Heimdall, the link.</param>
+/// <param name="Sender">The scope's sender (FR-SR-17), or <c>null</c> for Heimdall's own.</param>
 public sealed record RegistrationInvitationEmail(
     string To,
     string Code,
@@ -21,4 +23,5 @@ public sealed record RegistrationInvitationEmail(
     DateTime ExpiresAt,
     Guid? ScopeId,
     string? ScopeLinkBase,
-    RegistrationInvitationKinds Kind);
+    RegistrationInvitationKinds Kind,
+    EmailSender? Sender = null);

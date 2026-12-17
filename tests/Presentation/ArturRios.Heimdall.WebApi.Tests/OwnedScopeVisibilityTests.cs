@@ -28,8 +28,8 @@ public class OwnedScopeVisibilityTests(PostgresFixture db) : WebApiTest<Program>
     {
         var shared = await Seeds.ScopeAsync(db);
         var elsewhere = await Seeds.ScopeAsync(db);
-        var reader = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Name = $"{Roles.ScopeAdmin}-{Guid.NewGuid():N}", EmailPrefix = $"{Roles.ScopeAdmin.ToString().ToLowerInvariant()}", Owns = [shared] });
-        var coOwner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Name = $"{Roles.ScopeAdmin}-{Guid.NewGuid():N}", EmailPrefix = $"{Roles.ScopeAdmin.ToString().ToLowerInvariant()}", Owns = [shared, elsewhere] });
+        var reader = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Name = $"{Roles.ScopeAdmin}-{Guid.NewGuid():N}", EmailPrefix = nameof(Roles.ScopeAdmin).ToLowerInvariant(), Owns = [shared] });
+        var coOwner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Name = $"{Roles.ScopeAdmin}-{Guid.NewGuid():N}", EmailPrefix = nameof(Roles.ScopeAdmin).ToLowerInvariant(), Owns = [shared, elsewhere] });
 
         return new Tenancy(shared, elsewhere, reader, coOwner);
     }
@@ -94,7 +94,7 @@ public class OwnedScopeVisibilityTests(PostgresFixture db) : WebApiTest<Program>
 
         // Then — both owners are listed, each with the shared scope alone
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(2, response.Body!.Data!.Count());
+        Assert.Equal(2, response.Body!.Data!.Count);
         Assert.All(response.Body.Data!, owner => Assert.Equal([tenancy.Shared.PublicId], owner.OwnedScopeIds));
     }
 
@@ -121,7 +121,7 @@ public class OwnedScopeVisibilityTests(PostgresFixture db) : WebApiTest<Program>
         // Given — no endpoint makes a User an owner (FR-SC-08); the row is written directly, so the
         // listing is shown to trim whatever the data holds
         var tenancy = await SeedTenancyAsync();
-        var user = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Name = $"{Roles.User}-{Guid.NewGuid():N}", EmailPrefix = $"{Roles.User.ToString().ToLowerInvariant()}", MemberOf = tenancy.Shared, Owns = [tenancy.Elsewhere] });
+        var user = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Name = $"{Roles.User}-{Guid.NewGuid():N}", EmailPrefix = nameof(Roles.User).ToLowerInvariant(), MemberOf = tenancy.Shared, Owns = [tenancy.Elsewhere] });
         Authorize(TestTokens.For(tenancy.Reader.PublicId, (int)Roles.ScopeAdmin));
 
         // When
@@ -139,7 +139,7 @@ public class OwnedScopeVisibilityTests(PostgresFixture db) : WebApiTest<Program>
     {
         // Given
         var tenancy = await SeedTenancyAsync();
-        var user = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Name = $"{Roles.User}-{Guid.NewGuid():N}", EmailPrefix = $"{Roles.User.ToString().ToLowerInvariant()}", MemberOf = tenancy.Shared, Owns = [tenancy.Elsewhere] });
+        var user = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Name = $"{Roles.User}-{Guid.NewGuid():N}", EmailPrefix = nameof(Roles.User).ToLowerInvariant(), MemberOf = tenancy.Shared, Owns = [tenancy.Elsewhere] });
         Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
 
         // When
@@ -157,7 +157,7 @@ public class OwnedScopeVisibilityTests(PostgresFixture db) : WebApiTest<Program>
     {
         // Given — as above, the ownership row is written directly
         var tenancy = await SeedTenancyAsync();
-        var user = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Name = $"{Roles.User}-{Guid.NewGuid():N}", EmailPrefix = $"{Roles.User.ToString().ToLowerInvariant()}", MemberOf = tenancy.Shared, Owns = [tenancy.Elsewhere] });
+        var user = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Name = $"{Roles.User}-{Guid.NewGuid():N}", EmailPrefix = nameof(Roles.User).ToLowerInvariant(), MemberOf = tenancy.Shared, Owns = [tenancy.Elsewhere] });
         Authorize(TestTokens.For(tenancy.Reader.PublicId, (int)Roles.ScopeAdmin));
 
         // When

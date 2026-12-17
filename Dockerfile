@@ -8,7 +8,7 @@
 # pinned (the digests of 10.0 and of these tags matched on mcr.microsoft.com), so a rebuild gets the same
 # toolchain and runtime until someone bumps them on purpose. global.json is not copied in: the SDK
 # the image carries is the one it builds with.
-FROM mcr.microsoft.com/dotnet/sdk:10.0.404@sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd AS build
 WORKDIR /source
 
 # Restored first and on their own so the tool and package layers survive a source-only change.

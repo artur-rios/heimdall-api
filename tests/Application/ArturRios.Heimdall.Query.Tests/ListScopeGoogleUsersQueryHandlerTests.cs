@@ -124,7 +124,7 @@ public class ListScopeGoogleUsersQueryHandlerTests
 
         // Then
         Assert.True(output.Success);
-        Assert.Equal(2, output.Data!.Count());
+        Assert.Equal(2, output.Data!.Count);
     }
 
     [UnitFact]

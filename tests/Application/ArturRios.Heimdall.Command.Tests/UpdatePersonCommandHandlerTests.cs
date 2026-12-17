@@ -5,6 +5,7 @@ using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Command.Tests.Support;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
@@ -126,6 +127,8 @@ public class UpdatePersonCommandHandlerTests
         public AsyncFakeRepository<TwoFactorRecoveryCode, long> RecoveryCodes { get; } = new();
         public List<string> NoticesSentTo { get; } = [];
 
+        public List<EmailSender?> NoticeSenders { get; } = [];
+
         /// <summary>The waits the handler advised, as the <c>Retry-After</c> of its refusals.</summary>
         public RecordingRetryAfterAdvisor RetryAfter { get; } = new();
 
@@ -143,8 +146,12 @@ public class UpdatePersonCommandHandlerTests
         {
             var sender = new Mock<IEmailChangeNoticeSender>();
             sender
-                .Setup(x => x.SendAsync(It.IsAny<string>()))
-                .Callback<string>(NoticesSentTo.Add)
+                .Setup(x => x.SendAsync(It.IsAny<string>(), It.IsAny<EmailSender?>()))
+                .Callback<string, EmailSender?>((to, sender) =>
+                {
+                    NoticesSentTo.Add(to);
+                    NoticeSenders.Add(sender);
+                })
                 .Returns(Task.CompletedTask);
 
             return sender.Object;
@@ -186,7 +193,8 @@ public class UpdatePersonCommandHandlerTests
         TwoFactorState? twoFactor = null,
         TimeSpan? cooldown = null,
         AsyncFakeRepository<PasswordResetToken, long>? resetTokens = null,
-        IAtomicWrites? atomicWrites = null)
+        IAtomicWrites? atomicWrites = null,
+        IScopeEmailSenders? scopeSenders = null)
     {
         twoFactor ??= new TwoFactorState();
 
@@ -202,7 +210,8 @@ public class UpdatePersonCommandHandlerTests
             twoFactor.Verifier(),
             twoFactor.NoticeSender(),
             new AdminEmailOptions { Cooldown = cooldown ?? TimeSpan.FromMinutes(5) },
-            twoFactor.RetryAfter);
+            twoFactor.RetryAfter,
+            scopeSenders ?? StubScopeEmailSenders.None);
     }
 
     /// <summary>
@@ -638,8 +647,8 @@ public class UpdatePersonCommandHandlerTests
         bool? resetUsedAtNotice = null;
         var sender = new Mock<IEmailChangeNoticeSender>();
         sender
-            .Setup(x => x.SendAsync(It.IsAny<string>()))
-            .Callback<string>(_ => resetUsedAtNotice = lateReset.Used)
+            .Setup(x => x.SendAsync(It.IsAny<string>(), It.IsAny<EmailSender?>()))
+            .Callback<string, EmailSender?>((_, _) => resetUsedAtNotice = lateReset.Used)
             .Returns(Task.CompletedTask);
 
         var twoFactor = new TwoFactorState();
@@ -647,7 +656,7 @@ public class UpdatePersonCommandHandlerTests
             PassingValidator(), persons, new AsyncFakeRepository<GoogleUser, long>(),
             Ownership(true), verificationTokens, resetTokens,
             atomicWrites, twoFactor.Configurations, twoFactor.Verifier(),
-            sender.Object, new AdminEmailOptions(), twoFactor.RetryAfter);
+            sender.Object, new AdminEmailOptions(), twoFactor.RetryAfter, StubScopeEmailSenders.None);
         var command = CommandFor(target, (int)Roles.SystemAdmin, actingPersonId: Guid.NewGuid());
         command.Email = "moved@test.local";
 
@@ -1889,5 +1898,25 @@ public class UpdatePersonCommandHandlerTests
         // Then
         var wait = Assert.Single(twoFactor.RetryAfter.Advised);
         Assert.InRange(wait, TimeSpan.FromHours(10) - TimeSpan.FromMinutes(1), TimeSpan.FromHours(10));
+    }
+
+    [UnitFact]
+    public async Task GivenAUserOfAScopeWithASender_WhenChangingTheEmail_ThenTheNoticeCarriesTheScopeSender()
+    {
+        // Given
+        var target = User(10, Scope(1), email: "user@test.local");
+        var twoFactor = new TwoFactorState();
+        var sender = new EmailSender("moneta@mg.example.com", "Moneta");
+        var handler = HandlerFor(await PersonsWith(target), twoFactor: twoFactor,
+            scopeSenders: new StubScopeEmailSenders(sender));
+        var command = CommandFor(target, (int)Roles.SystemAdmin, actingPersonId: Guid.NewGuid());
+        command.Email = "moved@test.local";
+
+        // When
+        var output = await handler.HandleAsync(command);
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Equal([sender], twoFactor.NoticeSenders);
     }
 }

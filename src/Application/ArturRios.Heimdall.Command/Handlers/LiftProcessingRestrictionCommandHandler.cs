@@ -2,6 +2,7 @@ using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
@@ -37,7 +38,8 @@ public class LiftProcessingRestrictionCommandHandler(
     IAsyncReadOnlyRepository<Person, long> personReader,
     IAsyncReadOnlyRepository<GoogleUser, long> googleUserReader,
     IRestrictionLiftNotifier notifier,
-    IAtomicWrites atomicWrites)
+    IAtomicWrites atomicWrites,
+    IScopeEmailSenders scopeEmailSenders)
     : ICommandHandlerAsync<LiftProcessingRestrictionCommand, LiftProcessingRestrictionCommandOutput>
 {
     public async Task<DataOutput<LiftProcessingRestrictionCommandOutput?>> HandleAsync(
@@ -81,7 +83,7 @@ public class LiftProcessingRestrictionCommandHandler(
                 async notifiedAt => await atomicWrites.TryLiftRestrictionAsync(person, notifiedAt, DateTime.UtcNow)
                     ? null
                     : [ErasureMessages.NotRestricted],
-                person.PublicId);
+                person.PublicId, () => scopeEmailSenders.ForPersonAsync(person, cancellationToken));
         }
 
         var googleUser = await googleUserReader.Query().FirstOrDefaultAsync(x => x.PublicId == subjectId, cancellationToken);
@@ -97,7 +99,7 @@ public class LiftProcessingRestrictionCommandHandler(
             async notifiedAt => await atomicWrites.TryLiftRestrictionAsync(googleUser, notifiedAt, DateTime.UtcNow)
                 ? null
                 : [ErasureMessages.NotRestricted],
-            googleUser.PublicId);
+            googleUser.PublicId, () => scopeEmailSenders.ForScopeAsync(googleUser.ScopeId, cancellationToken));
     }
 
     /// <param name="output">The output to answer on.</param>
@@ -108,13 +110,15 @@ public class LiftProcessingRestrictionCommandHandler(
     ///     Lifts and persists, given when the subject was told; returns the errors, or <c>null</c>.
     /// </param>
     /// <param name="subjectPublicId">The subject's public id, for the response.</param>
+    /// <param name="senderOf">The subject's scope's sender (FR-SR-17), read only when a notice is sent.</param>
     private async Task<DataOutput<LiftProcessingRestrictionCommandOutput?>> LiftAsync(
         DataOutput<LiftProcessingRestrictionCommandOutput?> output,
         DateTime? restrictedAt,
         string email,
         bool liftingOwn,
         Func<DateTime?, Task<IEnumerable<string>?>> lift,
-        Guid subjectPublicId)
+        Guid subjectPublicId,
+        Func<Task<EmailSender?>> senderOf)
     {
         // AF-45a.
         if (restrictedAt is null)
@@ -127,7 +131,7 @@ public class LiftProcessingRestrictionCommandHandler(
         if (!liftingOwn)
         {
             // AF-45b. Informing comes first and the lift does not proceed without it.
-            if (!await notifier.NotifyAsync(email))
+            if (!await notifier.NotifyAsync(email, await senderOf()))
             {
                 return output.WithError(ErasureMessages.RestrictionLiftNotificationFailed);
             }

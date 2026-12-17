@@ -2,6 +2,7 @@ using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Command.Tests.Support;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
@@ -21,7 +22,7 @@ public class LiftProcessingRestrictionCommandHandlerTests
     private static IRestrictionLiftNotifier Notifier(bool succeeds, Mock<IRestrictionLiftNotifier>? capture = null)
     {
         var notifier = capture ?? new Mock<IRestrictionLiftNotifier>();
-        notifier.Setup(n => n.NotifyAsync(It.IsAny<string>())).ReturnsAsync(succeeds);
+        notifier.Setup(n => n.NotifyAsync(It.IsAny<string>(), It.IsAny<EmailSender?>())).ReturnsAsync(succeeds);
         return notifier.Object;
     }
 
@@ -29,8 +30,10 @@ public class LiftProcessingRestrictionCommandHandlerTests
         AsyncFakeRepository<Person, long> persons,
         AsyncFakeRepository<GoogleUser, long> googleUsers,
         IRestrictionLiftNotifier notifier,
-        IAtomicWrites? atomicWrites = null) =>
-        new(persons, googleUsers, notifier, atomicWrites ?? InMemoryAtomicWrites.Instance);
+        IAtomicWrites? atomicWrites = null,
+        IScopeEmailSenders? scopeSenders = null) =>
+        new(persons, googleUsers, notifier, atomicWrites ?? InMemoryAtomicWrites.Instance,
+            scopeSenders ?? StubScopeEmailSenders.None);
 
     private static async Task<Person> SeedRestrictedAsync(AsyncFakeRepository<Person, long> persons)
     {
@@ -66,7 +69,7 @@ public class LiftProcessingRestrictionCommandHandlerTests
 
         Assert.True(output.Success);
         Assert.True(output.Data!.SubjectNotified);
-        notifier.Verify(n => n.NotifyAsync(person.Email), Times.Once);
+        notifier.Verify(n => n.NotifyAsync(person.Email, It.IsAny<EmailSender?>()), Times.Once);
 
         Assert.Null(person.ProcessingRestrictedAt);
         Assert.Null(person.RestrictionGround);
@@ -141,7 +144,7 @@ public class LiftProcessingRestrictionCommandHandlerTests
 
         Assert.True(output.Success);
         Assert.False(output.Data!.SubjectNotified);
-        notifier.Verify(n => n.NotifyAsync(It.IsAny<string>()), Times.Never);
+        notifier.Verify(n => n.NotifyAsync(It.IsAny<string>(), It.IsAny<EmailSender?>()), Times.Never);
         Assert.Null(person.ProcessingRestrictedAt);
     }
 
@@ -167,7 +170,7 @@ public class LiftProcessingRestrictionCommandHandlerTests
 
         Assert.False(output.Success);
         Assert.Contains(ErasureMessages.NotEligible, output.Errors);
-        notifier.Verify(n => n.NotifyAsync(It.IsAny<string>()), Times.Never);
+        notifier.Verify(n => n.NotifyAsync(It.IsAny<string>(), It.IsAny<EmailSender?>()), Times.Never);
         Assert.NotNull(subject.ProcessingRestrictedAt);
     }
 
@@ -194,7 +197,7 @@ public class LiftProcessingRestrictionCommandHandlerTests
 
         Assert.False(output.Success);
         Assert.Contains(ErasureMessages.NotEligible, output.Errors);
-        notifier.Verify(n => n.NotifyAsync(It.IsAny<string>()), Times.Never);
+        notifier.Verify(n => n.NotifyAsync(It.IsAny<string>(), It.IsAny<EmailSender?>()), Times.Never);
         Assert.NotNull(subject.ProcessingRestrictedAt);
     }
 
@@ -215,7 +218,7 @@ public class LiftProcessingRestrictionCommandHandlerTests
 
         Assert.True(output.Success);
         Assert.False(output.Data!.SubjectNotified);
-        notifier.Verify(n => n.NotifyAsync(It.IsAny<string>()), Times.Never);
+        notifier.Verify(n => n.NotifyAsync(It.IsAny<string>(), It.IsAny<EmailSender?>()), Times.Never);
         Assert.Null(person.ProcessingRestrictedAt);
     }
 
@@ -288,7 +291,30 @@ public class LiftProcessingRestrictionCommandHandlerTests
             });
 
         Assert.True(output.Success);
-        notifier.Verify(n => n.NotifyAsync(googleUser.Email), Times.Once);
+        notifier.Verify(n => n.NotifyAsync(googleUser.Email, It.IsAny<EmailSender?>()), Times.Once);
         Assert.Null(googleUser.ProcessingRestrictedAt);
+    }
+
+    [UnitFact]
+    public async Task GivenAUserOfAScopeWithASender_WhenLiftingTheRestriction_ThenTheNoticeCarriesTheScopeSender()
+    {
+        // Given
+        var persons = new AsyncFakeRepository<Person, long>();
+        var person = await SeedRestrictedAsync(persons);
+        person.ScopeId = 4;
+        var notifier = new Mock<IRestrictionLiftNotifier>();
+        var sender = new EmailSender("moneta@mg.example.com", "Moneta");
+
+        // When
+        await Handler(persons, new(), Notifier(true, notifier), scopeSenders: new StubScopeEmailSenders(sender))
+            .HandleAsync(new LiftProcessingRestrictionCommand
+            {
+                SubjectId = person.PublicId,
+                ActingPersonId = Guid.NewGuid(),
+                ActingRole = (int)Roles.SystemAdmin
+            });
+
+        // Then
+        notifier.Verify(n => n.NotifyAsync(person.Email, sender), Times.Once);
     }
 }

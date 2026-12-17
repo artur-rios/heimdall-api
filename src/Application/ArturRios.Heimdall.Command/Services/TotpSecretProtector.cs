@@ -15,16 +15,11 @@ namespace ArturRios.Heimdall.Command.Services;
 ///     a different key for every distinct purpose, so a secret protected here cannot be unprotected
 ///     by any other component that also happens to call <c>CreateProtector</c>.
 /// </remarks>
-public class TotpSecretProtector : ITotpSecretProtector
+public class TotpSecretProtector(IDataProtectionProvider provider) : ITotpSecretProtector
 {
     private const string Purpose = "ArturRios.Heimdall.TwoFactorAuth.TotpSecret.v1";
 
-    private readonly IDataProtector _protector;
-
-    public TotpSecretProtector(IDataProtectionProvider provider)
-    {
-        _protector = provider.CreateProtector(Purpose);
-    }
+    private readonly IDataProtector _protector = provider.CreateProtector(Purpose);
 
     public byte[] Protect(string base32Secret) =>
         _protector.Protect(Encoding.UTF8.GetBytes(base32Secret));

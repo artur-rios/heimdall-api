@@ -242,7 +242,7 @@ public class ListScopeAdminsQueryHandlerTests
 
         // Then
         Assert.Equal(3, output.TotalItems);
-        Assert.Equal(3, output.Data!.Count());
+        Assert.Equal(3, output.Data!.Count);
     }
 
     [UnitFact]

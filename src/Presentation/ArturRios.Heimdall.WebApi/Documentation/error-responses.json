@@ -1114,8 +1114,10 @@
   "RegistrationInvitation_SendForHeimdall": {
     "400": [
       "IValidator",
+      "RegistrationInvitationMessages.CallerDeliveryForApplicationsOnly",
       "RegistrationInvitationMessages.ComplimentaryNotAllowed",
       "RegistrationInvitationMessages.ComplimentaryUntilInPast",
+      "RegistrationInvitationMessages.DeliveryUnknown",
       "RegistrationInvitationMessages.EmailsRequired",
       "RegistrationInvitationMessages.KindNotAllowed",
       "RegistrationInvitationMessages.KindRequired",
@@ -1143,8 +1145,10 @@
   "RegistrationInvitation_SendForScope": {
     "400": [
       "IValidator",
+      "RegistrationInvitationMessages.CallerDeliveryForApplicationsOnly",
       "RegistrationInvitationMessages.ComplimentaryNotAllowed",
       "RegistrationInvitationMessages.ComplimentaryUntilInPast",
+      "RegistrationInvitationMessages.DeliveryUnknown",
       "RegistrationInvitationMessages.EmailsRequired",
       "RegistrationInvitationMessages.KindNotAllowed",
       "RegistrationInvitationMessages.KindRequired",
@@ -1451,16 +1455,23 @@
   "Scope_SetEmailLinks": {
     "400": [
       "IValidator",
-      "ScopeMessages.EmailLinkInvalid"
+      "ScopeMessages.EmailLinkInvalid",
+      "ScopeMessages.SenderAddressInvalid",
+      "ScopeMessages.SenderNameInvalid",
+      "ScopeMessages.SenderNotListed"
     ],
     "402": [
       "CustomerAccountMessages.AccountSuspended"
     ],
     "403": [
-      "ScopeMessages.NotScopeOwner"
+      "ScopeMessages.NotScopeOwner",
+      "ScopeMessages.SenderSystemAdminOnly"
     ],
     "404": [
       "ScopeMessages.ScopeNotFound"
+    ],
+    "503": [
+      "ScopeMessages.EmailServiceUnreachable"
     ]
   },
   "Scope_SetGoogleSignIn": {

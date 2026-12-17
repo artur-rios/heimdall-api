@@ -52,6 +52,42 @@ public class SetScopeEmailLinksCommand : BaseCommand, IActorScoped
     [JsonIgnore]
     public bool RegistrationInvitationUrlSpecified { get; private set; }
 
+    /// <summary>
+    ///     The address the scope's users' emails go out from (FR-SR-16), <c>null</c>/empty for Heimdall's own, or left
+    ///     out of the body to keep the stored one.
+    /// </summary>
+    public string? SenderAddress
+    {
+        get;
+        init
+        {
+            field = value;
+            SenderAddressSpecified = true;
+        }
+    }
+
+    /// <summary>Whether the body carried <see cref="SenderAddress" />, as <see cref="RegistrationInvitationUrlSpecified" />.</summary>
+    [JsonIgnore]
+    public bool SenderAddressSpecified { get; private set; }
+
+    /// <summary>
+    ///     The display name of the scope's users' emails (FR-SR-16), <c>null</c>/empty for Hermes' configured one, or
+    ///     left out of the body to keep the stored one.
+    /// </summary>
+    public string? SenderName
+    {
+        get;
+        init
+        {
+            field = value;
+            SenderNameSpecified = true;
+        }
+    }
+
+    /// <summary>Whether the body carried <see cref="SenderName" />, as <see cref="RegistrationInvitationUrlSpecified" />.</summary>
+    [JsonIgnore]
+    public bool SenderNameSpecified { get; private set; }
+
     [JsonIgnore]
     public Guid ActingPersonId { get; set; }
 

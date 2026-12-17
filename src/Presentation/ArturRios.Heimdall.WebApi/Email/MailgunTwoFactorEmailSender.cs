@@ -1,4 +1,5 @@
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Messaging.Email;
 
 namespace ArturRios.Heimdall.WebApi.Email;
@@ -16,7 +17,7 @@ public class MailgunTwoFactorEmailSender(
 
     protected override string Purpose => "two-factor authentication code";
 
-    public Task SendAsync(string email, string code)
+    public Task SendAsync(string email, string code, EmailSender? sender)
     {
         var body = $"""
                     Your two-factor authentication code is: {code}
@@ -25,6 +26,6 @@ public class MailgunTwoFactorEmailSender(
                     email — nothing has changed.
                     """;
 
-        return DeliverAsync(email, Subject, body);
+        return DeliverAsync(email, Subject, body, sender);
     }
 }

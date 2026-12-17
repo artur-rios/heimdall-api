@@ -93,7 +93,7 @@ public class RegistrationProcessor(
             // NFR-24: a restricted identity is not mailed, not even to say someone tried.
             if (holder.ProcessingRestrictedAt is null && await AdmitNoticeAsync(holder.Email))
             {
-                await attemptSender.SendAsync(holder.Email, googleAccount: false);
+                await attemptSender.SendAsync(holder.Email, googleAccount: false, scope.EmailSender());
             }
 
             return;
@@ -109,7 +109,7 @@ public class RegistrationProcessor(
             if (!googleHolder.IsDeleted && googleHolder.ProcessingRestrictedAt is null &&
                 await AdmitNoticeAsync(googleHolder.Email))
             {
-                await attemptSender.SendAsync(googleHolder.Email, googleAccount: true);
+                await attemptSender.SendAsync(googleHolder.Email, googleAccount: true, scope.EmailSender());
             }
 
             return;
@@ -169,7 +169,7 @@ public class RegistrationProcessor(
 
         // The link follows UC-14's route, which recognises the token as a pending one; the mail asks for
         // the sign-up password too.
-        await linkSender.SendAsync(request.Email, token, scope.EmailVerificationUrl);
+        await linkSender.SendAsync(request.Email, token, scope.EmailVerificationUrl, scope.EmailSender());
     }
 
     /// <summary>

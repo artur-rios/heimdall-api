@@ -512,7 +512,9 @@ public sealed class InMemoryAtomicWrites : IAtomicWrites
             () => mode != RegistrationModes.Closed || !scope.GoogleSignInEnabled);
 
     public Task<bool> TrySetEmailLinksAsync(Scope scope, string? emailVerificationUrl, string? passwordResetUrl,
-        string? registrationInvitationUrl, bool writeRegistrationInvitationUrl, DateTime now) =>
+        string? registrationInvitationUrl, bool writeRegistrationInvitationUrl, DateTime now,
+        string? senderAddress = null, bool writeSenderAddress = false, string? senderName = null,
+        bool writeSenderName = false) =>
         SetScopeAsync(scope, now, () =>
         {
             scope.EmailVerificationUrl = emailVerificationUrl;
@@ -521,6 +523,16 @@ public sealed class InMemoryAtomicWrites : IAtomicWrites
             if (writeRegistrationInvitationUrl)
             {
                 scope.RegistrationInvitationUrl = registrationInvitationUrl;
+            }
+
+            if (writeSenderAddress)
+            {
+                scope.EmailSenderAddress = senderAddress;
+            }
+
+            if (writeSenderName)
+            {
+                scope.EmailSenderName = senderName;
             }
         });
 

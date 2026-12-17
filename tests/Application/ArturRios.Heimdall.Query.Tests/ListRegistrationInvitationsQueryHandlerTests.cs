@@ -184,7 +184,7 @@ public class ListRegistrationInvitationsQueryHandlerTests
 
         // Then
         Assert.Equal(3, output.TotalItems);
-        Assert.Equal(2, output.Data!.Count());
+        Assert.Equal(2, output.Data!.Count);
     }
 
     [UnitFact]
@@ -341,18 +341,20 @@ public class ListRegistrationInvitationsQueryHandlerTests
         return checker.Object;
     }
 
-    private static RegistrationInvitation SentBy(RegistrationInvitation invitation, Application application) => new()
-    {
-        Id = invitation.Id,
-        PublicId = invitation.PublicId,
-        ScopeId = invitation.ScopeId,
-        Email = invitation.Email,
-        CodeHash = invitation.CodeHash,
-        CreatedAt = invitation.CreatedAt,
-        ExpiresAt = invitation.ExpiresAt,
-        InvitedByApplicationId = application.Id,
-        InvitedByApplication = application
-    };
+    private static RegistrationInvitation SentBy(RegistrationInvitation invitation, Application application,
+        RegistrationInvitationDeliveries delivery = RegistrationInvitationDeliveries.Email) => new()
+        {
+            Delivery = delivery,
+            Id = invitation.Id,
+            PublicId = invitation.PublicId,
+            ScopeId = invitation.ScopeId,
+            Email = invitation.Email,
+            CodeHash = invitation.CodeHash,
+            CreatedAt = invitation.CreatedAt,
+            ExpiresAt = invitation.ExpiresAt,
+            InvitedByApplicationId = application.Id,
+            InvitedByApplication = application
+        };
 
     [UnitFact]
     public async Task GivenInvitationsFromAPersonAndTheApplication_WhenTheApplicationLists_ThenOnlyItsOwn()
@@ -420,5 +422,24 @@ public class ListRegistrationInvitationsQueryHandlerTests
                 ? RegistrationInvitationMessages.ApplicationMayNotInvite
                 : ApplicationTokenMessages.TokenNotAccepted,
             output.Errors);
+    }
+
+    [UnitFact]
+    public async Task GivenACallerInvitation_WhenListing_ThenItShowsDeliveryCaller()
+    {
+        // Given
+        var scope = Scope(1);
+        var application = SendingApplication(scope);
+        var caller = SentBy(Invitation(1, scope.Id), application, RegistrationInvitationDeliveries.Caller);
+        var mailed = Invitation(2, scope.Id);
+        var handler = Handler(await RepositoryWith(scope), await RepositoryWith(caller, mailed));
+
+        // When
+        var output = await handler.HandleAsync(Query(scope));
+
+        // Then
+        var listed = output.Data!.ToDictionary(invitation => invitation.Id, invitation => invitation.Delivery);
+        Assert.Equal(RegistrationInvitationDeliveries.Caller, listed[caller.PublicId]);
+        Assert.Equal(RegistrationInvitationDeliveries.Email, listed[mailed.PublicId]);
     }
 }

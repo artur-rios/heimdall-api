@@ -2,7 +2,7 @@ using ArturRios.Heimdall.WebApi.Metrics;
 using ArturRios.Heimdall.WebApi.Security;
 using Microsoft.AspNetCore.Rewrite;
 
-namespace ArturRios.Heimdall.WebApi;
+namespace ArturRios.Heimdall.WebApi.Registration;
 
 /// <summary>
 ///     The middlewares that must run ahead of the standard pipeline. A startup filter is how they

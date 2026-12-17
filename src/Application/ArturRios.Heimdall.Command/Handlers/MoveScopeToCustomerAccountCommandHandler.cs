@@ -133,7 +133,7 @@ public class MoveScopeToCustomerAccountCommandHandler(
             return output.WithError(refusal);
         }
 
-        var name = scope.Name.ToLower();
+        var name = scope.Name.ToLowerInvariant();
 
         // A logically deleted scope's name still counts within its account, as ux_scope_billed_name has it.
         if (await scopeReader.Query().AnyAsync(x => x.CustomerAccountId == target.Id &&

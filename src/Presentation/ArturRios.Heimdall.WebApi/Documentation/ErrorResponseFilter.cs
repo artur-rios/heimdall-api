@@ -249,7 +249,7 @@ public sealed class ErrorResponseFilter : IOperationFilter
 
         var catalog = ErrorResponseCatalog.For($"{action.ControllerName}_{action.ActionName}");
         var sources = Sources(method, context, catalog);
-        OpenApiResponses existing = operation.Responses ?? [];
+        var existing = operation.Responses ?? [];
         var envelope = Envelope(existing);
         var responses = existing.ToDictionary(response => response.Key, response => response.Value);
 
@@ -422,7 +422,7 @@ public sealed class ErrorResponseFilter : IOperationFilter
             };
         }
 
-        Dictionary<string, IOpenApiMediaType> content = bodies.Count == 0
+        var content = bodies.Count == 0
             ? []
             : mediaTypes.ToDictionary(
                 mediaType => mediaType,

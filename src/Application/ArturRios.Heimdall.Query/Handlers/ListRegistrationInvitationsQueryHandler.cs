@@ -151,7 +151,8 @@ public class ListRegistrationInvitationsQueryHandler(
                     : null,
                 // FR-RI-26: an application is not a person, so it is named while it exists, deleted or not.
                 InvitedByApplicationId = x.InvitedByApplication != null ? x.InvitedByApplication.PublicId : null,
-                InvitedByApplicationName = x.InvitedByApplication != null ? x.InvitedByApplication.Name : null
+                InvitedByApplicationName = x.InvitedByApplication != null ? x.InvitedByApplication.Name : null,
+                Delivery = x.Delivery
             });
 
         return await projected.PaginateAsync(

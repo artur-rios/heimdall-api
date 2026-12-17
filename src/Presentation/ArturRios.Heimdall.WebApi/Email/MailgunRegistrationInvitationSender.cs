@@ -20,7 +20,8 @@ public class MailgunRegistrationInvitationSender(
     protected override string Purpose => "registration invitation";
 
     public Task SendAsync(RegistrationInvitationEmail email) =>
-        DeliverAsync(email.To, RegistrationInvitationText.Subject, RegistrationInvitationText.Body(email, LinkFor(email)));
+        DeliverAsync(email.To, RegistrationInvitationText.Subject, RegistrationInvitationText.Body(email, LinkFor(email)),
+            email.Sender);
 
     private string LinkFor(RegistrationInvitationEmail email)
     {

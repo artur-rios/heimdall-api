@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
 using ArturRios.Configuration.Enums;
 using ArturRios.Heimdall.Command.Input;
@@ -108,7 +107,7 @@ public class RegistrationInvitationControllerListAndRevokeTests(PostgresFixture 
 
         // And with no filter, every one of the scope's, each with its own status
         var all = await ListAsync(ScopeRoute(scope.PublicId));
-        Assert.Equal(7, all.Body!.Data!.Count());
+        Assert.Equal(7, all.Body!.Data!.Count);
         RegistrationInvitation[] newestFirst = [pending, used, revoked, exhausted, olderPending, expired, revokedAfterExpiry];
         Assert.Equal(
             newestFirst.Select(x => x.PublicId),

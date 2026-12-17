@@ -823,7 +823,8 @@ public sealed class AtomicWrites(AppDbContext context) : IAtomicWrites
 
     public async Task<bool> TrySetEmailLinksAsync(Scope scope, string? emailVerificationUrl,
         string? passwordResetUrl, string? registrationInvitationUrl, bool writeRegistrationInvitationUrl,
-        DateTime now)
+        DateTime now, string? senderAddress = null, bool writeSenderAddress = false, string? senderName = null,
+        bool writeSenderName = false)
     {
         var written = await context.Scopes
             .Where(x => x.Id == scope.Id && !x.IsDeleted)
@@ -837,6 +838,16 @@ public sealed class AtomicWrites(AppDbContext context) : IAtomicWrites
                 {
                     set.SetProperty(x => x.RegistrationInvitationUrl, registrationInvitationUrl);
                 }
+
+                if (writeSenderAddress)
+                {
+                    set.SetProperty(x => x.EmailSenderAddress, senderAddress);
+                }
+
+                if (writeSenderName)
+                {
+                    set.SetProperty(x => x.EmailSenderName, senderName);
+                }
             }) == 1;
 
         if (written)
@@ -847,6 +858,16 @@ public sealed class AtomicWrites(AppDbContext context) : IAtomicWrites
             if (writeRegistrationInvitationUrl)
             {
                 Accept(scope, x => x.RegistrationInvitationUrl, registrationInvitationUrl);
+            }
+
+            if (writeSenderAddress)
+            {
+                Accept(scope, x => x.EmailSenderAddress, senderAddress);
+            }
+
+            if (writeSenderName)
+            {
+                Accept(scope, x => x.EmailSenderName, senderName);
             }
 
             Accept(scope, x => x.UpdatedAt, now);
@@ -1462,10 +1483,10 @@ public sealed class AtomicWrites(AppDbContext context) : IAtomicWrites
         lockouts >= 0 && lockouts < lockedOutUntil.Count - 1 ? lockedOutUntil[lockouts] : lockedOutUntil[^1];
 
     private static MemberExpression Boxed(DateTime value) =>
-        Expression.Field(Expression.Constant(new StrongBox<DateTime?>(value)), nameof(StrongBox<DateTime?>.Value));
+        Expression.Field(Expression.Constant(new StrongBox<DateTime?>(value)), nameof(StrongBox<>.Value));
 
     private static MemberExpression Boxed(int value) =>
-        Expression.Field(Expression.Constant(new StrongBox<int>(value)), nameof(StrongBox<int>.Value));
+        Expression.Field(Expression.Constant(new StrongBox<int>(value)), nameof(StrongBox<>.Value));
 
     /// <summary>
     ///     Brings the caller's instance in line with a write the change tracker did not see: the new

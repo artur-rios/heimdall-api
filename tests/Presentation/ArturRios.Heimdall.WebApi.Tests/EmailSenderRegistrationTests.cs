@@ -1,5 +1,6 @@
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.WebApi.Email;
+using ArturRios.Heimdall.WebApi.Registration;
 using ArturRios.Messaging.Email;
 using ArturRios.Util.Test.Attributes;
 using Microsoft.Extensions.DependencyInjection;
@@ -48,6 +49,25 @@ public class EmailSenderRegistrationTests
         using var provider = Build(s_configured, environment);
 
         Assert.IsType<HermesEmailService>(provider.GetRequiredService<IEmailService>());
+    }
+
+    [UnitFact]
+    public void GivenHermesSettings_WhenRegistering_ThenScopeEmailAndTheSenderListGoThroughHermes()
+    {
+        using var provider = Build(s_configured, "Development");
+        using var scope = provider.CreateScope();
+
+        Assert.IsType<HermesEmailService>(scope.ServiceProvider.GetRequiredService<IScopeEmailService>());
+        Assert.IsType<HermesSenderList>(scope.ServiceProvider.GetRequiredService<IHermesSenderList>());
+    }
+
+    [UnitFact]
+    public void GivenNoHermesSettings_WhenRegistering_ThenTheSenderListAnswersNotConfigured()
+    {
+        using var provider = Build(new EmailDeliveryOptions(), "Development");
+        using var scope = provider.CreateScope();
+
+        Assert.IsType<UnconfiguredHermesSenderList>(scope.ServiceProvider.GetRequiredService<IHermesSenderList>());
     }
 
     public static TheoryData<Type, Type, Type> Senders => new()

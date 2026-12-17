@@ -35,24 +35,6 @@ public class CustomerAccountMigrationTests(PostgresFixture fixture)
         await command.ExecuteNonQueryAsync();
     }
 
-    private static async Task<Dictionary<string, T>> ReadByNameAsync<T>(string connectionString, string column)
-    {
-        var values = new Dictionary<string, T>();
-
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync();
-        await using var command = new NpgsqlCommand(
-            $"SELECT name, {column} FROM heimdall.scope WHERE name LIKE 'migration-%'", connection);
-        await using var reader = await command.ExecuteReaderAsync();
-
-        while (await reader.ReadAsync())
-        {
-            values[reader.GetString(0)] = reader.GetFieldValue<T>(1);
-        }
-
-        return values;
-    }
-
     /// <summary>The migration just before AddCustomerAccounts.</summary>
     private static string PreviousMigration(AppDbContext context)
     {

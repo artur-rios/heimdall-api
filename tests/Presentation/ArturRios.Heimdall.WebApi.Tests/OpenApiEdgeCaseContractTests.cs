@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using ArturRios.Heimdall.WebApi.Binding;
 using ArturRios.Heimdall.WebApi.Documentation;
+using ArturRios.Heimdall.WebApi.Registration;
 using ArturRios.Heimdall.WebApi.Security;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Util.Test.Attributes;
@@ -58,7 +59,7 @@ public partial class OpenApiResponseContractTests
     // TraceActivityMiddleware, ExceptionMiddleware (500 and Kestrel's body refusals, RequestBody and
     // Exception), Swagger (its own paths only), CORS (no status of its own on a real request) and
     // AuthenticationMiddleware (Authentication). Another release needs its pipeline audited again.
-    private const string AuditedUtilWebApiVersion = "6.0.2";
+    private const string AuditedUtilWebApiVersion = "6.0.3";
 
     [GeneratedRegex(@"\bapp\.(Use\w+|Map\w*|Run)\(")]
     private static partial Regex PipelineCall();

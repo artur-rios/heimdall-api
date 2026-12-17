@@ -52,4 +52,7 @@ public class RegistrationInvitationOutput : QueryOutput
 
     /// <summary>That application's name; <c>null</c> when <see cref="InvitedByApplicationId" /> is.</summary>
     public string? InvitedByApplicationName { get; init; }
+
+    /// <summary>How its code reached the invitee (FR-RI-27): mailed by Heimdall, or given to the application.</summary>
+    public RegistrationInvitationDeliveries Delivery { get; init; }
 }

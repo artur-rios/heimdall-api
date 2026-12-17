@@ -79,6 +79,8 @@ public class ListScopesQueryHandler(
             EmailVerificationUrl = x.EmailVerificationUrl,
             PasswordResetUrl = x.PasswordResetUrl,
             RegistrationInvitationUrl = x.RegistrationInvitationUrl,
+            SenderAddress = x.EmailSenderAddress,
+            SenderName = x.EmailSenderName,
             IsDeleted = x.IsDeleted,
             OwnerIds = x.Owners.Select(owner => owner.Person.PublicId).ToList(),
             CustomerAccountId = x.CustomerAccount == null ? null : x.CustomerAccount.PublicId,

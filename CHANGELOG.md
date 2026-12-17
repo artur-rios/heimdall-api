@@ -7,6 +7,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [8.5.0] - 2026-12-17
+
+### Upgrading
+
+- **Migration:** `AddScopeSenderAndInvitationDelivery` adds `email_sender_address` and `email_sender_name` to `scope`
+  and `delivery` (`0`, email) to `registration_invitation`. It runs at the deploy like every migration.
+- **Release with heimdall-ui, the UI first:** the new keys below (`senderAddress` and `senderName` on scopes,
+  `delivery` on invitations) are unknown to heimdall-ui 4.6.0's generated models, which reject them, so an environment
+  still on 4.6.0 can't read its scopes or its invitations from this API. heimdall-ui 4.7.0 reads them and works
+  with heimdall-api 8.4.0: deploy it first, then this API right after. Other clients need regenerating only if their
+  generated models reject unknown keys.
+- A scope's sender address must be one Hermes lets Heimdall send from: list it in Heimdall's client `SENDERS` in
+  Hermes (Hermes 1.2.0 or later) before setting it here.
+
+### Added
+
+- A scope can have its own email sender (FR-SR-16, FR-SR-17): `senderAddress` and `senderName` on
+  `PUT /api/scopes/{id}/email-links`, and on every scope output. Only a System Admin may change them; an owner's
+  change answers `403` — "Only a System Admin may change a scope's email sender." (TH-71), while an owner's request
+  that sends them back unchanged still saves its links. An omitted field keeps its value; `null` or an empty one
+  clears it. An address Hermes does not list for Heimdall answers `400` — "Heimdall may not send from this
+  address."; a Hermes that can't be reached answers `503` and nothing changes. Without Hermes any valid address is
+  accepted.
+- Every email to a scope's users, and every invitation to the scope, goes out from that sender: verification,
+  password reset, two-factor codes, the email-change notice, the restriction-lift notice, registration links and
+  notices, and registration invitations. Heimdall's own administrators keep Heimdall's sender. If Hermes refuses the
+  scope's sender, the email is sent once more from Heimdall's and a warning naming the scope is logged.
+- An application sending its scope's invitations with its own token may ask for `"delivery": "caller"` (FR-RI-27,
+  FR-RI-28): Heimdall mails nothing, applies no cooldown, and answers each sent invitation's `code` once, for the
+  application to deliver itself. It is never stored or logged. A person asking for it gets `400` — "Only an
+  application may receive invitation codes."; an unknown delivery `400` — "Delivery must be email or caller.".
+  Invitations list their `delivery`.
+
+### Changed
+
+- EF Core, ASP.NET Core Data Protection and `Microsoft.Extensions.*` 10.0.15 → 10.0.16, with the `dotnet-ef` tool, and
+  test-only `Microsoft.NET.Test.Sdk` 18.12.0 → 18.13.0. The HTTP API and the database schema are unchanged.
+
+### Security
+
+- The `Microsoft.Bcl.Cryptography` pin that 8.4.0 added for GHSA-jhxf-6qff-p2jg is gone: `ArturRios.Jwt` 1.5.0 →
+  1.5.1, `ArturRios.Util.WebApi` 6.0.2 → 6.0.3 and, test-only, `ArturRios.Util.Test` 6.1.2 → 6.1.3 require the fixed
+  10.0.16 themselves. Every project still resolves 10.0.16.
+
 ## [8.4.0] - 2026-12-10
 
 ### Upgrading
@@ -1599,7 +1643,8 @@ First release.
 - Deployment with Docker Compose against a host PostgreSQL, applying pending EF Core migrations at container
   start-up.
 
-[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v8.4.0...HEAD
+[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v8.5.0...HEAD
+[8.5.0]: https://github.com/artur-rios/heimdall-api/compare/v8.4.0...v8.5.0
 [8.4.0]: https://github.com/artur-rios/heimdall-api/compare/v8.3.0...v8.4.0
 [8.3.0]: https://github.com/artur-rios/heimdall-api/compare/v8.2.0...v8.3.0
 [8.2.0]: https://github.com/artur-rios/heimdall-api/compare/v8.1.0...v8.2.0

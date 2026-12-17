@@ -157,9 +157,12 @@ public class SendRegistrationInvitationsCommandHandler(
         // parallel or queued: the 50-address cap bounds the wait, the account-creation rate limit bounds how many
         // such requests an actor makes, and the answer can say what happened to each address. The operations
         // document says so.
+        // FR-RI-27: validated, so a known delivery; Caller only for an application.
+        var delivery = command.TargetDelivery() ?? RegistrationInvitationDeliveries.Email;
+
         foreach (var email in command.DistinctEmails())
         {
-            results.Add(await SendOneAsync(email, scope, terms, inviter, now, lifetime, cancellationToken));
+            results.Add(await SendOneAsync(email, scope, terms, inviter, now, lifetime, delivery, cancellationToken));
         }
 
         return output
@@ -170,7 +173,7 @@ public class SendRegistrationInvitationsCommandHandler(
     /// <summary>UC-64 step 5 and 6 for one address (FR-RI-13): only a <c>Sent</c> one changes anything.</summary>
     private async Task<InvitationSendResult> SendOneAsync(
         string email, Scope? scope, InvitationTerms terms, Inviter inviter, DateTime now, TimeSpan lifetime,
-        CancellationToken cancellationToken)
+        RegistrationInvitationDeliveries delivery, CancellationToken cancellationToken)
     {
         if (!PersonFieldRules.IsPersonEmail(email))
         {
@@ -187,24 +190,34 @@ public class SendRegistrationInvitationsCommandHandler(
         // AF-64i: the cooldown bounds how often one target mails one address. It counts any invitation created in
         // the window, one revoked or ended since included, so the earlier code keeps working unless it was
         // revoked or has ended; a revoked address can be invited again once the cooldown passes.
+        // FR-RI-28: with Caller delivery nothing is mailed, so there is nothing to cool down.
         var scopeId = scope?.Id;
         var since = now - adminEmail.Cooldown;
+        var mailed = delivery == RegistrationInvitationDeliveries.Email;
 
-        if (await invitationReader.Query().AnyAsync(
+        if (mailed && await invitationReader.Query().AnyAsync(
                 x => x.ScopeId == scopeId && x.Email.ToLower() == address && x.CreatedAt > since, cancellationToken))
         {
             return Refused(InvitationSendOutcomes.CoolingDown);
         }
 
-        // FR-RI-09: the code exists only in the email; the invitation holds its digest.
+        // FR-RI-09: the code exists only in the email, or in the one answer to the application (FR-RI-28); the
+        // invitation holds its digest.
         var code = InvitationCode.New();
         var invitation = await invitations.OpenAsync(scopeId, email, code.Hash, inviter.PersonId, now, now + lifetime,
-            terms.Kind, terms.ComplimentaryPlanId, terms.ComplimentaryUntil, inviter.ApplicationId);
+            terms.Kind, terms.ComplimentaryPlanId, terms.ComplimentaryUntil, inviter.ApplicationId, delivery);
+
+        // FR-RI-28: the calling application mails the code itself; it is answered once, below, and goes nowhere else.
+        if (!mailed)
+        {
+            return new InvitationSendResult(email, InvitationSendOutcomes.Sent, invitation.PublicId, invitation.ExpiresAt,
+                code.Display);
+        }
 
         // AF-64j: the sender logs a failed delivery and never throws, so the invitation stands as Sent.
         await sender.SendAsync(new RegistrationInvitationEmail(
             email, code.Display, scope?.Name ?? HeimdallName, inviter.Name ?? UnnamedInviter, invitation.ExpiresAt,
-            scope?.PublicId, scope?.RegistrationInvitationUrl, terms.Kind));
+            scope?.PublicId, scope?.RegistrationInvitationUrl, terms.Kind, scope?.EmailSender()));
 
         // FR-RI-25: the waiting list shows who has been invited to become a customer, so nobody is invited twice.
         if (terms.Kind == RegistrationInvitationKinds.Customer)
