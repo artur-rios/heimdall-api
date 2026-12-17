@@ -7,6 +7,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- A code given to the caller (`"delivery": "caller"`) no longer holds back a later email to the same address: the
+  cooldown only counts emailed invitations. Its audit entry is now `RegistrationInvitationSentToCaller`, with the
+  invitation as target, instead of `RegistrationInvitationSent` (FR-RI-15, FR-RI-28). A caller that loses the answer
+  sends again, which revokes those codes and issues new ones.
+- A scope's sender name also refuses invisible formatting characters, such as a bidirectional override, a zero-width
+  space, a byte order mark or a line or paragraph separator, as Hermes does. The message is now "The sender name
+  must be 1 to 64 characters, with no line breaks or invisible characters and none of \" < > @ \\.".
+
+### Fixed
+
+- Sending a two-factor email code now stops with its request: the lookup of the scope's sender and the code's write
+  get the request's cancellation.
+
 ## [8.5.0] - 2026-12-17
 
 ### Upgrading
@@ -27,10 +42,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `PUT /api/scopes/{id}/email-links`, and on every scope output. Only a System Admin may change them; an owner's
   change answers `403` — "Only a System Admin may change a scope's email sender." (TH-71), while an owner's request
   that sends them back unchanged still saves its links. An omitted field keeps its value; `null` or an empty one
-  clears it. The name follows Hermes' rule: up to 64 characters, with no line breaks, no invisible formatting
-  characters (such as a bidirectional override or a zero-width space) and none of `" < > @ \`, else `400` "The
-  sender name must be 1 to 64 characters, with no line breaks or invisible characters and none of \" < > @ \\.".
-  An address Hermes does not list for Heimdall answers `400` — "Heimdall may not send from this address."; a Hermes that can't be reached answers `503` and nothing changes. Without Hermes any valid address is
+  clears it. An address Hermes does not list for Heimdall answers `400` — "Heimdall may not send from this
+  address."; a Hermes that can't be reached answers `503` and nothing changes. Without Hermes any valid address is
   accepted.
 - Every email to a scope's users, and every invitation to the scope, goes out from that sender: verification,
   password reset, two-factor codes, the email-change notice, the restriction-lift notice, registration links and
@@ -38,10 +51,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   scope's sender, the email is sent once more from Heimdall's and a warning naming the scope is logged.
 - An application sending its scope's invitations with its own token may ask for `"delivery": "caller"` (FR-RI-27,
   FR-RI-28): Heimdall mails nothing, applies no cooldown, and answers each sent invitation's `code` once, for the
-  application to deliver itself. It is never stored or logged, and a caller that loses the answer sends again, which
-  revokes those codes and issues new ones. A code given to the caller does not hold back a later email to the same
-  address, and its audit entry is `RegistrationInvitationSentToCaller` instead of `RegistrationInvitationSent`.
-  A person asking for it gets `400` — "Only an
+  application to deliver itself. It is never stored or logged. A person asking for it gets `400` — "Only an
   application may receive invitation codes."; an unknown delivery `400` — "Delivery must be email or caller.".
   Invitations list their `delivery`.
 
