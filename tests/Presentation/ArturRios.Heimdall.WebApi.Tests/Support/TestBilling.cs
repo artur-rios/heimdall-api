@@ -27,4 +27,8 @@ public static class TestBilling
     /// <summary>A plan's price for one cycle in one currency.</summary>
     public static Price Price(string code, DomainCycle cycle, long amount, string currencyCode) =>
         new(code, cycle.ToBilling(), [new PriceAmount(amount, currencyCode)]);
+
+    /// <summary>A plan's price for one cycle in several currencies, in the order given.</summary>
+    public static Price Price(string code, DomainCycle cycle, params (long Amount, string CurrencyCode)[] amounts) =>
+        new(code, cycle.ToBilling(), [.. amounts.Select(x => new PriceAmount(x.Amount, x.CurrencyCode))]);
 }

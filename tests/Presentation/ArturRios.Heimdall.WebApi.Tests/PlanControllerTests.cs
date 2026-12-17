@@ -12,7 +12,8 @@ using BillingCycles = ArturRios.Heimdall.Domain.Enums.BillingCycles;
 namespace ArturRios.Heimdall.WebApi.Tests;
 
 // Functional tests for GET /api/plans (FR-BI-13): public, the public plans by size, each with the provider's prices
-// when it answers and with null prices when billing is off or the provider is down. No test reaches a provider.
+// for each cycle in every currency it sells, and with empty price lists when billing is off or the provider is down.
+// No test reaches a provider.
 [Collection(nameof(FunctionalCollection))]
 public class PlanControllerTests(PostgresFixture db)
 {
@@ -47,8 +48,70 @@ public class PlanControllerTests(PostgresFixture db)
         Assert.True(plans[1].GetProperty("maxScopes").GetInt32() < plans[2].GetProperty("maxScopes").GetInt32());
     }
 
+    private static (long Amount, string CurrencyCode)[] Prices(JsonElement plan, string property) =>
+        [.. plan.GetProperty(property).EnumerateArray()
+            .Select(x => (x.GetProperty("amount").GetInt64(), x.GetProperty("currencyCode").GetString()!))];
+
+    private static IReadOnlyList<Price> EveryPlanIn(params (long Amount, string CurrencyCode)[] amounts) =>
+    [
+        .. new[] { "starter", "growth", "scale" }.SelectMany(code => new[]
+        {
+            TestBilling.Price(code, BillingCycles.Monthly, amounts),
+            TestBilling.Price(code, BillingCycles.Yearly, [.. amounts.Select(x => (x.Amount * 10, x.CurrencyCode))])
+        })
+    ];
+
+    // FR-BI-13: Moneta prices a plan in several currencies; each cycle lists them all, by currency code.
     [FunctionalFact]
-    public async Task GivenBillingOff_WhenListed_ThenThreePlansWithLimitsAndNoPrices()
+    public async Task GivenPricesInBrlAndUsd_WhenPlansListed_ThenEachCycleListsBoth()
+    {
+        _ = db;
+        var fake = new FakeBillingProvider
+        {
+            PricesResult = BillingResult<IReadOnlyList<Price>>.Ok(
+            [
+                TestBilling.Price("starter", BillingCycles.Monthly, (490, "USD"), (2900, "BRL")),
+                TestBilling.Price("starter", BillingCycles.Yearly, (4900, "USD"), (29000, "BRL")),
+                TestBilling.Price("growth", BillingCycles.Monthly, (990, "USD"), (4900, "BRL")),
+                TestBilling.Price("growth", BillingCycles.Yearly, (9900, "USD"), (49000, "BRL")),
+                TestBilling.Price("scale", BillingCycles.Monthly, (1990, "USD"), (9900, "BRL")),
+                TestBilling.Price("scale", BillingCycles.Yearly, (19900, "USD"), (99000, "BRL"))
+            ])
+        };
+        using var host = StartBillingHost(fake);
+
+        var (status, plans) = await ListAsync(host);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        AssertLimits(plans);
+        Assert.Equal([(2900L, "BRL"), (490L, "USD")], Prices(plans[0], "monthlyPrices"));
+        Assert.Equal([(4900L, "BRL"), (990L, "USD")], Prices(plans[1], "monthlyPrices"));
+        Assert.Equal([(49000L, "BRL"), (9900L, "USD")], Prices(plans[1], "yearlyPrices"));
+        Assert.Equal([(99000L, "BRL"), (19900L, "USD")], Prices(plans[2], "yearlyPrices"));
+    }
+
+    [FunctionalFact]
+    public async Task GivenPriceInOneCurrency_WhenPlansListed_ThenOneElementList()
+    {
+        _ = db;
+        var fake = new FakeBillingProvider
+        {
+            PricesResult = BillingResult<IReadOnlyList<Price>>.Ok(EveryPlanIn((4900, "BRL")))
+        };
+        using var host = StartBillingHost(fake);
+
+        var (status, plans) = await ListAsync(host);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.All(plans, plan =>
+        {
+            Assert.Equal([(4900L, "BRL")], Prices(plan, "monthlyPrices"));
+            Assert.Equal([(49000L, "BRL")], Prices(plan, "yearlyPrices"));
+        });
+    }
+
+    [FunctionalFact]
+    public async Task GivenBillingOff_WhenPlansListed_ThenEmptyListsAndLimits()
     {
         _ = db;
         using var host = WebApiHost<Program>.Start(new WebApiHostOptions { EnvironmentName = "local" });
@@ -59,45 +122,13 @@ public class PlanControllerTests(PostgresFixture db)
         AssertLimits(plans);
         Assert.All(plans, plan =>
         {
-            Assert.Equal(JsonValueKind.Null, plan.GetProperty("monthlyPrice").ValueKind);
-            Assert.Equal(JsonValueKind.Null, plan.GetProperty("yearlyPrice").ValueKind);
+            Assert.Empty(Prices(plan, "monthlyPrices"));
+            Assert.Empty(Prices(plan, "yearlyPrices"));
         });
     }
 
     [FunctionalFact]
-    public async Task GivenProviderPrices_WhenListed_ThenEachPlanHasItsMonthlyAndYearlyPrice()
-    {
-        _ = db;
-        var fake = new FakeBillingProvider
-        {
-            PricesResult = BillingResult<IReadOnlyList<Price>>.Ok(
-            [
-                TestBilling.Price("starter", BillingCycles.Monthly, 900, "USD"),
-                TestBilling.Price("starter", BillingCycles.Yearly, 9000, "USD"),
-                TestBilling.Price("growth", BillingCycles.Monthly, 2900, "USD"),
-                TestBilling.Price("growth", BillingCycles.Yearly, 29000, "USD"),
-                TestBilling.Price("scale", BillingCycles.Monthly, 7900, "USD"),
-                TestBilling.Price("scale", BillingCycles.Yearly, 79000, "USD")
-            ])
-        };
-        using var host = StartBillingHost(fake);
-
-        var (status, plans) = await ListAsync(host);
-
-        Assert.Equal(HttpStatusCode.OK, status);
-        AssertLimits(plans);
-        long[][] expected = [[900, 9000], [2900, 29000], [7900, 79000]];
-        for (var i = 0; i < 3; i++)
-        {
-            Assert.Equal(expected[i][0], plans[i].GetProperty("monthlyPrice").GetProperty("amount").GetInt64());
-            Assert.Equal(expected[i][1], plans[i].GetProperty("yearlyPrice").GetProperty("amount").GetInt64());
-            Assert.Equal("USD", plans[i].GetProperty("monthlyPrice").GetProperty("currencyCode").GetString());
-            Assert.Equal("USD", plans[i].GetProperty("yearlyPrice").GetProperty("currencyCode").GetString());
-        }
-    }
-
-    [FunctionalFact]
-    public async Task GivenTheProviderUnavailable_WhenListed_ThenLimitsWithNullPrices()
+    public async Task GivenProviderUnavailable_WhenPlansListed_ThenEmptyLists()
     {
         _ = db;
         var fake = new FakeBillingProvider { PricesResult = BillingResult<IReadOnlyList<Price>>.Unavailable() };
@@ -109,8 +140,8 @@ public class PlanControllerTests(PostgresFixture db)
         AssertLimits(plans);
         Assert.All(plans, plan =>
         {
-            Assert.Equal(JsonValueKind.Null, plan.GetProperty("monthlyPrice").ValueKind);
-            Assert.Equal(JsonValueKind.Null, plan.GetProperty("yearlyPrice").ValueKind);
+            Assert.Empty(Prices(plan, "monthlyPrices"));
+            Assert.Empty(Prices(plan, "yearlyPrices"));
         });
     }
 }
