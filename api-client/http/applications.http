@@ -117,6 +117,18 @@ Content-Type: application/json
   "emails": ["invitee@example.com"]
 }
 
+### Send registration invitations and take the codes (FR-RI-27, FR-RI-28).
+# "delivery": "caller" mails nothing: each Sent result carries its code, once, for the application
+# to deliver in its own email. No cooldown applies; an earlier open code for the address is revoked.
+POST {{host}}/api/scopes/{{scopeId}}/registration-invitations
+Authorization: Bearer {{applicationToken}}
+Content-Type: application/json
+
+{
+  "emails": ["invitee@example.com"],
+  "delivery": "caller"
+}
+
 ### List the invitations the application sent (UC-65, FR-AP-18).
 GET {{host}}/api/scopes/{{scopeId}}/registration-invitations?pageNumber=1&pageSize=20
 Authorization: Bearer {{applicationToken}}

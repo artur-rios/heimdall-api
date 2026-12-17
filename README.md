@@ -420,6 +420,12 @@ Heimdall's sender. Delivery is enabled only when **both** settings are present:
 | `HERMES_BASE_URL` | Hermes at its internal alias, e.g. `http://hermes-api.production:8080` |
 | `HERMES_API_KEY` | Heimdall's key for Hermes |
 
+A scope may choose its own sender (`senderAddress`, `senderName` on `PUT /api/scopes/{id}/email-links`) so that its
+users' email comes from the application, not from Heimdall. Hermes sends only from the addresses it lists for
+Heimdall's client, so add each scope's address to that client's `SENDERS` in Hermes first, e.g.
+`HERMES_CLIENTS__2__SENDERS__0=Moneta <moneta@techcraftsmen.net>` (the index is Heimdall's place in Hermes'
+`HERMES_CLIENTS` list). Heimdall checks the address against Hermes when it is set.
+
 Leave them unset — as local runs and the functional test suite do — and the API logs each token
 instead of emailing it, warning once at start-up. That is a supported mode, not a broken one: it
 keeps the API runnable without credentials and keeps the test suite off the network.
