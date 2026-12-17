@@ -936,7 +936,7 @@ public class BillingWebhookTests(PostgresFixture db)
                 : subscription.State == SubscriptionStates.PastDue ? DomainState.PastDue : DomainState.Active,
                 Plan.SeededIds[subscription.PlanCode!], subscription.Cycle?.ToDomain(),
                 subscription.PeriodEndsAt?.UtcDateTime, "fake"),
-            DateTime.UtcNow, TimeSpan.FromDays(14));
+            DateTime.UtcNow, TimeSpan.FromDays(14), TimeSpan.FromDays(90));
 
         return true;
     };

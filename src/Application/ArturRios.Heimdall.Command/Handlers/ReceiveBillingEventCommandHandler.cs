@@ -219,7 +219,7 @@ public class ReceiveBillingEventCommandHandler(
         account.ApplySubscription(
             new SubscriptionSnapshot(subscription.Id, subscription.CustomerId, state, planId, cycle,
                 subscription.PeriodEndsAt?.UtcDateTime, provider),
-            now, billing.GracePeriod);
+            now, billing.GracePeriod, billing.DeletionPeriod);
 
         return true;
     }
