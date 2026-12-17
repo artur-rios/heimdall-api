@@ -7,14 +7,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Upgrading from 8.x to 9.0
+
+- **Release with heimdall-ui 5.0.0:** it reads the plans' new price lists and opens Moneta's hosted checkout; an
+  older heimdall-ui shows the plans without prices.
+- **Operators:** `HEIMDALL_BILLING_PROVIDER=paddle` now stops start-up, and the `HEIMDALL_PADDLE_*` settings are
+  gone. To take payments, set `HEIMDALL_BILLING_PROVIDER=moneta` and the `HEIMDALL_MONETA_*` settings (the base URL,
+  API key, webhook secret and price ids are required; the success, cancel and return URLs are optional), and point
+  the Heimdall integration's webhook in Moneta at `/api/billing/moneta/webhook`. `docker-compose.yml` passes them
+  through. Paddle never went live, so no subscription moves.
+- **API clients:** `GET /api/plans` lists each plan's prices as `monthlyPrices` and `yearlyPrices`, one entry per
+  currency ordered by currency code, in place of `monthlyPrice` and `yearlyPrice`.
+
+### Added
+
+- Payments through Moneta (`ArturRios.Billing.Moneta`): a checkout opens Moneta's hosted page, sending the holder's
+  email address at the first checkout; the customer area is Moneta's; Moneta's events, signed with its webhook
+  secret, move the accounts.
+
 ### Changed
 
+- Status rules follow Moneta (FR-BI-17, FR-BI-21): a failed renewal makes an account `PastDue` with no grace period
+  while Moneta retries it; Moneta's suspension suspends it with no deletion date, and only its cancellation starts
+  the countdown to the deletion of its scopes and sends the suspension notice; paying the open bill restores it. A
+  lost chargeback suspends the account as Moneta does. An ended subscription or free plan keeps its grace period.
+- The billing pass calls no provider: an account whose grace has ended is suspended, or returned to `NoPlan` when
+  it is billed for no scope, under its row lock; a subscription still held then is logged for the operator. The
+  pass's summary no longer counts cancel failures.
+- A plan change's answer says that a bigger plan shows once its payment is confirmed, and a smaller one from the
+  next renewal.
+- Starting a checkout settles the previous one first: a paid or processing one answers that the payment is being
+  confirmed, and an open one is canceled before the new one starts.
 - The Privacy Notice is version 1.8: a customer now buys a plan from the operator through Moneta, the operator's
   own billing system, with Stripe processing the card as the operator's processor, and Heimdall sends Moneta the
   holder's email address at the first checkout. The legal basis records the new version.
 - The billing requirements, use cases and operations describe payments through Moneta, which decides renewals,
   retries, suspension and cancellation; Heimdall follows its events and keeps the grace period of an ended
-  subscription or grant and the deletion of scopes. The code follows in the next pull request.
+  subscription or grant and the deletion of scopes.
+
+### Removed
+
+- Paddle: its provider, settings and webhook route (`/api/billing/paddle/webhook` answers `404`).
 
 ## [8.5.1] - 2026-12-17
 
