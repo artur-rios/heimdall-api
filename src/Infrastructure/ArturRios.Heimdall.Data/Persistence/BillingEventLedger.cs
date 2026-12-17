@@ -36,7 +36,8 @@ public sealed class BillingEventLedger(AppDbContext context, TimeProvider timePr
     : IBillingEventLedger
 {
     public async Task<LedgerResult> RecordAsync(
-        string provider, BillingProviderEvent providerEvent, Func<CustomerAccount, bool> apply, CancellationToken ct)
+        string provider, BillingProviderEvent providerEvent, Func<CustomerAccount, CancellationToken, Task<bool>> apply,
+        CancellationToken ct)
     {
         var occurredAt = providerEvent.OccurredAt.UtcDateTime;
         var subscription = providerEvent.Subscription;
@@ -95,7 +96,7 @@ public sealed class BillingEventLedger(AppDbContext context, TimeProvider timePr
 
             var from = account.Status;
 
-            if (!apply(account))
+            if (!await apply(account, ct))
             {
                 return await NotAppliedAsync(transaction, account, ct);
             }

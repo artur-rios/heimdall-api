@@ -1,4 +1,5 @@
 using ArturRios.Billing;
+using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Billing;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
@@ -9,6 +10,7 @@ using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Mediator.Command.Interfaces;
 using ArturRios.Output;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using DomainState = ArturRios.Heimdall.Domain.Enums.SubscriptionStates;
 using SubscriptionStates = ArturRios.Billing.SubscriptionStates;
@@ -30,6 +32,7 @@ public class ReceiveBillingEventCommandHandler(
     BillingOptions billing,
     IBillingProvider billingProvider,
     IBillingEventLedger ledger,
+    IAsyncReadOnlyRepository<Scope, long> scopes,
     TimeProvider timeProvider,
     ILogger<ReceiveBillingEventCommandHandler> logger)
     : ICommandHandlerAsync<ReceiveBillingEventCommand, ReceiveBillingEventCommandOutput>
@@ -76,7 +79,7 @@ public class ReceiveBillingEventCommandHandler(
         }
 
         var result = await ledger.RecordAsync(
-            provider, providerEvent, account => Apply(account, providerEvent, provider, now.UtcDateTime),
+            provider, providerEvent, (account, ct) => ApplyAsync(account, providerEvent, provider, now.UtcDateTime, ct),
             cancellationToken);
 
         switch (result.Outcome)
@@ -94,8 +97,16 @@ public class ReceiveBillingEventCommandHandler(
                     provider, providerEvent.EventId, providerEvent.EventType);
                 break;
 
+            case LedgerOutcomes.UnknownAccount when providerEvent.Subscription.PlanCode is null:
+                // The customer area is shared across apps, so the provider sends every app's events: a price
+                // Heimdall's settings don't have, with no reference of Heimdall's, is another app's (AF-79j).
+                logger.LogDebug(
+                    "A {Provider} event {EventId} ({EventType}) is about another app's price: recorded without an account.",
+                    provider, providerEvent.EventId, providerEvent.EventType);
+                break;
+
             case LedgerOutcomes.UnknownAccount:
-                // AF-79j.
+                // AF-79j: one of Heimdall's prices, yet no account of Heimdall's.
                 logger.LogWarning(
                     "A {Provider} event {EventId} ({EventType}) names no known account: recorded without one.",
                     provider, providerEvent.EventId, providerEvent.EventType);
@@ -126,7 +137,8 @@ public class ReceiveBillingEventCommandHandler(
     ///     later events must still move the status, the period and the grace, and an ending must still release the
     ///     subscription, or the customer could neither pay again nor be deleted.
     /// </remarks>
-    private bool Apply(CustomerAccount account, BillingProviderEvent providerEvent, string provider, DateTime now)
+    private async Task<bool> ApplyAsync(
+        CustomerAccount account, BillingProviderEvent providerEvent, string provider, DateTime now, CancellationToken ct)
     {
         var subscription = providerEvent.Subscription;
 
@@ -151,7 +163,16 @@ public class ReceiveBillingEventCommandHandler(
             return false;
         }
 
-        var state = ToDomainState(subscription.State);
+        if (ToDomainState(subscription.State) is not { } state)
+        {
+            // Incomplete or a state the package doesn't know: nothing Heimdall can act on.
+            logger.LogWarning(
+                "A {Provider} event {EventId} ({EventType}) has a subscription state Heimdall doesn't act on ({State}): recorded, not applied.",
+                provider, providerEvent.EventId, providerEvent.EventType, subscription.State);
+
+            return false;
+        }
+
         long? planId;
         var cycle = subscription.Cycle?.ToDomain();
 
@@ -189,9 +210,10 @@ public class ReceiveBillingEventCommandHandler(
             return false;
         }
 
-        // FR-BI-17: a suspended account is restored by paying, and changed by nothing else; an account whose free grant
-        // is in force is not put in grace by a past-due subscription (ruling AD). Recorded, not applied, so the account,
-        // its ordering time included, stays exactly as it was.
+        // FR-BI-17: a suspended account is restored by paying, and otherwise changed only by its own subscription's
+        // cancellation; an account whose free grant is in force is not put in lapse by a past-due or suspended
+        // subscription (ruling AD). Recorded, not applied, so the account, its ordering time included, stays exactly as
+        // it was.
         if (!account.TakesSubscriptionState(state, now))
         {
             if (account.Status != CustomerAccountStatuses.Suspended)
@@ -199,36 +221,50 @@ public class ReceiveBillingEventCommandHandler(
                 // The subscription a grant was made over is still billing the customer, on a free plan: the operator
                 // cancels it at the provider. The id is named so they can.
                 logger.LogWarning(
-                    "A {Provider} event {EventId} ({EventType}) says subscription {SubscriptionId} is past due, and account {AccountId} is on a free plan: recorded, not applied; the operator cancels the subscription at the provider.",
-                    provider, providerEvent.EventId, providerEvent.EventType, subscription.Id, account.PublicId);
+                    "A {Provider} event {EventId} ({EventType}) says subscription {SubscriptionId} is {State}, and account {AccountId} is on a free plan: recorded, not applied; the operator cancels the subscription at the provider.",
+                    provider, providerEvent.EventId, providerEvent.EventType, subscription.Id, state, account.PublicId);
 
                 return false;
             }
 
-            // An ended subscription is what the pass's own cancel sends back after nearly every suspension, and a
-            // suspended account holds no subscription to end: nothing to act on. Any other state — a past-due
-            // subscription on an account whose subscription the pass canceled — is unexpected, so it stays a Warning.
+            // A suspended account already counting down holds no subscription: a repeated suspension or a late
+            // cancellation changes nothing. A past-due subscription on it is unexpected, so it stays a Warning.
             logger.Log(
-                state == DomainState.Ended ? LogLevel.Information : LogLevel.Warning,
+                state == DomainState.PastDue ? LogLevel.Warning : LogLevel.Information,
                 "A {Provider} event {EventId} ({EventType}) is not an active subscription, and account {AccountId} is suspended: recorded, not applied.",
                 provider, providerEvent.EventId, providerEvent.EventType, account.PublicId);
 
             return false;
         }
 
-        account.ApplySubscription(
+        var previous = account.ApplySubscription(
             new SubscriptionSnapshot(subscription.Id, subscription.CustomerId, state, planId, cycle,
                 subscription.PeriodEndsAt?.UtcDateTime, provider),
             now, billing.GracePeriod, billing.DeletionPeriod);
 
+        // An account suspended now that bills no scope has nothing held back: it leaves its plan instead, and lets the
+        // subscription go, so the customer may check out again. Logically deleted scopes count, as in the pass.
+        if (previous != CustomerAccountStatuses.Suspended && account.Status == CustomerAccountStatuses.Suspended
+                                                          && !await scopes.Query().AnyAsync(x => x.CustomerAccountId == account.Id, ct))
+        {
+            account.ReturnToNoPlan();
+            account.BillingSubscriptionId = null;
+        }
+
         return true;
     }
 
-    /// <summary>The account-facing state of a provider's subscription state.</summary>
-    private static DomainState ToDomainState(SubscriptionStates state) => state switch
+    /// <summary>
+    ///     The account-facing state of a provider's subscription state; null for one Heimdall doesn't act on. A
+    ///     subscription the provider suspended for non-payment reaches the package as <c>Unpaid</c>.
+    /// </summary>
+    private static DomainState? ToDomainState(SubscriptionStates state) => state switch
     {
         SubscriptionStates.Active or SubscriptionStates.Trialing => DomainState.Active,
         SubscriptionStates.PastDue => DomainState.PastDue,
-        _ => DomainState.Ended
+        SubscriptionStates.Unpaid => DomainState.Suspended,
+        SubscriptionStates.Canceled or SubscriptionStates.IncompleteExpired or SubscriptionStates.TrialEnded
+            or SubscriptionStates.Paused => DomainState.Ended,
+        _ => null
     };
 }

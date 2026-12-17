@@ -407,7 +407,7 @@ public class BillingWebhookTests(PostgresFixture db)
     }
 
     [FunctionalFact]
-    public async Task GivenActive_WhenPastDueArrives_ThenPastDueWithGraceFourteenDaysFromNow()
+    public async Task GivenActive_WhenPastDueArrives_ThenPastDueWithoutGrace()
     {
         var subscription = NewId("sub");
         var account = await AccountAsync(CustomerAccountStatuses.Active, Plan.StarterId, subscription);
@@ -422,7 +422,8 @@ public class BillingWebhookTests(PostgresFixture db)
         Assert.Equal(HttpStatusCode.OK, status);
         var stored = await ReadAccountAsync(account.Id);
         Assert.Equal(CustomerAccountStatuses.PastDue, stored.Status);
-        Assert.Equal(new DateTime(2026, 12, 19, 12, 0, 0, DateTimeKind.Utc), stored.GraceEndsAt);
+        Assert.Null(stored.GraceEndsAt);
+        Assert.Equal(LapseCauses.PaymentFailed, stored.LapseCause);
         Assert.Equal(Plan.StarterId, stored.PlanId);
         Assert.Equal(subscription, stored.BillingSubscriptionId);
         var recorded = Assert.Single(await ReadEventsAsync(providerEvent.EventId));
@@ -640,7 +641,7 @@ public class BillingWebhookTests(PostgresFixture db)
         Assert.Equal(HttpStatusCode.OK, status);
         var stored = await ReadAccountAsync(account.Id);
         Assert.Equal(CustomerAccountStatuses.PastDue, stored.Status);
-        Assert.NotNull(stored.GraceEndsAt);
+        Assert.Null(stored.GraceEndsAt);
         Assert.Equal(Plan.StarterId, stored.PlanId);
         Assert.Equal(BillingCycles.Monthly, stored.BillingCycle);
         Assert.Equal(subscription, stored.BillingSubscriptionId);
@@ -927,7 +928,8 @@ public class BillingWebhookTests(PostgresFixture db)
     private static BillingEventLedger Ledger(AppDbContext context) =>
         new(context, TimeProvider.System, NullLogger<BillingEventLedger>.Instance);
 
-    private static Func<CustomerAccount, bool> Apply(BillingProviderEvent providerEvent) => account =>
+    private static Func<CustomerAccount, CancellationToken, Task<bool>> Apply(BillingProviderEvent providerEvent) =>
+        (account, _) =>
     {
         var subscription = providerEvent.Subscription!;
         account.ApplySubscription(
@@ -938,7 +940,7 @@ public class BillingWebhookTests(PostgresFixture db)
                 subscription.PeriodEndsAt?.UtcDateTime, "fake"),
             DateTime.UtcNow, TimeSpan.FromDays(14), TimeSpan.FromDays(90));
 
-        return true;
+        return Task.FromResult(true);
     };
 
     /// <summary>A clock the test sets: <c>Microsoft.Extensions.Time.Testing</c> is not referenced.</summary>
