@@ -1,8 +1,11 @@
 using ArturRios.Billing;
+using ArturRios.Billing.Moneta.Provider;
+using ArturRios.Billing.Moneta.Registration;
 using ArturRios.Heimdall.Command.Auditing;
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
+using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.WebApi.Billing;
 
@@ -23,7 +26,7 @@ public static class BillingRegistrationExtensions
         this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {
         Func<string, string?> read = key => configuration[key];
-        var options = BillingOptions.From(read, environment.EnvironmentName, []);
+        var options = BillingOptions.From(read, environment.EnvironmentName, [MonetaBillingProvider.ProviderName]);
 
         services.AddSingleton(options);
         services.AddSingleton<IPlanPrices, CachedPlanPrices>();
@@ -35,7 +38,13 @@ public static class BillingRegistrationExtensions
                 RunCustomerBillingCommandHandler>();
         services.AddHostedService<CustomerBillingService>();
 
-        if (!options.Enabled)
+        if (options.Provider == MonetaBillingProvider.ProviderName)
+        {
+            // FR-BI-19: the provider reads its own HEIMDALL_<PROVIDER>_* settings; its prices cover every plan sold.
+            services.AddMonetaBilling(read, "HEIMDALL",
+                new MonetaRegistrationOptions { PlanCodes = [.. Plan.SeededIds.Keys] });
+        }
+        else if (!options.Enabled)
         {
             services.AddSingleton<IBillingProvider, NullBillingProvider>();
         }

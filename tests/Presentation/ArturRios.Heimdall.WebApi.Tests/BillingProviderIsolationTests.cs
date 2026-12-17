@@ -7,8 +7,9 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 // The owner's requirement (2026-12-05): the payment provider is replaceable. Every provider ships as a package of the
 // ArturRios.Billing family, ArturRios.Billing.<Provider>, behind the family's IBillingProvider. Only the WebApi
 // project, which composes the host, references a provider's package, and only its billing registration names the
-// provider: its using, its Add<Provider>Billing call and its <Provider>BillingRegistration constants. The provider's
-// name is the package name's suffix, so a second provider is held to the same rules the day its package is added.
+// provider: its usings, its Add<Provider>Billing call with its <Provider>RegistrationOptions, and its provider-name and
+// registration constants. The provider's name is the package name's suffix, so a second provider is held to the same
+// rules the day its package is added.
 public class BillingProviderIsolationTests
 {
     private const string ProviderPackagePrefix = "ArturRios.Billing.";
@@ -58,9 +59,12 @@ public class BillingProviderIsolationTests
                     }
 
                     var allowed = file == registration
-                                  && (lines[index].Contains($"using {package};", StringComparison.Ordinal)
+                                  && ((lines[index].Contains($"using {package};", StringComparison.Ordinal)
+                                          || lines[index].Contains($"using {package}.", StringComparison.Ordinal))
                                       || lines[index].Contains($".Add{name}Billing(", StringComparison.Ordinal)
-                                      || lines[index].Contains($"{name}BillingRegistration.", StringComparison.Ordinal));
+                                      || lines[index].Contains($"{name}BillingRegistration.", StringComparison.Ordinal)
+                                      || lines[index].Contains($"{name}BillingProvider.ProviderName", StringComparison.Ordinal)
+                                      || lines[index].Contains($"new {name}RegistrationOptions", StringComparison.Ordinal));
 
                     if (!allowed)
                     {
@@ -109,6 +113,24 @@ public class BillingProviderIsolationTests
         Assert.Contains(
             PackageReferences(Path.Combine(Root, "src", "Presentation", WebApiProject, $"{WebApiProject}.csproj")),
             reference => reference.StartsWith(ProviderPackagePrefix, StringComparison.Ordinal));
+    }
+
+    // The owner's request (2026-12-17): no Paddle code is left. The code and what deploys it are scanned; the tests may
+    // name Paddle, to prove it is refused.
+    [UnitFact]
+    public void GivenTheCodeAndItsDeployment_WhenScanned_ThenPaddleIsNamedNowhere()
+    {
+        var deployment = new[] { "Dockerfile", "docker-compose.yml" }.Select(file => Path.Combine(Root, file));
+
+        var offenders = Files(Path.Combine(Root, "src"), "*")
+            .Concat(Files(Path.Combine(Root, "docker"), "*"))
+            .Concat(deployment)
+            .Where(path => File.ReadAllText(path).Contains("paddle", StringComparison.OrdinalIgnoreCase))
+            .Select(path => Path.GetRelativePath(Root, path))
+            .Order()
+            .ToList();
+
+        Assert.True(offenders.Count == 0, $"Paddle is still named in: {string.Join(", ", offenders)}");
     }
 
     // The rules themselves, over a tree of two providers, so the day a second provider's package is added it is held
