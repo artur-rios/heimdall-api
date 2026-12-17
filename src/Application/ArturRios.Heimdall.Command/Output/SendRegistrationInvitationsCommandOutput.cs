@@ -5,7 +5,10 @@ using ArturRios.Mediator.Command;
 
 namespace ArturRios.Heimdall.Command.Output;
 
-/// <summary>What a send did for one address (FR-RI-13). The code is never in it.</summary>
+/// <summary>
+///     What a send did for one address (FR-RI-13). The code is in it only for a caller-delivered
+///     <see cref="InvitationSendOutcomes.Sent" /> (FR-RI-28); an emailed code never is.
+/// </summary>
 /// <param name="Email">The address, trimmed, as given.</param>
 /// <param name="Outcome">What happened to it.</param>
 /// <param name="InvitationId">The new invitation's public id, when <see cref="InvitationSendOutcomes.Sent" />.</param>
@@ -29,19 +32,24 @@ public class SendRegistrationInvitationsCommandOutput : CommandOutput, IAuditedS
 
     /// <summary>
     ///     Each invitation sent is audited as its own entry (FR-RI-15), under
-    ///     <see cref="RegistrationInvitationAuditActions.Sent" />.
+    ///     <see cref="RegistrationInvitationAuditActions.Sent" />, or
+    ///     <see cref="RegistrationInvitationAuditActions.SentToCaller" /> when its code went to the caller (FR-RI-28).
     /// </summary>
-    public IEnumerable<string> AuditedSideEffects() => SentInvitationIds().Select(_ => RegistrationInvitationAuditActions.Sent);
+    public IEnumerable<string> AuditedSideEffects() => SentInvitations().Select(sent => sent.Action);
 
     /// <summary>
     ///     The send has no single target, so each entry targets its invitation's public id — never the address,
     ///     which the trail must not hold (NFR-22).
     /// </summary>
     public IEnumerable<AuditedSideEffect> AuditedSideEffectEntries(Guid? commandTargetId) =>
-        SentInvitationIds().Select(id => new AuditedSideEffect(RegistrationInvitationAuditActions.Sent, id));
+        SentInvitations().Select(sent => new AuditedSideEffect(sent.Action, sent.Id));
 
-    private IEnumerable<Guid> SentInvitationIds() =>
+    // Only a caller-delivered Sent result carries its code (FR-RI-28), so the code tells the delivery; it is
+    // never itself written.
+    private IEnumerable<(string Action, Guid Id)> SentInvitations() =>
         Results
             .Where(result => result is { Outcome: InvitationSendOutcomes.Sent, InvitationId: not null })
-            .Select(result => result.InvitationId!.Value);
+            .Select(result => (result.Code is null
+                ? RegistrationInvitationAuditActions.Sent
+                : RegistrationInvitationAuditActions.SentToCaller, result.InvitationId!.Value));
 }

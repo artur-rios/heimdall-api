@@ -77,7 +77,7 @@ public class ResendTwoFactorChallengeCodeCommandHandler(
 
         if (reissuable is { } target)
         {
-            await ReissueAsync(target.Configuration, target.ChallengeId, target.Email);
+            await ReissueAsync(target.Configuration, target.ChallengeId, target.Email, cancellationToken);
         }
 
         // UC-46 step 7: the same answer either way.
@@ -98,14 +98,15 @@ public class ResendTwoFactorChallengeCodeCommandHandler(
     ///     let parallel resends all read "under the cap" and overwrite each other's increments, so a
     ///     burst could mail many more codes — and buy many more guesses — than FR-2F-13 allows.
     /// </remarks>
-    private async Task ReissueAsync(TwoFactorAuth twoFactorAuth, Guid challengeId, string email)
+    private async Task ReissueAsync(TwoFactorAuth twoFactorAuth, Guid challengeId, string email,
+        CancellationToken cancellationToken)
     {
         if (!await atomicWrites.TryChargeEmailCodeReissueAsync(twoFactorAuth, challengeId, MaxReissuesPerChallenge))
         {
             return;
         }
 
-        await emailCodeIssuer.ReissueAsync(twoFactorAuth, email);
+        await emailCodeIssuer.ReissueAsync(twoFactorAuth, email, cancellationToken);
     }
 
     /// <summary>

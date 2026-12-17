@@ -311,4 +311,20 @@ public class TwoFactorEmailCodeIssuerTests
             new EmailSender("moneta@mg.example.com", "Moneta")), Times.Once);
         Assert.Equal([fixture.TwoFactorAuth.PersonId], scopeSenders.PersonIdsAsked);
     }
+
+    [UnitFact]
+    public async Task GivenARequestsToken_WhenReissuing_ThenTheScopeSenderLookupGetsIt()
+    {
+        // Given
+        var scopeSenders = new StubScopeEmailSenders();
+        var fixture = NewFixture() with { ScopeSenders = scopeSenders };
+        using var cancellation = new CancellationTokenSource();
+
+        // When
+        await fixture.Issuer().ReissueAsync(fixture.TwoFactorAuth, Email, cancellation.Token);
+
+        // Then
+        Assert.Equal([fixture.TwoFactorAuth.PersonId], scopeSenders.PersonIdsAsked);
+        Assert.Equal([cancellation.Token], scopeSenders.TokensAsked);
+    }
 }

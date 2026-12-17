@@ -7,5 +7,9 @@ namespace ArturRios.Heimdall.Command.Auditing;
 /// </summary>
 public static class RegistrationInvitationAuditActions
 {
+    /// <summary>An invitation whose code Heimdall emailed.</summary>
     public const string Sent = "RegistrationInvitationSent";
+
+    /// <summary>An invitation whose code went to the calling application instead (<c>caller</c> delivery, FR-RI-28).</summary>
+    public const string SentToCaller = "RegistrationInvitationSentToCaller";
 }
