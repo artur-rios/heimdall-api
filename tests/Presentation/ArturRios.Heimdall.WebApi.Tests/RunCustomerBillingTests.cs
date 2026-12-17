@@ -201,22 +201,6 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
     private async Task<string> HolderEmailAsync(CustomerAccount account) =>
         (await CustomerSeeds.HolderAsync(db, account)).Email;
 
-    private static async Task<HttpStatusCode> PostActiveEventAsync(
-        WebApiHost<Program> host, FakeBillingProvider fake, CustomerAccount account, string subscription)
-    {
-        fake.WebhookResult = new WebhookReading.Event(new BillingProviderEvent(
-            NewId("evt"), "subscription.updated", s_now,
-            TestBilling.Subscription(subscription, "ctm_pass", SubscriptionStates.Active, "starter",
-                BillingCycles.Monthly, s_now.AddMonths(1), account.PublicId)));
-
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/billing/fake/webhook")
-        {
-            Content = new StringContent("""{"any":"body"}""", Encoding.UTF8, "application/json")
-        };
-
-        return (await host.Client.SendAsync(request)).StatusCode;
-    }
-
     [FunctionalFact]
     public async Task GivenAGrantThatEndedLongAgo_WhenThePassRuns_ThenPastDueWithAWholeGraceFromNow()
     {
@@ -249,7 +233,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
     }
 
     [FunctionalFact]
-    public async Task GivenPastDueWithGraceEnded_WhenThePassRuns_ThenTheSubscriptionIsCanceledAndTheAccountSuspended()
+    public async Task GivenPastDueWithGraceEnded_WhenThePassRuns_ThenTheAccountIsSuspended()
     {
         // Given
         var subscription = NewId("sub");
@@ -261,10 +245,9 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         // When
         var result = await RunAsync(host);
 
-        // Then — canceled at the provider, then suspended, forgetting the subscription, and told so
+        // Then — suspended, forgetting the subscription, and told so
         Assert.True(result.Success, string.Join("; ", result.Errors));
         Assert.True(result.Data!.Suspended >= 1);
-        Assert.Contains(subscription, fake.CanceledSubscriptions);
         var stored = await ReadAccountAsync(account.Id);
         Assert.Equal(CustomerAccountStatuses.Suspended, stored.Status);
         Assert.Equal(s_now, stored.SuspendedAt);
@@ -292,33 +275,6 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         Assert.Equal(CustomerAccountStatuses.Suspended, stored.Status);
         Assert.Equal(s_now, stored.SuspendedAt);
         Assert.Equal(s_now.AddDays(90), stored.DeletionDueAt);
-    }
-
-    [FunctionalFact]
-    public async Task GivenTheProviderUnavailable_WhenGraceEnds_ThenStillPastDueAndTheRunFails()
-    {
-        // Given
-        var subscription = NewId("sub");
-        var account = await GraceEndedAsync(subscription);
-        var fake = new FakeBillingProvider { CancelSubscriptionResult = BillingResult<bool>.Unavailable() };
-        var sender = new RecordingNoticeSender();
-        using var host = StartHost(fake, sender, new FakeTimeProvider(s_now));
-
-        // When
-        var result = await RunAsync(host);
-
-        // Then — never suspended without a successful cancel; the run reports it, with its counts
-        Assert.False(result.Success);
-        Assert.NotNull(result.Data);
-        Assert.True(result.Data!.CancelFailures >= 1);
-        Assert.Contains(subscription, fake.CanceledSubscriptions);
-        var stored = await ReadAccountAsync(account.Id);
-        Assert.Equal(CustomerAccountStatuses.PastDue, stored.Status);
-        Assert.Equal(subscription, stored.BillingSubscriptionId);
-        Assert.Equal(s_now.AddHours(-1), stored.GraceEndsAt);
-        Assert.Null(stored.SuspendedAt);
-        Assert.Empty(sender.To(await HolderEmailAsync(account)));
-        Assert.Empty(await StatusChangesAsync(account.PublicId));
     }
 
     [FunctionalFact]
@@ -359,7 +315,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         int[] counts =
         [
             data.GrantsEnded, data.Suspended, data.ReturnedToNoPlan, data.ScopesDeleted, data.DeletionsCompleted,
-            data.NoticesSent, data.NoticeFailures, data.CancelFailures, data.CanceledButRestored, data.AccountsFailed
+            data.NoticesSent, data.NoticeFailures, data.AccountsFailed
         ];
         Assert.All(counts, count => Assert.Equal(0, count));
         Assert.Empty(fake.CanceledSubscriptions);
@@ -418,10 +374,9 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         // When
         var result = await RunAsync(host);
 
-        // Then — canceled first all the same, then back to NoPlan with the lapse and subscription cleared, untold
+        // Then — back to NoPlan with the lapse and subscription cleared, untold
         Assert.True(result.Success, string.Join("; ", result.Errors));
         Assert.True(result.Data!.ReturnedToNoPlan >= 1);
-        Assert.Contains(subscription, fake.CanceledSubscriptions);
         var stored = await ReadAccountAsync(account.Id);
         Assert.Equal(CustomerAccountStatuses.NoPlan, stored.Status);
         Assert.Null(stored.PlanId);
@@ -438,26 +393,6 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
     }
 
     [FunctionalFact]
-    public async Task GivenNoBilledScopeAndAFailedCancel_WhenGraceEnds_ThenStillPastDue()
-    {
-        // Given — ruling C: the cancel comes first for an unbilled account too
-        var subscription = NewId("sub");
-        var account = await GraceEndedAsync(subscription, billedScope: false);
-        var fake = new FakeBillingProvider { CancelSubscriptionResult = BillingResult<bool>.Rejected("refused") };
-        using var host = StartHost(fake, new RecordingNoticeSender(), new FakeTimeProvider(s_now));
-
-        // When
-        var result = await RunAsync(host);
-
-        // Then
-        Assert.False(result.Success);
-        Assert.True(result.Data!.CancelFailures >= 1);
-        var stored = await ReadAccountAsync(account.Id);
-        Assert.Equal(CustomerAccountStatuses.PastDue, stored.Status);
-        Assert.Equal(subscription, stored.BillingSubscriptionId);
-    }
-
-    [FunctionalFact]
     public async Task GivenOnlyALogicallyDeletedBilledScope_WhenGraceEnds_ThenSuspended()
     {
         // Given — a logically deleted scope is still billed: it is deleted with the others if nobody pays
@@ -469,41 +404,6 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
 
         // Then
         Assert.Equal(CustomerAccountStatuses.Suspended, (await ReadAccountAsync(account.Id)).Status);
-    }
-
-    [FunctionalFact]
-    public async Task GivenTheAccountWasRestoredAfterTheCancel_WhenTheSuspensionIsWritten_ThenItStaysActive()
-    {
-        // Given — the customer's payment goes through while the pass is canceling the subscription: the provider's
-        // active event is applied through the webhook between the cancel and the locked write
-        var subscription = NewId("sub");
-        var account = await GraceEndedAsync(subscription);
-        var fake = new FakeBillingProvider();
-        var sender = new RecordingNoticeSender();
-        using var host = StartHost(fake, sender, new FakeTimeProvider(s_now));
-        HttpStatusCode? webhook = null;
-        fake.WhileCancellingSubscription = async () =>
-        {
-            // Bounded: a pass holding the account's row across the provider call would block the webhook for good.
-            webhook = await PostActiveEventAsync(host, fake, account, subscription).WaitAsync(TimeSpan.FromSeconds(30));
-        };
-
-        // When
-        var result = await RunAsync(host);
-
-        // Then — the pass reads the account again under its lock and leaves the restored account as it is; but the
-        // subscription it paid with was canceled at the provider, so the run fails for the operator to act (ruling G)
-        Assert.Equal(HttpStatusCode.OK, webhook);
-        Assert.False(result.Success);
-        Assert.Equal(1, result.Data!.CanceledButRestored);
-        Assert.Contains(CustomerBillingMessages.CanceledButRestored, result.Errors);
-        var stored = await ReadAccountAsync(account.Id);
-        Assert.Equal(CustomerAccountStatuses.Active, stored.Status);
-        Assert.Null(stored.SuspendedAt);
-        Assert.Null(stored.DeletionDueAt);
-        Assert.Null(stored.GraceEndsAt);
-        Assert.Empty(sender.To(await HolderEmailAsync(account)));
-        Assert.Equal(["CustomerAccountStatusChanged:pastDue->active"], await StatusChangesAsync(account.PublicId));
     }
 
     [FunctionalFact]
@@ -570,33 +470,18 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
     }
 
     [FunctionalFact]
-    public async Task GivenTwoRunsAtOnce_WhenGraceEnds_ThenOneCancelOneSuspensionAndOneEmail()
+    public async Task GivenTwoRunsAtOnce_WhenGraceEnds_ThenOneSuspensionAndOneEmail()
     {
-        // Given — a second instance runs the whole pass while the first is waiting on the provider's cancel: the
-        // account is still PastDue with its grace ended to the second, and nothing is locked in the database
-        var subscription = NewId("sub");
-        var account = await GraceEndedAsync(subscription);
-        var fake = new FakeBillingProvider();
+        // Given — two instances run the whole pass at the same time
+        var account = await GraceEndedAsync(NewId("sub"));
         var sender = new RecordingNoticeSender();
-        using var host = StartHost(fake, sender, new FakeTimeProvider(s_now));
-        Task<DataOutput<RunCustomerBillingCommandOutput?>>? second = null;
-        fake.WhileCancellingSubscription = async () =>
-        {
-            if (second is null && fake.CanceledSubscriptions.Contains(subscription))
-            {
-                second = RunAsync(host);
-                await second.WaitAsync(TimeSpan.FromSeconds(30));
-            }
-        };
+        using var host = StartHost(new FakeBillingProvider(), sender, new FakeTimeProvider(s_now));
 
         // When
-        var first = await RunAsync(host);
+        var runs = await Task.WhenAll(RunAsync(host), RunAsync(host));
 
-        // Then — one cancel, one suspension, one audit of it, one email
-        Assert.NotNull(second);
-        Assert.True(first.Success, string.Join("; ", first.Errors));
-        Assert.True((await second).Success, string.Join("; ", (await second).Errors));
-        Assert.Single(fake.CanceledSubscriptions, x => x == subscription);
+        // Then — the account's row lock lets one suspend it; the other reads it again and finds it handled
+        Assert.All(runs, run => Assert.True(run.Success, string.Join("; ", run.Errors)));
         Assert.Equal(CustomerAccountStatuses.Suspended, (await ReadAccountAsync(account.Id)).Status);
         Assert.Equal(["CustomerAccountStatusChanged:pastDue->suspended"], await StatusChangesAsync(account.PublicId));
         Assert.Single(sender.To(await HolderEmailAsync(account)));
@@ -648,27 +533,6 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         Assert.True(result.Success, string.Join("; ", result.Errors));
         Assert.Equal(["CustomerAccountStatusChanged:active->pastDue"], await StatusChangesAsync(grant.PublicId));
         Assert.Equal(["CustomerAccountStatusChanged:pastDue->suspended"], await StatusChangesAsync(lapsed.PublicId));
-    }
-
-    [FunctionalFact]
-    public async Task GivenACancelFailureBesideASuspension_WhenAudited_ThenTheSuspensionIsStillAudited()
-    {
-        // Given — one account whose cancel fails, and one with nothing to cancel: the run fails, but the suspension
-        // it committed stands (ruling 9), so its audit entry must too
-        var failing = await GraceEndedAsync(NewId("sub"));
-        var suspended = await GraceEndedAsync(null);
-        var fake = new FakeBillingProvider { CancelSubscriptionResult = BillingResult<bool>.Unavailable() };
-        using var host = StartHost(fake, new RecordingNoticeSender(), new FakeTimeProvider(s_now));
-
-        // When
-        var result = await RunAsync(host);
-
-        // Then
-        Assert.False(result.Success);
-        Assert.Equal(CustomerAccountStatuses.PastDue, (await ReadAccountAsync(failing.Id)).Status);
-        Assert.Equal(CustomerAccountStatuses.Suspended, (await ReadAccountAsync(suspended.Id)).Status);
-        Assert.Empty(await StatusChangesAsync(failing.PublicId));
-        Assert.Equal(["CustomerAccountStatusChanged:pastDue->suspended"], await StatusChangesAsync(suspended.PublicId));
     }
 
     [FunctionalFact]
@@ -1226,164 +1090,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
             await CycleKeysAsync(account.Id, CustomerNoticeKinds.PlanFull));
     }
 
-    // The deferred review findings: a cancel that already happened, a batch stuck on failing cancels, the live
-    // holder, the claim released before another run takes it, and the deletion stage's reminders.
-
-    [FunctionalFact]
-    public async Task GivenACancelRefusedForASubscriptionAlreadyCanceled_WhenGraceEnds_ThenSuspended()
-    {
-        // Given — an earlier run's cancel went through but its write didn't: the provider now refuses the cancel of a
-        // canceled subscription, and says, when asked, that it is canceled
-        var subscription = NewId("sub");
-        var account = await GraceEndedAsync(subscription);
-        var fake = new FakeBillingProvider
-        {
-            CancelSubscriptionResult = BillingResult<bool>.Rejected("subscription_is_canceled_action_invalid"),
-            SubscriptionStateResult =
-                BillingResult<SubscriptionCancellationStates>.Ok(SubscriptionCancellationStates.Canceled)
-        };
-        var sender = new RecordingNoticeSender();
-        using var host = StartHost(fake, sender, new FakeTimeProvider(s_now));
-
-        // When
-        var result = await RunAsync(host);
-
-        // Then — as after a cancel that succeeded: suspended, the subscription forgotten, told so
-        Assert.True(result.Success, string.Join("; ", result.Errors));
-        Assert.Equal(0, result.Data!.CancelFailures);
-        Assert.Contains(subscription, fake.SubscriptionStateReads);
-        var stored = await ReadAccountAsync(account.Id);
-        Assert.Equal(CustomerAccountStatuses.Suspended, stored.Status);
-        Assert.Null(stored.BillingSubscriptionId);
-        Assert.Equal(CustomerNoticeKinds.Suspended, Assert.Single(sender.To(await HolderEmailAsync(account))).Kind);
-        Assert.Equal(["CustomerAccountStatusChanged:pastDue->suspended"], await StatusChangesAsync(account.PublicId));
-    }
-
-    [FunctionalFact]
-    public async Task GivenACancelRefusedForALiveSubscription_WhenGraceEnds_ThenStillPastDue()
-    {
-        // Given — the provider refuses the cancel, and the subscription is not canceled there
-        var subscription = NewId("sub");
-        var account = await GraceEndedAsync(subscription);
-        var fake = new FakeBillingProvider
-        {
-            CancelSubscriptionResult = BillingResult<bool>.Rejected("refused"),
-            SubscriptionStateResult =
-                BillingResult<SubscriptionCancellationStates>.Ok(SubscriptionCancellationStates.NotCanceled)
-        };
-        using var host = StartHost(fake, new RecordingNoticeSender(), new FakeTimeProvider(s_now));
-
-        // When
-        var result = await RunAsync(host);
-
-        // Then — the cancel's failure stands
-        Assert.False(result.Success);
-        Assert.Equal(1, result.Data!.CancelFailures);
-        Assert.Contains(subscription, fake.SubscriptionStateReads);
-        var stored = await ReadAccountAsync(account.Id);
-        Assert.Equal(CustomerAccountStatuses.PastDue, stored.Status);
-        Assert.Equal(subscription, stored.BillingSubscriptionId);
-        Assert.Empty(await StatusChangesAsync(account.PublicId));
-    }
-
-    /// <summary>
-    ///     <paramref name="count" /> accounts billed for no scope whose grace ended two hours ago, each holding a
-    ///     subscription at the fake provider, so step 2 calls the provider for each.
-    /// </summary>
-    private async Task<List<CustomerAccount>> StuckOnTheirCancelAsync(int count)
-    {
-        var stuck = new List<CustomerAccount>();
-
-        for (var i = 0; i < count; i++)
-        {
-            stuck.Add(await AccountAsync(x =>
-            {
-                x.Status = CustomerAccountStatuses.PastDue;
-                x.GraceEndsAt = s_now.AddHours(-2);
-                x.LapseCause = LapseCauses.PaymentFailed;
-                x.BillingSubscriptionId = NewId("sub");
-                x.BillingCustomerId = "ctm_pass";
-                x.BillingProvider = "fake";
-                x.BillingCycle = BillingCycles.Monthly;
-            }, billedScope: false));
-        }
-
-        return stuck;
-    }
-
-    /// <summary>An account whose grace ended half an hour ago, with nothing to cancel: reached, it is suspended.</summary>
-    private Task<CustomerAccount> FreshlyDueAsync() => AccountAsync(x =>
-    {
-        x.Status = CustomerAccountStatuses.PastDue;
-        x.GraceEndsAt = s_now.AddMinutes(-30);
-        x.LapseCause = LapseCauses.PaymentFailed;
-    });
-
-    [FunctionalFact]
-    public async Task GivenMoreAccountsStuckOnTheirCancelThanABatch_WhenANewerGraceEnds_ThenItIsStillSuspended()
-    {
-        // Given — 101 accounts whose cancel the provider keeps refusing (their subscriptions live), all due before a
-        // fresh one with nothing to cancel
-        var stuck = await StuckOnTheirCancelAsync(RunCustomerBillingCommandHandler.BatchSize + 1);
-        var fresh = await FreshlyDueAsync();
-        var fake = new FakeBillingProvider { CancelSubscriptionResult = BillingResult<bool>.Rejected("refused") };
-        using var host = StartHost(fake, new RecordingNoticeSender(), new FakeTimeProvider(s_now));
-
-        // When
-        var result = await RunAsync(host);
-
-        // Then — the stuck accounts don't fill the batch: the fresh one is reached and suspended
-        Assert.Equal(CustomerAccountStatuses.Suspended, (await ReadAccountAsync(fresh.Id)).Status);
-        Assert.True(result.Data!.CancelFailures >= stuck.Count);
-        Assert.Equal(CustomerAccountStatuses.PastDue, (await ReadAccountAsync(stuck[^1].Id)).Status);
-    }
-
-    [FunctionalFact]
-    public async Task GivenTheProviderUnavailable_WhenMoreGracesEndedThanABatch_ThenTheStepStopsAtTheBatch()
-    {
-        // Given — 101 accounts due, and a provider that answers no cancel (down, each call after its timeout)
-        await StuckOnTheirCancelAsync(RunCustomerBillingCommandHandler.BatchSize + 1);
-        var fresh = await FreshlyDueAsync();
-        var fake = new FakeBillingProvider { CancelSubscriptionResult = BillingResult<bool>.Unavailable() };
-        using var host = StartHost(fake, new RecordingNoticeSender(), new FakeTimeProvider(s_now));
-
-        // When
-        await RunAsync(host);
-
-        // Then — a provider that is down is called for one batch at most, not three: the reads past the batch are for
-        // accounts stuck on a refusal, and the fresh account waits for a run the provider answers
-        Assert.True(fake.CanceledSubscriptions.Count <= RunCustomerBillingCommandHandler.BatchSize,
-            $"{fake.CanceledSubscriptions.Count} cancels were asked for.");
-        Assert.Equal(CustomerAccountStatuses.PastDue, (await ReadAccountAsync(fresh.Id)).Status);
-    }
-
-    public static TheoryData<string> CancelOutcomes() => ["ok", "unavailable", "rejected"];
-
-    [FunctionalTheory]
-    [MemberData(nameof(CancelOutcomes))]
-    public async Task GivenACancelOutcome_WhenGraceEnds_ThenTheStateIsReadOnlyAfterARefusal(string outcome)
-    {
-        // Given
-        var subscription = NewId("sub");
-        await GraceEndedAsync(subscription);
-        var fake = new FakeBillingProvider
-        {
-            CancelSubscriptionResult = outcome switch
-            {
-                "ok" => BillingResult<bool>.Ok(true),
-                "unavailable" => BillingResult<bool>.Unavailable(),
-                _ => BillingResult<bool>.Rejected("refused")
-            }
-        };
-        using var host = StartHost(fake, new RecordingNoticeSender(), new FakeTimeProvider(s_now));
-
-        // When
-        await RunAsync(host);
-
-        // Then — only a refusal may be of a cancel that already happened (ruling F), so only a refusal is followed by
-        // a read
-        Assert.Equal(outcome == "rejected" ? 1 : 0, fake.SubscriptionStateReads.Count(x => x == subscription));
-    }
+    // The deferred review findings: the live holder, and the deletion stage's reminders.
 
     [FunctionalFact]
     public async Task GivenAHolderSuspendedForErasure_WhenGraceStarts_ThenNoEmail()
@@ -1412,48 +1119,6 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         Assert.Empty(sender.To(await HolderEmailAsync(erasing)));
         Assert.Empty(await NoticesAsync(erasing.Id));
         Assert.Equal(CustomerNoticeKinds.GraceStarted, Assert.Single(sender.To(await HolderEmailAsync(blocked))).Kind);
-    }
-
-    [FunctionalFact]
-    public async Task GivenAClaimReleasedByARunThatSuspended_WhenAnotherRunClaimsIt_ThenTheAccountIsLeftAsHandled()
-    {
-        // Given — a second run read the account as due while the first was canceling, and reaches its claim only
-        // once the first has suspended the account and released the claim
-        var subscription = NewId("sub");
-        var account = await GraceEndedAsync(subscription);
-        var fake = new FakeBillingProvider();
-        var sender = new RecordingNoticeSender();
-        var gate = new ClaimGate();
-        var logs = new RecordingLogger<RunCustomerBillingCommandHandler>();
-        using var host = StartHost(fake, sender, new FakeTimeProvider(s_now), logs: logs, configure: services =>
-            services.AddScoped<ICustomerBillingClaims>(provider =>
-                new GatedClaims(new CustomerBillingClaims(provider.GetRequiredService<AppDbContext>()), gate)));
-        Task<DataOutput<RunCustomerBillingCommandOutput?>>? second = null;
-        fake.WhileCancellingSubscription = async () =>
-        {
-            if (second is null && fake.CanceledSubscriptions.Contains(subscription))
-            {
-                second = RunAsync(host);
-                await gate.Arrived.Task.WaitAsync(TimeSpan.FromSeconds(30));
-            }
-        };
-
-        // When — the first run finishes, then the second takes the released claim
-        var first = await RunAsync(host);
-        gate.Release.SetResult();
-        Assert.NotNull(second);
-        var secondResult = await second.WaitAsync(TimeSpan.FromSeconds(30));
-
-        // Then — the second reads the account again under its claim and finds it handled, so it goes no further
-        // (no cancel, no locked write that would read it as "restored"): one cancel, one suspension, one email
-        Assert.True(first.Success, string.Join("; ", first.Errors));
-        Assert.True(secondResult.Success, string.Join("; ", secondResult.Errors));
-        Assert.Single(fake.CanceledSubscriptions, x => x == subscription);
-        Assert.Equal(CustomerAccountStatuses.Suspended, (await ReadAccountAsync(account.Id)).Status);
-        Assert.Equal(["CustomerAccountStatusChanged:pastDue->suspended"], await StatusChangesAsync(account.PublicId));
-        Assert.Single(sender.To(await HolderEmailAsync(account)));
-        Assert.DoesNotContain(logs.Entries,
-            x => x.Level >= LogLevel.Warning && x.Message.Contains(account.PublicId.ToString()));
     }
 
     [FunctionalFact]
@@ -1510,33 +1175,125 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         Assert.DoesNotContain(CustomerNoticeKinds.DeletionThirtyDaysLeft, await NoticesAsync(account.Id));
     }
 
-    /// <summary>Lets the first claim through, and holds the second until the test releases it.</summary>
-    private sealed class ClaimGate
+    // Moneta decides the payment's outcome (2026-12-17 design): the pass calls no provider, leaves an account Moneta
+    // suspended alone until its subscription is canceled, and only then counts down to the deletion.
+
+    private async Task<int> BilledScopesAsync(long accountId)
     {
-        private int _claims;
+        await using var context = db.CreateContext();
 
-        public TaskCompletionSource Arrived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public async Task PassAsync()
-        {
-            if (Interlocked.Increment(ref _claims) == 2)
-            {
-                Arrived.SetResult();
-                await Release.Task.WaitAsync(TimeSpan.FromSeconds(30));
-            }
-        }
+        return await context.Scopes.IgnoreQueryFilters().CountAsync(x => x.CustomerAccountId == accountId);
     }
 
-    private sealed class GatedClaims(ICustomerBillingClaims inner, ClaimGate gate) : ICustomerBillingClaims
+    [FunctionalFact]
+    public async Task GivenGraceEndedForSubscriptionEnded_WhenPassRuns_ThenSuspendedWithoutAnyProviderCall()
     {
-        public async Task<IAsyncDisposable?> TryClaimAsync(long customerAccountId)
+        // Given — a grace that ended, the account still holding a subscription at the configured provider
+        var subscription = NewId("sub");
+        var account = await AccountAsync(x =>
         {
-            await gate.PassAsync();
+            x.Status = CustomerAccountStatuses.PastDue;
+            x.GraceEndsAt = s_now.AddHours(-1);
+            x.LapseCause = LapseCauses.SubscriptionEnded;
+            x.BillingSubscriptionId = subscription;
+            x.BillingCustomerId = "ctm_pass";
+            x.BillingProvider = "fake";
+        });
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake, new RecordingNoticeSender(), new FakeTimeProvider(s_now));
 
-            return await inner.TryClaimAsync(customerAccountId);
-        }
+        // When
+        var result = await RunAsync(host);
+
+        // Then
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Empty(fake.CanceledSubscriptions);
+        Assert.Empty(fake.SubscriptionStateReads);
+        Assert.Empty(fake.IdempotencyKeys);
+        var stored = await ReadAccountAsync(account.Id);
+        Assert.Equal(CustomerAccountStatuses.Suspended, stored.Status);
+        Assert.Equal(s_now.AddDays(90), stored.DeletionDueAt);
+    }
+
+    [FunctionalFact]
+    public async Task GivenMonetaSuspendedAccount_WhenPassRuns_ThenNotDeletedAndNoNotice()
+    {
+        // Given — review focus 2: suspended by the provider long ago, its subscription still held, no deletion date
+        var account = await AccountAsync(x =>
+        {
+            x.Status = CustomerAccountStatuses.Suspended;
+            x.SuspendedAt = s_now.AddDays(-200);
+            x.LapseCause = LapseCauses.PaymentFailed;
+            x.BillingSubscriptionId = NewId("sub");
+            x.BillingCustomerId = "ctm_pass";
+            x.BillingProvider = "fake";
+        });
+        var sender = new RecordingNoticeSender();
+        using var host = StartHost(new FakeBillingProvider(), sender, new FakeTimeProvider(s_now));
+
+        // When
+        var result = await RunAsync(host);
+
+        // Then
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var stored = await ReadAccountAsync(account.Id);
+        Assert.Equal(CustomerAccountStatuses.Suspended, stored.Status);
+        Assert.Null(stored.DeletionDueAt);
+        Assert.Equal(1, await BilledScopesAsync(account.Id));
+        Assert.Empty(await NoticesAsync(account.Id));
+        Assert.Empty(sender.To(await HolderEmailAsync(account)));
+    }
+
+    [FunctionalFact]
+    public async Task GivenDeletionCountdownStartedByMoneta_WhenPassRuns_ThenSuspendedNoticeSentOnceWithDeletionDate()
+    {
+        // Given — suspended ten days ago; its subscription was canceled today, which started the countdown
+        var deletionDueAt = s_now.AddDays(90);
+        var account = await AccountAsync(x =>
+        {
+            x.Status = CustomerAccountStatuses.Suspended;
+            x.SuspendedAt = s_now.AddDays(-10);
+            x.DeletionDueAt = deletionDueAt;
+            x.LapseCause = LapseCauses.PaymentFailed;
+        });
+        var sender = new RecordingNoticeSender();
+        var clock = new FakeTimeProvider(s_now);
+        using var host = StartHost(new FakeBillingProvider(), sender, clock);
+
+        // When — two runs, an hour apart
+        await RunAsync(host);
+        clock.SetUtcNow(s_now.AddHours(1));
+        await RunAsync(host);
+
+        // Then — one Suspended notice, dated by the deletion, keyed by the suspension
+        var sent = Assert.Single(sender.To(await HolderEmailAsync(account)));
+        Assert.Equal(CustomerNoticeKinds.Suspended, sent.Kind);
+        Assert.Equal(deletionDueAt, sent.Date);
+        Assert.Equal([s_now.AddDays(-10)], await CycleKeysAsync(account.Id, CustomerNoticeKinds.Suspended));
+    }
+
+    [FunctionalFact]
+    public async Task GivenPastDueForPaymentFailed_WhenPassRuns_ThenNoGraceNotice()
+    {
+        // Given — a payment the provider is retrying: no grace of Heimdall's
+        var account = await AccountAsync(x =>
+        {
+            x.Status = CustomerAccountStatuses.PastDue;
+            x.LapseCause = LapseCauses.PaymentFailed;
+            x.BillingSubscriptionId = NewId("sub");
+            x.BillingProvider = "fake";
+        });
+        var sender = new RecordingNoticeSender();
+        using var host = StartHost(new FakeBillingProvider(), sender, new FakeTimeProvider(s_now));
+
+        // When
+        var result = await RunAsync(host);
+
+        // Then
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(CustomerAccountStatuses.PastDue, (await ReadAccountAsync(account.Id)).Status);
+        Assert.Empty(await NoticesAsync(account.Id));
+        Assert.Empty(sender.To(await HolderEmailAsync(account)));
     }
 
     /// <summary>Records every notice the pass asks to send, accepting it or not as the test says.</summary>

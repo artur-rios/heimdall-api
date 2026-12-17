@@ -77,8 +77,6 @@ public class CustomerBillingServiceTests
             DeletionsCompleted = 5,
             NoticesSent = 6,
             NoticeFailures = 7,
-            CancelFailures = 0,
-            CanceledButRestored = 0,
             AccountsFailed = 0
         }));
 
@@ -91,23 +89,21 @@ public class CustomerBillingServiceTests
         Assert.Contains("5 deletions completed", result.Summary);
         Assert.Contains("6 notices sent", result.Summary);
         Assert.Contains("7 notice failures", result.Summary);
-        Assert.Contains("0 cancel failures", result.Summary);
-        Assert.Contains("0 canceled but restored", result.Summary);
         Assert.Contains("0 accounts failed", result.Summary);
+        Assert.DoesNotContain("cancel", result.Summary);
     }
 
     [UnitFact]
-    public async Task GivenACancelFailure_WhenRun_ThenFailed()
+    public async Task GivenAFailedAccount_WhenRun_ThenFailed()
     {
-        var data = new RunCustomerBillingCommandOutput { Suspended = 1, CancelFailures = 2 };
+        var data = new RunCustomerBillingCommandOutput { Suspended = 1, AccountsFailed = 2 };
 
         var (result, _) = await RunAsync(
-            DataOutput<RunCustomerBillingCommandOutput?>.New.WithData(data).WithError("2 accounts could not be canceled"));
+            DataOutput<RunCustomerBillingCommandOutput?>.New.WithData(data).WithError("2 accounts failed"));
 
         Assert.True(result.Failed);
         Assert.Equal(1, result.RowsProcessed);
-        Assert.Contains("2 accounts could not be canceled", result.Summary);
-        Assert.Contains("2 cancel failures", result.Summary);
+        Assert.Contains("2 accounts failed", result.Summary);
         Assert.Contains("1 suspended", result.Summary);
     }
 
