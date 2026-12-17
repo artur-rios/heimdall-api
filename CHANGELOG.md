@@ -7,13 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [8.5.0] - 2026-12-17
+
 ### Upgrading
 
 - **Migration:** `AddScopeSenderAndInvitationDelivery` adds `email_sender_address` and `email_sender_name` to `scope`
   and `delivery` (`0`, email) to `registration_invitation`. It runs at the deploy like every migration.
 - **Release with heimdall-ui, the UI first:** the new keys below (`senderAddress` and `senderName` on scopes,
   `delivery` on invitations) are unknown to heimdall-ui 4.6.0's generated models, which reject them, so an environment
-  still on 4.6.0 can't read its scopes or its invitations from this API. The heimdall-ui release that reads them works
+  still on 4.6.0 can't read its scopes or its invitations from this API. heimdall-ui 4.7.0 reads them and works
   with heimdall-api 8.4.0: deploy it first, then this API right after. Other clients need regenerating only if their
   generated models reject unknown keys.
 - A scope's sender address must be one Hermes lets Heimdall send from: list it in Heimdall's client `SENDERS` in
@@ -1641,7 +1643,8 @@ First release.
 - Deployment with Docker Compose against a host PostgreSQL, applying pending EF Core migrations at container
   start-up.
 
-[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v8.4.0...HEAD
+[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v8.5.0...HEAD
+[8.5.0]: https://github.com/artur-rios/heimdall-api/compare/v8.4.0...v8.5.0
 [8.4.0]: https://github.com/artur-rios/heimdall-api/compare/v8.3.0...v8.4.0
 [8.3.0]: https://github.com/artur-rios/heimdall-api/compare/v8.2.0...v8.3.0
 [8.2.0]: https://github.com/artur-rios/heimdall-api/compare/v8.1.0...v8.2.0
