@@ -1,3 +1,5 @@
+using ArturRios.Heimdall.Domain.Email;
+
 namespace ArturRios.Heimdall.Command.Services;
 
 /// <summary>
@@ -7,5 +9,6 @@ namespace ArturRios.Heimdall.Command.Services;
 /// </summary>
 public interface ITwoFactorEmailSender
 {
-    Task SendAsync(string email, string code);
+    /// <param name="sender">The scope's sender (FR-SR-17), or <c>null</c> for Heimdall's own.</param>
+    Task SendAsync(string email, string code, EmailSender? sender);
 }

@@ -245,4 +245,20 @@ public class HermesScopeEmailTests
         Assert.Equal(new EmailSender("moneta@mg.example.com", "Moneta"), service.Sender);
         Assert.Equal(0, service.PlainCalls);
     }
+
+    [UnitFact]
+    public async Task GivenAScopeSender_WhenTheRestrictionLiftNotifierSends_ThenTheEmailServiceReceivesIt()
+    {
+        // Given
+        var service = new ScopeEmailRecorder();
+        var notifier = new MailgunRestrictionLiftNotifier(service, new RecordingLogger<MailgunRestrictionLiftNotifier>());
+
+        // When
+        var notified = await notifier.NotifyAsync(Recipient, new EmailSender("moneta@mg.example.com", "Moneta"));
+
+        // Then
+        Assert.True(notified);
+        Assert.Equal(new EmailSender("moneta@mg.example.com", "Moneta"), service.Sender);
+        Assert.Equal(0, service.PlainCalls);
+    }
 }

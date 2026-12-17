@@ -1,4 +1,5 @@
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Shared.Security;
 
 namespace ArturRios.Heimdall.WebApi.Email;
@@ -11,7 +12,7 @@ namespace ArturRios.Heimdall.WebApi.Email;
 public class LoggingEmailChangeNoticeSender(ILogger<LoggingEmailChangeNoticeSender> logger)
     : IEmailChangeNoticeSender
 {
-    public Task SendAsync(string previousEmail)
+    public Task SendAsync(string previousEmail, EmailSender? sender)
     {
         logger.LogInformation("Email change notice for {EmailRef}", LogSafeEmail.Reference(previousEmail));
 

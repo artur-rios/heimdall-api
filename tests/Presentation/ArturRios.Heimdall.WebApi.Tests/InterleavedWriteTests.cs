@@ -6,6 +6,7 @@ using ArturRios.Heimdall.Command.Input.Validation;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Data.Persistence;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
@@ -735,7 +736,8 @@ public class InterleavedWriteTests(PostgresFixture db)
             new EfRepository<GoogleUser, long>(context), new ScopeOwnershipChecker(persons),
             new EfRepository<EmailVerificationToken, long>(context), new EfRepository<PasswordResetToken, long>(context),
             new AtomicWrites(context), new EfRepository<TwoFactorAuth, long>(context), new NoFactors(),
-            new NoEmailChangeNotices(), new AdminEmailOptions(), new NoRetryAfter());
+            new NoEmailChangeNotices(), new AdminEmailOptions(), new NoRetryAfter(),
+            new ScopeEmailSenders(new EfRepository<Scope, long>(context), persons));
     }
 
     private static ResetPasswordCommandHandler ResetPassword(AppDbContext context) => new(
@@ -817,7 +819,7 @@ public class InterleavedWriteTests(PostgresFixture db)
 
     private sealed class NoEmailChangeNotices : IEmailChangeNoticeSender
     {
-        public Task SendAsync(string previousEmail) => Task.CompletedTask;
+        public Task SendAsync(string previousEmail, EmailSender? sender) => Task.CompletedTask;
     }
 
     private sealed class NoRetryAfter : IRetryAfterAdvisor

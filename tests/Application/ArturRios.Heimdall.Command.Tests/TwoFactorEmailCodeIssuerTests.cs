@@ -1,5 +1,7 @@
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Command.Tests.Support;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Shared.Security;
 using ArturRios.Output;
@@ -25,7 +27,9 @@ public class TwoFactorEmailCodeIssuerTests
         Mock<ITwoFactorEmailSender> Sender,
         TwoFactorAuth TwoFactorAuth)
     {
-        public TwoFactorEmailCodeIssuer Issuer() => new(EmailCodes, EmailCodes, Sender.Object);
+        public IScopeEmailSenders ScopeSenders { get; init; } = StubScopeEmailSenders.None;
+
+        public TwoFactorEmailCodeIssuer Issuer() => new(EmailCodes, EmailCodes, Sender.Object, ScopeSenders);
 
         public List<TwoFactorEmailCode> Codes() => [.. EmailCodes.Query()];
 
@@ -59,8 +63,8 @@ public class TwoFactorEmailCodeIssuerTests
             new TwoFactorAuth { Id = 7, PersonId = 10, IsActive = true, EmailEnabled = true });
 
         sender
-            .Setup(s => s.SendAsync(It.IsAny<string>(), It.IsAny<string>()))
-            .Callback<string, string>((_, code) => fixture.Sent.Add(code))
+            .Setup(s => s.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EmailSender?>()))
+            .Callback<string, string, EmailSender?>((_, code, _) => fixture.Sent.Add(code))
             .Returns(Task.CompletedTask);
 
         return fixture;
@@ -242,7 +246,7 @@ public class TwoFactorEmailCodeIssuerTests
 
         // Then
         fixture.Sender.Verify(
-            sender => sender.SendAsync(Email, It.IsAny<string>()), Times.Once);
+            sender => sender.SendAsync(Email, It.IsAny<string>(), It.IsAny<EmailSender?>()), Times.Once);
     }
 
     [UnitFact]
@@ -290,5 +294,21 @@ public class TwoFactorEmailCodeIssuerTests
         // Then
         Assert.Equal(["The update was refused."], errors);
         Assert.Empty(fixture.Sent);
+    }
+
+    [UnitFact]
+    public async Task GivenAUserOfAScopeWithASender_WhenReissuing_ThenTheCodeEmailCarriesTheScopeSender()
+    {
+        // Given
+        var scopeSenders = new StubScopeEmailSenders(new EmailSender("moneta@mg.example.com", "Moneta"));
+        var fixture = NewFixture() with { ScopeSenders = scopeSenders };
+
+        // When
+        await fixture.Issuer().ReissueAsync(fixture.TwoFactorAuth, Email);
+
+        // Then
+        fixture.Sender.Verify(sender => sender.SendAsync(Email, It.IsAny<string>(),
+            new EmailSender("moneta@mg.example.com", "Moneta")), Times.Once);
+        Assert.Equal([fixture.TwoFactorAuth.PersonId], scopeSenders.PersonIdsAsked);
     }
 }

@@ -101,6 +101,8 @@ public static class EmailRegistrationExtensions
     public static IServiceCollection AddAccountEmailFlows(this IServiceCollection services)
     {
         services.AddSingleton(EmailVerificationOptions.FromEnvironment());
+        // FR-SR-17: the sender of a scope's users' emails, for the senders that do not already read the scope.
+        services.AddScoped<IScopeEmailSenders, ScopeEmailSenders>();
         services.AddScoped<IEmailVerificationService, EmailVerificationService>();
         services.AddSingleton(PasswordResetOptions.FromEnvironment());
         services.AddScoped<IPasswordResetService, PasswordResetService>();

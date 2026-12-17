@@ -3,6 +3,7 @@ using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Input.Validation;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Command.Tests.Support;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
@@ -53,7 +54,7 @@ public class EnableTwoFactorAuthCommandHandlerTests
                 // The real issuer over the fake repositories and the recording sender, so the
                 // assertions about what lands in EmailCodes — and about the address the code went
                 // to — keep testing the behaviour rather than the call.
-                new TwoFactorEmailCodeIssuer(EmailCodes, EmailCodes, EmailSender.Object),
+                new TwoFactorEmailCodeIssuer(EmailCodes, EmailCodes, EmailSender.Object, StubScopeEmailSenders.None),
                 Protector.Object,
                 InMemoryAtomicWrites.Instance,
                 new AdminEmailOptions { Cooldown = TimeSpan.FromMinutes(5) },
@@ -143,7 +144,7 @@ public class EnableTwoFactorAuthCommandHandlerTests
         Assert.Equal(s_encryptedSecret, stored.TotpSecretEncrypted);
 
         fixture.EmailSender.Verify(
-            sender => sender.SendAsync(fixture.Person.Email, It.IsAny<string>()), Times.Once);
+            sender => sender.SendAsync(fixture.Person.Email, It.IsAny<string>(), It.IsAny<EmailSender?>()), Times.Once);
     }
 
     [UnitFact]
@@ -165,7 +166,7 @@ public class EnableTwoFactorAuthCommandHandlerTests
         Assert.False(stored.EmailEnabled);
 
         fixture.EmailSender.Verify(
-            sender => sender.SendAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            sender => sender.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EmailSender?>()), Times.Never);
     }
 
     [UnitFact]
@@ -210,7 +211,7 @@ public class EnableTwoFactorAuthCommandHandlerTests
         Assert.False(output.Success);
         Assert.Contains(TwoFactorMessages.AlreadyActive, output.Errors);
         fixture.EmailSender.Verify(
-            sender => sender.SendAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            sender => sender.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EmailSender?>()), Times.Never);
     }
 
     [UnitFact]
@@ -520,7 +521,7 @@ public class EnableTwoFactorAuthCommandHandlerTests
         Assert.Empty(fixture.EmailCodes.Query().ToList());
         Assert.Empty(fixture.TwoFactorAuths.Query().ToList());
         fixture.EmailSender.Verify(
-            sender => sender.SendAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            sender => sender.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EmailSender?>()), Times.Never);
     }
 
     [UnitFact]

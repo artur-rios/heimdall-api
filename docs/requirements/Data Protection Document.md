@@ -274,6 +274,7 @@ while the inviter is neither logically deleted nor restricted.
 | `CodeHash` | Recognising the mailed code without storing it (FR-RI-09). A SHA-256 digest of the code's canonical form; the code itself is only ever in the invitation email |
 | `InvitedByPersonId` | Who sent it, so the target's owners can see who invited whom (FR-RI-16). Cleared when that person is anonymised, and set to null when they are hard-deleted (FR-RI-24) |
 | `InvitedByApplicationId` | The application that sent it with its own token instead (FR-RI-26), so the scope's owners can see which of their applications invited whom, and the application can list and revoke only its own. Names an application, not a person; set to null when the application is hard-deleted, and never set beside `InvitedByPersonId` |
+| `Delivery` | Whether Heimdall mailed the code or gave it to the application that sent the invitation (FR-RI-27), so the scope's owners can see which of their invitations Heimdall itself never emailed. Says how, not to whom |
 | `CreatedAt`, `ExpiresAt` | When it was sent and when it stops working, the lifetime the sender chose (FR-RI-12); `CreatedAt` also bounds a target to one invitation per address per administrator-mail cooldown (FR-RI-13) |
 | `UsedAt`, `RevokedAt` | Whether and how it ended, so its code is spent at most once (FR-RI-10) and the row is purged 30 days after it ended (Data Retention Schedule) |
 | `FailedAttempts` | Bounding guesses at the invited address through a leaked code to five (FR-RI-11), so the code cannot be used to find out whom it was for |

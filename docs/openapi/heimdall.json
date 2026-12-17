@@ -16807,6 +16807,21 @@
               }
             }
           },
+          "503": {
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetScopeEmailLinksCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetScopeEmailLinksCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "504": {
             "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
             "content": {
@@ -21435,6 +21450,18 @@
             ]
           },
           "registrationInvitationUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "senderAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "senderName": {
             "type": [
               "null",
               "string"
@@ -26657,6 +26684,18 @@
               "string"
             ]
           },
+          "senderAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "senderName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "isDeleted": {
             "type": "boolean"
           },
@@ -27390,6 +27429,18 @@
               "string"
             ]
           },
+          "senderAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "senderName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "ownerIds": {
             "type": [
               "null",
@@ -27544,6 +27595,18 @@
               "null",
               "string"
             ]
+          },
+          "senderAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "senderName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "additionalProperties": false
@@ -27590,6 +27653,18 @@
             ]
           },
           "registrationInvitationUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "senderAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "senderName": {
             "type": [
               "null",
               "string"
@@ -27721,6 +27796,18 @@
               "string"
             ]
           },
+          "senderAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "senderName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "ownerIds": {
             "type": [
               "null",
@@ -27838,6 +27925,18 @@
             ]
           },
           "registrationInvitationUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "senderAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "senderName": {
             "type": [
               "null",
               "string"
@@ -28319,6 +28418,18 @@
             ]
           },
           "registrationInvitationUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "senderAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "senderName": {
             "type": [
               "null",
               "string"

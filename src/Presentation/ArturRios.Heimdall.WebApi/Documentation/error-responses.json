@@ -1451,7 +1451,10 @@
   "Scope_SetEmailLinks": {
     "400": [
       "IValidator",
-      "ScopeMessages.EmailLinkInvalid"
+      "ScopeMessages.EmailLinkInvalid",
+      "ScopeMessages.SenderAddressInvalid",
+      "ScopeMessages.SenderNameInvalid",
+      "ScopeMessages.SenderNotListed"
     ],
     "402": [
       "CustomerAccountMessages.AccountSuspended"
@@ -1461,6 +1464,9 @@
     ],
     "404": [
       "ScopeMessages.ScopeNotFound"
+    ],
+    "503": [
+      "ScopeMessages.EmailServiceUnreachable"
     ]
   },
   "Scope_SetGoogleSignIn": {

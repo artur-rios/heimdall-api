@@ -204,7 +204,7 @@ public class SendRegistrationInvitationsCommandHandler(
         // AF-64j: the sender logs a failed delivery and never throws, so the invitation stands as Sent.
         await sender.SendAsync(new RegistrationInvitationEmail(
             email, code.Display, scope?.Name ?? HeimdallName, inviter.Name ?? UnnamedInviter, invitation.ExpiresAt,
-            scope?.PublicId, scope?.RegistrationInvitationUrl, terms.Kind));
+            scope?.PublicId, scope?.RegistrationInvitationUrl, terms.Kind, scope?.EmailSender()));
 
         // FR-RI-25: the waiting list shows who has been invited to become a customer, so nobody is invited twice.
         if (terms.Kind == RegistrationInvitationKinds.Customer)

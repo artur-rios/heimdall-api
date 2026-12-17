@@ -1,3 +1,5 @@
+using ArturRios.Heimdall.Domain.Email;
+
 namespace ArturRios.Heimdall.Command.Services;
 
 /// <summary>
@@ -21,5 +23,6 @@ namespace ArturRios.Heimdall.Command.Services;
 public interface IEmailChangeNoticeSender
 {
     /// <param name="previousEmail">The address the account had before the change.</param>
-    Task SendAsync(string previousEmail);
+    /// <param name="sender">The scope's sender (FR-SR-17), or <c>null</c> for Heimdall's own.</param>
+    Task SendAsync(string previousEmail, EmailSender? sender);
 }

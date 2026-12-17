@@ -1,4 +1,5 @@
 using ArturRios.Data.Relational.Core.Interfaces;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Util.Random;
 using Microsoft.EntityFrameworkCore;
@@ -51,16 +52,23 @@ public class PasswordResetService(
 
         // The person's scope may point the link at its own client application. An administrator has
         // no scope, and a scope with no link set leaves this null: both take the global setting.
+        // FR-SR-17: so may it choose the sender, read in the same query.
         string? linkBase = null;
+        EmailSender? from = null;
 
         if (person.ScopeId is { } scopeId)
         {
-            linkBase = await scopeReader.Query()
+            var settings = await scopeReader.Query()
                 .Where(scope => scope.Id == scopeId)
-                .Select(scope => scope.PasswordResetUrl)
+                .Select(scope => new { scope.PasswordResetUrl, scope.EmailSenderAddress, scope.EmailSenderName })
                 .FirstOrDefaultAsync();
+
+            linkBase = settings?.PasswordResetUrl;
+            from = settings is null || (settings.EmailSenderAddress is null && settings.EmailSenderName is null)
+                ? null
+                : new EmailSender(settings.EmailSenderAddress, settings.EmailSenderName);
         }
 
-        await sender.SendAsync(person.Email, token, linkBase);
+        await sender.SendAsync(person.Email, token, linkBase, from);
     }
 }

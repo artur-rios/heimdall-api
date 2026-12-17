@@ -1,3 +1,5 @@
+using ArturRios.Heimdall.Domain.Email;
+
 namespace ArturRios.Heimdall.Command.Services;
 
 /// <summary>
@@ -11,5 +13,6 @@ public interface IEmailVerificationSender
     /// <param name="linkBase">
     ///     The recipient scope's own verification link base, or <c>null</c> to use the global setting.
     /// </param>
-    Task SendAsync(string email, string token, string? linkBase);
+    /// <param name="sender">The scope's sender (FR-SR-17), or <c>null</c> for Heimdall's own.</param>
+    Task SendAsync(string email, string token, string? linkBase, EmailSender? sender);
 }

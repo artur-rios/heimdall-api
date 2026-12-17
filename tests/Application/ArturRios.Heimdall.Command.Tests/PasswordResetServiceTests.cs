@@ -1,4 +1,5 @@
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
@@ -31,8 +32,8 @@ public class PasswordResetServiceTests
     {
         var sender = new Mock<IPasswordResetSender>();
 
-        sender.Setup(s => s.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()))
-            .Callback<string, string, string?>((_, token, _) => delivered.Add(token))
+        sender.Setup(s => s.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<EmailSender?>()))
+            .Callback<string, string, string?, EmailSender?>((_, token, _, _) => delivered.Add(token))
             .Returns(Task.CompletedTask);
 
         return sender;
@@ -61,7 +62,7 @@ public class PasswordResetServiceTests
 
         // Then — the sender received the person's email and the token whose digest was stored
         var sent = Assert.Single(delivered);
-        sender.Verify(s => s.SendAsync(person.Email, sent, null), Times.Once);
+        sender.Verify(s => s.SendAsync(person.Email, sent, null, It.IsAny<EmailSender?>()), Times.Once);
         Assert.Equal(SingleUseTokenHash.Of(sent), stored.TokenHash);
     }
 
@@ -194,7 +195,7 @@ public class PasswordResetServiceTests
 
         // The reset link, not the verification one, is what a reset email takes
         sender.Verify(
-            s => s.SendAsync("user@test.local", It.IsAny<string>(), "https://fortuna.test/password-reset"),
+            s => s.SendAsync("user@test.local", It.IsAny<string>(), "https://fortuna.test/password-reset", It.IsAny<EmailSender?>()),
             Times.Once);
     }
 
@@ -206,7 +207,7 @@ public class PasswordResetServiceTests
 
         await service.IssueAndSendAsync(new Person { Email = "user@test.local", ScopeId = scope.Id });
 
-        sender.Verify(s => s.SendAsync("user@test.local", It.IsAny<string>(), null), Times.Once);
+        sender.Verify(s => s.SendAsync("user@test.local", It.IsAny<string>(), null, It.IsAny<EmailSender?>()), Times.Once);
     }
 
     [UnitFact]
@@ -218,6 +219,36 @@ public class PasswordResetServiceTests
 
         await service.IssueAndSendAsync(new Person { Email = "admin@test.local", ScopeId = null });
 
-        sender.Verify(s => s.SendAsync("admin@test.local", It.IsAny<string>(), null), Times.Once);
+        sender.Verify(s => s.SendAsync("admin@test.local", It.IsAny<string>(), null, It.IsAny<EmailSender?>()), Times.Once);
+    }
+
+    [UnitFact]
+    public async Task GivenAUserOfAScopeWithASender_WhenResettingThePassword_ThenTheEmailCarriesTheScopeSender()
+    {
+        // Given
+        var other = new Scope { Name = "Other", EmailSenderAddress = "other@mg.example.com" };
+        var scope = new Scope { Name = "Moneta", EmailSenderAddress = "moneta@mg.example.com", EmailSenderName = "Moneta" };
+        var (service, sender) = await ServiceAsync(other, scope);
+
+        // When
+        await service.IssueAndSendAsync(new Person { Email = "user@test.local", ScopeId = scope.Id });
+
+        // Then
+        sender.Verify(s => s.SendAsync("user@test.local", It.IsAny<string>(), It.IsAny<string?>(),
+            new EmailSender("moneta@mg.example.com", "Moneta")), Times.Once);
+    }
+
+    [UnitFact]
+    public async Task GivenAScopeAdmin_WhenResettingThePassword_ThenTheEmailHasNoSender()
+    {
+        // Given
+        var (service, sender) = await ServiceAsync(
+            new Scope { Name = "Moneta", EmailSenderAddress = "moneta@mg.example.com", EmailSenderName = "Moneta" });
+
+        // When
+        await service.IssueAndSendAsync(new Person { Email = "admin@test.local", ScopeId = null });
+
+        // Then
+        sender.Verify(s => s.SendAsync("admin@test.local", It.IsAny<string>(), null, null), Times.Once);
     }
 }

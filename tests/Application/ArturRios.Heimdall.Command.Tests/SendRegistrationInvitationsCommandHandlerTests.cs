@@ -4,6 +4,7 @@ using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Input.Validation;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Command.Tests.Support;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
@@ -856,5 +857,35 @@ public class SendRegistrationInvitationsCommandHandlerTests
         Assert.NotNull(applicationsInvitation.RevokedAt);
         var open = Assert.Single(_invitations.Query(), x => x.RevokedAt == null);
         Assert.Equal(owner.Id, open.InvitedByPersonId);
+    }
+
+    [UnitFact]
+    public async Task GivenAScopeInvitation_WhenSendingByEmail_ThenTheEmailCarriesTheScopeSender()
+    {
+        // Given
+        var scope = await ScopeAsync();
+        scope.EmailSenderAddress = "moneta@mg.example.com";
+        scope.EmailSenderName = "Moneta";
+
+        // When
+        var output = await Handler().HandleAsync(Command(scope.PublicId, ["new@test.local"]));
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Equal(new EmailSender("moneta@mg.example.com", "Moneta"), Assert.Single(_sender.Sent).Sender);
+    }
+
+    [UnitFact]
+    public async Task GivenAHeimdallInvitation_WhenSending_ThenTheEmailHasNoSender()
+    {
+        // Given
+        await HeimdallAsync(RegistrationModes.InviteOnly);
+        var inviter = await PersonAsync("grace@test.local", Roles.SystemAdmin, name: "Grace");
+
+        // When
+        await Handler().HandleAsync(Command(null, ["new@test.local"], actingPersonId: inviter.PublicId));
+
+        // Then
+        Assert.Null(Assert.Single(_sender.Sent).Sender);
     }
 }
