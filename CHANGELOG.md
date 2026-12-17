@@ -7,6 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [8.5.1] - 2026-12-17
+
+### Changed
+
+- A code given to the caller (`"delivery": "caller"`) no longer holds back a later email to the same address: the
+  cooldown only counts emailed invitations. Its audit entry is now `RegistrationInvitationSentToCaller`, with the
+  invitation as target, instead of `RegistrationInvitationSent` (FR-RI-15, FR-RI-28). A caller that loses the answer
+  sends again, which revokes those codes and issues new ones.
+- A scope's sender name also refuses invisible formatting characters, such as a bidirectional override, a zero-width
+  space, a byte order mark or a line or paragraph separator, as Hermes does. The message is now "The sender name
+  must be 1 to 64 characters, with no line breaks or invisible characters and none of \" < > @ \\.".
+
+### Fixed
+
+- Sending a two-factor email code now stops with its request: the lookup of the scope's sender and the code's write
+  get the request's cancellation.
+
 ## [8.5.0] - 2026-12-17
 
 ### Upgrading
@@ -1643,7 +1660,8 @@ First release.
 - Deployment with Docker Compose against a host PostgreSQL, applying pending EF Core migrations at container
   start-up.
 
-[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v8.5.0...HEAD
+[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v8.5.1...HEAD
+[8.5.1]: https://github.com/artur-rios/heimdall-api/compare/v8.5.0...v8.5.1
 [8.5.0]: https://github.com/artur-rios/heimdall-api/compare/v8.4.0...v8.5.0
 [8.4.0]: https://github.com/artur-rios/heimdall-api/compare/v8.3.0...v8.4.0
 [8.3.0]: https://github.com/artur-rios/heimdall-api/compare/v8.2.0...v8.3.0

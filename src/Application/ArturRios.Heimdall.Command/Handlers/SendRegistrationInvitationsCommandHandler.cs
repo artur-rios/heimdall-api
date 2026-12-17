@@ -190,13 +190,15 @@ public class SendRegistrationInvitationsCommandHandler(
         // AF-64i: the cooldown bounds how often one target mails one address. It counts any invitation created in
         // the window, one revoked or ended since included, so the earlier code keeps working unless it was
         // revoked or has ended; a revoked address can be invited again once the cooldown passes.
-        // FR-RI-28: with Caller delivery nothing is mailed, so there is nothing to cool down.
+        // FR-RI-28: with Caller delivery nothing is mailed, so there is nothing to cool down, and a code given to the
+        // caller does not hold back a later email either.
         var scopeId = scope?.Id;
         var since = now - adminEmail.Cooldown;
         var mailed = delivery == RegistrationInvitationDeliveries.Email;
 
         if (mailed && await invitationReader.Query().AnyAsync(
-                x => x.ScopeId == scopeId && x.Email.ToLower() == address && x.CreatedAt > since, cancellationToken))
+                x => x.ScopeId == scopeId && x.Email.ToLower() == address && x.CreatedAt > since &&
+                     x.Delivery == RegistrationInvitationDeliveries.Email, cancellationToken))
         {
             return Refused(InvitationSendOutcomes.CoolingDown);
         }

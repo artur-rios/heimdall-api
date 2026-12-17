@@ -30,13 +30,15 @@ public interface ITwoFactorEmailCodeIssuer
     /// </summary>
     /// <param name="twoFactorAuth">The configuration the code belongs to.</param>
     /// <param name="email">The address to mail it to — the person's own, never one a caller supplied.</param>
+    /// <param name="cancellationToken">The request's, for the lookup of the scope's sender.</param>
     /// <returns>
     ///     <see langword="null" /> on success, or the persistence errors that stopped it. Delivery
     ///     failures are not reported: the code is persisted before it is sent, and no use case
     ///     defines a flow in which a caller is told the mail did not go out — that is precisely what
     ///     UC-46 exists to let them retry.
     /// </returns>
-    Task<IEnumerable<string>?> ReissueAsync(TwoFactorAuth twoFactorAuth, string email);
+    Task<IEnumerable<string>?> ReissueAsync(TwoFactorAuth twoFactorAuth, string email,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     ///     Marks every not-yet-used, not-yet-expired code for the configuration as used, without

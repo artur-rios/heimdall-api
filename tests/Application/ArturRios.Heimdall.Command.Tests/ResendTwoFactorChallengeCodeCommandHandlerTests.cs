@@ -35,7 +35,8 @@ public class ResendTwoFactorChallengeCodeCommandHandlerTests
     {
         public List<(long TwoFactorAuthId, string Email)> Reissues { get; } = [];
 
-        public Task<IEnumerable<string>?> ReissueAsync(TwoFactorAuth twoFactorAuth, string email)
+        public Task<IEnumerable<string>?> ReissueAsync(TwoFactorAuth twoFactorAuth, string email,
+            CancellationToken cancellationToken = default)
         {
             Reissues.Add((twoFactorAuth.Id, email));
 
