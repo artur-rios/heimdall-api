@@ -250,7 +250,7 @@ public class ReceiveBillingEventCommandHandler(
 
         var previous = account.ApplySubscription(
             new SubscriptionSnapshot(subscription.Id, subscription.CustomerId, state, planId, cycle,
-                subscription.PeriodEndsAt?.UtcDateTime, provider),
+                subscription.PeriodEndsAt?.UtcDateTime, provider, subscription.CancelsAtPeriodEnd),
             now, billing.GracePeriod, billing.DeletionPeriod);
 
         // An account billing no scope, live or logically deleted (as in the pass), has nothing to delete: once its

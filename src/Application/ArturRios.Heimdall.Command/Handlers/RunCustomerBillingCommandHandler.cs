@@ -242,8 +242,10 @@ public class RunCustomerBillingCommandHandler(
     /// </summary>
     private async Task DeleteScopesAsync(RunCustomerBillingCommandOutput result, DateTime now, CancellationToken ct)
     {
+        var settled = now - s_checkoutSettling;
         var due = await accounts.Query().AsNoTracking()
             .Where(x => x.Status == CustomerAccountStatuses.Suspended && x.SuspendedAt != null && x.DeletionDueAt <= now)
+            .Where(x => x.PendingCheckoutAt == null || x.PendingCheckoutAt <= settled)
             .OrderBy(x => x.DeletionDueAt).ThenBy(x => x.Id)
             .Select(x => new DueAccount(x.Id, x.PublicId))
             .Take(BatchSize)
@@ -313,10 +315,12 @@ public class RunCustomerBillingCommandHandler(
 
             var from = locked.Status;
 
-            // Keyed and dated by the suspension being ended (ruling 7).
+            // Keyed and dated by the suspension being ended (ruling 7). An account whose scopes were all hard-deleted
+            // during the countdown had nothing deleted now, so nothing is announced: it simply leaves its plan.
             var suspendedAt = locked.SuspendedAt!.Value;
-            notice = await RecordNoticeAsync(
-                locked, CustomerNoticeKinds.ScopesDeleted, suspendedAt, suspendedAt, now, ct);
+            notice = purge.Scopes > 0
+                ? await RecordNoticeAsync(locked, CustomerNoticeKinds.ScopesDeleted, suspendedAt, suspendedAt, now, ct)
+                : null;
 
             // The provider's customer is kept, so the portal still shows the invoices.
             locked.ReturnToNoPlan();
@@ -439,6 +443,8 @@ public class RunCustomerBillingCommandHandler(
         var due = await accounts.Query().AsNoTracking()
             .Where(x => x.Status == CustomerAccountStatuses.Suspended && x.SuspendedAt != null && x.DeletionDueAt > now)
             .Where(CustomerAccount.LiveHolder)
+            // "Your data will be deleted" is untrue of an account whose scopes were all hard-deleted meanwhile.
+            .Where(x => scopes.Query().Any(scope => scope.CustomerAccountId == x.Id))
             .Select(x => new
             {
                 x.Id,
@@ -711,7 +717,14 @@ public class RunCustomerBillingCommandHandler(
 
     private static bool DeletionDue(CustomerAccount account, DateTime now) =>
         account is { Status: CustomerAccountStatuses.Suspended, SuspendedAt: not null, DeletionDueAt: { } dueAt }
-        && dueAt <= now;
+        && dueAt <= now
+        && (account.PendingCheckoutAt is not { } checkoutAt || checkoutAt <= now - s_checkoutSettling);
+
+    /// <summary>
+    ///     How long a checkout holds a due deletion back: the provider retries an event's delivery for up to three days, so a
+    ///     checkout paid just before the deletion date may restore the account that long after (FR-BI-23).
+    /// </summary>
+    private static readonly TimeSpan s_checkoutSettling = TimeSpan.FromDays(3);
 
     /// <summary>The account as stored now, untracked, so a copy read earlier in the run never answers for it.</summary>
     private Task<CustomerAccount?> ReadAsync(long accountId, CancellationToken ct) =>

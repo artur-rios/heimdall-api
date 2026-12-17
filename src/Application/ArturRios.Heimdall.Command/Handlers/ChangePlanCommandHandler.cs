@@ -3,6 +3,7 @@ using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.Shared.Services;
@@ -61,15 +62,20 @@ public class ChangePlanCommandHandler(
             return output.WithError(CustomerAccountMessages.NoSubscription);
         }
 
+        // AF-77j: the provider suspended it for an unpaid bill and keeps the subscription. A dearer plan would be charged
+        // while the account stays suspended: the bill is paid first, which restores it.
+        if (account.Status == CustomerAccountStatuses.Suspended)
+        {
+            return output.WithError(CustomerAccountMessages.PayTheOpenBillFirst);
+        }
+
         // The plan code is lowercase for the provider, whose lookup is exact; the price is its configuration's.
         var planCode = BillingChoice.NormalisePlan(command.Plan)!;
         var cycle = BillingChoice.ParseCycle(command.Cycle)!.Value;
 
-        // AF-77e.
-        if (Plan.SeededIds[planCode] == account.PlanId && cycle == account.BillingCycle)
-        {
-            return output.WithError(CustomerAccountMessages.PlanUnchanged);
-        }
+        // AF-77e: the account's own plan and cycle still go to the provider, whose rule is that the current terms
+        // again drop a change scheduled for the renewal: it is how a customer takes back a smaller plan they chose.
+        var keeping = Plan.SeededIds[planCode] == account.PlanId && cycle == account.BillingCycle;
 
         var result = await provider.ChangePlanAsync(
             subscriptionId, planCode, cycle.ToBilling(), BillingIdempotencyKeys.New(), cancellationToken);
@@ -92,6 +98,6 @@ public class ChangePlanCommandHandler(
         var view = await views.ByHolderAsync(command.ActingPersonId, cancellationToken);
 
         return output.WithData(CustomerAccountCommandOutputs.Of(view!))
-            .WithMessage(CustomerAccountMessages.PlanChangeRequested);
+            .WithMessage(keeping ? CustomerAccountMessages.PlanChangeKept : CustomerAccountMessages.PlanChangeRequested);
     }
 }

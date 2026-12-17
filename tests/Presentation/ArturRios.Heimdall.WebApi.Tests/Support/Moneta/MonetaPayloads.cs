@@ -24,7 +24,7 @@ public static class MonetaPayloads
     public static string Subscription(
         string type, string state, string id, string priceId, string? reference, DateTimeOffset createdAt,
         string eventId, DateTimeOffset? periodEnd = null, string customerId = "cus_heimdall",
-        string? proofSecret = null) =>
+        string? proofSecret = null, bool cancelAtPeriodEnd = false) =>
         JsonSerializer.Serialize(new Dictionary<string, object?>
         {
             ["id"] = eventId,
@@ -43,7 +43,7 @@ public static class MonetaPayloads
                 ["currentPeriodStart"] = createdAt.ToString("O"),
                 ["currentPeriodEnd"] = (periodEnd ?? createdAt.AddMonths(1)).ToString("O"),
                 ["trialEnd"] = null,
-                ["cancelAtPeriodEnd"] = false,
+                ["cancelAtPeriodEnd"] = cancelAtPeriodEnd,
                 ["canceledAt"] = null,
                 ["suspendedAt"] = null,
                 ["scheduledPriceId"] = null,

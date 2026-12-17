@@ -673,6 +673,7 @@ public class CustomerAccountControllerTests(PostgresFixture db) : WebApiTest<Pro
             x.BillingSubscriptionId = $"sub_{Guid.NewGuid():N}";
             x.BillingCycle = BillingCycles.Yearly;
             x.CurrentPeriodEndsAt = periodEnd;
+            x.CancelsAtPeriodEnd = true;
             x.GraceEndsAt = graceEnd;
         });
         var holder = await CustomerSeeds.HolderAsync(db, account);
@@ -690,6 +691,7 @@ public class CustomerAccountControllerTests(PostgresFixture db) : WebApiTest<Pro
             Assert.True(output.Subscribed);
             Assert.NotNull(output.CurrentPeriodEndsAt);
             Assert.Equal(periodEnd, output.CurrentPeriodEndsAt!.Value, TimeSpan.FromSeconds(1));
+            Assert.True(output.CancelsAtPeriodEnd);
             Assert.NotNull(output.GraceEndsAt);
             Assert.Equal(graceEnd, output.GraceEndsAt!.Value, TimeSpan.FromSeconds(1));
         }
@@ -711,6 +713,7 @@ public class CustomerAccountControllerTests(PostgresFixture db) : WebApiTest<Pro
         Assert.False(output.Subscribed);
         Assert.Null(output.BillingCycle);
         Assert.Null(output.CurrentPeriodEndsAt);
+        Assert.False(output.CancelsAtPeriodEnd);
         Assert.Null(output.GraceEndsAt);
     }
 

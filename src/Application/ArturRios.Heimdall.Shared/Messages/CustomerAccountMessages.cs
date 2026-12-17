@@ -71,7 +71,10 @@ public static class CustomerAccountMessages
 
     // UC-77 (FR-BI-15): changing a subscription's plan or cycle.
     public const string NoSubscription = "Your account has no subscription. Choose a plan to subscribe.";
-    public const string PlanUnchanged = "Your subscription is already on this plan and cycle.";
+    public const string PayTheOpenBillFirst =
+        "Your account is suspended: pay the open bill in Manage payment before changing your plan.";
+    public const string PlanChangeKept =
+        "Your plan stays as it is: a change waiting for your next renewal, if any, is canceled.";
     public const string PlanChangeRequested =
         "Your plan change was sent: a change that costs more shows on your account once its payment is confirmed, and one that costs less from your next renewal.";
     public const string PlanChangeRefused =

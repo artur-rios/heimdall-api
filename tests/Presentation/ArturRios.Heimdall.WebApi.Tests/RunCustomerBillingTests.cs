@@ -737,6 +737,101 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
     }
 
     [FunctionalFact]
+    public async Task GivenDeletionDueWithACheckoutStartedWithinThreeDays_WhenThePassRuns_ThenNothingIsDeletedYet()
+    {
+        // Given — the customer paid a new checkout yesterday, and its event is still on its way: Moneta retries a
+        // delivery for up to three days while Heimdall can't take it
+        var account = await DeletionDueAsync();
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        await using (var context = db.CreateContext())
+        {
+            context.Attach(account);
+            account.RecordCheckout("fake", "chk_paid", s_now.AddDays(-1));
+            await context.SaveChangesAsync();
+        }
+
+        var sender = new RecordingNoticeSender();
+        using var host = StartHost(new FakeBillingProvider(), sender, new FakeTimeProvider(s_now));
+
+        // When
+        var result = await RunAsync(host);
+
+        // Then — the deletion waits for the payment's event
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.True(await ScopeExistsAsync(scope));
+        Assert.Equal(CustomerAccountStatuses.Suspended, (await ReadAccountAsync(account.Id)).Status);
+        Assert.Empty(sender.To(await HolderEmailAsync(account)));
+    }
+
+    [FunctionalFact]
+    public async Task GivenDeletionDueWithACheckoutStartedFourDaysAgo_WhenThePassRuns_ThenTheScopesAreDeleted()
+    {
+        // Given — a checkout older than Moneta's retries: abandoned, or its event long lost
+        var account = await DeletionDueAsync();
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        await using (var context = db.CreateContext())
+        {
+            context.Attach(account);
+            account.RecordCheckout("fake", "chk_old", s_now.AddDays(-4));
+            await context.SaveChangesAsync();
+        }
+
+        using var host = StartHost(new FakeBillingProvider(), new RecordingNoticeSender(), new FakeTimeProvider(s_now));
+
+        // When
+        var result = await RunAsync(host);
+
+        // Then — it no longer holds the deletion back
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.False(await ScopeExistsAsync(scope));
+        Assert.Equal(CustomerAccountStatuses.NoPlan, (await ReadAccountAsync(account.Id)).Status);
+    }
+
+    [FunctionalFact]
+    public async Task GivenDeletionDueWithNoBilledScopeLeft_WhenThePassRuns_ThenNoPlanAndNoScopesDeletedEmail()
+    {
+        // Given — every billed scope was hard-deleted during the countdown (a System Admin's UC-05)
+        var account = await DeletionDueAsync();
+        var sender = new RecordingNoticeSender();
+        using var host = StartHost(new FakeBillingProvider(), sender, new FakeTimeProvider(s_now));
+
+        // When
+        var result = await RunAsync(host);
+
+        // Then — nothing was deleted, so nothing is announced: the account simply leaves its plan
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var stored = await ReadAccountAsync(account.Id);
+        Assert.Equal(CustomerAccountStatuses.NoPlan, stored.Status);
+        Assert.Null(stored.SuspendedAt);
+        Assert.Null(stored.DeletionDueAt);
+        Assert.Empty(sender.To(await HolderEmailAsync(account)));
+        Assert.Empty(await NoticesAsync(account.Id));
+    }
+
+    [FunctionalFact]
+    public async Task GivenSuspendedWithFiveDaysLeftAndNoBilledScope_WhenThePassRuns_ThenNoReminder()
+    {
+        // Given — its scopes hard-deleted during the countdown: "your data will be deleted" would be untrue
+        var account = await AccountAsync(x =>
+        {
+            x.Status = CustomerAccountStatuses.Suspended;
+            x.SuspendedAt = s_now.AddDays(-85);
+            x.DeletionDueAt = s_now.AddDays(5);
+            x.LapseCause = LapseCauses.PaymentFailed;
+        }, billedScope: false);
+        var sender = new RecordingNoticeSender();
+        using var host = StartHost(new FakeBillingProvider(), sender, new FakeTimeProvider(s_now));
+
+        // When
+        var result = await RunAsync(host);
+
+        // Then
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Empty(sender.To(await HolderEmailAsync(account)));
+        Assert.Empty(await NoticesAsync(account.Id));
+    }
+
+    [FunctionalFact]
     public async Task GivenDeletionDue_WhenTheAccountWasRestoredFirst_ThenNothingIsDeleted()
     {
         // Given — the customer pays while the pass deletes: the payment holds the account's row, and the pass, its

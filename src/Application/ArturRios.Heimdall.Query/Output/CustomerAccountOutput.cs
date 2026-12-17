@@ -45,6 +45,12 @@ public class CustomerAccountOutput : QueryOutput
     /// <summary>When the period paid for ends (UTC); <c>null</c> without a subscription.</summary>
     public DateTime? CurrentPeriodEndsAt { get; init; }
 
+    /// <summary>
+    ///     Whether the subscription ends, rather than renews, at <see cref="CurrentPeriodEndsAt" />: the customer
+    ///     canceled it at the provider.
+    /// </summary>
+    public bool CancelsAtPeriodEnd { get; init; }
+
     /// <summary>When the grace after a failed payment ends (UTC); <c>null</c> when none runs.</summary>
     public DateTime? GraceEndsAt { get; init; }
 

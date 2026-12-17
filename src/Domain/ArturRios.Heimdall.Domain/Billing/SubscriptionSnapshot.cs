@@ -13,6 +13,7 @@ namespace ArturRios.Heimdall.Domain.Billing;
 /// <param name="Cycle">How often it is billed.</param>
 /// <param name="PeriodEndsAt">When the period paid for ends (UTC).</param>
 /// <param name="Provider">The name of the provider that said it, stored with the ids it gave.</param>
+/// <param name="CancelsAtPeriodEnd">Whether it is set to cancel when its period ends.</param>
 public sealed record SubscriptionSnapshot(
     string SubscriptionId,
     string? CustomerId,
@@ -20,4 +21,5 @@ public sealed record SubscriptionSnapshot(
     long? PlanId,
     BillingCycles? Cycle,
     DateTime? PeriodEndsAt,
-    string Provider);
+    string Provider,
+    bool CancelsAtPeriodEnd = false);

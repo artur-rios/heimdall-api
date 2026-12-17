@@ -120,16 +120,42 @@ public class CustomerAccountChangePlanTests(PostgresFixture db)
     }
 
     [FunctionalFact]
-    public async Task GivenTheSamePlanAndCycle_WhenChanging_Then409PlanUnchanged()
+    public async Task GivenTheAccountsOwnPlanAndCycle_WhenChanging_Then202KeptAndTheProviderIsAsked()
     {
+        // A smaller plan chosen earlier waits for the renewal while the account still shows its current one: asking
+        // the provider for the current terms again is how the customer drops it (Moneta's rule).
         var fake = new FakeBillingProvider();
         using var host = StartHost(fake);
-        var (_, token) = await SubscriberAsync();
+        var (account, token) = await SubscriberAsync();
 
         var (status, body) = await PutAsync(host, token, Body("starter", "monthly"));
 
+        Assert.Equal(HttpStatusCode.Accepted, status);
+        Assert.Contains(CustomerAccountMessages.PlanChangeKept, Messages(body));
+        var change = Assert.Single(fake.PlanChanges);
+        Assert.Equal((account.BillingSubscriptionId, "starter"), (change.SubscriptionId, change.PlanCode));
+    }
+
+    [FunctionalFact]
+    public async Task GivenASuspendedAccountHoldingItsSubscription_WhenChanging_Then409PayTheOpenBillFirst()
+    {
+        // Moneta suspended it for an unpaid bill: a dearer plan would be charged while the account stays suspended.
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (account, token) = await SubscriberAsync();
+        await using (var context = db.CreateContext())
+        {
+            context.Attach(account);
+            account.Status = CustomerAccountStatuses.Suspended;
+            account.SuspendedAt = DateTime.UtcNow.AddDays(-1);
+            account.LapseCause = LapseCauses.PaymentFailed;
+            await context.SaveChangesAsync();
+        }
+
+        var (status, body) = await PutAsync(host, token, Body("growth", "monthly"));
+
         Assert.Equal(HttpStatusCode.Conflict, status);
-        Assert.Equal([CustomerAccountMessages.PlanUnchanged], Errors(body));
+        Assert.Equal([CustomerAccountMessages.PayTheOpenBillFirst], Errors(body));
         Assert.Empty(fake.PlanChanges);
     }
 

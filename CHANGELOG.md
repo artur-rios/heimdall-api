@@ -24,6 +24,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Payments through Moneta (`ArturRios.Billing.Moneta`): a checkout opens Moneta's hosted page, sending the holder's
   email address at the first checkout; the customer area is Moneta's; Moneta's events, signed with its webhook
   secret, move the accounts.
+- The account shows `cancelsAtPeriodEnd`: whether the customer canceled the subscription in Moneta, so it ends,
+  rather than renews, when its period ends.
+- Choosing the account's own plan and cycle again asks Moneta for them, which takes back a cheaper plan chosen for
+  the next renewal: `202 Accepted` — "Your plan stays as it is…", in place of `409` "already on this plan".
 
 ### Changed
 
@@ -38,6 +42,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   pass's summary no longer counts cancel failures.
 - A plan change's answer says that a change that costs more (a bigger plan, or yearly in place of monthly) shows
   once its payment is confirmed, and one that costs less from the next renewal.
+- A suspended account can't change its plan (`409`, "pay the open bill in Manage payment"): a dearer plan would be
+  charged while it stays suspended.
+- The deletion of a suspended account's scopes waits three days after a checkout it started, while that payment's
+  event may still be on its way; an account left with no billed scope is returned to `NoPlan` with no "your
+  scopes have been deleted" email, and gets no deletion reminders.
 - Starting a checkout settles the previous one first: a paid or processing one answers that the payment is being
   confirmed, and an open one is canceled before the new one starts.
 - The Privacy Notice is version 1.8: a customer now buys a plan from the operator through Moneta, the operator's

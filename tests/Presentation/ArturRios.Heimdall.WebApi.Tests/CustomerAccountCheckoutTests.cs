@@ -251,6 +251,7 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
         Assert.Equal(HttpStatusCode.OK, status);
         var after = await ReloadAsync(account);
         Assert.Equal("txn_test", after.PendingCheckoutId);
+        Assert.NotNull(after.PendingCheckoutAt);
         Assert.Equal(fake.Name, after.PendingCheckoutProvider);
         Assert.Empty(fake.CheckoutStateReads);
     }
@@ -260,7 +261,7 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
     {
         var fake = new FakeBillingProvider { CheckoutStateResult = FakeBillingProvider.CheckoutState(CheckoutStates.Paid) };
         using var host = StartHost(fake);
-        var (account, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "txn_paid"));
+        var (account, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "txn_paid", DateTime.UtcNow));
 
         var (status, body) = await PostAsync(host, token, Body("starter", "monthly"));
 
@@ -277,7 +278,7 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
     {
         var fake = new FakeBillingProvider { CheckoutStateResult = FakeBillingProvider.CheckoutState(CheckoutStates.Open) };
         using var host = StartHost(fake);
-        var (account, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "txn_open"));
+        var (account, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "txn_open", DateTime.UtcNow));
 
         var (status, _) = await PostAsync(host, token, Body("growth", "yearly"));
 
@@ -292,7 +293,7 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
     {
         var fake = new FakeBillingProvider();
         using var host = StartHost(fake);
-        var (account, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "txn_closed"));
+        var (account, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "txn_closed", DateTime.UtcNow));
 
         var (status, _) = await PostAsync(host, token, Body("starter", "monthly"));
 
@@ -308,7 +309,7 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
     {
         var fake = new FakeBillingProvider();
         using var host = StartHost(fake);
-        var (account, token) = await HolderAsync(a => a.RecordCheckout("retired", "txn_retired"));
+        var (account, token) = await HolderAsync(a => a.RecordCheckout("retired", "txn_retired", DateTime.UtcNow));
 
         var (status, _) = await PostAsync(host, token, Body("starter", "monthly"));
 
@@ -366,7 +367,7 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
         {
             await using var context = db.CreateContext();
             var stored = await context.CustomerAccounts.SingleAsync(x => x.Id == account.Id);
-            stored.RecordCheckout(fake.Name, "txn_other");
+            stored.RecordCheckout(fake.Name, "txn_other", DateTime.UtcNow);
             stored.UpdatedAt = DateTime.UtcNow;
             await context.SaveChangesAsync();
         };
@@ -403,7 +404,7 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
                     : FakeBillingProvider.CheckoutCancelled(CheckoutCancellationStates.Canceled)
         };
         using var host = StartHost(fake);
-        var (account, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "txn_prior"));
+        var (account, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "txn_prior", DateTime.UtcNow));
 
         var (status, body) = await PostAsync(host, token, Body("starter", "monthly"));
 
@@ -592,7 +593,7 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
             CheckoutStateResult = FakeBillingProvider.CheckoutState(CheckoutStates.Processing)
         };
         using var host = StartHost(fake);
-        var (_, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "chk_processing"));
+        var (_, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "chk_processing", DateTime.UtcNow));
 
         var (status, body) = await PostAsync(host, token, Body("starter", "monthly"));
 
@@ -611,7 +612,7 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
             CancelCheckoutResult = FakeBillingProvider.CheckoutCancelled(CheckoutCancellationStates.AlreadyPaid)
         };
         using var host = StartHost(fake);
-        var (_, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "chk_paid_meanwhile"));
+        var (_, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "chk_paid_meanwhile", DateTime.UtcNow));
 
         var (status, body) = await PostAsync(host, token, Body("starter", "monthly"));
 
@@ -629,7 +630,7 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
             CancelCheckoutResult = FakeBillingProvider.CheckoutCancelled(CheckoutCancellationStates.NotCancelable)
         };
         using var host = StartHost(fake);
-        var (_, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "chk_locked"));
+        var (_, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "chk_locked", DateTime.UtcNow));
 
         var (status, body) = await PostAsync(host, token, Body("starter", "monthly"));
 
@@ -647,7 +648,7 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
             CancelCheckoutResult = FakeBillingProvider.CheckoutCancelled(CheckoutCancellationStates.AlreadyExpired)
         };
         using var host = StartHost(fake);
-        var (_, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "chk_expired_meanwhile"));
+        var (_, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "chk_expired_meanwhile", DateTime.UtcNow));
 
         var (status, _) = await PostAsync(host, token, Body("starter", "monthly"));
 

@@ -184,7 +184,7 @@ public class CustomerAccountSubscriptionTests
         var account = Account(CustomerAccountStatuses.Active, 1, true, daysLeft is { } days ? s_now.AddDays(days) : null);
         account.BillingSubscriptionId = "sub_1";
         account.BillingProvider = Provider;
-        account.RecordCheckout(Provider, "txn_open");
+        account.RecordCheckout(Provider, "txn_open", DateTime.UtcNow);
 
         // When
         var takes = account.TakesSubscriptionState(SubscriptionStates.PastDue, s_now);
@@ -374,7 +374,7 @@ public class CustomerAccountSubscriptionTests
     public void GivenAPendingCheckout_WhenASubscriptionIsApplied_ThenItIsForgotten(SubscriptionStates state)
     {
         var account = Account(CustomerAccountStatuses.Active, 1);
-        account.RecordCheckout(Provider, "txn_1");
+        account.RecordCheckout(Provider, "txn_1", DateTime.UtcNow);
 
         account.ApplySubscription(Snapshot(state), s_now, s_grace, s_deletion);
 
@@ -387,7 +387,7 @@ public class CustomerAccountSubscriptionTests
     {
         var account = Account();
 
-        account.RecordCheckout(Provider, "txn_1");
+        account.RecordCheckout(Provider, "txn_1", DateTime.UtcNow);
 
         Assert.Equal("txn_1", account.PendingCheckoutIdAt(Provider));
         Assert.Null(account.PendingCheckoutIdAt("other"));
@@ -397,9 +397,9 @@ public class CustomerAccountSubscriptionTests
     public void GivenAPendingCheckout_WhenAnotherIsRecorded_ThenOnlyTheNewOneIsKept()
     {
         var account = Account();
-        account.RecordCheckout("other", "txn_old");
+        account.RecordCheckout("other", "txn_old", DateTime.UtcNow);
 
-        account.RecordCheckout(Provider, "txn_new");
+        account.RecordCheckout(Provider, "txn_new", DateTime.UtcNow);
 
         Assert.Equal("txn_new", account.PendingCheckoutId);
         Assert.Equal(Provider, account.PendingCheckoutProvider);
@@ -471,7 +471,7 @@ public class CustomerAccountSubscriptionTests
         var account = PaidAccount(CustomerAccountStatuses.PastDue);
         account.StartGrace(s_now, s_grace, LapseCauses.PaymentFailed);
         account.Suspend(s_now, s_deletion);
-        account.RecordCheckout("acme", "txn_new");
+        account.RecordCheckout("acme", "txn_new", DateTime.UtcNow);
         var before = (account.BillingSubscriptionId, account.BillingProvider, account.BillingCustomerId,
             account.BillingCycle, account.PendingCheckoutId, account.PendingCheckoutProvider);
 

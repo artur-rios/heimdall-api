@@ -55,6 +55,18 @@ public class CustomerAccount : Entity<long>
     /// <summary>The name of the payment provider that gave <see cref="PendingCheckoutId" />.</summary>
     public string? PendingCheckoutProvider { get; set; }
 
+    /// <summary>
+    ///     When <see cref="PendingCheckoutId" /> was started (UTC). The deletion waits while a checkout this recent may
+    ///     still be paid, its event not yet arrived.
+    /// </summary>
+    public DateTime? PendingCheckoutAt { get; set; }
+
+    /// <summary>
+    ///     Whether the subscription is set to cancel when its period ends, as the provider last said: the customer
+    ///     canceled it, and it still gives access until <see cref="CurrentPeriodEndsAt" />.
+    /// </summary>
+    public bool CancelsAtPeriodEnd { get; set; }
+
     public BillingCycles? BillingCycle { get; set; }
 
     /// <summary>When the period paid for ends (UTC).</summary>
@@ -155,6 +167,7 @@ public class CustomerAccount : Entity<long>
     public void ReturnToNoPlan()
     {
         Status = CustomerAccountStatuses.NoPlan;
+        CancelsAtPeriodEnd = false;
         PlanId = null;
         BillingCycle = null;
         CurrentPeriodEndsAt = null;
@@ -228,13 +241,15 @@ public class CustomerAccount : Entity<long>
     {
         PendingCheckoutId = null;
         PendingCheckoutProvider = null;
+        PendingCheckoutAt = null;
     }
 
-    /// <summary>Remembers the checkout just started, in place of any earlier one.</summary>
-    public void RecordCheckout(string provider, string checkoutId)
+    /// <summary>Remembers the checkout just started at <paramref name="at" />, in place of any earlier one.</summary>
+    public void RecordCheckout(string provider, string checkoutId, DateTime at)
     {
         PendingCheckoutId = checkoutId;
         PendingCheckoutProvider = provider;
+        PendingCheckoutAt = at;
     }
 
     /// <summary>The customer id <paramref name="provider" /> gave, or <c>null</c> when another provider gave it.</summary>
@@ -334,6 +349,11 @@ public class CustomerAccount : Entity<long>
             BillingCustomerId = snapshot.CustomerId ?? BillingCustomerIdAt(snapshot.Provider);
             BillingSubscriptionId = snapshot.SubscriptionId;
             BillingProvider = snapshot.Provider;
+            CancelsAtPeriodEnd = snapshot.CancelsAtPeriodEnd;
+        }
+        else
+        {
+            CancelsAtPeriodEnd = false;
         }
 
         switch (snapshot.State)

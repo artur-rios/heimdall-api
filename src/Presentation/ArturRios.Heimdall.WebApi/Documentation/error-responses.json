@@ -548,8 +548,8 @@
     ],
     "409": [
       "CustomerAccountMessages.NoSubscription",
-      "CustomerAccountMessages.PlanChangeRefused",
-      "CustomerAccountMessages.PlanUnchanged"
+      "CustomerAccountMessages.PayTheOpenBillFirst",
+      "CustomerAccountMessages.PlanChangeRefused"
     ],
     "503": [
       "CustomerAccountMessages.BillingUnavailable"

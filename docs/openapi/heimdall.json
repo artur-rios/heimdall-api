@@ -21884,6 +21884,9 @@
             ],
             "format": "date-time"
           },
+          "cancelsAtPeriodEnd": {
+            "type": "boolean"
+          },
           "graceEndsAt": {
             "type": [
               "null",

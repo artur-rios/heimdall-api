@@ -77,11 +77,11 @@ public class MonetaWebhookTests(PostgresFixture db)
     /// <summary>Sends a subscription event for <paramref name="account" />, Moneta-signed; answers the event's id.</summary>
     private static async Task<(HttpStatusCode Status, string EventId)> SendAsync(
         WebApiHost<Program> host, string type, string state, string subscriptionId, Guid? account,
-        string priceId = "price_growth_m", string? proofSecret = null)
+        string priceId = "price_growth_m", string? proofSecret = null, bool cancelAtPeriodEnd = false)
     {
         var eventId = NewId("evt");
         var body = MonetaPayloads.Subscription(type, state, subscriptionId, priceId, account?.ToString(),
-            DateTimeOffset.UtcNow, eventId, proofSecret: proofSecret);
+            DateTimeOffset.UtcNow, eventId, proofSecret: proofSecret, cancelAtPeriodEnd: cancelAtPeriodEnd);
         var (status, _) = await PostAsync(host, body, eventId);
 
         return (status, eventId);
@@ -252,6 +252,52 @@ public class MonetaWebhookTests(PostgresFixture db)
         Assert.Equal(LapseCauses.SubscriptionEnded, after.LapseCause);
         Assert.NotNull(after.GraceEndsAt);
         Assert.Null(after.BillingSubscriptionId);
+    }
+
+    [FunctionalFact]
+    public async Task GivenActiveAccount_WhenTheCustomerCancelsAtPeriodEnd_ThenTheAccountSaysItEnds()
+    {
+        // Canceling in Moneta's customer area ends the subscription when its period ends: until then it is active,
+        // and Billing must not say it renews.
+        using var host = StartHost();
+        var subscription = NewId("sub");
+        var account = await SubscriberAsync(subscription);
+
+        var (status, _) = await SendAsync(host, "subscription.updated", "Active", subscription, account.PublicId,
+            cancelAtPeriodEnd: true);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var after = await ReloadAsync(account);
+        Assert.Equal(CustomerAccountStatuses.Active, after.Status);
+        Assert.True(after.CancelsAtPeriodEnd);
+    }
+
+    [FunctionalFact]
+    public async Task GivenACancelAtPeriodEnd_WhenTheCustomerUndoesIt_ThenTheAccountRenewsAgain()
+    {
+        using var host = StartHost();
+        var subscription = NewId("sub");
+        var account = await SubscriberAsync(subscription, change: a => a.CancelsAtPeriodEnd = true);
+
+        var (status, _) = await SendAsync(host, "subscription.updated", "Active", subscription, account.PublicId);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.False((await ReloadAsync(account)).CancelsAtPeriodEnd);
+    }
+
+    [FunctionalFact]
+    public async Task GivenACancelAtPeriodEnd_WhenThePeriodEnds_ThenGraceStartsAndTheFlagIsCleared()
+    {
+        using var host = StartHost();
+        var subscription = NewId("sub");
+        var account = await SubscriberAsync(subscription, change: a => a.CancelsAtPeriodEnd = true);
+
+        var (status, _) = await SendAsync(host, "subscription.canceled", "Canceled", subscription, account.PublicId);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var after = await ReloadAsync(account);
+        Assert.Equal(CustomerAccountStatuses.PastDue, after.Status);
+        Assert.False(after.CancelsAtPeriodEnd);
     }
 
     [FunctionalFact]

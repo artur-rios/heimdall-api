@@ -75,8 +75,9 @@ as `Unpaid`: Heimdall treats it as any other suspension, locked at once (owner, 
 pay, and a new checkout is refused while Moneta holds the subscription, so the way back is the owner canceling it in
 Moneta (or Moneta canceling it at the end of the suspension period), after which the customer may check out again.
 
-A `Suspended` account billed for no scope, live or logically deleted, returns to `NoPlan` instead, as FR-BI-21
-does today (Claude's call: suspension would protect nothing).
+A `Suspended` account billed for no scope, live or logically deleted, stays `Suspended` holding the subscription
+(changed 2026-12-17: returning it to `NoPlan` let a second checkout charge the customer twice while Moneta still held
+the first subscription); once Moneta cancels it, the account returns to `NoPlan` with no deletion countdown.
 
 Other neutral states (Incomplete, IncompleteExpired, TrialEnded, Paused, Unknown) do not come from Moneta; the
 builder maps them as today's *ended* or records them unapplied, and says which in the requirements.

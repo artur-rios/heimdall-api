@@ -196,7 +196,7 @@ public class BillingWebhookTests(PostgresFixture db)
         await using (var context = db.CreateContext())
         {
             context.Attach(account);
-            account.RecordCheckout(BillingOptions.FakeProvider, "txn_paid");
+            account.RecordCheckout(BillingOptions.FakeProvider, "txn_paid", DateTime.UtcNow);
             await context.SaveChangesAsync();
         }
 
@@ -412,7 +412,7 @@ public class BillingWebhookTests(PostgresFixture db)
         var account = await AccountAsync(CustomerAccountStatuses.NoPlan, null);
         await using var context = db.CreateContext();
         context.Attach(account);
-        account.RecordCheckout(BillingOptions.FakeProvider, "txn_paid");
+        account.RecordCheckout(BillingOptions.FakeProvider, "txn_paid", DateTime.UtcNow);
         await context.SaveChangesAsync();
 
         return account;
