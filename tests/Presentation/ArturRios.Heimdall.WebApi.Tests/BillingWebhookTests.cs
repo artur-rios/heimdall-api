@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using ArturRios.Billing;
 using ArturRios.Heimdall.Command.Billing;
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
@@ -19,6 +20,9 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using BillingCycles = ArturRios.Heimdall.Domain.Enums.BillingCycles;
+using DomainState = ArturRios.Heimdall.Domain.Enums.SubscriptionStates;
+using SubscriptionStates = ArturRios.Billing.SubscriptionStates;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
@@ -87,7 +91,18 @@ public class BillingWebhookTests(PostgresFixture db)
         SubscriptionStates state, string subscriptionId, Guid? accountId, DateTime occurredAt,
         string? planCode = "growth", BillingCycles cycle = BillingCycles.Yearly, string? eventId = null) =>
         new(eventId ?? NewId("evt"), "subscription.updated", occurredAt,
-            new ProviderSubscription(subscriptionId, "ctm_webhook", state, planCode, cycle, s_periodEnd, accountId));
+            new ProviderSubscription
+            {
+                Id = subscriptionId,
+                CustomerId = "ctm_webhook",
+                State = state,
+                RawStatus = state.ToString(),
+                PlanCode = planCode,
+                Cycle = cycle.ToBilling(),
+                Quantity = 1,
+                PeriodEndsAt = s_periodEnd,
+                Reference = accountId?.ToString()
+            });
 
     private static WebhookReading Reading(BillingProviderEvent providerEvent) => new WebhookReading.Event(providerEvent);
 
@@ -317,7 +332,7 @@ public class BillingWebhookTests(PostgresFixture db)
             await context.SaveChangesAsync();
         }
 
-        var providerEvent = Event(SubscriptionStates.Ended, canceled, account.PublicId,
+        var providerEvent = Event(SubscriptionStates.Canceled, canceled, account.PublicId,
             new DateTime(2026, 12, 2, 10, 0, 1, DateTimeKind.Utc), planCode: "starter");
         var fake = new FakeBillingProvider { WebhookResult = Reading(providerEvent) };
         var logs = new RecordingLogger<ReceiveBillingEventCommandHandler>();
@@ -373,7 +388,7 @@ public class BillingWebhookTests(PostgresFixture db)
     {
         // Given — the operator canceled and refunded the AF-79h subscription; its end still names the unknown price
         var account = await AccountWithPendingCheckoutAsync();
-        var providerEvent = Event(SubscriptionStates.Ended, NewId("sub"), account.PublicId,
+        var providerEvent = Event(SubscriptionStates.Canceled, NewId("sub"), account.PublicId,
             new DateTime(2026, 12, 5, 10, 0, 0, DateTimeKind.Utc), planCode: "enterprise");
         var fake = new FakeBillingProvider { WebhookResult = Reading(providerEvent) };
         using var host = StartHost(fake);
@@ -419,7 +434,7 @@ public class BillingWebhookTests(PostgresFixture db)
     {
         var subscription = NewId("sub");
         var account = await AccountAsync(CustomerAccountStatuses.Active, Plan.StarterId, subscription);
-        var providerEvent = Event(SubscriptionStates.Ended, subscription, account.PublicId, DateTime.UtcNow,
+        var providerEvent = Event(SubscriptionStates.Canceled, subscription, account.PublicId, DateTime.UtcNow,
             "starter", BillingCycles.Monthly);
         var fake = new FakeBillingProvider { WebhookResult = Reading(providerEvent) };
         using var host = StartHost(fake);
@@ -637,7 +652,7 @@ public class BillingWebhookTests(PostgresFixture db)
     {
         var subscription = NewId("sub");
         var account = await AccountAsync(CustomerAccountStatuses.Active, Plan.StarterId, subscription);
-        var providerEvent = Event(SubscriptionStates.Ended, subscription, account.PublicId, DateTime.UtcNow, null);
+        var providerEvent = Event(SubscriptionStates.Canceled, subscription, account.PublicId, DateTime.UtcNow, null);
         var fake = new FakeBillingProvider { WebhookResult = Reading(providerEvent) };
         using var host = StartHost(fake);
 
@@ -659,7 +674,7 @@ public class BillingWebhookTests(PostgresFixture db)
         var nextPeriodEnd = new DateTime(2028, 1, 5, 10, 0, 0, DateTimeKind.Utc);
         var occurredAt = new DateTime(2027, 12, 5, 10, 0, 0, DateTimeKind.Utc);
         var providerEvent = new BillingProviderEvent(NewId("evt"), "subscription.updated", occurredAt,
-            new ProviderSubscription(subscription, "ctm_webhook", SubscriptionStates.Active, "platinum",
+            TestBilling.Subscription(subscription, "ctm_webhook", SubscriptionStates.Active, "platinum",
                 BillingCycles.Yearly, nextPeriodEnd, account.PublicId));
         var fake = new FakeBillingProvider { WebhookResult = Reading(providerEvent) };
         using var host = StartHost(fake);
@@ -730,7 +745,7 @@ public class BillingWebhookTests(PostgresFixture db)
     [FunctionalFact]
     public async Task GivenAnInvalidReading_WhenReceived_Then401AndNothingIsRecorded()
     {
-        var fake = new FakeBillingProvider { WebhookResult = new WebhookReading.Invalid() };
+        var fake = new FakeBillingProvider { WebhookResult = WebhookReading.Invalid.Instance };
         using var host = StartHost(fake);
         var before = await CountEventsAsync();
 
@@ -745,7 +760,7 @@ public class BillingWebhookTests(PostgresFixture db)
     [FunctionalFact]
     public async Task GivenAnUnreadableReading_WhenReceived_Then400()
     {
-        var fake = new FakeBillingProvider { WebhookResult = new WebhookReading.Unreadable() };
+        var fake = new FakeBillingProvider { WebhookResult = WebhookReading.Unreadable.Instance };
         using var host = StartHost(fake);
         var before = await CountEventsAsync();
 
@@ -772,7 +787,7 @@ public class BillingWebhookTests(PostgresFixture db)
     [FunctionalFact]
     public async Task GivenTheProviderNameInAnotherCase_WhenReceived_ThenTheProviderReadsIt()
     {
-        var fake = new FakeBillingProvider { WebhookResult = new WebhookReading.Invalid() };
+        var fake = new FakeBillingProvider { WebhookResult = WebhookReading.Invalid.Instance };
         using var host = StartHost(fake);
 
         var (status, _) = await PostAsync(host, "/api/billing/FAKE/webhook");
@@ -801,7 +816,7 @@ public class BillingWebhookTests(PostgresFixture db)
     {
         // Not JSON, not application/json, no bearer token: nothing ahead of the handler may refuse or reshape it.
         const string body = "ts=1;h1=abc\n  {\"é\": \"ü\"}  trailing";
-        var fake = new FakeBillingProvider { WebhookResult = new WebhookReading.Unreadable() };
+        var fake = new FakeBillingProvider { WebhookResult = WebhookReading.Unreadable.Instance };
         using var host = StartHost(fake);
 
         var (status, _) = await PostAsync(host, body: body, mediaType: "text/plain",
@@ -916,8 +931,11 @@ public class BillingWebhookTests(PostgresFixture db)
     {
         var subscription = providerEvent.Subscription!;
         account.ApplySubscription(
-            new SubscriptionSnapshot(subscription.Id, subscription.CustomerId, subscription.State,
-                Plan.SeededIds[subscription.PlanCode!], subscription.Cycle, subscription.PeriodEndsAt, "fake"),
+            new SubscriptionSnapshot(subscription.Id, subscription.CustomerId,
+                subscription.State == SubscriptionStates.Canceled ? DomainState.Ended
+                : subscription.State == SubscriptionStates.PastDue ? DomainState.PastDue : DomainState.Active,
+                Plan.SeededIds[subscription.PlanCode!], subscription.Cycle?.ToDomain(),
+                subscription.PeriodEndsAt?.UtcDateTime, "fake"),
             DateTime.UtcNow, TimeSpan.FromDays(14));
 
         return true;

@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Text.Json;
+using ArturRios.Billing;
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;

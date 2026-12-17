@@ -1,3 +1,4 @@
+using ArturRios.Billing;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Billing;

@@ -1,3 +1,4 @@
+using ArturRios.Billing;
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
@@ -35,17 +36,18 @@ public class ListPlansQueryHandler(IAsyncReadOnlyRepository<Plan, long> plans, I
                 Name = plan.Name,
                 MaxScopes = plan.MaxScopes,
                 MaxUsers = plan.MaxUsers,
-                MonthlyPrice = PriceOf(priced, plan.Code, BillingCycles.Monthly),
-                YearlyPrice = PriceOf(priced, plan.Code, BillingCycles.Yearly)
+                MonthlyPrice = PriceOf(priced, plan.Code, ArturRios.Billing.BillingCycles.Monthly),
+                YearlyPrice = PriceOf(priced, plan.Code, ArturRios.Billing.BillingCycles.Yearly)
             })
         ];
 
         return DataOutput<PlanListOutput?>.New.WithData(new PlanListOutput { Plans = outputs });
     }
 
-    private static PriceOutput? PriceOf(IReadOnlyList<PlanPrice> priced, string code, BillingCycles cycle) =>
-        priced.FirstOrDefault(x => x.Cycle == cycle && string.Equals(x.PlanCode, code, StringComparison.OrdinalIgnoreCase))
+    private static PriceOutput? PriceOf(IReadOnlyList<Price> priced, string code, ArturRios.Billing.BillingCycles cycle) =>
+        priced.FirstOrDefault(x => x.Cycle == cycle && string.Equals(x.Code, code, StringComparison.OrdinalIgnoreCase))
             is { } price
-            ? new PriceOutput { Amount = price.Amount, CurrencyCode = price.CurrencyCode }
+            ? price.Amounts.OrderBy(x => x.CurrencyCode == "USD" ? 0 : 1).Select(x =>
+                new PriceOutput { Amount = x.Amount, CurrencyCode = x.CurrencyCode }).First()
             : null;
 }

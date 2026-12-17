@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using ArturRios.Billing;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
@@ -12,6 +13,7 @@ using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Functional;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using BillingCycles = ArturRios.Heimdall.Domain.Enums.BillingCycles;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
@@ -93,7 +95,7 @@ public class CustomerAccountChangePlanTests(PostgresFixture db)
         var change = Assert.Single(fake.PlanChanges);
         Assert.Equal(account.BillingSubscriptionId, change.SubscriptionId);
         Assert.Equal("scale", change.PlanCode);
-        Assert.Equal(BillingCycles.Monthly, change.Cycle);
+        Assert.Equal(BillingCycles.Monthly, change.Cycle.ToDomain());
         Assert.Equal(account.PublicId, body.GetProperty("data").GetProperty("id").GetGuid());
     }
 
@@ -114,7 +116,7 @@ public class CustomerAccountChangePlanTests(PostgresFixture db)
         Assert.Equal(before.BillingCycle, after.BillingCycle);
         Assert.Equal(before.BillingSubscriptionId, after.BillingSubscriptionId);
         Assert.Equal(before.UpdatedAt, after.UpdatedAt);
-        Assert.Equal(BillingCycles.Yearly, Assert.Single(fake.PlanChanges).Cycle);
+        Assert.Equal(BillingCycles.Yearly, Assert.Single(fake.PlanChanges).Cycle.ToDomain());
     }
 
     [FunctionalFact]
@@ -143,7 +145,7 @@ public class CustomerAccountChangePlanTests(PostgresFixture db)
         Assert.Equal(HttpStatusCode.Accepted, status);
         var change = Assert.Single(fake.PlanChanges);
         Assert.Equal("starter", change.PlanCode);
-        Assert.Equal(BillingCycles.Yearly, change.Cycle);
+        Assert.Equal(BillingCycles.Yearly, change.Cycle.ToDomain());
     }
 
     [FunctionalFact]

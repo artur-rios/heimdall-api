@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using ArturRios.Billing;
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Shared.Billing;

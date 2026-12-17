@@ -1,3 +1,4 @@
+using ArturRios.Billing;
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
@@ -353,7 +354,8 @@ public class RunCustomerBillingCommandHandler(
 
         // The pass runs only with billing on (ruling J), so a provider is configured here.
         var subscriptionId = account.BillingSubscriptionIdAt(configured!)!;
-        var cancel = await billingProvider.CancelSubscriptionAsync(subscriptionId, ct);
+        var cancel = await billingProvider.CancelSubscriptionAsync(
+            subscriptionId, SubscriptionCancellationTimings.Immediately, Guid.NewGuid().ToString("N"), ct);
 
         if (cancel.Outcome == BillingOutcomes.Ok)
         {

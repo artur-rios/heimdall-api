@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
+using ArturRios.Billing;
 using ArturRios.Heimdall.Command.Auditing;
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
@@ -23,6 +24,8 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
+using BillingCycles = ArturRios.Heimdall.Domain.Enums.BillingCycles;
+using SubscriptionStates = ArturRios.Billing.SubscriptionStates;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
@@ -203,7 +206,7 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
     {
         fake.WebhookResult = new WebhookReading.Event(new BillingProviderEvent(
             NewId("evt"), "subscription.updated", s_now,
-            new ProviderSubscription(subscription, "ctm_pass", SubscriptionStates.Active, "starter",
+            TestBilling.Subscription(subscription, "ctm_pass", SubscriptionStates.Active, "starter",
                 BillingCycles.Monthly, s_now.AddMonths(1), account.PublicId)));
 
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/billing/fake/webhook")

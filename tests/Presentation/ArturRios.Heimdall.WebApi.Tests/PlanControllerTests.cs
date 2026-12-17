@@ -1,11 +1,13 @@
 using System.Net;
 using System.Text.Json;
+using ArturRios.Billing;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Functional;
 using Microsoft.Extensions.DependencyInjection;
+using BillingCycles = ArturRios.Heimdall.Domain.Enums.BillingCycles;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
@@ -68,14 +70,14 @@ public class PlanControllerTests(PostgresFixture db)
         _ = db;
         var fake = new FakeBillingProvider
         {
-            PricesResult = BillingResult<IReadOnlyList<PlanPrice>>.Ok(
+            PricesResult = BillingResult<IReadOnlyList<Price>>.Ok(
             [
-                new PlanPrice("starter", BillingCycles.Monthly, 900, "USD"),
-                new PlanPrice("starter", BillingCycles.Yearly, 9000, "USD"),
-                new PlanPrice("growth", BillingCycles.Monthly, 2900, "USD"),
-                new PlanPrice("growth", BillingCycles.Yearly, 29000, "USD"),
-                new PlanPrice("scale", BillingCycles.Monthly, 7900, "USD"),
-                new PlanPrice("scale", BillingCycles.Yearly, 79000, "USD")
+                TestBilling.Price("starter", BillingCycles.Monthly, 900, "USD"),
+                TestBilling.Price("starter", BillingCycles.Yearly, 9000, "USD"),
+                TestBilling.Price("growth", BillingCycles.Monthly, 2900, "USD"),
+                TestBilling.Price("growth", BillingCycles.Yearly, 29000, "USD"),
+                TestBilling.Price("scale", BillingCycles.Monthly, 7900, "USD"),
+                TestBilling.Price("scale", BillingCycles.Yearly, 79000, "USD")
             ])
         };
         using var host = StartBillingHost(fake);
@@ -98,7 +100,7 @@ public class PlanControllerTests(PostgresFixture db)
     public async Task GivenTheProviderUnavailable_WhenListed_ThenLimitsWithNullPrices()
     {
         _ = db;
-        var fake = new FakeBillingProvider { PricesResult = BillingResult<IReadOnlyList<PlanPrice>>.Unavailable() };
+        var fake = new FakeBillingProvider { PricesResult = BillingResult<IReadOnlyList<Price>>.Unavailable() };
         using var host = StartBillingHost(fake);
 
         var (status, plans) = await ListAsync(host);

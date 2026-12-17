@@ -1,3 +1,4 @@
+using ArturRios.Billing;
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
@@ -70,7 +71,8 @@ public class ChangePlanCommandHandler(
             return output.WithError(CustomerAccountMessages.PlanUnchanged);
         }
 
-        var result = await provider.ChangePlanAsync(subscriptionId, planCode, cycle, cancellationToken);
+        var result = await provider.ChangePlanAsync(
+            subscriptionId, planCode, cycle.ToBilling(), Guid.NewGuid().ToString("N"), cancellationToken);
 
         if (result.Outcome != BillingOutcomes.Ok)
         {

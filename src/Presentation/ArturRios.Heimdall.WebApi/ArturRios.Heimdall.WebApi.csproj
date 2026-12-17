@@ -27,6 +27,7 @@
     <!-- Declared although ArturRios.Data.Relational.Core also brings it: this project uses
          EntityFrameworkCore's async query operators directly, so it is a real dependency of
          this project rather than an implementation detail of another one. -->
+    <PackageReference Include="ArturRios.Billing.Moneta" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" />
     <PackageReference Include="OpenTelemetry.Exporter.Prometheus.AspNetCore" />
@@ -41,7 +42,6 @@
     <ProjectReference Include="..\..\Application\ArturRios.Heimdall.Command\ArturRios.Heimdall.Command.csproj" />
     <ProjectReference Include="..\..\Application\ArturRios.Heimdall.Query\ArturRios.Heimdall.Query.csproj" />
     <ProjectReference Include="..\..\Application\ArturRios.Heimdall.Shared\ArturRios.Heimdall.Shared.csproj" />
-    <ProjectReference Include="..\..\Infrastructure\ArturRios.Heimdall.Billing.Paddle\ArturRios.Heimdall.Billing.Paddle.csproj" />
     <ProjectReference Include="..\..\Infrastructure\ArturRios.Heimdall.Data\ArturRios.Heimdall.Data.csproj" />
   </ItemGroup>
 

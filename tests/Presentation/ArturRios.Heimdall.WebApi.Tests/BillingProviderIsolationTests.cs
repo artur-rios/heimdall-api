@@ -4,52 +4,49 @@ using ArturRios.Util.Test.Attributes;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
-// The owner's requirement (2026-12-05): the payment provider is replaceable. Every provider lives in a project of its
-// own, src/Infrastructure/ArturRios.Heimdall.Billing.<Provider>, and only that project names it; only the WebApi
-// project, which composes the host, references a provider's project; and a provider's project references only Shared
-// and Domain. The provider's name is the project name's suffix, so a second provider is held to the same rules the
-// day its project is added. The one allowance is the provider's registration in BillingRegistrationExtensions.cs: its
-// using, its Add<Provider>Billing call and its ProviderName constant.
+// The owner's requirement (2026-12-05): the payment provider is replaceable. Every provider ships as a package of the
+// ArturRios.Billing family, ArturRios.Billing.<Provider>, behind the family's IBillingProvider. Only the WebApi
+// project, which composes the host, references a provider's package, and only its billing registration names the
+// provider: its using, its Add<Provider>Billing call and its <Provider>BillingRegistration constants. The provider's
+// name is the package name's suffix, so a second provider is held to the same rules the day its package is added.
 public class BillingProviderIsolationTests
 {
-    private const string ProviderProjectPrefix = "ArturRios.Heimdall.Billing.";
+    private const string ProviderPackagePrefix = "ArturRios.Billing.";
     private const string WebApiProject = "ArturRios.Heimdall.WebApi";
 
-    private static string Src => Repository.PathTo("src");
+    private static string Root => Repository.PathTo(".");
 
     private static bool InBuildOutput(string path) =>
-        path.Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj");
+        path.Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj" or "TestResults");
 
-    private static IEnumerable<string> Projects(string src) =>
-        Directory.EnumerateFiles(src, "*.csproj", SearchOption.AllDirectories).Where(path => !InBuildOutput(path));
+    private static IEnumerable<string> Files(string folder, string pattern) =>
+        Directory.Exists(folder)
+            ? Directory.EnumerateFiles(folder, pattern, SearchOption.AllDirectories).Where(path => !InBuildOutput(path))
+            : [];
 
-    private static IEnumerable<string> References(string project) =>
-        XDocument.Load(project).Descendants("ProjectReference")
-            .Select(reference => Path.GetFileNameWithoutExtension(
-                ((string)reference.Attribute("Include")!).Replace('\\', '/')));
+    private static IEnumerable<string> PackageReferences(string project) =>
+        XDocument.Load(project).Descendants("PackageReference").Select(reference => (string)reference.Attribute("Include")!);
 
-    /// <summary>Every provider's project under <c>Infrastructure</c>, with the provider's name.</summary>
-    private static List<(string Name, string Project)> Providers(string src) =>
-        [.. Projects(src)
-            .Select(path => Path.GetFileNameWithoutExtension(path))
-            .Where(project => project.StartsWith(ProviderProjectPrefix, StringComparison.Ordinal)
-                              && project.Length > ProviderProjectPrefix.Length)
-            .Select(project => (project[ProviderProjectPrefix.Length..], project))
+    /// <summary>Every provider's package the repository pins, with the provider's name.</summary>
+    private static List<(string Name, string Package)> Providers(string root) =>
+        [.. XDocument.Load(Path.Combine(root, "Directory.Packages.props")).Descendants("PackageVersion")
+            .Select(version => (string)version.Attribute("Include")!)
+            .Where(package => package.StartsWith(ProviderPackagePrefix, StringComparison.Ordinal)
+                              && package.Length > ProviderPackagePrefix.Length)
+            .Select(package => (package[ProviderPackagePrefix.Length..], package))
             .Order()];
 
-    /// <summary>Every line of a <c>.cs</c> file outside a provider's project that names that provider.</summary>
-    private static List<string> NamingOffenders(string src)
+    /// <summary>Every line of a source file that names a provider, outside the registration's allowed lines.</summary>
+    private static List<string> NamingOffenders(string root)
     {
+        var src = Path.Combine(root, "src");
         var registration = Path.Combine(
             src, "Presentation", WebApiProject, "Registration", "BillingRegistrationExtensions.cs");
         var offenders = new List<string>();
 
-        foreach (var (name, project) in Providers(src))
+        foreach (var (name, package) in Providers(root))
         {
-            var own = Path.Combine(src, "Infrastructure", project) + Path.DirectorySeparatorChar;
-
-            foreach (var file in Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories)
-                         .Where(path => !InBuildOutput(path) && !path.StartsWith(own, StringComparison.Ordinal)))
+            foreach (var file in Files(src, "*.cs"))
             {
                 var lines = File.ReadAllLines(file);
 
@@ -61,9 +58,9 @@ public class BillingProviderIsolationTests
                     }
 
                     var allowed = file == registration
-                                  && (lines[index].Contains($"using {project};", StringComparison.Ordinal)
+                                  && (lines[index].Contains($"using {package};", StringComparison.Ordinal)
                                       || lines[index].Contains($".Add{name}Billing(", StringComparison.Ordinal)
-                                      || lines[index].Contains($"{name}BillingRegistration.ProviderName", StringComparison.Ordinal));
+                                      || lines[index].Contains($"{name}BillingRegistration.", StringComparison.Ordinal));
 
                     if (!allowed)
                     {
@@ -76,120 +73,91 @@ public class BillingProviderIsolationTests
         return offenders;
     }
 
-    /// <summary>Every project other than WebApi that references a provider's project.</summary>
-    private static List<string> ReferenceOffenders(string src)
+    /// <summary>Every project other than WebApi that references a provider's package.</summary>
+    private static List<string> ReferenceOffenders(string root)
     {
-        var providers = Providers(src).Select(provider => provider.Project).ToHashSet();
+        var providers = Providers(root).Select(provider => provider.Package).ToHashSet();
 
         return
         [
-            .. Projects(src)
-                .Select(path => (Name: Path.GetFileNameWithoutExtension(path), References: References(path).ToList()))
+            .. Files(Path.Combine(root, "src"), "*.csproj")
+                .Select(path => (Name: Path.GetFileNameWithoutExtension(path), References: PackageReferences(path).ToList()))
                 .Where(project => project.Name != WebApiProject && project.References.Any(providers.Contains))
                 .Select(project => project.Name)
                 .Order()
         ];
     }
 
-    /// <summary>Every provider's project that references anything but Shared and Domain.</summary>
-    private static List<string> ProviderReferenceOffenders(string src)
+    [UnitFact]
+    public void GivenThePackages_WhenRead_ThenMonetaIsTheOnlyProvider()
     {
-        string[] allowed = ["ArturRios.Heimdall.Domain", "ArturRios.Heimdall.Shared"];
-
-        return
-        [
-            .. Providers(src)
-                .Select(provider => (provider.Project,
-                    Extra: References(Path.Combine(src, "Infrastructure", provider.Project, $"{provider.Project}.csproj"))
-                        .Except(allowed).ToList()))
-                .Where(provider => provider.Extra.Count > 0)
-                .Select(provider => $"{provider.Project} -> {string.Join(", ", provider.Extra)}")
-        ];
+        Assert.Equal([("Moneta", "ArturRios.Billing.Moneta")], Providers(Root));
     }
 
     [UnitFact]
-    public void GivenTheSources_WhenScanned_ThenPaddleIsAmongTheProviders()
+    public void GivenTheSources_WhenScanned_ThenOnlyTheRegistrationNamesAProvider()
     {
-        Assert.Contains(("Paddle", "ArturRios.Heimdall.Billing.Paddle"), Providers(Src));
+        var offenders = NamingOffenders(Root);
+
+        Assert.True(offenders.Count == 0, $"A provider is named outside its registration: {string.Join(", ", offenders)}");
     }
 
     [UnitFact]
-    public void GivenTheSources_WhenScanned_ThenOnlyEachProvidersProjectNamesIt()
+    public void GivenTheProjects_WhenReferencesAreRead_ThenOnlyWebApiReferencesAProvidersPackage()
     {
-        var offenders = NamingOffenders(Src);
-
-        Assert.True(offenders.Count == 0, $"A provider is named outside its project: {string.Join(", ", offenders)}");
-    }
-
-    [UnitFact]
-    public void GivenTheProjects_WhenReferencesAreRead_ThenOnlyWebApiReferencesAProvidersProject()
-    {
-        Assert.Empty(ReferenceOffenders(Src));
+        Assert.Empty(ReferenceOffenders(Root));
         Assert.Contains(
-            References(Path.Combine(Src, "Presentation", WebApiProject, $"{WebApiProject}.csproj")),
-            reference => reference.StartsWith(ProviderProjectPrefix, StringComparison.Ordinal));
+            PackageReferences(Path.Combine(Root, "src", "Presentation", WebApiProject, $"{WebApiProject}.csproj")),
+            reference => reference.StartsWith(ProviderPackagePrefix, StringComparison.Ordinal));
     }
 
-    [UnitFact]
-    public void GivenTheProvidersProjects_WhenReferencesAreRead_ThenEachReferencesOnlySharedAndDomain()
-    {
-        Assert.Empty(ProviderReferenceOffenders(Src));
-    }
-
-    // The rules themselves, over a source tree of two providers, so the day a second provider's project is added it is
-    // held to them without editing this class.
+    // The rules themselves, over a tree of two providers, so the day a second provider's package is added it is held
+    // to them without editing this class.
     [UnitFact]
     public void GivenASecondProvider_WhenTheTreeBreaksEachRule_ThenEachBreachIsFound()
     {
-        // Given a tree holding Paddle and a second provider, "Acme", each named, referenced or referencing wrongly once
-        var src = Directory.CreateTempSubdirectory("billing-isolation-").FullName;
+        // Given a tree pinning Moneta and a second provider, "Acme", each named or referenced wrongly once
+        var root = Directory.CreateTempSubdirectory("billing-isolation-").FullName;
 
         try
         {
             void Write(string relative, string content)
             {
-                var path = Path.Combine(src, relative);
+                var path = Path.Combine(root, relative);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 File.WriteAllText(path, content);
             }
 
-            static string Project(params string[] references) =>
-                $"<Project>{string.Concat(references.Select(r => $"<ItemGroup><ProjectReference Include=\"..\\{r}\\{r}.csproj\" /></ItemGroup>"))}</Project>";
+            static string Project(params string[] packages) =>
+                $"<Project><ItemGroup>{string.Concat(packages.Select(p => $"<PackageReference Include=\"{p}\" />"))}</ItemGroup></Project>";
 
-            Write("Infrastructure/ArturRios.Heimdall.Billing.Paddle/ArturRios.Heimdall.Billing.Paddle.csproj",
-                Project("ArturRios.Heimdall.Shared", "ArturRios.Heimdall.Domain"));
-            Write("Infrastructure/ArturRios.Heimdall.Billing.Paddle/PaddleClient.cs", "class PaddleClient {}");
-            Write("Infrastructure/ArturRios.Heimdall.Billing.Acme/ArturRios.Heimdall.Billing.Acme.csproj",
-                Project("ArturRios.Heimdall.Shared", "ArturRios.Heimdall.Data"));
-            Write("Infrastructure/ArturRios.Heimdall.Billing.Acme/AcmeClient.cs", "class AcmeClient { // not Paddle\n}");
-            Write("Presentation/ArturRios.Heimdall.WebApi/ArturRios.Heimdall.WebApi.csproj",
-                Project("ArturRios.Heimdall.Billing.Paddle", "ArturRios.Heimdall.Billing.Acme"));
-            Write("Presentation/ArturRios.Heimdall.WebApi/Registration/BillingRegistrationExtensions.cs",
-                "using ArturRios.Heimdall.Billing.Acme;\nservices.AddAcmeBilling(read);\nif (p == AcmeBillingRegistration.ProviderName) {}\n");
-            Write("Application/ArturRios.Heimdall.Command/Handlers/CheckoutHandler.cs", "// asks acme\n");
-            Write("Application/ArturRios.Heimdall.Command/ArturRios.Heimdall.Command.csproj",
-                Project("ArturRios.Heimdall.Billing.Acme"));
+            Write("Directory.Packages.props",
+                "<Project><ItemGroup><PackageVersion Include=\"ArturRios.Billing\" Version=\"1.0.0\" />"
+                + "<PackageVersion Include=\"ArturRios.Billing.Moneta\" Version=\"1.0.0\" />"
+                + "<PackageVersion Include=\"ArturRios.Billing.Acme\" Version=\"1.0.0\" /></ItemGroup></Project>");
+            Write("src/Presentation/ArturRios.Heimdall.WebApi/ArturRios.Heimdall.WebApi.csproj",
+                Project("ArturRios.Billing.Moneta", "ArturRios.Billing.Acme"));
+            Write("src/Presentation/ArturRios.Heimdall.WebApi/Registration/BillingRegistrationExtensions.cs",
+                "using ArturRios.Billing.Acme;\nservices.AddAcmeBilling(read);\nif (p == AcmeBillingRegistration.ProviderName) {}\n");
+            Write("src/Application/ArturRios.Heimdall.Command/Handlers/CheckoutHandler.cs", "// asks moneta\n");
+            Write("src/Application/ArturRios.Heimdall.Command/ArturRios.Heimdall.Command.csproj",
+                Project("ArturRios.Billing", "ArturRios.Billing.Acme"));
 
             // When
-            var providers = Providers(src);
-            var naming = NamingOffenders(src);
-            var references = ReferenceOffenders(src);
-            var providerReferences = ProviderReferenceOffenders(src);
+            var providers = Providers(root);
+            var naming = NamingOffenders(root);
+            var references = ReferenceOffenders(root);
 
-            // Then — the registration's three lines are allowed; the rest are found
-            Assert.Equal(["Acme", "Paddle"], providers.Select(provider => provider.Name));
+            // Then — the registration's three lines and the family's own package are allowed; the rest are found
+            Assert.Equal(["Acme", "Moneta"], providers.Select(provider => provider.Name));
             Assert.Equal(
-                [
-                    $"Acme: {Path.Combine("Application", "ArturRios.Heimdall.Command", "Handlers", "CheckoutHandler.cs")}:1",
-                    $"Paddle: {Path.Combine("Infrastructure", "ArturRios.Heimdall.Billing.Acme", "AcmeClient.cs")}:1"
-                ],
+                [$"Moneta: {Path.Combine("Application", "ArturRios.Heimdall.Command", "Handlers", "CheckoutHandler.cs")}:1"],
                 naming);
             Assert.Equal(["ArturRios.Heimdall.Command"], references);
-            Assert.Equal(["ArturRios.Heimdall.Billing.Acme -> ArturRios.Heimdall.Data"], providerReferences);
         }
         finally
         {
-            Directory.Delete(src, recursive: true);
+            Directory.Delete(root, recursive: true);
         }
     }
 }

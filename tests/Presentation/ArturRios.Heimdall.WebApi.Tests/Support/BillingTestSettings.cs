@@ -1,3 +1,4 @@
+using ArturRios.Billing;
 using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Util.Test.Functional;
 

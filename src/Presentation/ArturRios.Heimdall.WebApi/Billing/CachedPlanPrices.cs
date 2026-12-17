@@ -1,3 +1,4 @@
+using ArturRios.Billing;
 using ArturRios.Heimdall.Shared.Billing;
 
 namespace ArturRios.Heimdall.WebApi.Billing;
@@ -23,7 +24,7 @@ public sealed class CachedPlanPrices(
     private readonly SemaphoreSlim _gate = new(1, 1);
     private volatile Snapshot? _snapshot;
 
-    public async Task<IReadOnlyList<PlanPrice>> GetAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<Price>> GetAsync(CancellationToken ct)
     {
         // Billing off has no provider to ask, and nothing to warn about.
         if (!billing.Enabled)
@@ -54,12 +55,12 @@ public sealed class CachedPlanPrices(
         }
     }
 
-    private IReadOnlyList<PlanPrice>? Fresh() =>
+    private IReadOnlyList<Price>? Fresh() =>
         _snapshot is { } snapshot && clock.GetUtcNow() < snapshot.ValidUntil ? snapshot.Prices : null;
 
-    private async Task<IReadOnlyList<PlanPrice>> FetchAsync(CancellationToken ct)
+    private async Task<IReadOnlyList<Price>> FetchAsync(CancellationToken ct)
     {
-        BillingResult<IReadOnlyList<PlanPrice>> result;
+        BillingResult<IReadOnlyList<Price>> result;
 
         try
         {
@@ -69,7 +70,7 @@ public sealed class CachedPlanPrices(
         catch (Exception exception) when (exception is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning(exception, "Reading the plan prices failed.");
-            result = BillingResult<IReadOnlyList<PlanPrice>>.Unavailable();
+            result = BillingResult<IReadOnlyList<Price>>.Unavailable();
         }
 
         var now = clock.GetUtcNow();
@@ -88,5 +89,5 @@ public sealed class CachedPlanPrices(
         return lastGood;
     }
 
-    private sealed record Snapshot(IReadOnlyList<PlanPrice> Prices, DateTimeOffset ValidUntil);
+    private sealed record Snapshot(IReadOnlyList<Price> Prices, DateTimeOffset ValidUntil);
 }

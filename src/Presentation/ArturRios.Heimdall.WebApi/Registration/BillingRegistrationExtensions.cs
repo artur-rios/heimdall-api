@@ -1,4 +1,4 @@
-using ArturRios.Heimdall.Billing.Paddle;
+using ArturRios.Billing;
 using ArturRios.Heimdall.Command.Auditing;
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
@@ -23,7 +23,7 @@ public static class BillingRegistrationExtensions
         this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {
         Func<string, string?> read = key => configuration[key];
-        var options = BillingOptions.From(read, environment.EnvironmentName, [PaddleBillingRegistration.ProviderName]);
+        var options = BillingOptions.From(read, environment.EnvironmentName, []);
 
         services.AddSingleton(options);
         services.AddSingleton<IPlanPrices, CachedPlanPrices>();
@@ -35,11 +35,7 @@ public static class BillingRegistrationExtensions
                 RunCustomerBillingCommandHandler>();
         services.AddHostedService<CustomerBillingService>();
 
-        if (options.Provider == PaddleBillingRegistration.ProviderName)
-        {
-            services.AddPaddleBilling(read);
-        }
-        else if (!options.Enabled)
+        if (!options.Enabled)
         {
             services.AddSingleton<IBillingProvider, NullBillingProvider>();
         }

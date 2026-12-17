@@ -1,3 +1,4 @@
+using ArturRios.Billing;
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
@@ -75,12 +76,13 @@ public class StartCheckoutCommandHandler(
         }
 
         // The plan code is lowercase for the provider, whose lookup is exact; the price is its configuration's.
-        var request = new CheckoutRequest(
-            BillingChoice.NormalisePlan(command.Plan)!, BillingChoice.ParseCycle(command.Cycle)!.Value,
-            account.PublicId, account.BillingCustomerIdAt(provider.Name));
-        var result = await provider.CreateCheckoutAsync(request, cancellationToken);
+        var request = CheckoutRequest.ForSubscription(
+            BillingChoice.NormalisePlan(command.Plan)!, BillingChoice.ParseCycle(command.Cycle)!.Value.ToBilling(),
+            account.PublicId.ToString(), CheckoutStyles.Hosted,
+            customerId: account.BillingCustomerIdAt(provider.Name));
+        var result = await provider.CreateCheckoutAsync(request, NewIdempotencyKey(), cancellationToken);
 
-        if (result.Outcome != BillingOutcomes.Ok || result.Value is null)
+        if (result.Outcome != BillingOutcomes.Ok || result.Value?.Url is null)
         {
             // A rejection is a configuration problem, not the customer's input. Only the provider's error code is
             // logged: never the address's query or the provider's body.
@@ -88,7 +90,7 @@ public class StartCheckoutCommandHandler(
             {
                 logger.LogError(
                     "The payment provider rejected a checkout for plan {Plan} ({Cycle}): {ErrorCode}.",
-                    request.PlanCode, request.Cycle, result.ErrorCode);
+                    request.Code, request.Cycle, result.ErrorCode);
             }
 
             return output.WithError(CustomerAccountMessages.BillingUnavailable);
@@ -98,7 +100,7 @@ public class StartCheckoutCommandHandler(
         // applied meanwhile is never written over, and of two checkouts started together only one is kept.
         if (!await atomicWrites.TryRecordCheckoutAsync(account, provider.Name, result.Value.Id, DateTime.UtcNow))
         {
-            var cancel = await provider.CancelCheckoutAsync(result.Value.Id, cancellationToken);
+            var cancel = await provider.CancelCheckoutAsync(result.Value.Id, NewIdempotencyKey(), cancellationToken);
 
             if (cancel.Outcome != BillingOutcomes.Ok)
             {
@@ -130,13 +132,13 @@ public class StartCheckoutCommandHandler(
             return CustomerAccountMessages.BillingUnavailable;
         }
 
-        switch (state.Value)
+        switch (state.Value!.State)
         {
             case CheckoutStates.Paid:
                 return CustomerAccountMessages.PaymentBeingConfirmed;
 
             case CheckoutStates.Open:
-                var cancel = await provider.CancelCheckoutAsync(checkoutId, ct);
+                var cancel = await provider.CancelCheckoutAsync(checkoutId, NewIdempotencyKey(), ct);
 
                 if (cancel.Outcome != BillingOutcomes.Ok)
                 {
@@ -152,6 +154,9 @@ public class StartCheckoutCommandHandler(
                 return null;
         }
     }
+
+    /// <summary>A new idempotency key: one per call, so a retry of that call is applied once and two calls never collide.</summary>
+    private static string NewIdempotencyKey() => Guid.NewGuid().ToString("N");
 
     private void LogRejection(BillingOutcomes outcome, string action, string? errorCode)
     {

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using ArturRios.Billing;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
@@ -12,6 +13,7 @@ using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Functional;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using BillingCycles = ArturRios.Heimdall.Domain.Enums.BillingCycles;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
@@ -88,9 +90,9 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
 
         Assert.Equal(HttpStatusCode.OK, status);
         var request = Assert.Single(fake.Checkouts);
-        Assert.Equal("growth", request.PlanCode);
-        Assert.Equal(BillingCycles.Yearly, request.Cycle);
-        Assert.Equal(account.PublicId, request.AccountId);
+        Assert.Equal("growth", request.Code);
+        Assert.Equal(BillingCycles.Yearly, request.Cycle?.ToDomain());
+        Assert.Equal(account.PublicId.ToString(), request.Reference);
         Assert.Null(request.CustomerId);
         var data = body.GetProperty("data");
         Assert.Equal("https://checkout.test/checkout?_ptxn=txn_test", data.GetProperty("checkoutUrl").GetString());
@@ -224,7 +226,7 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
     [FunctionalFact]
     public async Task GivenAPaidPreviousCheckout_WhenCheckingOut_Then409PaymentBeingConfirmedAndNoNewCheckout()
     {
-        var fake = new FakeBillingProvider { CheckoutStateResult = BillingResult<CheckoutStates>.Ok(CheckoutStates.Paid) };
+        var fake = new FakeBillingProvider { CheckoutStateResult = FakeBillingProvider.CheckoutState(CheckoutStates.Paid) };
         using var host = StartHost(fake);
         var (account, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "txn_paid"));
 
@@ -241,7 +243,7 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
     [FunctionalFact]
     public async Task GivenAnOpenPreviousCheckout_WhenCheckingOut_ThenItIsCanceledAndANewOneStarts()
     {
-        var fake = new FakeBillingProvider { CheckoutStateResult = BillingResult<CheckoutStates>.Ok(CheckoutStates.Open) };
+        var fake = new FakeBillingProvider { CheckoutStateResult = FakeBillingProvider.CheckoutState(CheckoutStates.Open) };
         using var host = StartHost(fake);
         var (account, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "txn_open"));
 
@@ -358,15 +360,15 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
         {
             CheckoutStateResult = failure switch
             {
-                "read-unavailable" => BillingResult<CheckoutStates>.Unavailable(),
-                "read-rejected" => BillingResult<CheckoutStates>.Rejected("forbidden"),
-                _ => BillingResult<CheckoutStates>.Ok(CheckoutStates.Open)
+                "read-unavailable" => BillingResult<CheckoutStatus>.Unavailable(),
+                "read-rejected" => BillingResult<CheckoutStatus>.Rejected("forbidden"),
+                _ => FakeBillingProvider.CheckoutState(CheckoutStates.Open)
             },
             CancelCheckoutResult = failure == "cancel-rejected"
-                ? BillingResult<bool>.Rejected("transaction_status_cannot_be_changed")
+                ? BillingResult<CheckoutCancellation>.Rejected("transaction_status_cannot_be_changed")
                 : failure == "cancel-unavailable"
-                    ? BillingResult<bool>.Unavailable()
-                    : BillingResult<bool>.Ok(true)
+                    ? BillingResult<CheckoutCancellation>.Unavailable()
+                    : FakeBillingProvider.CheckoutCancelled(CheckoutCancellationStates.Canceled)
         };
         using var host = StartHost(fake);
         var (account, token) = await HolderAsync(a => a.RecordCheckout(fake.Name, "txn_prior"));
@@ -427,9 +429,9 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
 
         Assert.Equal(HttpStatusCode.OK, status);
         var request = Assert.Single(fake.Checkouts);
-        Assert.Equal("starter", request.PlanCode);
-        Assert.Equal(BillingCycles.Monthly, request.Cycle);
-        Assert.Equal(account.PublicId, request.AccountId);
+        Assert.Equal("starter", request.Code);
+        Assert.Equal(BillingCycles.Monthly, request.Cycle?.ToDomain());
+        Assert.Equal(account.PublicId.ToString(), request.Reference);
         Assert.Null(request.CustomerId);
     }
 

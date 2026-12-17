@@ -1,3 +1,4 @@
+using ArturRios.Billing;
 using ArturRios.Heimdall.Command.Billing;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
@@ -9,6 +10,8 @@ using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Mediator.Command.Interfaces;
 using ArturRios.Output;
 using Microsoft.Extensions.Logging;
+using DomainState = ArturRios.Heimdall.Domain.Enums.SubscriptionStates;
+using SubscriptionStates = ArturRios.Billing.SubscriptionStates;
 
 namespace ArturRios.Heimdall.Command.Handlers;
 
@@ -56,7 +59,7 @@ public class ReceiveBillingEventCommandHandler(
         switch (billingProvider.ReadWebhook(command.Headers, command.Body, now))
         {
             case WebhookReading.Event reading:
-                providerEvent = reading.Value;
+                providerEvent = reading.BillingEvent;
                 break;
 
             case WebhookReading.Unreadable:
@@ -148,8 +151,9 @@ public class ReceiveBillingEventCommandHandler(
             return false;
         }
 
+        var state = ToDomainState(subscription.State);
         long? planId;
-        var cycle = subscription.Cycle;
+        var cycle = subscription.Cycle?.ToDomain();
 
         if (subscription.PlanCode is not null && Plan.SeededIds.TryGetValue(subscription.PlanCode, out var known))
         {
@@ -164,7 +168,7 @@ public class ReceiveBillingEventCommandHandler(
             planId = account.PlanId;
             cycle = account.BillingCycle;
         }
-        else if (subscription.State == SubscriptionStates.Ended)
+        else if (state == DomainState.Ended)
         {
             // The AF-79h subscription was canceled (and refunded) at the provider: there is no plan to apply, but the
             // checkout that paid for it is settled, so the customer may check out again (AF-76j).
@@ -188,7 +192,7 @@ public class ReceiveBillingEventCommandHandler(
         // FR-BI-17: a suspended account is restored by paying, and changed by nothing else; an account whose free grant
         // is in force is not put in grace by a past-due subscription (ruling AD). Recorded, not applied, so the account,
         // its ordering time included, stays exactly as it was.
-        if (!account.TakesSubscriptionState(subscription.State, now))
+        if (!account.TakesSubscriptionState(state, now))
         {
             if (account.Status != CustomerAccountStatuses.Suspended)
             {
@@ -205,7 +209,7 @@ public class ReceiveBillingEventCommandHandler(
             // suspended account holds no subscription to end: nothing to act on. Any other state — a past-due
             // subscription on an account whose subscription the pass canceled — is unexpected, so it stays a Warning.
             logger.Log(
-                subscription.State == SubscriptionStates.Ended ? LogLevel.Information : LogLevel.Warning,
+                state == DomainState.Ended ? LogLevel.Information : LogLevel.Warning,
                 "A {Provider} event {EventId} ({EventType}) is not an active subscription, and account {AccountId} is suspended: recorded, not applied.",
                 provider, providerEvent.EventId, providerEvent.EventType, account.PublicId);
 
@@ -213,10 +217,18 @@ public class ReceiveBillingEventCommandHandler(
         }
 
         account.ApplySubscription(
-            new SubscriptionSnapshot(subscription.Id, subscription.CustomerId, subscription.State, planId, cycle,
-                subscription.PeriodEndsAt, provider),
+            new SubscriptionSnapshot(subscription.Id, subscription.CustomerId, state, planId, cycle,
+                subscription.PeriodEndsAt?.UtcDateTime, provider),
             now, billing.GracePeriod);
 
         return true;
     }
+
+    /// <summary>The account-facing state of a provider's subscription state.</summary>
+    private static DomainState ToDomainState(SubscriptionStates state) => state switch
+    {
+        SubscriptionStates.Active or SubscriptionStates.Trialing => DomainState.Active,
+        SubscriptionStates.PastDue => DomainState.PastDue,
+        _ => DomainState.Ended
+    };
 }
