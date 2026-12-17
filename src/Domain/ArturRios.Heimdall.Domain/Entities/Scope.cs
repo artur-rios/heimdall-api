@@ -1,3 +1,4 @@
+using ArturRios.Heimdall.Domain.Email;
 using System.ComponentModel.DataAnnotations;
 using System.Linq.Expressions;
 using ArturRios.Data.Relational.Core.Entities;
@@ -17,6 +18,12 @@ public class Scope : Entity<long>
     ///     <see cref="Entity{TKey}.Id" /> is never exposed to callers.
     /// </summary>
     public Guid PublicId { get; init; } = Guid.NewGuid();
+
+    /// <summary>The longest <see cref="EmailSenderAddress" />, an email address's limit.</summary>
+    public const int EmailSenderAddressMaxLength = 254;
+
+    /// <summary>The longest <see cref="EmailSenderName" /> (FR-SR-16).</summary>
+    public const int EmailSenderNameMaxLength = 64;
 
     /// <summary>Scope display name. Required, unique.</summary>
     [MaxLength(200)]
@@ -96,6 +103,17 @@ public class Scope : Entity<long>
     public string? RegistrationInvitationUrl { get; set; }
 
     /// <summary>
+    ///     The address this scope's users' emails go out from (FR-SR-16, FR-SR-17), one Hermes lists for Heimdall, or
+    ///     <c>null</c> for Heimdall's own.
+    /// </summary>
+    [MaxLength(EmailSenderAddressMaxLength)]
+    public string? EmailSenderAddress { get; set; }
+
+    /// <summary>The display name of this scope's users' emails (FR-SR-16), or <c>null</c> for the configured one.</summary>
+    [MaxLength(EmailSenderNameMaxLength)]
+    public string? EmailSenderName { get; set; }
+
+    /// <summary>
     ///     The customer account paying for it (internal Id), or <c>null</c> for an unbilled scope a System Admin
     ///     created (FR-BI-04). Its name is unique, without regard to case, within that account or among unbilled scopes.
     /// </summary>
@@ -136,4 +154,8 @@ public class Scope : Entity<long>
     public static Expression<Func<Scope, bool>> OpenToSelfRegistration { get; } = scope =>
         scope.RegistrationMode == RegistrationModes.OpenWithInvites ||
         scope.RegistrationMode == RegistrationModes.OpenWithoutInvites;
+
+    /// <summary>The sender of this scope's users' emails (FR-SR-17), or <c>null</c> when it has chosen none.</summary>
+    public EmailSender? EmailSender() =>
+        EmailSenderAddress is null && EmailSenderName is null ? null : new EmailSender(EmailSenderAddress, EmailSenderName);
 }
