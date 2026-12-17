@@ -3195,7 +3195,8 @@ sequenceDiagram
     API-->>A: 200 OK — a result per address
 ```
 
-1. The actor sends a list of addresses and, optionally, how long the codes stay valid, in seconds.
+1. The actor sends a list of addresses and, optionally, how long the codes stay valid, in seconds, and how they
+   are delivered: by email (the default), or to the calling application (`caller`, FR-RI-27).
 2. The system trims the addresses and collapses duplicates, compared case-insensitively. It refuses the request if none remain or more than 50 do, or if the lifetime is outside 3600 to 2592000 seconds; without one, it uses 604800 (seven days) (FR-RI-12).
 3. For a scope, the system confirms it exists and is not logically deleted, and that the actor is a System Admin or an owner of it. For Heimdall, only a System Admin reaches this step.
 4. The system confirms the target's mode accepts invitations: a scope's mode is `InviteOnly` or `OpenWithInvites`; Heimdall's is `InviteOnly`.
@@ -3205,7 +3206,7 @@ sequenceDiagram
    - `CoolingDown` when the target sent it an invitation within `HEIMDALL_ADMIN_EMAIL_COOLDOWN_IN_SECONDS` (five minutes by default);
    - otherwise `Sent`.
 6. For each `Sent` address, the system generates a code (FR-RI-09) and, in one write, revokes the address's earlier unused, unrevoked invitation to the target, if any, and stores the new one with the code's digest, the sender and `ExpiresAt` = now + the lifetime (FR-RI-08). It emails the code, and a link with the code in it when a link base is configured (FR-RI-14), and records the invitation in the audit trail with the invitation as target (FR-RI-15).
-7. The system answers `200 OK` — "Invitations processed." with each address's result, and for a `Sent` one the new invitation's identifier and expiry. The code is never in the answer.
+7. The system answers `200 OK` — "Invitations processed." with each address's result, and for a `Sent` one the new invitation's identifier and expiry. The code is never in the answer, except with `caller` delivery (FR-RI-28): then no email is sent at step 6, the cooldown of step 5 does not apply, and each `Sent` result carries its code, this once.
 
 **Alternative Flows:**
 
@@ -3230,6 +3231,8 @@ sequenceDiagram
 | AF-64q | The scope is billed to an account that is `Suspended` and the actor is an owner, the account's holder included (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is written. A System Admin is not refused |
 | AF-64r | An application's token is no longer honoured: invalid or expired, its credential revoked or expired, its application or scope deleted or disagreeing with it, or its scope's account `Suspended` | `401 Unauthorized` — "The application token was not accepted." Nothing is sent. A deleted scope answers this, not AF-64d: the application learns nothing it did not know |
 | AF-64s | An application's token is honoured, but the route names another scope, or the permission is off (UC-83) | `403 Forbidden` — "This application may not manage this scope's registration invitations." Nothing is sent |
+| AF-64t | A person asks for `caller` delivery | `400 Bad Request` — "Only an application may receive invitation codes." Nothing is sent |
+| AF-64u | `delivery` is neither `email` nor `caller` | `400 Bad Request` — "Delivery must be email or caller." Nothing is sent |
 
 **Application path (FR-AP-18, FR-RI-26).** An application of the scope sends with its own token (UC-56) on
 the scope route, once an owner has allowed it (UC-83); Heimdall's route never accepts one. Steps 1, 2 and 4
@@ -3278,7 +3281,7 @@ sequenceDiagram
 
 1. The actor requests a target's invitations, paging the result and optionally naming one status: `Pending`, `Used`, `Exhausted`, `Expired` or `Revoked`.
 2. For a scope, the system confirms it exists, is not logically deleted, and that the actor may manage it.
-3. The system answers with the target's invitations of that status, or of every status, newest first (FR-RI-16). Each has its identifier, address, status, when it was created and expires, when it was used or revoked, and the identifier and name of whoever sent it, withheld while that person's processing is restricted (NFR-24) and absent once they are removed or anonymised. An invitation an application sent carries instead the application's identifier and name (`invitedByApplicationId`, `invitedByApplicationName`, FR-RI-26), while the application exists, deleted or not.
+3. The system answers with the target's invitations of that status, or of every status, newest first (FR-RI-16). Each has its identifier, address, status, when it was created and expires, when it was used or revoked, and the identifier and name of whoever sent it, withheld while that person's processing is restricted (NFR-24) and absent once they are removed or anonymised. An invitation an application sent carries instead the application's identifier and name (`invitedByApplicationId`, `invitedByApplicationName`, FR-RI-26), while the application exists, deleted or not. Each also says how it was delivered: `Email` or `Caller` (FR-RI-27).
 4. Each status is the first that applies of: `Used` (the code was spent); `Exhausted` (5 wrong-address attempts); `Expired` (`ExpiresAt` no later than `RevokedAt`, or than now when it is not revoked); `Revoked`; `Pending`. So an invitation that ran out before a newer one replaced it lists as `Expired`, not `Revoked`.
 
 **Alternative Flows:**
@@ -4140,7 +4143,7 @@ sequenceDiagram
 The scope's registration mode is not checked here: the mode may change later, and each send checks it at
 the time (AF-64f). Turning the permission off stops the application sending, listing and revoking at
 once, on its next request; the invitations it already sent keep working, and the scope's owners still
-see and revoke them (FR-RI-26).
+see and revoke them (FR-RI-26). An application allowed to send may ask for either delivery (FR-RI-27).
 
 **Alternative Flows:**
 
@@ -4219,8 +4222,8 @@ see and revoke them (FR-RI-26).
 | UC-61: Decline a Scope Owner Invitation | FR-SC-17, NFR-09, NFR-24 |
 | UC-62: Set a Scope's Registration Mode | FR-SR-01, FR-SR-02, FR-RI-01 through FR-RI-05, NFR-09, FR-BI-22 |
 | UC-63: Set Heimdall's Registration Mode | FR-RI-05, FR-RI-06, NFR-09 |
-| UC-64: Send Registration Invitations | FR-RI-02, FR-RI-08, FR-RI-09, FR-RI-12 through FR-RI-15, FR-SR-10, NFR-09, NFR-22, FR-RI-25, FR-RI-26, FR-AP-18, FR-BI-22 |
-| UC-65: List Registration Invitations | FR-RI-16, FR-RI-26, FR-AP-18, FR-BI-22 |
+| UC-64: Send Registration Invitations | FR-RI-02, FR-RI-08, FR-RI-09, FR-RI-12 through FR-RI-15, FR-SR-10, FR-SR-16, FR-SR-17, NFR-09, NFR-22, FR-RI-25 through FR-RI-28, FR-AP-18, FR-BI-22 |
+| UC-65: List Registration Invitations | FR-RI-16, FR-RI-26, FR-RI-27, FR-AP-18, FR-BI-22 |
 | UC-66: Revoke a Registration Invitation | FR-RI-17, FR-AP-18, NFR-09, NFR-27, FR-BI-22 |
 | UC-67: Check an Invitation Code | FR-RI-09, FR-RI-18, FR-RI-19, FR-RI-25 |
 | UC-68: Register by Invitation | FR-RI-09 through FR-RI-11, FR-RI-20, FR-RI-21, FR-SR-03, NFR-23, NFR-27, FR-BI-05, FR-RI-25 |
@@ -4238,7 +4241,7 @@ see and revoke them (FR-RI-26).
 | UC-80: Grant a Complimentary Plan | FR-BI-09, NFR-09, FR-BI-20, FR-BI-24 |
 | UC-81: List Customer Accounts | FR-BI-10, FR-BI-02 |
 | UC-82: Move a Scope to Another Customer Account | FR-BI-11, NFR-09 |
-| UC-83: Allow an Application to Send Registration Invitations | FR-AP-17, FR-AP-18, NFR-09, FR-BI-22 |
+| UC-83: Allow an Application to Send Registration Invitations | FR-AP-17, FR-AP-18, FR-RI-27, NFR-09, FR-BI-22 |
 
 ---
 
