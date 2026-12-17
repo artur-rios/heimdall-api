@@ -72,7 +72,7 @@ public class ChangePlanCommandHandler(
         }
 
         var result = await provider.ChangePlanAsync(
-            subscriptionId, planCode, cycle.ToBilling(), Guid.NewGuid().ToString("N"), cancellationToken);
+            subscriptionId, planCode, cycle.ToBilling(), BillingIdempotencyKeys.New(), cancellationToken);
 
         if (result.Outcome != BillingOutcomes.Ok)
         {

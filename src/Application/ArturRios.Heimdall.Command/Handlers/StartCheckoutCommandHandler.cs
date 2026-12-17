@@ -84,7 +84,7 @@ public class StartCheckoutCommandHandler(
             BillingChoice.NormalisePlan(command.Plan)!, BillingChoice.ParseCycle(command.Cycle)!.Value.ToBilling(),
             account.PublicId.ToString(), CheckoutStyles.Hosted,
             customerId: customerId, customerEmail: customerId is null ? account.Person!.Email : null);
-        var result = await provider.CreateCheckoutAsync(request, NewIdempotencyKey(), cancellationToken);
+        var result = await provider.CreateCheckoutAsync(request, BillingIdempotencyKeys.New(), cancellationToken);
 
         if (result.Outcome != BillingOutcomes.Ok || result.Value?.Url is null)
         {
@@ -104,7 +104,7 @@ public class StartCheckoutCommandHandler(
         // applied meanwhile is never written over, and of two checkouts started together only one is kept.
         if (!await atomicWrites.TryRecordCheckoutAsync(account, provider.Name, result.Value.Id, DateTime.UtcNow))
         {
-            var cancel = await provider.CancelCheckoutAsync(result.Value.Id, NewIdempotencyKey(), cancellationToken);
+            var cancel = await provider.CancelCheckoutAsync(result.Value.Id, BillingIdempotencyKeys.New(), cancellationToken);
 
             if (cancel.Outcome != BillingOutcomes.Ok)
             {
@@ -144,7 +144,7 @@ public class StartCheckoutCommandHandler(
                 return CustomerAccountMessages.PaymentBeingConfirmed;
 
             case CheckoutStates.Open:
-                var cancel = await provider.CancelCheckoutAsync(checkoutId, NewIdempotencyKey(), ct);
+                var cancel = await provider.CancelCheckoutAsync(checkoutId, BillingIdempotencyKeys.New(), ct);
 
                 if (cancel.Outcome != BillingOutcomes.Ok)
                 {
@@ -176,8 +176,6 @@ public class StartCheckoutCommandHandler(
         }
     }
 
-    /// <summary>A new idempotency key: one per call, so a retry of that call is applied once and two calls never collide.</summary>
-    private static string NewIdempotencyKey() => Guid.NewGuid().ToString("N");
 
     private void LogRejection(BillingOutcomes outcome, string action, string? errorCode)
     {

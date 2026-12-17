@@ -135,7 +135,8 @@ public class CustomerAccount : Entity<long>
 
     /// <summary>
     ///     Suspends the account at <paramref name="now" />, due for deletion after <paramref name="deletion" />. The
-    ///     subscription is forgotten: the pass cancels it at the provider first.
+    ///     subscription is forgotten: an account whose grace ends holds none at the provider (it ended, or there was
+    ///     only a free grant), so the pass calls no provider.
     /// </summary>
     public void Suspend(DateTime now, TimeSpan deletion)
     {
@@ -286,6 +287,15 @@ public class CustomerAccount : Entity<long>
             ? state == SubscriptionStates.Active || (state == SubscriptionStates.Ended && BillingSubscriptionId is not null)
             : state is not (SubscriptionStates.PastDue or SubscriptionStates.Suspended) || !GrantInForceAt(now);
 
+    /// <summary>
+    ///     Whether <paramref name="state" /> ends a subscription this suspended account doesn't hold, which changes
+    ///     nothing: a suspended account counts down only for the subscription it holds, so a late cancel for an old one,
+    ///     or one for a subscription another provider gave, is ignored.
+    /// </summary>
+    public bool IgnoresEnding(SubscriptionStates state, string subscriptionId) =>
+        Status == CustomerAccountStatuses.Suspended && state == SubscriptionStates.Ended
+                                                    && BillingSubscriptionId != subscriptionId;
+
     /// <summary>Whether a free grant keeps the account in force at <paramref name="now" />.</summary>
     public bool GrantInForceAt(DateTime now) => IsComplimentary && IsActiveAt(now);
 
@@ -311,9 +321,7 @@ public class CustomerAccount : Entity<long>
             return previous;
         }
 
-        // A suspended account counts down only for the subscription it holds: a late cancel for an old one is ignored.
-        if (Status == CustomerAccountStatuses.Suspended && snapshot.State == SubscriptionStates.Ended
-                                                        && BillingSubscriptionId != snapshot.SubscriptionId)
+        if (IgnoresEnding(snapshot.State, snapshot.SubscriptionId))
         {
             return previous;
         }

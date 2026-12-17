@@ -336,7 +336,7 @@ public class CustomerAccountChangePlanTests(PostgresFixture db)
 
         Assert.Equal(HttpStatusCode.Accepted, status);
         Assert.Contains(
-            "Your plan change was sent: a bigger plan shows on your account once its payment is confirmed, and a smaller one from your next renewal.",
+            "Your plan change was sent: a change that costs more shows on your account once its payment is confirmed, and one that costs less from your next renewal.",
             Messages(body));
         Assert.False(string.IsNullOrWhiteSpace(Assert.Single(fake.IdempotencyKeys)));
     }

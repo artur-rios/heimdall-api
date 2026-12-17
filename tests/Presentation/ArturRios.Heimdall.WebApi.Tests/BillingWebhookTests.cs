@@ -352,6 +352,61 @@ public class BillingWebhookTests(PostgresFixture db)
                                          && x.Message.Contains("recorded, not applied"));
     }
 
+    [FunctionalFact]
+    public async Task GivenASuspendedAccountHoldingAnotherProvidersSubscription_WhenAnEndingArrives_ThenRecordedNotApplied()
+    {
+        // Given — suspended while a provider no longer configured held its subscription, so no countdown runs
+        var lastEventAt = new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc);
+        var retired = NewId("sub");
+        var account = await AccountAsync(CustomerAccountStatuses.Suspended, Plan.StarterId, retired, provider: "retired",
+            lastEventAt: lastEventAt);
+        await using (var context = db.CreateContext())
+        {
+            context.Attach(account);
+            account.SuspendedAt = new DateTime(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc);
+            await context.SaveChangesAsync();
+        }
+
+        var providerEvent = Event(SubscriptionStates.Canceled, NewId("sub"), account.PublicId,
+            new DateTime(2026, 12, 3, 10, 0, 0, DateTimeKind.Utc), planCode: "starter");
+        var fake = new FakeBillingProvider { WebhookResult = Reading(providerEvent) };
+        using var host = StartHost(fake);
+
+        // When — the configured provider ends a subscription the account doesn't hold
+        var (status, _) = await PostAsync(host);
+
+        // Then — the account takes nothing from it, so the event is not applied and does not move its ordering time
+        Assert.Equal(HttpStatusCode.OK, status);
+        var stored = await ReadAccountAsync(account.Id);
+        Assert.Equal(CustomerAccountStatuses.Suspended, stored.Status);
+        Assert.Equal(retired, stored.BillingSubscriptionId);
+        Assert.Null(stored.DeletionDueAt);
+        Assert.Equal(lastEventAt, stored.LastBillingEventAt);
+        Assert.False(Assert.Single(await ReadEventsAsync(providerEvent.EventId)).Applied);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPendingCheckoutAndNoSubscription_WhenAnEndingArrives_ThenTheCheckoutIsForgottenAndNoGraceStarts()
+    {
+        // Given — the checkout UC-76 remembered (AF-76j), whose subscription ended before any activation reached us
+        var account = await AccountWithPendingCheckoutAsync();
+        var providerEvent = Event(SubscriptionStates.Canceled, NewId("sub"), account.PublicId,
+            new DateTime(2026, 12, 5, 10, 0, 0, DateTimeKind.Utc), planCode: "starter");
+        var fake = new FakeBillingProvider { WebhookResult = Reading(providerEvent) };
+        using var host = StartHost(fake);
+
+        // When
+        var (status, _) = await PostAsync(host);
+
+        // Then — the checkout is settled, so the customer may check out again; an account with no plan has no grace
+        Assert.Equal(HttpStatusCode.OK, status);
+        var stored = await ReadAccountAsync(account.Id);
+        Assert.Null(stored.PendingCheckoutId);
+        Assert.Equal(CustomerAccountStatuses.NoPlan, stored.Status);
+        Assert.Null(stored.GraceEndsAt);
+        Assert.Null(stored.BillingSubscriptionId);
+    }
+
     private async Task<CustomerAccount> AccountWithPendingCheckoutAsync()
     {
         var account = await AccountAsync(CustomerAccountStatuses.NoPlan, null);

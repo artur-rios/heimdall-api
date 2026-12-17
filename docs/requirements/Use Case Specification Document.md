@@ -3853,14 +3853,14 @@ sequenceDiagram
     API->>DB: Read the caller's account
     API->>PP: Change the subscription's price
     PP-->>API: Accepted
-    API-->>C: 202 Accepted — "Your plan change was sent: a bigger plan shows on your account once its payment is confirmed, and a smaller one from your next renewal."
+    API-->>C: 202 Accepted — "Your plan change was sent: a change that costs more shows on your account once its payment is confirmed, and one that costs less from your next renewal."
     PP--)API: Subscription event (UC-79)
 ```
 
 1. The customer sends a plan code and a billing cycle; the price comes from configuration, as UC-76 step 1.
 2. The system validates them (AF-77a, AF-77b), reads the account, and refuses one with no subscription (AF-77d) or already on that plan and cycle (AF-77e).
 3. The system asks the payment provider to change the subscription's price, under a new idempotency key (FR-BI-15): the provider applies a dearer price at once, billing the prorated difference on the default payment method, and a cheaper one at the next renewal.
-4. The system answers `202 Accepted` — "Your plan change was sent: a bigger plan shows on your account once its payment is confirmed, and a smaller one from your next renewal." and audits the request with the account as target. It changes no plan, status or limit: the account takes the new plan when the provider's event reaches UC-79. Moving to a smaller plan than the account's usage is allowed; nothing is deleted, and the account is over its limit until it is brought back under it.
+4. The system answers `202 Accepted` — "Your plan change was sent: a change that costs more shows on your account once its payment is confirmed, and one that costs less from your next renewal." and audits the request with the account as target. It changes no plan, status or limit: the account takes the new plan when the provider's event reaches UC-79. Moving to a smaller plan than the account's usage is allowed; nothing is deleted, and the account is over its limit until it is brought back under it.
 
 **Alternative Flows:**
 

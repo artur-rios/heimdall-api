@@ -128,8 +128,8 @@ public class ReceiveBillingEventCommandHandler(
     ///     account must not take (ruling 9): one with no subscription (AF-79i), a subscription other than the account's
     ///     current one (AF-79g: a customer can't stack a second subscription or move another's), or, for an account
     ///     taking its first subscription, a plan the provider's settings don't know (AF-79h: there is no plan to put it
-    ///     on), or, for a suspended account, any subscription that is not active (FR-BI-17), or, for an account whose free
-    ///     grant is in force, a past-due subscription (ruling AD).
+    ///     on), or, for a suspended account, anything but an activation or the ending of the subscription it holds
+    ///     (FR-BI-17), or, for an account whose free grant is in force, a past-due or suspended subscription (ruling AD).
     /// </summary>
     /// <remarks>
     ///     An unknown plan on the account's own subscription is still applied, on the plan and cycle the account
@@ -232,6 +232,17 @@ public class ReceiveBillingEventCommandHandler(
             logger.Log(
                 state == DomainState.PastDue ? LogLevel.Warning : LogLevel.Information,
                 "A {Provider} event {EventId} ({EventType}) is not an active subscription, and account {AccountId} is suspended: recorded, not applied.",
+                provider, providerEvent.EventId, providerEvent.EventType, account.PublicId);
+
+            return false;
+        }
+
+        // A suspended account takes the ending only of the subscription it holds: one for another (an old one, or while
+        // another provider's is held) changes nothing, so it is not applied and leaves the ordering time alone.
+        if (account.IgnoresEnding(state, subscription.Id))
+        {
+            logger.LogInformation(
+                "A {Provider} event {EventId} ({EventType}) ends a subscription suspended account {AccountId} doesn't hold: recorded, not applied.",
                 provider, providerEvent.EventId, providerEvent.EventType, account.PublicId);
 
             return false;

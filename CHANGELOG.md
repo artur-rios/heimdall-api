@@ -34,8 +34,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The billing pass calls no provider: an account whose grace has ended is suspended, or returned to `NoPlan` when
   it is billed for no scope, under its row lock; a subscription still held then is logged for the operator. The
   pass's summary no longer counts cancel failures.
-- A plan change's answer says that a bigger plan shows once its payment is confirmed, and a smaller one from the
-  next renewal.
+- A plan change's answer says that a change that costs more (a bigger plan, or yearly in place of monthly) shows
+  once its payment is confirmed, and one that costs less from the next renewal.
 - Starting a checkout settles the previous one first: a paid or processing one answers that the payment is being
   confirmed, and an open one is canceled before the new one starts.
 - The Privacy Notice is version 1.8: a customer now buys a plan from the operator through Moneta, the operator's

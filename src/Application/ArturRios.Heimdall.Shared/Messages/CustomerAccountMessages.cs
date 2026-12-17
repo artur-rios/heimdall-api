@@ -73,7 +73,7 @@ public static class CustomerAccountMessages
     public const string NoSubscription = "Your account has no subscription. Choose a plan to subscribe.";
     public const string PlanUnchanged = "Your subscription is already on this plan and cycle.";
     public const string PlanChangeRequested =
-        "Your plan change was sent: a bigger plan shows on your account once its payment is confirmed, and a smaller one from your next renewal.";
+        "Your plan change was sent: a change that costs more shows on your account once its payment is confirmed, and one that costs less from your next renewal.";
     public const string PlanChangeRefused =
         "The payment provider refused the change. Check your payment method and try again.";
 
