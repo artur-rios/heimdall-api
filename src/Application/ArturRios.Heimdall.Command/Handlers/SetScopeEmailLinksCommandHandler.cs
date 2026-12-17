@@ -1,6 +1,7 @@
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
+using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Messages;
@@ -16,14 +17,15 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///     Handles <see cref="SetScopeEmailLinksCommand" />: the same order of checks as
 ///     <see cref="SetSelfRegistrationCommandHandler" /> — the links are usable, the scope is live, a
 ///     Scope Admin actor owns it — then writes <c>EmailVerificationUrl</c> and <c>PasswordResetUrl</c>, and
-///     <c>RegistrationInvitationUrl</c> when the body carried it, and returns the scope. Nothing else on the
+///     <c>RegistrationInvitationUrl</c> and the scope's sender (FR-SR-16) when the body carried them, and returns the scope. Nothing else on the
 ///     scope is touched.
 /// </summary>
 public class SetScopeEmailLinksCommandHandler(
     IValidator<SetScopeEmailLinksCommand> validator,
     IAsyncReadOnlyRepository<Scope, long> scopeReader,
     IAtomicWrites atomicWrites,
-    IScopeOwnershipChecker scopeOwnership)
+    IScopeOwnershipChecker scopeOwnership,
+    IHermesSenderList hermesSenders)
     : ICommandHandlerAsync<SetScopeEmailLinksCommand, SetScopeEmailLinksCommandOutput>
 {
     public async Task<DataOutput<SetScopeEmailLinksCommandOutput?>> HandleAsync(
@@ -59,6 +61,26 @@ public class SetScopeEmailLinksCommandHandler(
                 : ScopeMessages.NotScopeOwner);
         }
 
+        // FR-SR-16: an address is stored only when Hermes lets Heimdall send from it. Hermes is asked after the
+        // ownership check, so only those who may change the scope can learn which addresses it lists.
+        var senderAddress = command.SenderAddressSpecified ? Normalised(command.SenderAddress) : null;
+
+        if (senderAddress is not null)
+        {
+            var senders = await hermesSenders.ListAsync(cancellationToken);
+
+            if (senders.State == HermesSendersState.Unavailable)
+            {
+                return output.WithError(ScopeMessages.EmailServiceUnreachable);
+            }
+
+            if (senders.State == HermesSendersState.Listed &&
+                !senders.Addresses.Contains(senderAddress, StringComparer.OrdinalIgnoreCase))
+            {
+                return output.WithError(ScopeMessages.SenderNotListed);
+            }
+        }
+
         var ownerIds = await scopeReader.Query()
             .Where(x => x.PublicId == command.Id)
             .SelectMany(x => x.Owners.Select(owner => owner.Person.PublicId))
@@ -69,7 +91,8 @@ public class SetScopeEmailLinksCommandHandler(
         // only when the body carried it, so an older client's request leaves it as stored (FR-SR-10).
         if (!await atomicWrites.TrySetEmailLinksAsync(scope, Normalised(command.EmailVerificationUrl),
                 Normalised(command.PasswordResetUrl), Normalised(command.RegistrationInvitationUrl),
-                command.RegistrationInvitationUrlSpecified, DateTime.UtcNow))
+                command.RegistrationInvitationUrlSpecified, DateTime.UtcNow, senderAddress,
+                command.SenderAddressSpecified, Normalised(command.SenderName), command.SenderNameSpecified))
         {
             return output.WithError(ScopeMessages.ScopeNotFound);
         }
@@ -85,6 +108,8 @@ public class SetScopeEmailLinksCommandHandler(
                 EmailVerificationUrl = scope.EmailVerificationUrl,
                 PasswordResetUrl = scope.PasswordResetUrl,
                 RegistrationInvitationUrl = scope.RegistrationInvitationUrl,
+                SenderAddress = scope.EmailSenderAddress,
+                SenderName = scope.EmailSenderName,
                 OwnerIds = ownerIds,
                 CreatedAt = scope.CreatedAt,
                 UpdatedAt = scope.UpdatedAt
@@ -92,6 +117,6 @@ public class SetScopeEmailLinksCommandHandler(
             .WithMessage(ScopeMessages.EmailLinksUpdatedSuccessfully);
     }
 
-    // An empty or blank link is stored as "no link", so the senders have one way to read it.
+    // An empty or blank link, sender address or sender name is stored as "none", so the senders have one way to read it.
     private static string? Normalised(string? url) => string.IsNullOrWhiteSpace(url) ? null : url.Trim();
 }

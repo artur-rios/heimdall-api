@@ -710,7 +710,8 @@ public class InterleavedWriteTests(PostgresFixture db)
                     ActingPersonId = actor
                 })).Errors,
             _ => (await new SetScopeEmailLinksCommandHandler(
-                    new SetScopeEmailLinksCommandValidator(), scopes, writes, owners)
+                    new SetScopeEmailLinksCommandValidator(), scopes, writes, owners,
+                    new ArturRios.Heimdall.WebApi.Email.UnconfiguredHermesSenderList())
                 .HandleAsync(new SetScopeEmailLinksCommand
                 {
                     Id = scope.PublicId,

@@ -1,6 +1,7 @@
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Input.Validation;
+using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
@@ -53,9 +54,26 @@ public class SetScopeEmailLinksCommandHandlerTests
     }
 
     private static SetScopeEmailLinksCommandHandler Handler(
-        AsyncFakeRepository<Scope, long> scopes, bool ownershipAllowed = true) =>
+        AsyncFakeRepository<Scope, long> scopes, bool ownershipAllowed = true, IHermesSenderList? senders = null) =>
         new(new SetScopeEmailLinksCommandValidator(), scopes, InMemoryAtomicWrites.Instance,
-            OwnershipChecker(ownershipAllowed));
+            OwnershipChecker(ownershipAllowed), senders ?? Senders(HermesSendersState.NotConfigured));
+
+    private static IHermesSenderList Senders(HermesSendersState state, params string[] addresses)
+    {
+        var list = new Mock<IHermesSenderList>();
+        list.Setup(l => l.ListAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new HermesSenders(state, addresses));
+
+        return list.Object;
+    }
+
+    private static SetScopeEmailLinksCommand SenderCommand(Guid scopeId, string? address, string? name) => new()
+    {
+        Id = scopeId,
+        SenderAddress = address,
+        SenderName = name,
+        ActingRole = (int)Roles.SystemAdmin,
+        ActingPersonId = Guid.NewGuid()
+    };
 
     private static SetScopeEmailLinksCommand Command(Guid scopeId, string? verifyUrl, string? resetUrl) => new()
     {
@@ -263,5 +281,155 @@ public class SetScopeEmailLinksCommandHandlerTests
         // Then
         Assert.Equal(InviteUrl, output.Data!.RegistrationInvitationUrl);
         Assert.Equal(InviteUrl, scopes.Query().Single().RegistrationInvitationUrl);
+    }
+
+    [UnitFact]
+    public async Task GivenAnAddressHermesLists_WhenSetting_ThenBothAreStored()
+    {
+        // Given
+        var (scopes, scope) = await ScopeStoreAsync();
+        var senders = Senders(HermesSendersState.Listed, "moneta@mg.example.com");
+
+        // When
+        var output = await Handler(scopes, senders: senders)
+            .HandleAsync(SenderCommand(scope.PublicId, " MONETA@mg.example.com ", " Moneta "));
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Equal("MONETA@mg.example.com", output.Data!.SenderAddress);
+        Assert.Equal("Moneta", output.Data.SenderName);
+        var stored = scopes.Query().Single();
+        Assert.Equal("MONETA@mg.example.com", stored.EmailSenderAddress);
+        Assert.Equal("Moneta", stored.EmailSenderName);
+    }
+
+    [UnitFact]
+    public async Task GivenAnAddressHermesDoesNotList_WhenSetting_ThenAnswersSenderNotListedAndNothingChanges()
+    {
+        // Given
+        var (scopes, scope) = await ScopeStoreAsync(verifyUrl: VerifyUrl);
+        var senders = Senders(HermesSendersState.Listed, "heimdall@mg.example.com");
+
+        // When
+        var output = await Handler(scopes, senders: senders)
+            .HandleAsync(SenderCommand(scope.PublicId, "moneta@mg.example.com", "Moneta"));
+
+        // Then
+        Assert.False(output.Success);
+        Assert.Equal([ScopeMessages.SenderNotListed], output.Errors);
+        Assert.Equal("Heimdall may not send from this address.", ScopeMessages.SenderNotListed);
+        var stored = scopes.Query().Single();
+        Assert.Null(stored.EmailSenderAddress);
+        Assert.Equal(VerifyUrl, stored.EmailVerificationUrl);
+    }
+
+    [UnitFact]
+    public async Task GivenHermesUnavailable_WhenSettingAnAddress_ThenAnswersEmailServiceUnreachableAndNothingChanges()
+    {
+        // Given
+        var (scopes, scope) = await ScopeStoreAsync();
+
+        // When
+        var output = await Handler(scopes, senders: Senders(HermesSendersState.Unavailable))
+            .HandleAsync(SenderCommand(scope.PublicId, "moneta@mg.example.com", null));
+
+        // Then
+        Assert.Equal([ScopeMessages.EmailServiceUnreachable], output.Errors);
+        Assert.Equal("The email service could not be reached. Nothing was changed.", ScopeMessages.EmailServiceUnreachable);
+        Assert.Null(scopes.Query().Single().EmailSenderAddress);
+    }
+
+    [UnitFact]
+    public async Task GivenHermesNotConfigured_WhenSettingAnAddress_ThenItIsStored()
+    {
+        // Given
+        var (scopes, scope) = await ScopeStoreAsync();
+
+        // When
+        var output = await Handler(scopes).HandleAsync(SenderCommand(scope.PublicId, "moneta@mg.example.com", null));
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Equal("moneta@mg.example.com", scopes.Query().Single().EmailSenderAddress);
+    }
+
+    [UnitFact]
+    public async Task GivenANonOwner_WhenSettingAnAddress_ThenHermesIsNotAsked()
+    {
+        // Given
+        var (scopes, scope) = await ScopeStoreAsync();
+        var senders = new Mock<IHermesSenderList>();
+
+        // When
+        var output = await Handler(scopes, ownershipAllowed: false, senders: senders.Object)
+            .HandleAsync(SenderCommand(scope.PublicId, "moneta@mg.example.com", null));
+
+        // Then
+        Assert.Equal([ScopeMessages.NotScopeOwner], output.Errors);
+        senders.Verify(l => l.ListAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [UnitFact]
+    public async Task GivenOnlyANameNull_WhenSetting_ThenTheNameIsClearedAndTheAddressKept()
+    {
+        // Given
+        var (scopes, scope) = await ScopeStoreAsync();
+        scope.EmailSenderAddress = "moneta@mg.example.com";
+        scope.EmailSenderName = "Moneta";
+        var senders = new Mock<IHermesSenderList>();
+
+        // When
+        var output = await Handler(scopes, senders: senders.Object)
+            .HandleAsync(new SetScopeEmailLinksCommand
+            {
+                Id = scope.PublicId,
+                SenderName = null,
+                ActingRole = (int)Roles.SystemAdmin,
+                ActingPersonId = Guid.NewGuid()
+            });
+
+        // Then
+        Assert.True(output.Success);
+        var stored = scopes.Query().Single();
+        Assert.Equal("moneta@mg.example.com", stored.EmailSenderAddress);
+        Assert.Null(stored.EmailSenderName);
+        senders.Verify(l => l.ListAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [UnitFact]
+    public async Task GivenNeitherField_WhenSetting_ThenBothAreKept()
+    {
+        // Given a stored sender, and a body from a client that predates it
+        var (scopes, scope) = await ScopeStoreAsync();
+        scope.EmailSenderAddress = "moneta@mg.example.com";
+        scope.EmailSenderName = "Moneta";
+
+        // When
+        var output = await Handler(scopes).HandleAsync(Command(scope.PublicId, VerifyUrl, ResetUrl));
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Equal("moneta@mg.example.com", output.Data!.SenderAddress);
+        Assert.Equal("Moneta", output.Data.SenderName);
+        var stored = scopes.Query().Single();
+        Assert.Equal("moneta@mg.example.com", stored.EmailSenderAddress);
+        Assert.Equal("Moneta", stored.EmailSenderName);
+    }
+
+    [UnitFact]
+    public async Task GivenAnEmptyAddress_WhenSetting_ThenItIsClearedWithoutAskingHermes()
+    {
+        // Given
+        var (scopes, scope) = await ScopeStoreAsync();
+        scope.EmailSenderAddress = "moneta@mg.example.com";
+        var senders = new Mock<IHermesSenderList>();
+
+        // When
+        var output = await Handler(scopes, senders: senders.Object).HandleAsync(SenderCommand(scope.PublicId, "", null));
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Null(scopes.Query().Single().EmailSenderAddress);
+        senders.Verify(l => l.ListAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 }

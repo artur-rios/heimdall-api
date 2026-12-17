@@ -33,6 +33,12 @@ public class SetSelfRegistrationCommandOutput : CommandOutput
     /// <summary>Base link for this scope's invitation emails, or <c>null</c> to use the global one (FR-SR-10).</summary>
     public string? RegistrationInvitationUrl { get; set; }
 
+    /// <summary>The address the scope's users' emails go out from, or <c>null</c> for Heimdall's own (FR-SR-16).</summary>
+    public string? SenderAddress { get; set; }
+
+    /// <summary>The display name of the scope's users' emails, or <c>null</c> for the configured one (FR-SR-16).</summary>
+    public string? SenderName { get; set; }
+
     public IEnumerable<Guid> OwnerIds { get; set; } = [];
 
     public DateTime CreatedAt { get; set; }
