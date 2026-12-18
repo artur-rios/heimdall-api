@@ -56,6 +56,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   retries, suspension and cancellation; Heimdall follows its events and keeps the grace period of an ended
   subscription or grant and the deletion of scopes.
 
+### Security
+
+- A checkout starts only once the account holder's email is verified: otherwise `409 Conflict` — "Verify your email
+  address before subscribing: open the link we sent you, or send a new one from your profile." (UC-76 AF-76l). A first
+  checkout sends the holder's email to Moneta, which joins a customer it already knows by that email, and Heimdall
+  would then open that customer's area for the holder (Threat Model TH-72). The Operations & Infrastructure Document
+  now says when and how to erase a departing customer in Moneta.
+
 ### Removed
 
 - Paddle: its provider, settings and webhook route (`/api/billing/paddle/webhook` answers `404`).

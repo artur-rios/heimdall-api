@@ -674,6 +674,7 @@
     ],
     "409": [
       "CustomerAccountMessages.CheckoutInterrupted",
+      "CustomerAccountMessages.EmailNotVerified",
       "CustomerAccountMessages.NothingToPay",
       "CustomerAccountMessages.PaymentBeingConfirmed",
       "CustomerAccountMessages.SubscriptionExists"

@@ -437,6 +437,32 @@ checkouts are open — a quiet hour — and watch for that Warning for the rest 
 customer to refund and send back to checkout. Events Moneta signs while its secret and the variable disagree are
 answered `401`; Moneta retries undelivered events, so set the variable as soon as the integration's secret changes.
 
+### Erasing a customer in Moneta
+
+Moneta keeps a customer, under their email, after Heimdall has let the person go: their account is deleted, or left
+holderless, so nothing in Heimdall links the person to that customer any more. A Heimdall account that later verifies the same address joins that customer at its first checkout,
+because Moneta matches the email the app gives (FR-CK-36). That is right when it is the same person. When the mailbox
+has changed hands (an address its email service recycled, or a work address given to someone else), the new holder
+would see the old one's bills, receipts with their CPF or CNPJ, and subscriptions (Threat Model TH-72). Erasing the
+Moneta customer closes that.
+
+**When:** a person asks to be erased (UC-42), or an account is deleted for good (UC-10), and the account paid through
+Moneta.
+
+1. **Wait for the subscription to end.** Heimdall refuses the deletion or erasure while the account has a
+   subscription (FR-BI-18). The person cancels it in the customer area, or you cancel it in Moneta.
+2. **Find the customer in Moneta's seller area by the person's email**, as the request gave it. Once the person is gone,
+   Heimdall can't point you to the customer.
+3. **Check their other subscriptions.** Erasing a customer (FR-CU-06) cancels *all* of their subscriptions at once,
+   to Mosaic and Fortuna as well as Heimdall, and removes their payment methods. If one is still live, don't erase:
+   ask the person first, since they asked Heimdall, not the other app.
+4. **Erase the customer's personal data** (Moneta's UC-41, `POST /api/sellers/{sellerId}/customers/{id}/erase`).
+   A `409` while a payment of theirs is being confirmed: try again later.
+
+Their bills, payments, refunds, receipts and invoice references stay in Moneta, with the data they carry, until their
+retention period ends (FR-CU-07): they are records the seller must keep. Moneta sends `customer.deleted` to every
+integration (FR-CU-08). Heimdall records it and applies nothing (AF-79i), so nothing more is needed.
+
 ### Changing the payment provider
 
 The provider is replaceable, and every place a second provider touches is listed here:
