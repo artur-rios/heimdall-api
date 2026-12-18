@@ -412,7 +412,8 @@ account and logged at **Debug** only, and need nothing.
 
 | What you see | What it means | What to do |
 | --- | --- | --- |
-| `… event … names no known account: recorded without one.` (AF-79j) | A subscription on one of Heimdall's prices that Heimdall can attach to no account: a checkout whose reference proof was missing or wrong (someone's own checkout naming an account that isn't theirs), or one opened before the webhook secret was rotated | Find the customer in Moneta. If they paid for Heimdall and have an account, refund and ask them to check out again from Billing |
+| `… event … names no known account: recorded without one.` (AF-79j) | A subscription on one of Heimdall's prices that Heimdall can attach to no account: a checkout whose reference proof was missing or wrong (someone's own checkout naming an account that isn't theirs), or one opened before the webhook secret was rotated | Find the customer in Moneta. If they paid for Heimdall and have an account, that account still remembers the paid checkout and refuses every new one ("Your payment is being confirmed…", AF-76j), and no later event of that subscription will reach it. Free it as *A customer stuck on "Your payment is being confirmed"* says, below: refund and cancel in Moneta, then **Forget pending checkout**, then the customer checks out again |
+| `The payment provider refused to read the checkout <id> a System Admin asked to forget: <code>.` | A System Admin's **Forget pending checkout** (UC-84) found Moneta unwilling to say where the checkout stands, so it was kept and answered `503` (AF-84f) | Check the checkout in Moneta. If Moneta no longer knows it (a `not found` code), see the last step of *A customer stuck on "Your payment is being confirmed"* |
 | `… names a subscription other than account …'s: recorded, not applied.` (AF-79g) | A second subscription for an account that already has one: stacked, or another account's | Cancel the extra subscription in Moneta and refund it |
 | `… names a subscription another account holds, not account …'s: recorded, not applied.` (AF-79g) | The event names one account but its subscription belongs to another | Compare the two accounts with Moneta's subscription and customer; cancel and refund the one that is wrong |
 | `… names a plan its settings don't know, for account …: recorded, not applied.` (AF-79h) | A first subscription on a price missing from `HEIMDALL_MONETA_PRICE_IDS`: the customer paid, but the account was not activated | Fix `HEIMDALL_MONETA_PRICE_IDS`, then move the subscription to a configured price in Moneta, which sends an event that applies; or cancel and refund it |
@@ -432,10 +433,40 @@ account and logged at **Debug** only, and need nothing.
 **Rotating the webhook secret.** Heimdall's checkout carries a reference proof keyed by
 `HEIMDALL_MONETA_WEBHOOK_SECRET` (FR-BI-17), so a new secret changes every proof. A checkout opened before the new
 value is deployed and paid after it arrives with a proof the new secret does not verify: the subscription is
-recorded with no account and the customer's account is not activated (the first row of the table). Rotate when few
-checkouts are open — a quiet hour — and watch for that Warning for the rest of the day; each one found is a paying
-customer to refund and send back to checkout. Events Moneta signs while its secret and the variable disagree are
+recorded with no account and the customer's account is not activated (the first row of the table), and the account
+keeps refusing new checkouts, since the checkout it remembers stays paid. Rotate when few checkouts are open — a quiet
+hour — and watch for that Warning for the rest of the day; each one found is a paying customer to free as the next
+section says: refund and cancel in Moneta, then **Forget pending checkout**, then they check out again. Events Moneta signs while its secret and the variable disagree are
 answered `401`; Moneta retries undelivered events, so set the variable as soon as the integration's secret changes.
+
+### A customer stuck on "Your payment is being confirmed"
+
+**Subscribe** answers `409` "Your payment is being confirmed. Check Billing again in a few minutes." (AF-76j) while the
+account remembers a checkout Moneta says is paid or processing, until that subscription's event is applied. When the
+event can never be applied — its reference proof fails, because the checkout was opened before the webhook secret was
+rotated (AF-79j, the first row of the warnings table) — the customer is stuck: refunding doesn't help, and nor does
+canceling, since the cancellation's event can't be matched to the account either. Give it a few minutes first: an
+event Moneta is still retrying settles it on its own.
+
+1. **Find the payment in Moneta.** In heimdall-ui, **System settings → Customer accounts** shows the account with
+   "Checkout pending since <date>". Find the customer in Moneta's seller area by the holder's email and the date, and
+   check that the subscription the checkout created reached no Heimdall account (the AF-79j Warning names the event).
+2. **Refund the payment and cancel its subscription in Moneta.** Do this first: Heimdall can't reach that
+   subscription, and forgetting the checkout while it is live leaves the customer paying for it beside the plan they
+   check out next.
+3. **Forget the pending checkout.** On the account's row, **Forget pending checkout** (UC-84,
+   `DELETE /api/customer-accounts/{accountId}/pending-checkout`, a System Admin's). Heimdall asks Moneta where the
+   checkout stands and forgets it only when nothing more can be paid through it; an open checkout, or one whose
+   payment is processing, is kept (`409`), and the customer's next checkout settles an open one anyway. The audit
+   trail records the System Admin's request and `PendingCheckoutForgotten:<checkoutId>`, and the API logs the account
+   and the checkout at Information.
+4. **Ask the customer to subscribe again from Billing.**
+
+If Moneta refuses to read the checkout (`503`, with the Warning `The payment provider refused to read the checkout …`
+naming a `not found` code), Moneta no longer knows it — an environment reset, a test-mode checkout — and Heimdall won't
+guess that it can't be paid. The only way out is the database, by hand, as the schema owner: clear
+`pending_checkout_id`, `pending_checkout_provider` and `pending_checkout_at` on that account's `customer_account` row,
+and nothing else.
 
 ### Erasing a customer in Moneta
 

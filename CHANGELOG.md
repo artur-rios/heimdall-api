@@ -71,6 +71,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The billing requirements, use cases and operations describe payments through Moneta, which decides renewals,
   retries, suspension and cancellation; Heimdall follows its events and keeps the grace period of an ended
   subscription or grant and the deletion of scopes.
+- The use cases and operations say how to free a customer whose paid checkout never reached their account (UC-76
+  AF-76j, UC-79 AF-79j, Operations §0.3 and "Rotating the webhook secret"): refund and cancel the subscription in
+  Moneta, then forget the pending checkout (UC-84, FR-BI-25), and the customer checks out again. Canceling alone no
+  longer reads as the way out: its event can't be matched to the account either.
 
 ### Security
 
