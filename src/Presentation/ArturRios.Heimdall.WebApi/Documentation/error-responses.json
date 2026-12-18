@@ -576,6 +576,27 @@
       "RelationalErrors.TransientMessage"
     ]
   },
+  "CustomerAccount_ForgetPendingCheckout": {
+    "403": [
+      "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.PaymentOverdue",
+      "CustomerAccountMessages.ScopeLimitReached",
+      "CustomerAccountMessages.UserLimitReached"
+    ],
+    "404": [
+      "CustomerAccountMessages.AccountNotFound"
+    ],
+    "409": [
+      "CustomerAccountMessages.AccountChangedMeanwhile",
+      "CustomerAccountMessages.CheckoutPaymentProcessing",
+      "CustomerAccountMessages.CheckoutStillOpen",
+      "CustomerAccountMessages.NoPendingCheckout",
+      "CustomerAccountMessages.SubscribedNoPendingCheckout"
+    ],
+    "503": [
+      "CustomerAccountMessages.BillingUnavailable"
+    ]
+  },
   "CustomerAccount_GetMine": {
     "403": [
       "CustomerAccountMessages.AccountNotActive",

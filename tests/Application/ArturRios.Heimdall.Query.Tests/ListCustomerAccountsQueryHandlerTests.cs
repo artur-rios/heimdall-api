@@ -20,13 +20,15 @@ public class ListCustomerAccountsQueryHandlerTests
 {
     private readonly AsyncFakeRepository<CustomerAccount, long> _accounts = new();
 
-    private ListCustomerAccountsQueryHandler Handler()
+    private ListCustomerAccountsQueryHandler Handler(bool billingOn = false)
     {
         var limits = new Mock<ICustomerLimits>();
         limits.Setup(x => x.UsageAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CustomerUsage(2, 7));
+        var provider = new NullBillingProvider();
+        var billing = billingOn ? new BillingOptions { Provider = provider.Name } : new BillingOptions();
         return new ListCustomerAccountsQueryHandler(
-            new CustomerAccountViews(_accounts, limits.Object, new BillingOptions(), new NullBillingProvider()), new ListCustomerAccountsQueryValidator());
+            new CustomerAccountViews(_accounts, limits.Object, billing, provider), new ListCustomerAccountsQueryValidator());
     }
 
     private static ListCustomerAccountsQuery Query(string? status = null) =>
@@ -135,5 +137,56 @@ public class ListCustomerAccountsQueryHandlerTests
         var result = new ListCustomerAccountsQueryValidator().TestValidate(Query(status));
 
         result.ShouldNotHaveAnyValidationErrors();
+    }
+
+    [UnitFact]
+    public async Task GivenAPendingCheckoutAtTheConfiguredProvider_WhenListing_ThenItIsShownWithWhenItStarted()
+    {
+        // Given
+        var startedAt = new DateTime(2026, 12, 17, 9, 30, 0, DateTimeKind.Utc);
+        var pending = await SeedAsync(CustomerAccountStatuses.NoPlan, 2);
+        pending.RecordCheckout(new NullBillingProvider().Name, "chk_pending", startedAt);
+        await SeedAsync(CustomerAccountStatuses.NoPlan, 1);
+
+        // When
+        var output = await Handler(billingOn: true).HandleAsync(Query());
+
+        // Then — UC-81 offers the System Admin to forget it (UC-84)
+        Assert.True(output.Success);
+        var listed = output.Data!.ToList();
+        Assert.True(listed[0].PendingCheckout);
+        Assert.Equal(startedAt, listed[0].PendingCheckoutAt);
+        Assert.False(listed[1].PendingCheckout);
+        Assert.Null(listed[1].PendingCheckoutAt);
+    }
+
+    [UnitFact]
+    public async Task GivenAPendingCheckoutAnotherProviderGave_WhenListing_ThenNoneIsShown()
+    {
+        // Given — another provider's checkout blocks no checkout, so there is nothing to forget
+        var account = await SeedAsync(CustomerAccountStatuses.NoPlan, 1);
+        account.RecordCheckout("retired", "chk_retired", DateTime.UtcNow.AddDays(-3));
+
+        // When
+        var output = await Handler(billingOn: true).HandleAsync(Query());
+
+        // Then
+        var listed = Assert.Single(output.Data!);
+        Assert.False(listed.PendingCheckout);
+        Assert.Null(listed.PendingCheckoutAt);
+    }
+
+    [UnitFact]
+    public async Task GivenBillingOff_WhenListingAnAccountWithAPendingCheckout_ThenNoneIsShown()
+    {
+        // Given — with billing off no provider can be asked about it, and no checkout can start
+        var account = await SeedAsync(CustomerAccountStatuses.NoPlan, 1);
+        account.RecordCheckout("moneta", "chk_pending", DateTime.UtcNow.AddDays(-1));
+
+        // When
+        var output = await Handler().HandleAsync(Query());
+
+        // Then
+        Assert.False(Assert.Single(output.Data!).PendingCheckout);
     }
 }

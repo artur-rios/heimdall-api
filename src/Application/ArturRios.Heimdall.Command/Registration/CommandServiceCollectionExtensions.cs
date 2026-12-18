@@ -43,6 +43,8 @@ public static class CommandServiceCollectionExtensions
             GrantComplimentaryPlanCommandHandler>();
         services.AddAuditedCommandHandler<EndComplimentaryPlanCommand, CustomerAccountCommandOutput,
             EndComplimentaryPlanCommandHandler>();
+        services.AddAuditedCommandHandler<ForgetPendingCheckoutCommand, CustomerAccountCommandOutput,
+            ForgetPendingCheckoutCommandHandler>();
         services.AddScoped<IValidator<StartCheckoutCommand>, StartCheckoutCommandValidator>();
         services.AddAuditedCommandHandler<StartCheckoutCommand, CheckoutCommandOutput, StartCheckoutCommandHandler>();
         services.AddScoped<IValidator<ChangePlanCommand>, ChangePlanCommandValidator>();

@@ -397,6 +397,15 @@ public interface IAtomicWrites
     Task<bool> TryRecordCheckoutAsync(CustomerAccount account, string provider, string checkoutId, DateTime now);
 
     /// <summary>
+    ///     UC-84: forgets the account's pending checkout, clearing its id, provider and start with <c>UpdatedAt</c>,
+    ///     and no other column, while the pending checkout is still <paramref name="checkoutId" /> at
+    ///     <paramref name="provider" /> and the account holds no subscription at it. <c>false</c> means the account
+    ///     changed meanwhile — the checkout's subscription was applied, or another checkout was recorded — and nothing
+    ///     was written: a checkout the provider was not asked about is never forgotten.
+    /// </summary>
+    Task<bool> TryForgetCheckoutAsync(CustomerAccount account, string provider, string checkoutId, DateTime now);
+
+    /// <summary>
     ///     UC-62, FR-SR-02: sets the scope's <c>RegistrationMode</c> and <c>UpdatedAt</c>, and no other
     ///     column, while it is not logically deleted and, when <paramref name="mode" /> is <c>Closed</c>,
     ///     while Google sign-in is off (FR-RI-03). <c>false</c> means no row matched, and nothing was written.

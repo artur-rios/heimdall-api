@@ -11,7 +11,7 @@ description: "The actor-facing use cases, each with its main flow and numbered a
 
 ### 1.1 Purpose
 
-This document specifies the actor-facing use cases for the **Heimdall API** — UC-01 through UC-29 and UC-31 through UC-83. UC-76 to UC-79 specify paying through a payment provider (Moneta, the owner's billing system, is the current one); the use cases describe "the payment provider", so a second provider changes none of them. Each describes actor interactions, preconditions, postconditions, main flows, and alternative/exception flows.
+This document specifies the actor-facing use cases for the **Heimdall API** — UC-01 through UC-29 and UC-31 through UC-84. UC-76 to UC-79 specify paying through a payment provider (Moneta, the owner's billing system, is the current one); the use cases describe "the payment provider", so a second provider changes none of them. Each describes actor interactions, preconditions, postconditions, main flows, and alternative/exception flows.
 
 What a customer's missed payments do — grace, suspension and the deletion of the scopes — is time-driven, so it has no use case of its own: the hourly billing pass (FR-BI-20, FR-BI-21, FR-BI-23, FR-BI-24; the Operations & Infrastructure Document describes its running) acts, and its effects show in UC-75, UC-79, UC-80 and UC-81 and in the `402 Payment Required` flows that FR-BI-22 adds to the use cases of a scope, of its sign-in and of its applications.
 
@@ -142,6 +142,7 @@ graph LR
         UC80[UC-80: Grant a Complimentary Plan]
         UC81[UC-81: List Customer Accounts]
         UC82[UC-82: Move a Scope to Another Customer Account]
+        UC84[UC-84: Forget a Pending Checkout]
     end
 
     SA --> UC01 & UC02 & UC03 & UC04 & UC05
@@ -189,7 +190,7 @@ graph LR
     UC76 --> PP
     UC77 --> PP
     UC78 --> PP
-    SA --> UC80 & UC81 & UC82
+    SA --> UC80 & UC81 & UC82 & UC84
     BP --> ES
     BP --> PP
     BP -.-> UC79
@@ -3833,7 +3834,7 @@ sequenceDiagram
 | AF-76g | The payment provider rejects the request (a client error) — including a refusal to cancel an earlier checkout that was paid in the meantime | `503 Service Unavailable`, as AF-76f; the provider's error code is logged, never sent. A retry then finds the earlier checkout paid (AF-76j) |
 | AF-76h | The caller is not authenticated | `401 Unauthorized` |
 | AF-76i | The caller is not a Scope Admin | `403 Forbidden` |
-| AF-76j | The last checkout the account started is paid, or its payment is processing, at the provider, and its subscription's event has not been applied yet | `409 Conflict` — "Your payment is being confirmed. Check Billing again in a few minutes." No checkout is created, so the customer cannot pay twice. The event, when it is applied, forgets the checkout, and the subscription then refuses a new one (AF-76d). A paid checkout whose event is never applied (UC-79 AF-79h) keeps refusing until the operator resolves it at the provider: moving the subscription to a configured price applies it, and canceling it forgets the checkout |
+| AF-76j | The last checkout the account started is paid, or its payment is processing, at the provider, and its subscription's event has not been applied yet | `409 Conflict` — "Your payment is being confirmed. Check Billing again in a few minutes." No checkout is created, so the customer cannot pay twice. The event, when it is applied, forgets the checkout, and the subscription then refuses a new one (AF-76d). A paid checkout whose event is never applied keeps refusing until it is resolved. When the event names the account but a plan the settings don't know (UC-79 AF-79h), the operator moves the subscription to a configured price, which applies it. When no event can be matched to the account — its reference proof fails, as for a checkout opened before the webhook secret was rotated (UC-79 AF-79j) — no later event of that subscription reaches the account, so canceling it forgets nothing: the operator refunds and cancels the subscription at the provider, then a System Admin forgets the checkout (UC-84) and the customer checks out again |
 | AF-76k | The account changes while the checkout is being created — the earlier checkout's subscription is applied, or another checkout of the account is recorded first (a double click, another tab) | `409 Conflict` — "Your account changed while the checkout was opening. Reload Billing and try again." The new checkout is canceled at the provider and its address never given out; the account keeps what the other change wrote. The checkout is recorded by one conditional write of its own columns alone, which takes only while the account's pending checkout, subscription and newest applied event are as read |
 | AF-76l | The holder's email is not verified — never verified, or changed since (UC-08 step 4) | `409 Conflict` — "Verify your email address before subscribing: open the link we sent you, or send a new one from your profile." The provider is not asked, and the account is unchanged. A first checkout sends the holder's email, and the provider joins a customer it already knows by that email (Moneta's FR-CK-36), whose customer area Heimdall would then open: only an address the holder proved may name it (Threat Model TH-72) |
 
@@ -3988,7 +3989,7 @@ sequenceDiagram
 | AF-79g | The event names a subscription other than the account's current one, while the account has one | `200 OK`; recorded, not applied, logged at Warning. A customer cannot stack a second subscription or move another's. An event whose subscription another account holds at the configured provider is recorded and not applied in the same way. A subscription a provider no longer configured gave is not the account's current one to the configured provider: its event attaches its subscription in that one's place |
 | AF-79h | The event's price is not one of the provider's configured plans | `200 OK`, logged at Warning. For the account's own current subscription (a price since removed from the configuration, its subscribers kept on it) the event is applied on the plan and cycle the account already has: its status, period end and grace period still move, and an ending still releases the subscription. For an account taking its first subscription it is recorded, not applied |
 | AF-79i | The event is not a subscription event, or names no subscription | `200 OK`; recorded, not applied |
-| AF-79j | The account is unknown: the event carries no account identifier with a valid proof (another app's event, a stranger's own checkout naming another's account, or a checkout opened before the webhook secret was rotated), and no account holds its subscription | `200 OK`; recorded with no account, logged at Warning, or at Debug when the event's price is not one of Heimdall's (another app's event). Nothing is applied; the operator acts at the provider (Operations & Infrastructure Document, §0.3) |
+| AF-79j | The account is unknown: the event carries no account identifier with a valid proof (another app's event, a stranger's own checkout naming another's account, or a checkout opened before the webhook secret was rotated), and no account holds its subscription | `200 OK`; recorded with no account, logged at Warning, or at Debug when the event's price is not one of Heimdall's (another app's event). Nothing is applied. When it is the account's own paid checkout (opened before the webhook secret was rotated), the account keeps it as pending and UC-76 refuses every new checkout (AF-76j): the operator refunds and cancels the subscription at the provider, then a System Admin forgets the checkout (UC-84), and the customer checks out again (Operations & Infrastructure Document, §0.3) |
 | AF-79k | Two events for one account arrive at once | Each takes the account's row lock in turn; the second reads what the first wrote |
 
 ---
@@ -4066,7 +4067,7 @@ sequenceDiagram
 ```
 
 1. The System Admin asks for a page, optionally by effective status.
-2. The system answers each account's identifier, holder (identifier, name and address, or none for a holderless account), effective status, plan, free-grant end, `suspendedAt`, `deletionDueAt` and `lapseCause` (as UC-75 gives them), and scope and user counts against the plan's limits (FR-BI-10).
+2. The system answers each account's identifier, holder (identifier, name and address, or none for a holderless account), effective status, plan, free-grant end, `suspendedAt`, `deletionDueAt` and `lapseCause` (as UC-75 gives them), scope and user counts against the plan's limits (FR-BI-10), and `pendingCheckout` with `pendingCheckoutAt`: whether the account has a checkout at the configured provider that no subscription event has settled yet, and when it was started (`null` when unknown), so a client can offer UC-84 (FR-BI-25). While billing is off, `pendingCheckout` is `false`.
 
 **Alternative Flows:**
 
@@ -4175,6 +4176,58 @@ see and revoke them (FR-RI-26). An application allowed to send may ask for eithe
 
 ---
 
+### UC-84: Forget a Pending Checkout
+
+| Field | Value |
+| ------- | ------- |
+| **ID** | UC-84 |
+| **Name** | Forget a Pending Checkout |
+| **Actors** | System Admin; Payment Provider |
+| **Description** | Forget the checkout a customer account remembers as pending, via `DELETE /api/customer-accounts/{accountId}/pending-checkout`, so its holder can check out again. It is the way out of a paid checkout whose subscription can never reach the account — its event is recorded with no account because the reference proof Heimdall's own checkout carried fails, as for a checkout opened before the webhook secret was rotated (UC-79 AF-79j) — which UC-76 otherwise refuses for good (AF-76j). **Refund the payment and cancel its subscription at the provider first**, or the customer pays twice |
+| **Preconditions** | Actor is an authenticated System Admin; billing is on; the account has a pending checkout the configured provider gave and no subscription at it |
+| **Postconditions** | The account remembers no pending checkout: its holder's next checkout (UC-76) asks the provider about none. Nothing else of the account changes, and nothing is asked of the provider but where the checkout stands. The request is audited with the account as target, and the checkout forgotten as a side effect `PendingCheckoutForgotten:<checkoutId>` |
+
+**Main Flow:**
+
+```mermaid
+sequenceDiagram
+    actor A as System Admin
+    participant API as Heimdall API
+    participant DB as Database
+    participant PP as Payment Provider
+
+    A->>API: DELETE /api/customer-accounts/{accountId}/pending-checkout
+    API->>DB: Read the account
+    API->>PP: Where does its pending checkout stand?
+    PP-->>API: Paid, failed, expired or canceled (open or processing: 409, AF-84e)
+    API->>DB: Forget it, while it is still the one asked about and no subscription has arrived
+    API-->>A: 200 OK { account } — "The pending checkout was forgotten. The customer can check out again."
+```
+
+1. The System Admin names the account. The request has no body. heimdall-ui offers the action only on an account whose listing (UC-81) shows `pendingCheckout`.
+2. The system reads the account, and refuses one that is unknown (AF-84a), while billing is off (AF-84b), one with a subscription at the configured provider (AF-84c), and one with no pending checkout that provider gave (AF-84d): a checkout another provider gave blocks no checkout (UC-76 step 3).
+3. The system asks the provider where the checkout stands. Paid, failed, expired or canceled, nothing more can be paid through it, and it goes on. Still open, or its payment processing, it refuses (AF-84e): forgetting a checkout that can still be paid would let the customer pay it and a new one too, since UC-76 would no longer cancel it; an open checkout strands nobody, as the customer's next checkout cancels it. A state the provider does not give is never guessed (AF-84f).
+4. The system forgets the checkout — its identifier, provider and start — by one write of those columns alone, which takes only while the account's pending checkout is still the one the provider was asked about and no subscription at the configured provider has been applied (AF-84g). No provider call is made inside a transaction.
+5. The system logs the account and the checkout at Information, for the operator to find it at the provider, and answers `200 OK` — "The pending checkout was forgotten. The customer can check out again." — with the account as UC-81 lists it. The request is audited with the account as target, and the checkout's identifier as a side effect named `PendingCheckoutForgotten:<checkoutId>`, never in the response.
+
+The system does not refund, cancel or otherwise touch the subscription the checkout created: Heimdall can attach it to no account, so it can't reach it. The operator does that at the provider first (Operations & Infrastructure Document, §0.3). A paid checkout forgotten while its subscription is still live leaves the customer paying for it beside the plan they check out next.
+
+**Alternative Flows:**
+
+| ID | Condition | Outcome |
+| ---- | ----------- | --------- |
+| AF-84a | The account is not found | `404 Not Found` — "Customer account not found." |
+| AF-84b | Billing is off | `503 Service Unavailable` — "Billing isn't available right now. Try again later." No provider can say where the checkout stands, and no checkout can start anyway |
+| AF-84c | The account has a subscription at the configured provider | `409 Conflict` — "This account has a subscription, so it has no pending checkout." The subscription's event forgot the checkout it settled (UC-79) |
+| AF-84d | The account has no pending checkout, or only one a provider no longer configured gave | `409 Conflict` — "This account has no pending checkout." |
+| AF-84e | The provider says the checkout is still open, or its payment is processing | `409 Conflict` — "The checkout is still open. The customer can check out again, which cancels it." / "The checkout's payment is being processed. Try again later." Nothing is written, and nothing is canceled |
+| AF-84f | The provider is unreachable, answers with a server error or times out, or refuses to read the checkout (a client error, such as a checkout it no longer knows) | `503 Service Unavailable` — "Billing isn't available right now. Try again later." Nothing is written; a refusal is logged at Warning with the provider's error code. A state the system does not know is never guessed to be closed. When the provider keeps refusing for a checkout it no longer knows, the operator's only way out is the database, by hand (Operations & Infrastructure Document, §0.3) |
+| AF-84g | The account changes while the provider is asked: the checkout's subscription is applied (UC-79), or the customer records another checkout (UC-76) | `409 Conflict` — "The account changed meanwhile. Reload and try again." Nothing is written; what the other change wrote stands |
+| AF-84h | The caller is not authenticated | `401 Unauthorized` |
+| AF-84i | The caller is not a System Admin | `403 Forbidden` |
+
+---
+
 ## 3. Use Case — Requirements Traceability
 
 | Use Case | Requirements Covered |
@@ -4253,9 +4306,10 @@ see and revoke them (FR-RI-26). An application allowed to send may ask for eithe
 | UC-78: Open the Billing Portal | FR-BI-16, FR-BI-19, NFR-09 |
 | UC-79: Receive a Payment Provider Event | FR-BI-17, FR-BI-19, NFR-09, FR-BI-21, FR-BI-24 |
 | UC-80: Grant a Complimentary Plan | FR-BI-09, NFR-09, FR-BI-20, FR-BI-24 |
-| UC-81: List Customer Accounts | FR-BI-10, FR-BI-02 |
+| UC-81: List Customer Accounts | FR-BI-10, FR-BI-02, FR-BI-25 |
 | UC-82: Move a Scope to Another Customer Account | FR-BI-11, NFR-09 |
 | UC-83: Allow an Application to Send Registration Invitations | FR-AP-17, FR-AP-18, FR-RI-27, NFR-09, FR-BI-22 |
+| UC-84: Forget a Pending Checkout | FR-BI-25, FR-BI-14, FR-BI-19, NFR-09 |
 
 ---
 

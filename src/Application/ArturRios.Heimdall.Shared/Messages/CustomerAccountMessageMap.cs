@@ -48,6 +48,13 @@ public static class CustomerAccountMessageMap
             [CustomerAccountMessages.PlanChangeKept] = HttpStatusCodes.Accepted,
             // UC-78: the billing portal.
             [CustomerAccountMessages.NoBillingCustomer] = HttpStatusCodes.Conflict,
+            // UC-84: forgetting a pending checkout.
+            [CustomerAccountMessages.PendingCheckoutForgotten] = HttpStatusCodes.Ok,
+            [CustomerAccountMessages.NoPendingCheckout] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.SubscribedNoPendingCheckout] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.CheckoutStillOpen] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.CheckoutPaymentProcessing] = HttpStatusCodes.Conflict,
+            [CustomerAccountMessages.AccountChangedMeanwhile] = HttpStatusCodes.Conflict,
             [PersonMessages.PersonNotFound] = HttpStatusCodes.NotFound,
             [PaginationMessages.InvalidPageNumber] = HttpStatusCodes.BadRequest,
             [PaginationMessages.InvalidPageSize] = HttpStatusCodes.BadRequest,

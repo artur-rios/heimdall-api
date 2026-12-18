@@ -86,4 +86,12 @@ public static class CustomerAccountMessages
 
     // UC-78 (FR-BI-16): the billing portal.
     public const string NoBillingCustomer = "Your account has no payments yet.";
+
+    // UC-84 (FR-BI-25): a System Admin forgets a pending checkout whose subscription never reached the account.
+    public const string PendingCheckoutForgotten = "The pending checkout was forgotten. The customer can check out again.";
+    public const string NoPendingCheckout = "This account has no pending checkout.";
+    public const string SubscribedNoPendingCheckout = "This account has a subscription, so it has no pending checkout.";
+    public const string CheckoutStillOpen = "The checkout is still open. The customer can check out again, which cancels it.";
+    public const string CheckoutPaymentProcessing = "The checkout's payment is being processed. Try again later.";
+    public const string AccountChangedMeanwhile = "The account changed meanwhile. Reload and try again.";
 }

@@ -35,6 +35,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   rather than renews, when its period ends.
 - Choosing the account's own plan and cycle again asks Moneta for them, which takes back a cheaper plan chosen for
   the next renewal: `202 Accepted` — "Your plan stays as it is…", in place of `409` "already on this plan".
+- A System Admin can forget a customer account's pending checkout (UC-84, FR-BI-25):
+  `DELETE /api/customer-accounts/{accountId}/pending-checkout`. It is the way out for a customer whose paid checkout
+  never reached their account (after a webhook secret rotation, AF-79j), whom **Subscribe** kept answering "Your
+  payment is being confirmed…". Heimdall asks Moneta first and forgets only a checkout that can no longer be paid
+  (paid, failed, expired or canceled); an open one, or one whose payment is processing, answers `409`, as do an
+  account with no pending checkout and one with a subscription. Refund and cancel the subscription in Moneta first,
+  or the customer pays twice. The audit trail records `PendingCheckoutForgotten:<checkoutId>`.
+- `GET /api/customer-accounts` and `GET /api/customer-account` show `pendingCheckout`, whether the account has a
+  checkout Moneta hasn't settled on it yet, and `pendingCheckoutAt`, when it was started.
 
 ### Changed
 
@@ -62,6 +71,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The billing requirements, use cases and operations describe payments through Moneta, which decides renewals,
   retries, suspension and cancellation; Heimdall follows its events and keeps the grace period of an ended
   subscription or grant and the deletion of scopes.
+- The use cases and operations say how to free a customer whose paid checkout never reached their account (UC-76
+  AF-76j, UC-79 AF-79j, Operations §0.3 and "Rotating the webhook secret"): refund and cancel the subscription in
+  Moneta, then forget the pending checkout (UC-84, FR-BI-25), and the customer checks out again. Canceling alone no
+  longer reads as the way out: its event can't be matched to the account either.
 
 ### Security
 

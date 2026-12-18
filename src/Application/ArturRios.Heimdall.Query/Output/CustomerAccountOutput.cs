@@ -69,5 +69,15 @@ public class CustomerAccountOutput : QueryOutput
     /// </summary>
     public string? LapseCause { get; init; }
 
+    /// <summary>
+    ///     Whether the account has a checkout at the payment provider whose subscription has not reached it yet
+    ///     (UC-76): its holder's next checkout asks the provider where it stands first. A System Admin may forget it
+    ///     (UC-84). <c>false</c> while billing is off.
+    /// </summary>
+    public bool PendingCheckout { get; init; }
+
+    /// <summary>When the pending checkout was started (UTC); <c>null</c> without one, or when it is not known.</summary>
+    public DateTime? PendingCheckoutAt { get; init; }
+
     public DateTime CreatedAt { get; init; }
 }
