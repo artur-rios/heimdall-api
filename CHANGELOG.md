@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [9.0.0] - 2026-12-18
+
 ### Upgrading from 8.x to 9.0
 
 - **Release with heimdall-ui 5.0.0:** it reads the plans' new price lists and opens Moneta's hosted checkout; an
@@ -1726,7 +1728,8 @@ First release.
 - Deployment with Docker Compose against a host PostgreSQL, applying pending EF Core migrations at container
   start-up.
 
-[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v8.5.1...HEAD
+[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v9.0.0...HEAD
+[9.0.0]: https://github.com/artur-rios/heimdall-api/compare/v8.5.1...v9.0.0
 [8.5.1]: https://github.com/artur-rios/heimdall-api/compare/v8.5.0...v8.5.1
 [8.5.0]: https://github.com/artur-rios/heimdall-api/compare/v8.4.0...v8.5.0
 [8.4.0]: https://github.com/artur-rios/heimdall-api/compare/v8.3.0...v8.4.0
