@@ -196,6 +196,28 @@ public class CustomerAccountCheckoutTests(PostgresFixture db)
         Assert.Empty(fake.Checkouts);
     }
 
+    // AF-76l (FR-BI-14): the holder's email goes to the provider, which would join a customer it already knows by
+    // that email; only a proven address may do so. An email changed since it was verified is unverified again.
+    [FunctionalFact]
+    public async Task GivenAHolderWhoseEmailIsNotVerified_WhenCheckingOut_Then409EmailNotVerifiedAndTheProviderIsNotAsked()
+    {
+        var fake = new FakeBillingProvider();
+        using var host = StartHost(fake);
+        var (account, token, holder) = await HolderAndPersonAsync();
+        await using (var context = db.CreateContext())
+        {
+            await context.Persons.Where(x => x.Id == holder.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(p => p.EmailVerified, false));
+        }
+
+        var (status, body) = await PostAsync(host, token, Body("starter", "monthly"));
+
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.Equal([CustomerAccountMessages.EmailNotVerified], Errors(body));
+        Assert.Empty(fake.Checkouts);
+        Assert.Null((await ReloadAsync(account)).PendingCheckoutIdAt(fake.Name));
+    }
+
     [FunctionalFact]
     public async Task GivenALiveSubscription_WhenCheckingOut_Then409SubscriptionExists()
     {

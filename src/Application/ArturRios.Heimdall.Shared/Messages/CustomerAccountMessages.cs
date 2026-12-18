@@ -61,6 +61,10 @@ public static class CustomerAccountMessages
         "Your account already has a subscription: change its plan, or update its payment method.";
     public const string NothingToPay = "Your free plan has no end date, so there's nothing to pay for.";
 
+    // AF-76l: the holder's email goes to the provider, so it must be proven first.
+    public const string EmailNotVerified =
+        "Verify your email address before subscribing: open the link we sent you, or send a new one from your profile.";
+
     // AF-76j: the previous checkout is paid, and its subscription has not arrived yet.
     public const string PaymentBeingConfirmed = "Your payment is being confirmed. Check Billing again in a few minutes.";
 

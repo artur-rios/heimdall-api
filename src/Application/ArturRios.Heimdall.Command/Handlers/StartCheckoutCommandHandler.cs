@@ -69,6 +69,13 @@ public class StartCheckoutCommandHandler(
             return output.WithError(CustomerAccountMessages.NothingToPay);
         }
 
+        // AF-76l: the provider may join a customer it already knows by the holder's email, and an email changed
+        // since it was verified is unverified again (AF-08b): only a proven address starts a checkout.
+        if (!account.Person!.EmailVerified)
+        {
+            return output.WithError(CustomerAccountMessages.EmailNotVerified);
+        }
+
         // AF-76j: the previous checkout decides whether this one may start. Another provider's id is none of this one's.
         if (account.PendingCheckoutIdAt(provider.Name) is { } previous
             && await SettlePreviousAsync(previous, cancellationToken) is { } refusal)
