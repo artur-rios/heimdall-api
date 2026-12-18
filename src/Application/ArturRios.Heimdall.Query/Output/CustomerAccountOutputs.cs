@@ -27,6 +27,8 @@ internal static class CustomerAccountOutputs
         Subscribed = view.Subscribed,
         SuspendedAt = view.SuspendedAt,
         DeletionDueAt = view.DeletionDueAt,
-        LapseCause = view.LapseCause
+        LapseCause = view.LapseCause,
+        PendingCheckout = view.PendingCheckout,
+        PendingCheckoutAt = view.PendingCheckoutAt
     };
 }

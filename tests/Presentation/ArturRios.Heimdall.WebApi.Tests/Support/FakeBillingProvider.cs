@@ -48,6 +48,9 @@ public sealed class FakeBillingProvider : IBillingProvider
     /// <summary>Runs while a checkout is being created, before it is answered: what changes meanwhile, elsewhere.</summary>
     public Func<Task>? WhileCreatingCheckout { get; set; }
 
+    /// <summary>Runs while a checkout's state is being read, so a test can land a change on the account meanwhile.</summary>
+    public Func<Task>? WhileReadingCheckoutState { get; set; }
+
     public BillingResult<bool> ChangePlanResult { get; set; } = BillingResult<bool>.Ok(true);
 
     public BillingResult<bool> CancelSubscriptionResult { get; set; } = BillingResult<bool>.Ok(true);
@@ -105,11 +108,16 @@ public sealed class FakeBillingProvider : IBillingProvider
         return CheckoutResult;
     }
 
-    public Task<BillingResult<CheckoutStatus>> GetCheckoutStateAsync(string checkoutId, CancellationToken ct)
+    public async Task<BillingResult<CheckoutStatus>> GetCheckoutStateAsync(string checkoutId, CancellationToken ct)
     {
         CheckoutStateReads.Add(checkoutId);
 
-        return Task.FromResult(CheckoutStateResult);
+        if (WhileReadingCheckoutState is not null)
+        {
+            await WhileReadingCheckoutState();
+        }
+
+        return CheckoutStateResult;
     }
 
     public Task<BillingResult<CheckoutCancellation>> CancelCheckoutAsync(

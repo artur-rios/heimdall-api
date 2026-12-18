@@ -804,6 +804,31 @@ public sealed class AtomicWrites(AppDbContext context) : IAtomicWrites
         return written;
     }
 
+    public async Task<bool> TryForgetCheckoutAsync(
+        CustomerAccount account, string provider, string checkoutId, DateTime now)
+    {
+        var written = await context.CustomerAccounts
+            .Where(x => x.Id == account.Id
+                        && x.PendingCheckoutId == checkoutId
+                        && x.PendingCheckoutProvider == provider
+                        && (x.BillingSubscriptionId == null || x.BillingProvider != provider))
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.PendingCheckoutId, (string?)null)
+                .SetProperty(x => x.PendingCheckoutProvider, (string?)null)
+                .SetProperty(x => x.PendingCheckoutAt, (DateTime?)null)
+                .SetProperty(x => x.UpdatedAt, now)) == 1;
+
+        if (written)
+        {
+            Accept(account, x => x.PendingCheckoutId, null);
+            Accept(account, x => x.PendingCheckoutProvider, null);
+            Accept(account, x => x.PendingCheckoutAt, null);
+            Accept(account, x => x.UpdatedAt, now);
+        }
+
+        return written;
+    }
+
     public async Task<bool> TrySetRegistrationModeAsync(Scope scope, RegistrationModes mode, DateTime now)
     {
         var closing = mode == RegistrationModes.Closed;

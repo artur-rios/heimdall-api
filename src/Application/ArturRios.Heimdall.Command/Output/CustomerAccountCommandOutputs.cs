@@ -4,8 +4,9 @@ namespace ArturRios.Heimdall.Command.Output;
 
 internal static class CustomerAccountCommandOutputs
 {
-    public static CustomerAccountCommandOutput Of(CustomerAccountView view) => new()
+    public static CustomerAccountCommandOutput Of(CustomerAccountView view, string? forgottenCheckoutId = null) => new()
     {
+        ForgottenCheckoutId = forgottenCheckoutId,
         Id = view.Id,
         PersonId = view.PersonId,
         Name = view.Name,
