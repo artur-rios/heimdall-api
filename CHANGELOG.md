@@ -21,6 +21,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- A Scope Admin's password recovery through a scope they own: `POST /api/auth/password-recovery` takes an optional
+  `scopeAdmin`, and with the scope's `scopeId` it seeks the Scope Admin who owns that scope rather than a User of it
+  with the same address. The email comes from the scope's sender and, while they are its only owner, links to its
+  `passwordResetUrl`; with a co-owner, to Heimdall's own reset page. A System Admin is never sought this way, and a
+  request that matches no owner of a live scope sends nothing and is answered as any other (FR-PR-09).
 - Payments through Moneta (`ArturRios.Billing.Moneta`): a checkout opens Moneta's hosted page, sending the holder's
   email address at the first checkout; the customer area is Moneta's; Moneta's events, signed with its webhook
   secret, move the accounts.
