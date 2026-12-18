@@ -51,7 +51,7 @@ public class PasswordRecoveryCommandHandler(
 
         // UC-12 steps 2 to 4, deferred. The result is deliberately ignored: a dropped request must
         // answer exactly as a queued one does.
-        recoveryQueue.TryEnqueue(new PasswordRecoveryRequest(command.Email, command.ScopeId));
+        recoveryQueue.TryEnqueue(new PasswordRecoveryRequest(command.Email, command.ScopeId, command.ScopeAdmin));
 
         // UC-12 step 5: the same answer either way.
         return output

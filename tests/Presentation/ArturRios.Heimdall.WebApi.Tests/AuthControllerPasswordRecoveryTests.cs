@@ -1,8 +1,11 @@
+using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Http.Json;
 using ArturRios.Configuration.Enums;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
@@ -11,7 +14,11 @@ using ArturRios.Output;
 using ArturRios.Util.Http;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Functional;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
@@ -29,10 +36,10 @@ public class AuthControllerPasswordRecoveryTests(PostgresFixture db) : WebApiTes
     private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
 
     private Task<HttpOutput<DataOutput<PasswordRecoveryCommandOutput?>?>> RecoverAsync(
-        string email, Guid? scopeId = null) =>
+        string email, Guid? scopeId = null, bool scopeAdmin = false) =>
         Gateway.PostAsync<DataOutput<PasswordRecoveryCommandOutput?>>(
             "/api/auth/password-recovery",
-            new PasswordRecoveryCommand { Email = email, ScopeId = scopeId });
+            new PasswordRecoveryCommand { Email = email, ScopeId = scopeId, ScopeAdmin = scopeAdmin });
 
     /// <summary>
     ///     Waits until every recovery requested so far has been worked through. The dispatcher takes
@@ -313,5 +320,148 @@ public class AuthControllerPasswordRecoveryTests(PostgresFixture db) : WebApiTes
         await SettleAsync();
         Assert.Single(await TokensForAsync(current));
         Assert.Empty(await TokensForAsync(deleted));
+    }
+
+    // FR-PR-09: a Scope Admin's own recovery through a scope they own, named by scopeAdmin. The first three
+    // read the database, as the tests above do; the last two read what would have been mailed, through a
+    // sender put in the logging sender's place, since the link and the sender are the whole point.
+
+    private const string ScopeResetUrl = "https://mosaic.test/reset-password";
+    private const string ScopeSenderAddress = "mosaic@mg.example.com";
+    private const string ScopeSenderName = "Mosaic";
+
+    private sealed class RecordingResetSender : IPasswordResetSender
+    {
+        public ConcurrentQueue<(string Email, string? LinkBase, EmailSender? From)> Sent { get; } = new();
+
+        public Task SendAsync(string email, string token, string? linkBase, EmailSender? sender)
+        {
+            Sent.Enqueue((email, linkBase, sender));
+            return Task.CompletedTask;
+        }
+
+        public List<(string Email, string? LinkBase, EmailSender? From)> To(string email) =>
+            [.. Sent.Where(sent => string.Equals(sent.Email, email, StringComparison.OrdinalIgnoreCase))];
+    }
+
+    private static WebApplicationFactory<Program> FactoryRecordingInto(RecordingResetSender sender) =>
+        new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+            .UseEnvironment("Local")
+            .ConfigureTestServices(services => services.AddSingleton<IPasswordResetSender>(sender)));
+
+    /// <summary>A live scope with its own reset link and sender (FR-SR-10, FR-SR-16), as Mosaic's is.</summary>
+    private async Task<Scope> ScopeWithEmailSettingsAsync()
+    {
+        var scope = await Seeds.ScopeAsync(db);
+
+        await using var context = db.CreateContext();
+        var stored = await context.Scopes.SingleAsync(x => x.Id == scope.Id);
+        stored.PasswordResetUrl = ScopeResetUrl;
+        stored.EmailSenderAddress = ScopeSenderAddress;
+        stored.EmailSenderName = ScopeSenderName;
+        await context.SaveChangesAsync();
+
+        return stored;
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnAddressHeldByAUserOfTheScopeAndItsOwner_WhenRecoveringAsScopeAdmin_ThenTheTokenIsTheOwners()
+    {
+        // Given the same address as a User of the scope and as the Scope Admin who owns it, as Mosaic's Owner
+        var scope = await Seeds.ScopeAsync(db);
+        var email = UniqueEmail("both");
+        var user = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = scope });
+        var owner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email, Owns = [scope] });
+
+        // When
+        var response = await RecoverAsync(email, scope.PublicId, scopeAdmin: true);
+
+        // Then
+        AssertGenericSuccess(response);
+        await SettleAsync();
+        Assert.Single(await TokensForAsync(owner));
+        Assert.Empty(await TokensForAsync(user));
+    }
+
+    [FunctionalFact]
+    public async Task GivenTheScopeAdminFlagWithoutAScopeId_WhenPostPasswordRecovery_ThenAnswerIsUnchangedAndNoTokenIsStored()
+    {
+        // Given
+        var scope = await Seeds.ScopeAsync(db);
+        var email = UniqueEmail("owner");
+        var owner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email, Owns = [scope] });
+
+        // When
+        var response = await RecoverAsync(email, scopeAdmin: true);
+
+        // Then — AF-12a
+        AssertGenericSuccess(response);
+        await SettleAsync();
+        Assert.Empty(await TokensForAsync(owner));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAScopeAdminWhoDoesNotOwnTheScope_WhenRecoveringAsScopeAdmin_ThenAnswerIsUnchangedAndNoTokenIsStored()
+    {
+        // Given a Scope Admin of another scope, naming one they do not own
+        var named = await Seeds.ScopeAsync(db);
+        var theirs = await Seeds.ScopeAsync(db);
+        var email = UniqueEmail("owner");
+        var admin = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email, Owns = [theirs] });
+
+        // When
+        var response = await RecoverAsync(email, named.PublicId, scopeAdmin: true);
+
+        // Then — AF-12a: nothing is learned about who owns the scope
+        AssertGenericSuccess(response);
+        await SettleAsync();
+        Assert.Empty(await TokensForAsync(admin));
+    }
+
+    [FunctionalFact]
+    public async Task GivenTheScopesSoleOwner_WhenRecoveringAsScopeAdmin_ThenTheEmailTakesTheScopesLinkAndSender()
+    {
+        // Given
+        var scope = await ScopeWithEmailSettingsAsync();
+        var email = UniqueEmail("owner");
+        await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email, Owns = [scope] });
+        var recorder = new RecordingResetSender();
+        await using var factory = FactoryRecordingInto(recorder);
+        using var client = factory.CreateClient();
+
+        // When — the body as a client writes it
+        using var response = await client.PostAsJsonAsync(
+            "/api/auth/password-recovery", new { email, scopeId = scope.PublicId, scopeAdmin = true });
+
+        // Then
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await Poll.UntilAsync(() => recorder.To(email).Count > 0, "No reset email was sent.");
+        var sent = Assert.Single(recorder.To(email));
+        Assert.Equal(ScopeResetUrl, sent.LinkBase);
+        Assert.Equal(new EmailSender(ScopeSenderAddress, ScopeSenderName, scope.PublicId), sent.From);
+    }
+
+    [FunctionalFact]
+    public async Task GivenACoOwnedScope_WhenRecoveringAsScopeAdmin_ThenTheEmailTakesTheGlobalLinkAndTheScopesSender()
+    {
+        // Given a second live owner, who could have pointed the scope's link at a page of their own (TH-72)
+        var scope = await ScopeWithEmailSettingsAsync();
+        var email = UniqueEmail("owner");
+        await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email, Owns = [scope] });
+        await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "co-owner", Owns = [scope] });
+        var recorder = new RecordingResetSender();
+        await using var factory = FactoryRecordingInto(recorder);
+        using var client = factory.CreateClient();
+
+        // When
+        using var response = await client.PostAsJsonAsync(
+            "/api/auth/password-recovery", new { email, scopeId = scope.PublicId, scopeAdmin = true });
+
+        // Then — no link base, so Heimdall's own reset page; the scope's sender still
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await Poll.UntilAsync(() => recorder.To(email).Count > 0, "No reset email was sent.");
+        var sent = Assert.Single(recorder.To(email));
+        Assert.Null(sent.LinkBase);
+        Assert.Equal(new EmailSender(ScopeSenderAddress, ScopeSenderName, scope.PublicId), sent.From);
     }
 }

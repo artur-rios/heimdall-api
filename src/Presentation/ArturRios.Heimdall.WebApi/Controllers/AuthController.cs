@@ -43,8 +43,9 @@ public class AuthController(CommandMediator commandMediator, QueryMediator query
     /// <summary>
     ///     Requests a password reset link (UC-12, FR-PR-01/02). A <c>User</c> also sends the
     ///     <c>PublicId</c> of their scope; a <c>ScopeAdmin</c> or <c>SystemAdmin</c> sends the email
-    ///     alone. Open to anonymous callers — someone who has lost their password cannot hold a
-    ///     token.
+    ///     alone, or, to be mailed from a scope they own, that scope's <c>PublicId</c> with
+    ///     <c>scopeAdmin: true</c> (FR-PR-09). Open to anonymous callers — someone who has lost their
+    ///     password cannot hold a token.
     /// </summary>
     /// <remarks>
     ///     Answers 200 with the same message whether or not the address belongs to anyone (AF-12a),
