@@ -55,6 +55,19 @@ Content-Type: application/json
   "email": "{{adminEmail}}"
 }
 
+### Request a password reset link as a scope's owner (UC-12, FR-PR-09) — anonymous.
+# The email comes from the scope's sender and, while the admin is its only owner, links to its reset
+# page. scopeAdmin says the scope's owner is meant, not a User of it with the same address. Answers
+# 200 like every recovery, and sends nothing when the address does not own the scope.
+POST {{host}}/api/auth/password-recovery
+Content-Type: application/json
+
+{
+  "email": "{{adminEmail}}",
+  "scopeId": "{{scopeId}}",
+  "scopeAdmin": true
+}
+
 ### Set a new password from the mailed token (UC-13) — anonymous.
 # The token arrives by email. With the logging sender configured (EMAIL_DELIVERY=Logging) it is
 # written to the API's log instead of being sent, which is where to copy it from locally.

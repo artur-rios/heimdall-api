@@ -457,6 +457,11 @@ Each page finishes the job by posting its token back: the verification page to
 along with the new password. Both endpoints are anonymous, since someone arriving from a link in
 their mail client holds no token of any other kind.
 
+An application whose owner is the Scope Admin of its scope can relay that owner's recovery too:
+`POST /api/auth/password-recovery` with the owner's email, the scope's id and `scopeAdmin: true` mails
+the link from the scope's sender and, while they are the scope's only owner, to the scope's
+`passwordResetUrl`; with a co-owner, to `HEIMDALL_PASSWORD_RESET_URL` (FR-PR-09).
+
 Spending a token of either kind retires every other live token the person holds of that kind. A
 second "forgot password" click cannot be replayed after the first has already changed the password,
 and a verification link left in an inbox stops working once the address is verified.

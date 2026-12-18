@@ -33,6 +33,63 @@ public class PasswordResetService(
 {
     public async Task IssueAndSendAsync(Person person)
     {
+        var token = await IssueAsync(person);
+
+        // The person's scope may point the link at its own client application. An administrator has
+        // no scope, and a scope with no link set leaves this null: both take the global setting.
+        // FR-SR-17: so may it choose the sender, read in the same query.
+        string? linkBase = null;
+        EmailSender? from = null;
+
+        if (person.ScopeId is { } scopeId)
+        {
+            var settings = await scopeReader.Query()
+                .Where(scope => scope.Id == scopeId)
+                .Select(scope => new { scope.PasswordResetUrl, scope.EmailSenderAddress, scope.EmailSenderName, scope.PublicId })
+                .FirstOrDefaultAsync();
+
+            linkBase = settings?.PasswordResetUrl;
+            from = SenderOf(settings?.EmailSenderAddress, settings?.EmailSenderName, settings?.PublicId);
+        }
+
+        await sender.SendAsync(person.Email, token, linkBase, from);
+    }
+
+    /// <remarks>
+    ///     The sender is the scope's whoever owns it: only a System Admin may set it (FR-SR-16). The link is
+    ///     another matter. Any owner may set it, so with a second live owner it could be a page that owner
+    ///     controls, and following it would hand them this admin's token, and with it whatever else the
+    ///     admin owns (TH-72). So the scope's link is used only while the admin is its one live owner, read
+    ///     in the same query as the settings; otherwise the global one, and the recovery still works.
+    /// </remarks>
+    public async Task IssueAndSendForOwnedScopeAsync(Person admin, long scopeId)
+    {
+        var token = await IssueAsync(admin);
+
+        var settings = await scopeReader.Query()
+            .Where(scope => scope.Id == scopeId)
+            .Select(scope => new
+            {
+                scope.PasswordResetUrl,
+                scope.EmailSenderAddress,
+                scope.EmailSenderName,
+                scope.PublicId,
+                LiveOwners = scope.Owners.Count(owner => !owner.Person.IsDeleted),
+                OwnedByAdmin = scope.Owners.Any(owner => owner.PersonId == admin.Id)
+            })
+            .FirstOrDefaultAsync();
+
+        var soleOwner = settings is { LiveOwners: 1, OwnedByAdmin: true };
+
+        await sender.SendAsync(
+            admin.Email,
+            token,
+            soleOwner ? settings!.PasswordResetUrl : null,
+            SenderOf(settings?.EmailSenderAddress, settings?.EmailSenderName, settings?.PublicId));
+    }
+
+    private async Task<string> IssueAsync(Person person)
+    {
         var token = CustomRandom.Text(new RandomStringOptions
         {
             Length = 48,
@@ -50,25 +107,9 @@ public class PasswordResetService(
             Used = false
         });
 
-        // The person's scope may point the link at its own client application. An administrator has
-        // no scope, and a scope with no link set leaves this null: both take the global setting.
-        // FR-SR-17: so may it choose the sender, read in the same query.
-        string? linkBase = null;
-        EmailSender? from = null;
-
-        if (person.ScopeId is { } scopeId)
-        {
-            var settings = await scopeReader.Query()
-                .Where(scope => scope.Id == scopeId)
-                .Select(scope => new { scope.PasswordResetUrl, scope.EmailSenderAddress, scope.EmailSenderName, scope.PublicId })
-                .FirstOrDefaultAsync();
-
-            linkBase = settings?.PasswordResetUrl;
-            from = settings is null || (settings.EmailSenderAddress is null && settings.EmailSenderName is null)
-                ? null
-                : new EmailSender(settings.EmailSenderAddress, settings.EmailSenderName, settings.PublicId);
-        }
-
-        await sender.SendAsync(person.Email, token, linkBase, from);
+        return token;
     }
+
+    private static EmailSender? SenderOf(string? address, string? name, Guid? scopePublicId) =>
+        address is null && name is null ? null : new EmailSender(address, name, scopePublicId);
 }

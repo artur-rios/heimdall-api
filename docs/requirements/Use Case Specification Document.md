@@ -954,8 +954,8 @@ sequenceDiagram
     participant DB as Database
     participant ES as Email Service
 
-    U->>API: POST /api/auth/password-recovery { email, scopeId? }
-    API->>DB: Find person by email (and scopeId, if provided, for a User)
+    U->>API: POST /api/auth/password-recovery { email, scopeId?, scopeAdmin? }
+    API->>DB: Find person by email (and scopeId, if provided, for a User, or with scopeAdmin for the scope's owner)
     DB-->>API: Person found
     API->>API: Generate time-limited reset token
     API->>DB: Store reset token
@@ -964,8 +964,8 @@ sequenceDiagram
     API-->>U: 200 OK "If the email exists, a reset link has been sent"
 ```
 
-1. Caller provides their email (and scope ID, if they are a `User`, since email is only unique within a scope for Users).
-2. The system locates the person.
+1. Caller provides their email (and scope ID, if they are a `User`, since email is only unique within a scope for Users). A `ScopeAdmin` may name a scope they own, with `scopeAdmin: true` (FR-PR-09).
+2. The system locates the person: with a scope ID, a `User` of that scope, or with `scopeAdmin` a `ScopeAdmin` who owns it; without one, an administrator.
 3. The system generates a time-limited password reset token.
 4. The system stores the token and sends a recovery email.
 5. The system returns a generic success message (does not reveal whether the email exists).
@@ -981,8 +981,18 @@ requests; a person who receives nothing asks again, as for any email that does n
 
 | ID | Condition | Outcome |
 | ---- | ----------- | --------- |
-| AF-12a | Email not found, or the person is logically deleted, restricted (NFR-24), or cannot sign in because their scope or scopes are deleted | Return `200 OK` with the same generic message, in the same time (prevents enumeration). No token is issued and nothing is sent |
+| AF-12a | Email not found, or the person is logically deleted, restricted (NFR-24), or cannot sign in because their scope or scopes are deleted; with `scopeAdmin`, also no scope ID, a scope the person does not own or that is deleted, or a `SystemAdmin` | Return `200 OK` with the same generic message, in the same time (prevents enumeration). No token is issued and nothing is sent |
 | AF-12b | A reset token was issued for the person within the cooldown (`HEIMDALL_ADMIN_EMAIL_COOLDOWN_IN_SECONDS`, five minutes by default), by an earlier request or by UC-52, used or not (FR-PR-07) | Return `200 OK` with the same generic message. Nothing is issued or sent; the link already mailed keeps working |
+
+> **A Scope Admin's own recovery (FR-PR-09).** An application on Heimdall whose owner is the Scope Admin of its
+> scope relays that owner's recovery too, and the owner should see that application, not Heimdall. A scope ID alone
+> cannot say so: one address can be a `User` of a scope and the Scope Admin who owns it, so `scopeAdmin: true` says
+> which is meant. The email then comes from the scope's sender and links to the scope's reset page, but only while
+> the admin is the scope's only live owner: any owner may set that page, and a co-owner's page must never receive
+> another owner's token (TH-72). A co-owned scope's admin gets Heimdall's own reset page, still from the scope's
+> sender. A `SystemAdmin` is never sought this way, even one who owns the scope, so a System Admin's token never
+> passes through a scope's page. Everything that does not match is AF-12a, answered before the lookup like every
+> request, so nothing is learned about who owns a scope.
 
 ---
 
@@ -4180,7 +4190,7 @@ see and revoke them (FR-RI-26). An application allowed to send may ask for eithe
 | UC-09: Logical Delete Person | FR-PE-06, FR-PE-08, FR-BI-07, FR-BI-18, FR-BI-22 |
 | UC-10: Hard Delete Person | FR-PE-07, FR-BI-07, FR-BI-18 |
 | UC-11: Login | FR-AU-01, FR-AU-02, FR-AU-03, FR-AU-04, FR-AU-05, FR-AU-06, FR-AU-07, FR-AU-09, FR-AU-11, FR-2F-07, NFR-27, FR-BI-12, FR-BI-22 |
-| UC-12: Password Recovery | FR-PR-01, FR-PR-02 |
+| UC-12: Password Recovery | FR-PR-01, FR-PR-02, FR-PR-09 |
 | UC-13: Reset Password | FR-PR-03, FR-PR-04, FR-PR-08, FR-PE-17, FR-AU-11, NFR-24, NFR-27 |
 | UC-14: Email Verification | FR-EV-03, FR-EV-08, FR-PE-17, NFR-24, NFR-27 |
 | UC-15: Resend Verification Email | FR-EV-04 |

@@ -35,6 +35,8 @@ public class PasswordRecoveryDispatcherTests
 
             return Task.CompletedTask;
         }
+
+        public Task IssueAndSendForOwnedScopeAsync(Person admin, long scopeId) => IssueAndSendAsync(admin);
     }
 
     private static async Task<AsyncFakeRepository<Person, long>> AdminsAsync(params string[] emails)
