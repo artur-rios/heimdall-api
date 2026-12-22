@@ -65,6 +65,16 @@ public class PasswordRecoveryProcessor(
             return;
         }
 
+        // FR-PR-09: a Scope Admin who named a scope they own hears from that scope, not from Heimdall.
+        if (request.ScopeAdmin)
+        {
+            var owned = person.ScopeOwnerships.First(ownership => ownership.Scope.PublicId == request.ScopeId);
+
+            await passwordReset.IssueAndSendForOwnedScopeAsync(person, owned.ScopeId);
+
+            return;
+        }
+
         await passwordReset.IssueAndSendAsync(person);
     }
 
@@ -74,6 +84,13 @@ public class PasswordRecoveryProcessor(
     ///     <c>SystemAdmin</c> system-wide among admins. Emails are compared case-insensitively
     ///     (LOWER() in SQL), matching how uniqueness is enforced when a person is created.
     /// </summary>
+    /// <remarks>
+    ///     With <see cref="PasswordRecoveryRequest.ScopeAdmin" /> (FR-PR-09) the person is a
+    ///     <c>ScopeAdmin</c> who owns the named, live scope: one address can be a <c>User</c> of a scope
+    ///     and the Scope Admin who owns it, and the flag says which is meant. A <c>SystemAdmin</c> is never
+    ///     sought this way, even one who owns the scope, so their token never passes through a scope's
+    ///     page (TH-72). Without a scope ID there is nothing to own, and nobody is sought (AF-12a).
+    /// </remarks>
     private async Task<Person?> FindPersonAsync(PasswordRecoveryRequest request)
     {
         var email = request.Email.ToLowerInvariant();
@@ -91,6 +108,20 @@ public class PasswordRecoveryProcessor(
             // A deleted person is still found when nobody live holds the address, which is what
             // lets the deleted-person check reject them.
             .OrderBy(person => person.IsDeleted);
+
+        if (request.ScopeAdmin)
+        {
+            if (request.ScopeId is null)
+            {
+                return null;
+            }
+
+            return await query.FirstOrDefaultAsync(person =>
+                person.Email.ToLower() == email &&
+                person.RoleId == (long)Roles.ScopeAdmin &&
+                person.ScopeOwnerships.Any(ownership =>
+                    ownership.Scope.PublicId == request.ScopeId && !ownership.Scope.IsDeleted));
+        }
 
         if (request.ScopeId is null)
         {

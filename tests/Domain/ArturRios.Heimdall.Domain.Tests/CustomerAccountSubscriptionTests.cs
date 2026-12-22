@@ -49,7 +49,7 @@ public class CustomerAccountSubscriptionTests
     {
         var account = Account();
 
-        account.ApplySubscription(Snapshot(SubscriptionStates.Active), s_now, s_grace);
+        account.ApplySubscription(Snapshot(SubscriptionStates.Active), s_now, s_grace, s_deletion);
 
         Assert.Equal(CustomerAccountStatuses.Active, account.Status);
         Assert.Equal(2, account.PlanId);
@@ -66,21 +66,22 @@ public class CustomerAccountSubscriptionTests
     {
         var account = Account(CustomerAccountStatuses.Active, 1, true, s_now.AddDays(10));
 
-        account.ApplySubscription(Snapshot(SubscriptionStates.Active), s_now, s_grace);
+        account.ApplySubscription(Snapshot(SubscriptionStates.Active), s_now, s_grace, s_deletion);
 
         Assert.False(account.IsComplimentary);
         Assert.Null(account.ComplimentaryUntil);
     }
 
     [UnitFact]
-    public void GivenActive_WhenPastDue_ThenPastDueWithGraceFromNow()
+    public void GivenActive_WhenPastDue_ThenPastDueWithoutGrace()
     {
+        // Moneta retries the payment and decides the outcome itself: Heimdall starts no grace of its own (FR-BI-20).
         var account = Account(CustomerAccountStatuses.Active, 2);
 
-        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now, s_grace);
+        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now, s_grace, s_deletion);
 
         Assert.Equal(CustomerAccountStatuses.PastDue, account.Status);
-        Assert.Equal(s_now + s_grace, account.GraceEndsAt);
+        Assert.Null(account.GraceEndsAt);
         Assert.Equal("sub_1", account.BillingSubscriptionId);
     }
 
@@ -91,7 +92,7 @@ public class CustomerAccountSubscriptionTests
         var grace = s_now.AddDays(3);
         account.GraceEndsAt = grace;
 
-        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now, s_grace);
+        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now, s_grace, s_deletion);
 
         Assert.Equal(CustomerAccountStatuses.PastDue, account.Status);
         Assert.Equal(grace, account.GraceEndsAt);
@@ -104,7 +105,7 @@ public class CustomerAccountSubscriptionTests
         var account = Account(CustomerAccountStatuses.PastDue, 2);
         account.GraceEndsAt = s_now.AddDays(3);
 
-        account.ApplySubscription(Snapshot(SubscriptionStates.Active), s_now, s_grace);
+        account.ApplySubscription(Snapshot(SubscriptionStates.Active), s_now, s_grace, s_deletion);
 
         Assert.Equal(CustomerAccountStatuses.Active, account.Status);
         Assert.Null(account.GraceEndsAt);
@@ -118,7 +119,7 @@ public class CustomerAccountSubscriptionTests
         account.BillingCycle = BillingCycles.Monthly;
         account.BillingCustomerId = "cus_1";
 
-        account.ApplySubscription(Snapshot(SubscriptionStates.Ended, customerId: null), s_now, s_grace);
+        account.ApplySubscription(Snapshot(SubscriptionStates.Ended, customerId: null), s_now, s_grace, s_deletion);
 
         Assert.Equal("cus_1", account.BillingCustomerId);
         Assert.Equal(CustomerAccountStatuses.PastDue, account.Status);
@@ -134,7 +135,7 @@ public class CustomerAccountSubscriptionTests
         account.BillingSubscriptionId = "sub_1";
         account.BillingCustomerId = "cus_1";
 
-        account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now, s_grace);
+        account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now, s_grace, s_deletion);
 
         Assert.Equal("cus_1", account.BillingCustomerId);
         Assert.Equal(CustomerAccountStatuses.Active, account.Status);
@@ -150,7 +151,7 @@ public class CustomerAccountSubscriptionTests
         account.GraceEndsAt = grace;
         account.BillingSubscriptionId = "sub_1";
 
-        account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now, s_grace);
+        account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now, s_grace, s_deletion);
 
         Assert.Equal(CustomerAccountStatuses.PastDue, account.Status);
         Assert.Equal(grace, account.GraceEndsAt);
@@ -158,27 +159,11 @@ public class CustomerAccountSubscriptionTests
     }
 
     [UnitFact]
-    public void GivenSuspended_WhenEnded_ThenNothingChanges()
-    {
-        // Only an active state changes a suspended account (FR-BI-17): suspension already forgot the subscription.
-        var account = Account(CustomerAccountStatuses.Suspended, 2);
-        account.BillingSubscriptionId = "sub_1";
-        account.BillingCycle = BillingCycles.Monthly;
-
-        account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now, s_grace);
-
-        Assert.Equal(CustomerAccountStatuses.Suspended, account.Status);
-        Assert.Null(account.GraceEndsAt);
-        Assert.Equal("sub_1", account.BillingSubscriptionId);
-        Assert.Equal(BillingCycles.Monthly, account.BillingCycle);
-    }
-
-    [UnitFact]
     public void GivenNoPlan_WhenPastDue_ThenNothingChanges()
     {
         var account = Account();
 
-        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now, s_grace);
+        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now, s_grace, s_deletion);
 
         Assert.Equal(CustomerAccountStatuses.NoPlan, account.Status);
         Assert.Null(account.GraceEndsAt);
@@ -199,11 +184,11 @@ public class CustomerAccountSubscriptionTests
         var account = Account(CustomerAccountStatuses.Active, 1, true, daysLeft is { } days ? s_now.AddDays(days) : null);
         account.BillingSubscriptionId = "sub_1";
         account.BillingProvider = Provider;
-        account.RecordCheckout(Provider, "txn_open");
+        account.RecordCheckout(Provider, "txn_open", DateTime.UtcNow);
 
         // When
         var takes = account.TakesSubscriptionState(SubscriptionStates.PastDue, s_now);
-        var previous = account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now, s_grace);
+        var previous = account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now, s_grace, s_deletion);
 
         // Then
         Assert.False(takes);
@@ -227,15 +212,15 @@ public class CustomerAccountSubscriptionTests
     }
 
     [UnitFact]
-    public void GivenActiveComplimentaryExpired_WhenPastDue_ThenPastDueWithGrace()
+    public void GivenActiveComplimentaryExpired_WhenPastDue_ThenPastDueWithoutGrace()
     {
         var account = Account(CustomerAccountStatuses.Active, 1, true, s_now.AddDays(-1));
         account.BillingSubscriptionId = "sub_1";
 
-        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now, s_grace);
+        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now, s_grace, s_deletion);
 
         Assert.Equal(CustomerAccountStatuses.PastDue, account.Status);
-        Assert.Equal(s_now + s_grace, account.GraceEndsAt);
+        Assert.Null(account.GraceEndsAt);
         Assert.Equal(LapseCauses.PaymentFailed, account.LapseCause);
     }
 
@@ -245,7 +230,7 @@ public class CustomerAccountSubscriptionTests
         var account = Account(CustomerAccountStatuses.Active, 1, true, s_now.AddDays(-1));
         account.BillingSubscriptionId = "sub_1";
 
-        account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now, s_grace);
+        account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now, s_grace, s_deletion);
 
         Assert.Equal(CustomerAccountStatuses.PastDue, account.Status);
         Assert.Equal(s_now + s_grace, account.GraceEndsAt);
@@ -258,7 +243,7 @@ public class CustomerAccountSubscriptionTests
         account.BillingCustomerId = "cus_known";
         account.BillingProvider = Provider;
 
-        account.ApplySubscription(Snapshot(SubscriptionStates.Active, customerId: null), s_now, s_grace);
+        account.ApplySubscription(Snapshot(SubscriptionStates.Active, customerId: null), s_now, s_grace, s_deletion);
 
         Assert.Equal("cus_known", account.BillingCustomerId);
     }
@@ -270,7 +255,7 @@ public class CustomerAccountSubscriptionTests
         account.BillingCustomerId = "cus_known";
         account.BillingProvider = Provider;
 
-        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue, customerId: null), s_now, s_grace);
+        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue, customerId: null), s_now, s_grace, s_deletion);
 
         Assert.Equal("cus_known", account.BillingCustomerId);
     }
@@ -285,7 +270,7 @@ public class CustomerAccountSubscriptionTests
     {
         var account = Account(before, 2);
 
-        var previous = account.ApplySubscription(Snapshot(state), s_now, s_grace);
+        var previous = account.ApplySubscription(Snapshot(state), s_now, s_grace, s_deletion);
 
         Assert.Equal(before, previous);
     }
@@ -297,7 +282,7 @@ public class CustomerAccountSubscriptionTests
     {
         var account = Account(CustomerAccountStatuses.Active, 2);
 
-        account.ApplySubscription(Snapshot(state), s_now, s_grace);
+        account.ApplySubscription(Snapshot(state), s_now, s_grace, s_deletion);
 
         Assert.Equal("acme", account.BillingProvider);
         Assert.Equal("sub_1", account.BillingSubscriptionIdAt("acme"));
@@ -313,7 +298,7 @@ public class CustomerAccountSubscriptionTests
         account.BillingProvider = "retired";
 
         // When
-        account.ApplySubscription(Snapshot(SubscriptionStates.Active, customerId: null), s_now, s_grace);
+        account.ApplySubscription(Snapshot(SubscriptionStates.Active, customerId: null), s_now, s_grace, s_deletion);
 
         // Then
         Assert.Null(account.BillingCustomerId);
@@ -324,9 +309,9 @@ public class CustomerAccountSubscriptionTests
     public void GivenAnEndedSubscription_WhenApplied_ThenTheCustomerAndItsProviderAreKept()
     {
         var account = Account(CustomerAccountStatuses.Active, 2);
-        account.ApplySubscription(Snapshot(SubscriptionStates.Active), s_now, s_grace);
+        account.ApplySubscription(Snapshot(SubscriptionStates.Active), s_now, s_grace, s_deletion);
 
-        account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now, s_grace);
+        account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now, s_grace, s_deletion);
 
         Assert.Null(account.BillingSubscriptionId);
         Assert.Equal("cus_1", account.BillingCustomerIdAt("acme"));
@@ -389,9 +374,9 @@ public class CustomerAccountSubscriptionTests
     public void GivenAPendingCheckout_WhenASubscriptionIsApplied_ThenItIsForgotten(SubscriptionStates state)
     {
         var account = Account(CustomerAccountStatuses.Active, 1);
-        account.RecordCheckout(Provider, "txn_1");
+        account.RecordCheckout(Provider, "txn_1", DateTime.UtcNow);
 
-        account.ApplySubscription(Snapshot(state), s_now, s_grace);
+        account.ApplySubscription(Snapshot(state), s_now, s_grace, s_deletion);
 
         Assert.Null(account.PendingCheckoutId);
         Assert.Null(account.PendingCheckoutProvider);
@@ -402,7 +387,7 @@ public class CustomerAccountSubscriptionTests
     {
         var account = Account();
 
-        account.RecordCheckout(Provider, "txn_1");
+        account.RecordCheckout(Provider, "txn_1", DateTime.UtcNow);
 
         Assert.Equal("txn_1", account.PendingCheckoutIdAt(Provider));
         Assert.Null(account.PendingCheckoutIdAt("other"));
@@ -412,9 +397,9 @@ public class CustomerAccountSubscriptionTests
     public void GivenAPendingCheckout_WhenAnotherIsRecorded_ThenOnlyTheNewOneIsKept()
     {
         var account = Account();
-        account.RecordCheckout("other", "txn_old");
+        account.RecordCheckout("other", "txn_old", DateTime.UtcNow);
 
-        account.RecordCheckout(Provider, "txn_new");
+        account.RecordCheckout(Provider, "txn_new", DateTime.UtcNow);
 
         Assert.Equal("txn_new", account.PendingCheckoutId);
         Assert.Equal(Provider, account.PendingCheckoutProvider);
@@ -429,7 +414,7 @@ public class CustomerAccountSubscriptionTests
         account.StartGrace(s_now, s_grace, LapseCauses.PaymentFailed);
         account.Suspend(s_now, s_deletion);
 
-        account.ApplySubscription(Snapshot(SubscriptionStates.Active), s_now, s_grace);
+        account.ApplySubscription(Snapshot(SubscriptionStates.Active), s_now, s_grace, s_deletion);
 
         Assert.Equal(CustomerAccountStatuses.Active, account.Status);
         Assert.Null(account.GraceEndsAt);
@@ -443,10 +428,10 @@ public class CustomerAccountSubscriptionTests
     {
         var account = PaidAccount();
 
-        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now, s_grace);
+        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now, s_grace, s_deletion);
 
         Assert.Equal(LapseCauses.PaymentFailed, account.LapseCause);
-        Assert.Equal(s_now + s_grace, account.GraceEndsAt);
+        Assert.Null(account.GraceEndsAt);
     }
 
     [UnitFact]
@@ -454,7 +439,7 @@ public class CustomerAccountSubscriptionTests
     {
         var account = PaidAccount();
 
-        account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now, s_grace);
+        account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now, s_grace, s_deletion);
 
         Assert.Equal(CustomerAccountStatuses.PastDue, account.Status);
         Assert.Equal(LapseCauses.SubscriptionEnded, account.LapseCause);
@@ -467,7 +452,7 @@ public class CustomerAccountSubscriptionTests
         account.StartGrace(s_now, s_grace, LapseCauses.SubscriptionEnded);
         account.Suspend(s_now, s_deletion);
 
-        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now.AddDays(1), s_grace);
+        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now.AddDays(1), s_grace, s_deletion);
 
         Assert.Equal(CustomerAccountStatuses.Suspended, account.Status);
         Assert.Null(account.GraceEndsAt);
@@ -478,6 +463,7 @@ public class CustomerAccountSubscriptionTests
 
     [UnitTheory]
     [InlineData(SubscriptionStates.PastDue)]
+    [InlineData(SubscriptionStates.Suspended)]
     [InlineData(SubscriptionStates.Ended)]
     public void GivenSuspended_WhenANonActiveStateIsApplied_ThenTheAccountIsUntouched(SubscriptionStates state)
     {
@@ -485,12 +471,12 @@ public class CustomerAccountSubscriptionTests
         var account = PaidAccount(CustomerAccountStatuses.PastDue);
         account.StartGrace(s_now, s_grace, LapseCauses.PaymentFailed);
         account.Suspend(s_now, s_deletion);
-        account.RecordCheckout("acme", "txn_new");
+        account.RecordCheckout("acme", "txn_new", DateTime.UtcNow);
         var before = (account.BillingSubscriptionId, account.BillingProvider, account.BillingCustomerId,
             account.BillingCycle, account.PendingCheckoutId, account.PendingCheckoutProvider);
 
         // When — the canceled subscription's late event, its canceled event lost
-        account.ApplySubscription(Snapshot(state), s_now.AddDays(1), s_grace);
+        account.ApplySubscription(Snapshot(state), s_now.AddDays(1), s_grace, s_deletion);
 
         // Then — the subscription is not re-attached, so the customer may still check out
         Assert.Equal(CustomerAccountStatuses.Suspended, account.Status);
@@ -501,5 +487,165 @@ public class CustomerAccountSubscriptionTests
                 account.PendingCheckoutId, account.PendingCheckoutProvider));
         Assert.Equal(s_now, account.SuspendedAt);
         Assert.Equal(s_now + s_deletion, account.DeletionDueAt);
+    }
+
+    // Moneta's own lifecycle (2026-12-17 design): PastDue while it retries, Suspended (Unpaid) when it gives up or a
+    // dispute is lost, Canceled when the owner or the customer ends it. Heimdall follows it and acts only on what
+    // Moneta can't: deleting the scopes once a suspended subscription is canceled.
+
+    /// <summary>An account Moneta suspended: its subscription still held, no deletion date yet.</summary>
+    private static CustomerAccount MonetaSuspendedAccount()
+    {
+        var account = PaidAccount(CustomerAccountStatuses.PastDue);
+        account.MarkPaymentFailed();
+        account.SuspendForNonPayment(s_now);
+
+        return account;
+    }
+
+    [UnitFact]
+    public void GivenActiveAccount_WhenPastDue_ThenPastDueWithPaymentFailedAndNoGrace()
+    {
+        var account = PaidAccount();
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now, s_grace, s_deletion);
+
+        Assert.Equal(CustomerAccountStatuses.PastDue, account.Status);
+        Assert.Equal(LapseCauses.PaymentFailed, account.LapseCause);
+        Assert.Null(account.GraceEndsAt);
+        Assert.Equal("sub_1", account.BillingSubscriptionId);
+    }
+
+    [UnitFact]
+    public void GivenPastDueAccount_WhenSuspended_ThenSuspendedWithoutDeletionDateAndSubscriptionKept()
+    {
+        var account = PaidAccount(CustomerAccountStatuses.PastDue);
+        account.MarkPaymentFailed();
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.Suspended), s_now, s_grace, s_deletion);
+
+        Assert.Equal(CustomerAccountStatuses.Suspended, account.Status);
+        Assert.Equal(s_now, account.SuspendedAt);
+        Assert.Null(account.DeletionDueAt);
+        Assert.Null(account.GraceEndsAt);
+        Assert.Equal(LapseCauses.PaymentFailed, account.LapseCause);
+        Assert.Equal("sub_1", account.BillingSubscriptionId);
+        Assert.Equal(2, account.PlanId);
+    }
+
+    [UnitFact]
+    public void GivenActiveAccount_WhenSuspended_ThenSuspended()
+    {
+        // A lost dispute: Moneta suspends a subscription that was paid and running.
+        var account = PaidAccount();
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.Suspended), s_now, s_grace, s_deletion);
+
+        Assert.Equal(CustomerAccountStatuses.Suspended, account.Status);
+        Assert.Equal(s_now, account.SuspendedAt);
+        Assert.Null(account.DeletionDueAt);
+        Assert.Equal(LapseCauses.PaymentFailed, account.LapseCause);
+        Assert.Equal("sub_1", account.BillingSubscriptionId);
+    }
+
+    [UnitFact]
+    public void GivenMonetaSuspendedAccount_WhenActive_ThenActiveAndLapseCleared()
+    {
+        var account = MonetaSuspendedAccount();
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.Active), s_now.AddDays(2), s_grace, s_deletion);
+
+        Assert.Equal(CustomerAccountStatuses.Active, account.Status);
+        Assert.Null(account.SuspendedAt);
+        Assert.Null(account.DeletionDueAt);
+        Assert.Null(account.LapseCause);
+        Assert.Equal("sub_1", account.BillingSubscriptionId);
+    }
+
+    [UnitFact]
+    public void GivenMonetaSuspendedAccount_WhenEnded_ThenDeletionDueInNinetyDaysAndSubscriptionForgotten()
+    {
+        var account = MonetaSuspendedAccount();
+        var canceledAt = s_now.AddDays(5);
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.Ended), canceledAt, s_grace, s_deletion);
+
+        Assert.Equal(CustomerAccountStatuses.Suspended, account.Status);
+        Assert.Equal(canceledAt + s_deletion, account.DeletionDueAt);
+        Assert.Equal(s_now, account.SuspendedAt);
+        Assert.Null(account.BillingSubscriptionId);
+        Assert.Null(account.BillingCycle);
+        Assert.Equal("cus_1", account.BillingCustomerId);
+    }
+
+    [UnitFact]
+    public void GivenMonetaSuspendedAccount_WhenAnotherSubscriptionEnds_ThenUnchanged()
+    {
+        // Review focus 1: a late cancel for an old subscription never starts the countdown of the one held now.
+        var account = MonetaSuspendedAccount();
+        var old = new SubscriptionSnapshot("sub_old", "cus_1", SubscriptionStates.Ended, 2, BillingCycles.Monthly,
+            s_now, Provider);
+
+        account.ApplySubscription(old, s_now.AddDays(5), s_grace, s_deletion);
+
+        Assert.Equal(CustomerAccountStatuses.Suspended, account.Status);
+        Assert.Null(account.DeletionDueAt);
+        Assert.Equal("sub_1", account.BillingSubscriptionId);
+    }
+
+    [UnitFact]
+    public void GivenSuspendedAccountWithoutSubscription_WhenEnded_ThenUnchanged()
+    {
+        // Already counting down (its subscription forgotten): the late or repeated cancel changes nothing.
+        var account = MonetaSuspendedAccount();
+        account.StartDeletionCountdown(s_now, s_deletion);
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now.AddDays(5), s_grace, s_deletion);
+
+        Assert.Equal(CustomerAccountStatuses.Suspended, account.Status);
+        Assert.Equal(s_now + s_deletion, account.DeletionDueAt);
+        Assert.Null(account.BillingSubscriptionId);
+    }
+
+    [UnitFact]
+    public void GivenPastDueWithoutGrace_WhenEnded_ThenGraceStartsWithSubscriptionEnded()
+    {
+        var account = PaidAccount(CustomerAccountStatuses.PastDue);
+        account.MarkPaymentFailed();
+        account.LapseCause = null;
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now, s_grace, s_deletion);
+
+        Assert.Equal(CustomerAccountStatuses.PastDue, account.Status);
+        Assert.Equal(s_now + s_grace, account.GraceEndsAt);
+        Assert.Equal(LapseCauses.SubscriptionEnded, account.LapseCause);
+        Assert.Null(account.BillingSubscriptionId);
+    }
+
+    [UnitFact]
+    public void GivenPastDueAfterPaymentFailed_WhenEnded_ThenGraceStartsWithSubscriptionEnded()
+    {
+        // The customer canceled while a payment was overdue: the account keeps a grace to choose a plan.
+        var account = PaidAccount();
+        account.ApplySubscription(Snapshot(SubscriptionStates.PastDue), s_now, s_grace, s_deletion);
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.Ended), s_now.AddDays(1), s_grace, s_deletion);
+
+        Assert.Equal(CustomerAccountStatuses.PastDue, account.Status);
+        Assert.Equal(s_now.AddDays(1) + s_grace, account.GraceEndsAt);
+        Assert.Equal(LapseCauses.SubscriptionEnded, account.LapseCause);
+    }
+
+    [UnitFact]
+    public void GivenActiveAccountOnGrant_WhenSuspended_ThenUnchanged()
+    {
+        var account = Account(CustomerAccountStatuses.Active, 1, true, s_now.AddDays(10));
+        account.BillingSubscriptionId = "sub_1";
+
+        account.ApplySubscription(Snapshot(SubscriptionStates.Suspended), s_now, s_grace, s_deletion);
+
+        Assert.Equal(CustomerAccountStatuses.Active, account.Status);
+        Assert.Null(account.SuspendedAt);
+        Assert.True(account.IsComplimentary);
     }
 }

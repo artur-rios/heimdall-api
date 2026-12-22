@@ -1,3 +1,4 @@
+using ArturRios.Billing;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Billing;
@@ -52,5 +53,6 @@ public interface IBillingEventLedger
     /// </param>
     /// <param name="ct">Cancels the work.</param>
     Task<LedgerResult> RecordAsync(
-        string provider, BillingProviderEvent providerEvent, Func<CustomerAccount, bool> apply, CancellationToken ct);
+        string provider, BillingProviderEvent providerEvent, Func<CustomerAccount, CancellationToken, Task<bool>> apply,
+        CancellationToken ct);
 }

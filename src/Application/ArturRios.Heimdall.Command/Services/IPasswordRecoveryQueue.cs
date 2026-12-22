@@ -1,10 +1,11 @@
 namespace ArturRios.Heimdall.Command.Services;
 
 /// <summary>
-///     What UC-12 hands to the background: the address and scope a caller asked about, exactly as
-///     they asked. Nothing about the answer — whether anybody holds the address — is known yet.
+///     What UC-12 hands to the background: the address and scope a caller asked about, and whether
+///     they asked as the scope's administrator (FR-PR-09), exactly as they asked. Nothing about the
+///     answer — whether anybody holds the address — is known yet.
 /// </summary>
-public sealed record PasswordRecoveryRequest(string Email, Guid? ScopeId);
+public sealed record PasswordRecoveryRequest(string Email, Guid? ScopeId, bool ScopeAdmin = false);
 
 /// <summary>
 ///     Takes UC-12's work off the request path (AF-12a). <see cref="PasswordRecoveryProcessor" />

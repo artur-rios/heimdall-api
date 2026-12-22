@@ -25,11 +25,17 @@ public class PlanOutput
     /// <summary>How many users the account's scopes may hold together.</summary>
     public int MaxUsers { get; init; }
 
-    /// <summary>The monthly price; <c>null</c> when billing is off or the provider has not answered.</summary>
-    public PriceOutput? MonthlyPrice { get; init; }
+    /// <summary>
+    ///     The monthly price in every currency the provider sells it, ordered by currency code; empty when billing is
+    ///     off or the provider has not answered.
+    /// </summary>
+    public IReadOnlyList<PriceOutput> MonthlyPrices { get; init; } = [];
 
-    /// <summary>The yearly price; <c>null</c> when billing is off or the provider has not answered.</summary>
-    public PriceOutput? YearlyPrice { get; init; }
+    /// <summary>
+    ///     The yearly price in every currency the provider sells it, ordered by currency code; empty when billing is
+    ///     off or the provider has not answered.
+    /// </summary>
+    public IReadOnlyList<PriceOutput> YearlyPrices { get; init; } = [];
 }
 
 /// <summary>A price in the minor units (cents) of its currency.</summary>
@@ -37,6 +43,6 @@ public class PriceOutput
 {
     public long Amount { get; init; }
 
-    /// <summary>The ISO 4217 code, for example <c>USD</c>.</summary>
+    /// <summary>The ISO 4217 code, for example <c>BRL</c> or <c>USD</c>.</summary>
     public string CurrencyCode { get; init; } = string.Empty;
 }

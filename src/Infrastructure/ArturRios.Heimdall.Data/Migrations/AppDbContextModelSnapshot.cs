@@ -354,6 +354,12 @@ namespace ArturRios.Heimdall.Data.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("billing_subscription_id");
 
+                    b.Property<bool>("CancelsAtPeriodEnd")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("cancels_at_period_end");
+
                     b.Property<DateTime?>("ComplimentaryUntil")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("complimentary_until");
@@ -389,6 +395,10 @@ namespace ArturRios.Heimdall.Data.Migrations
                     b.Property<DateTime?>("LastBillingEventAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_billing_event_at");
+
+                    b.Property<DateTime?>("PendingCheckoutAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("pending_checkout_at");
 
                     b.Property<string>("PendingCheckoutId")
                         .HasMaxLength(64)

@@ -25,6 +25,7 @@ internal static class CustomerAccountDbMap
 
         account.Property(x => x.Status).HasDefaultValue(CustomerAccountStatuses.NoPlan);
         account.Property(x => x.IsComplimentary).HasDefaultValue(false);
+        account.Property(x => x.CancelsAtPeriodEnd).HasDefaultValue(false);
         account.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
         account.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
 

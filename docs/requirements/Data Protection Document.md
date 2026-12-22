@@ -174,7 +174,7 @@ with the purpose that justifies holding it. A column with no purpose is a column
 | `ActorPersonId`, `ActorRole` | Attributing an action, for as long as NFR-21 permits and no longer |
 | `ActorApplicationId` | The application that acted with its own token (FR-AP-18), in place of a person. An application is not a data subject, so its id names no one and is kept; it is never set beside `ActorPersonId` by a request, and it is as immutable as the rest of the entry |
 | `TargetId` | What the action was taken on. When that is a person or Google User — their own account for a self-service command, or the person an administrator acted on — the entry is personal data about them whoever acted, so NFR-21 clears it on the same schedule as the actor: past the attribution period, or as soon as that identity is anonymised (#184). Any other target (a scope, an application, a credential, a permission) names no person and is kept. A person target whose row was hard-deleted (UC-05, UC-10, UC-29) is cleared too, on the next pass and at any age: the id still names the person to anything holding a copy of the old row, so it stays personal data, and the hard delete tombstones it in `ERASED_SUBJECT` before the row goes so the pass and the trigger can tell it was a person's (#195). An id that resolves to nobody and was never tombstoned — a hard-deleted scope's, or a person's removed before tombstones existed — is kept |
-| `Action`, `Succeeded`, `FailureReason`, `CreatedAt`, `PublicId` | What happened. Not personal data once the attribution and any person target are cleared |
+| `Action`, `Succeeded`, `FailureReason`, `CreatedAt`, `PublicId` | What happened. Not personal data once the attribution and any person target are cleared. One action carries an identifier: `PendingCheckoutForgotten:<checkoutId>` (UC-84) names the payment provider's checkout a System Admin forgot, so the operator can find it at the provider. The identifier is opaque and names no one in Heimdall; its target is the customer account, not a person |
 
 **Readable through the API by System Admins (UC-48).** `GET /api/audit-log` shows each entry as
 stored: an attribution or person target already cleared reads as `null` and is never reconstructed,
@@ -311,10 +311,10 @@ it (UC-72); the token digest is never returned or audited, and no address reache
 | `PublicId` | The reference System Admins list and grant by (UC-80, UC-81). Random |
 | `PersonId` | Whose account it is. Set to null when that person is hard-deleted or anonymised while a scope another owner keeps still names the account (FR-BI-07); the row then holds no personal data |
 | `PlanId`, `Status`, `IsComplimentary`, `ComplimentaryUntil` | What the customer may do: how many scopes and users, and until when a free plan lasts (FR-BI-01, FR-BI-02, FR-BI-09) |
-| `BillingCustomerId` | The payment provider's identifier for the customer, kept so the provider's portal can be opened for them (UC-78) and a checkout joins their existing customer (UC-76). An opaque string the provider chose; not sent to any client. Cleared with the account |
+| `BillingCustomerId` | The payment provider's identifier for the customer, kept so the provider's customer area can be opened for them (UC-78) and a checkout joins their existing customer (UC-76). An opaque string the provider chose; not sent to any client. Cleared with the account |
 | `BillingSubscriptionId` | The provider's identifier for the subscription, so that its events find the account and a stranger's subscription is not applied to it (FR-BI-17); also what makes the holder undeletable while it is set (FR-BI-18). Unique; not sent to any client; cleared when the subscription ends |
 | `BillingProvider` | The name of the payment provider that gave the two identifiers above, so that after the provider is replaced the old one's identifiers are never sent to the new one (FR-BI-17). Not personal data on its own; not sent to any client |
-| `PendingCheckoutId`, `PendingCheckoutProvider` | The provider's identifier for the last checkout started, and the provider's name, so the next checkout can ask whether it was paid and refuse a second payment, or cancel it while it is open (UC-76, AF-76j). An opaque identifier of a payment in progress; forgotten as soon as a subscription event is applied |
+| `PendingCheckoutId`, `PendingCheckoutProvider` | The provider's identifier for the last checkout started, and the provider's name, so the next checkout can ask whether it was paid and refuse a second payment, or cancel it while it is open (UC-76, AF-76j). An opaque identifier of a payment in progress; forgotten as soon as a subscription event is applied, or when a System Admin forgets it (UC-84), whose audit entry keeps the forgotten identifier (see `AUDIT_LOG`) |
 | `BillingCycle`, `CurrentPeriodEndsAt` | Monthly or yearly, and when the period paid for ends, shown to the holder (UC-75) |
 | `GraceEndsAt` | When the grace period after a failed payment, an ended subscription or an ended free plan ends, shown to the holder and acted on by the billing pass, which then suspends the account (FR-BI-21) |
 | `LapseCause` | Why the grace period began (`PaymentFailed`, `SubscriptionEnded`, `GrantEnded`), so the holder's email says the truth: a customer who canceled is not told their payment failed (FR-BI-02). Kept through suspension, cleared when the account is restored |
@@ -387,18 +387,22 @@ weighed against the same test.
 | **Mailgun** (Sinch) | Recipient email address, message body | Delivering verification, password reset, registration invitation, waiting-list confirmation, second-factor and, to a customer, payment, suspension and deletion emails (FR-BI-20) |
 | **Tenant scope organisations** | The identities within their own scope, the self-registrations awaiting confirmation in it (UC-49: name, address, timestamps, guesses left), and the registration invitations sent to it (UC-65: address, status, timestamps, sender) | They are the controller for those; see §3 |
 | **Hosting provider** | Everything, at rest | Running the database and the API |
-| **The payment provider** (currently Paddle, the merchant of record) | A random public identifier of the customer account, the plan and cycle chosen and, when a customer's grace period ends, the order to cancel its subscription by the provider's own identifier (FR-BI-21). Nothing else: no name, no address, no scope, no end user | Taking the customer's payment. See below: it is a controller in its own right, not a recipient on Heimdall's behalf |
+| **Moneta**, the operator's billing system | The customer's email address (at the first checkout), a random public identifier of the customer account, and the plan and cycle chosen. Nothing else: no scope, no end user | Selling the plan and billing the customer. It is the operator's own system: see below |
+| **Stripe** (United States) | Nothing from Heimdall: the customer types their card into Stripe's form on Moneta's checkout | Processing the card payment for the operator, as its processor |
 
-**The payment provider is an independent controller, not a processor.** As merchant of record it sells the plan
-to the customer itself, collects the card and billing details, the tax and the invoices, and decides why and how
-it processes them, under its own privacy notice, which it shows the customer at checkout. It acts for itself,
-not on Heimdall's instructions, so no processing agreement with it is needed for that data, and Heimdall is
-neither joint controller nor processor of it. What Heimdall sends it is a customer account's public identifier,
-which means nothing to the provider alone, and the plan chosen; what it sends back is its own identifier for the
-customer and the subscription, the plan, the cycle, the period's end and the state of the payment, which Heimdall
-stores (§5.1). The people who sign in to a customer's scopes, and their data, never reach it: that is why it
-is not on the sub-processor list of the Data Processing Agreement. If the payment provider is changed, the
-new one is assessed the same way before it is configured.
+**The operator is the seller.** A customer buys their plan from the operator of Heimdall, who is the controller of
+the purchase and its data. The operator bills through **Moneta**, its own billing system (not a third party), which
+keeps the customer's name, email address, billing country and optional tax number, the subscription, the bills and
+payments, and only what identifies the card to the customer (its brand and last digits), for as long as the law on
+accounting and tax records requires. Moneta bills the operator's other apps through the same seller, so a customer
+of several of them is one customer there, and its customer area shows all their subscriptions. **Stripe** processes
+the card payment for the operator as its processor, under Stripe's terms (and as a controller for its own fraud
+prevention and legal duties); the card number never reaches Moneta or Heimdall. What Heimdall sends Moneta is the
+customer's email address at the first checkout, a customer account's public identifier and the plan chosen; what
+Moneta sends back is its own identifier for the customer and the subscription, the plan, the cycle, the period's
+end and the state of the payment, which Heimdall stores (§5.1). The people who sign in to a customer's scopes, and
+their data, never reach Moneta or Stripe: that is why neither is on the sub-processor list of the Data Processing
+Agreement. If the payment provider is changed, the new one is assessed the same way before it is configured.
 
 The current sub-processor list is maintained in the
 [Data Processing Agreement](Data%20Processing%20Agreement.md) §7, which is also where the
@@ -436,7 +440,7 @@ transferring anything.
 | An EEA tenant's users | EEA (tenant) | Brazil (hosting) | GDPR Art. 46(2)(c) | ✅ SCCs Module Two in the DPA — §7.2 |
 | Daily backups | Brazil | Europe or an Art. 45-adequate country (MEGA) | LGPD Art. 33 IX + Art. 7 V | ✅ Ground established — §7.3 |
 | Daily backups, for EEA subjects in the copy | EEA | Europe or an Art. 45-adequate country (MEGA) | GDPR Art. 45 | ✅ Adequacy — §7.3 |
-| Payment | The customer, directly | The payment provider (currently Paddle) | The provider's own, as an independent controller; Heimdall transfers nothing but a random account identifier | ✅ Not Heimdall's transfer of personal data — §6 |
+| Payment | Brazil (Moneta) | United States (Stripe) | LGPD Art. 33 IX + Art. 7 V: performing the purchase the customer asked for; Stripe's SCCs where the GDPR applies | ✅ Stripe processes the card for the operator — §6 |
 | ~~Google ID token verification~~ | — | — | — | **Not a transfer** — §6.1 |
 
 **Two outbound flows carry personal data: Mailgun and the backups.** The payment leg is not a third: the customer gives the provider their payment details themselves, and Heimdall sends the provider only the random identifier above. They are not comparable in

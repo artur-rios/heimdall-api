@@ -45,6 +45,12 @@ public class CustomerAccountOutput : QueryOutput
     /// <summary>When the period paid for ends (UTC); <c>null</c> without a subscription.</summary>
     public DateTime? CurrentPeriodEndsAt { get; init; }
 
+    /// <summary>
+    ///     Whether the subscription ends, rather than renews, at <see cref="CurrentPeriodEndsAt" />: the customer
+    ///     canceled it at the provider.
+    /// </summary>
+    public bool CancelsAtPeriodEnd { get; init; }
+
     /// <summary>When the grace after a failed payment ends (UTC); <c>null</c> when none runs.</summary>
     public DateTime? GraceEndsAt { get; init; }
 
@@ -62,6 +68,16 @@ public class CustomerAccountOutput : QueryOutput
     ///     stored value, <c>null</c> when none was recorded.
     /// </summary>
     public string? LapseCause { get; init; }
+
+    /// <summary>
+    ///     Whether the account has a checkout at the payment provider whose subscription has not reached it yet
+    ///     (UC-76): its holder's next checkout asks the provider where it stands first. A System Admin may forget it
+    ///     (UC-84). <c>false</c> while billing is off.
+    /// </summary>
+    public bool PendingCheckout { get; init; }
+
+    /// <summary>When the pending checkout was started (UTC); <c>null</c> without one, or when it is not known.</summary>
+    public DateTime? PendingCheckoutAt { get; init; }
 
     public DateTime CreatedAt { get; init; }
 }

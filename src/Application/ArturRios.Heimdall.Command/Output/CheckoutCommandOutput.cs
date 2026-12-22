@@ -11,6 +11,6 @@ public class CheckoutCommandOutput : CommandOutput
     /// <summary>Public identifier of the customer account the checkout is for.</summary>
     public Guid Id { get; init; }
 
-    /// <summary>Where the customer pays: the provider's checkout, hosted by heimdall-ui.</summary>
+    /// <summary>Where the customer pays: the provider's hosted checkout page.</summary>
     public string CheckoutUrl { get; init; } = string.Empty;
 }

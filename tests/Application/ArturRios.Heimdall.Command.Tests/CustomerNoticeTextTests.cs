@@ -1,3 +1,4 @@
+using ArturRios.Billing;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Billing;
@@ -108,7 +109,7 @@ public class CustomerNoticeTextTests
 
         Assert.Equal("Your account is suspended", subject);
         Assert.Equal(
-            "Hello Ada,\n\nYour account is suspended. Your data will be deleted in 90 days, on 22 December 2026; pay before then to restore everything.\n\n"
+            "Hello Ada,\n\nYour account is suspended. Your data will be deleted in 90 days, on 22 December 2026; choose a plan before then to restore everything.\n\n"
             + "Until then, the apps using your scopes can't sign anyone in. You can still sign in to Heimdall to view, export and delete the people, Google users and applications in your scopes.",
             body);
     }
@@ -129,14 +130,14 @@ public class CustomerNoticeTextTests
     }
 
     [UnitFact]
-    public void GivenScopesDeleted_WhenComposed_ThenTheSuspensionDateAndTheDeletionDays()
+    public void GivenScopesDeleted_WhenComposed_ThenTheSuspensionDateAndNoPlanChosen()
     {
         var (subject, body) = Compose(CustomerNoticeKinds.ScopesDeleted);
 
         Assert.Equal("Your scopes have been deleted", subject);
         Assert.Equal(
             "Hello Ada,\n\nYour scopes have been deleted.\n\n"
-            + "Your account was suspended on 22 December 2026 and not paid within 90 days, so every scope it paid for was deleted with everything in it. "
+            + "Your account was suspended on 22 December 2026 and no plan was chosen before its deletion date, so every scope it paid for was deleted with everything in it. "
             + "Your own Heimdall account remains: you can choose a plan and start again.",
             body);
     }

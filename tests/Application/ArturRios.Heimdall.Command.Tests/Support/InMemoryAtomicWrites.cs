@@ -54,6 +54,12 @@ public sealed class InMemoryAtomicWrites : IAtomicWrites
     /// </summary>
     public IQueryable<Person>? Persons { get; init; }
 
+    /// <summary>
+    ///     Called with the account before a conditional write to its row evaluates its condition, as
+    ///     <see cref="BeforeConditionalWrite" /> is for a person's.
+    /// </summary>
+    public Action<CustomerAccount>? BeforeAccountWrite { get; init; }
+
     /// <summary>How many pending-registration guesses have been charged through this instance.</summary>
     public int PendingGuessCharges { get; private set; }
 
@@ -501,7 +507,22 @@ public sealed class InMemoryAtomicWrites : IAtomicWrites
     // One copy of the account, so nothing can change between the handler's read and this write.
     public Task<bool> TryRecordCheckoutAsync(CustomerAccount account, string provider, string checkoutId, DateTime now)
     {
-        account.RecordCheckout(provider, checkoutId);
+        account.RecordCheckout(provider, checkoutId, now);
+        account.UpdatedAt = now;
+
+        return Task.FromResult(true);
+    }
+
+    public Task<bool> TryForgetCheckoutAsync(CustomerAccount account, string provider, string checkoutId, DateTime now)
+    {
+        BeforeAccountWrite?.Invoke(account);
+
+        if (account.PendingCheckoutIdAt(provider) != checkoutId || account.BillingSubscriptionIdAt(provider) is not null)
+        {
+            return Task.FromResult(false);
+        }
+
+        account.ForgetCheckout();
         account.UpdatedAt = now;
 
         return Task.FromResult(true);

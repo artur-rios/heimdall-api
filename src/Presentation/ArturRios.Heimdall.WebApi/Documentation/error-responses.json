@@ -548,8 +548,8 @@
     ],
     "409": [
       "CustomerAccountMessages.NoSubscription",
-      "CustomerAccountMessages.PlanChangeRefused",
-      "CustomerAccountMessages.PlanUnchanged"
+      "CustomerAccountMessages.PayTheOpenBillFirst",
+      "CustomerAccountMessages.PlanChangeRefused"
     ],
     "503": [
       "CustomerAccountMessages.BillingUnavailable"
@@ -574,6 +574,27 @@
     ],
     "503": [
       "RelationalErrors.TransientMessage"
+    ]
+  },
+  "CustomerAccount_ForgetPendingCheckout": {
+    "403": [
+      "CustomerAccountMessages.AccountNotActive",
+      "CustomerAccountMessages.PaymentOverdue",
+      "CustomerAccountMessages.ScopeLimitReached",
+      "CustomerAccountMessages.UserLimitReached"
+    ],
+    "404": [
+      "CustomerAccountMessages.AccountNotFound"
+    ],
+    "409": [
+      "CustomerAccountMessages.AccountChangedMeanwhile",
+      "CustomerAccountMessages.CheckoutPaymentProcessing",
+      "CustomerAccountMessages.CheckoutStillOpen",
+      "CustomerAccountMessages.NoPendingCheckout",
+      "CustomerAccountMessages.SubscribedNoPendingCheckout"
+    ],
+    "503": [
+      "CustomerAccountMessages.BillingUnavailable"
     ]
   },
   "CustomerAccount_GetMine": {
@@ -674,6 +695,7 @@
     ],
     "409": [
       "CustomerAccountMessages.CheckoutInterrupted",
+      "CustomerAccountMessages.EmailNotVerified",
       "CustomerAccountMessages.NothingToPay",
       "CustomerAccountMessages.PaymentBeingConfirmed",
       "CustomerAccountMessages.SubscriptionExists"

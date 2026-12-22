@@ -1,3 +1,5 @@
+using ArturRios.Billing;
+
 namespace ArturRios.Heimdall.Shared.Billing;
 
 /// <summary>
@@ -11,5 +13,5 @@ public interface IPlanPrices
     ///     Every plan's price per cycle: the last good answer of the provider, or empty when billing is off or the
     ///     provider has never answered.
     /// </summary>
-    Task<IReadOnlyList<PlanPrice>> GetAsync(CancellationToken ct);
+    Task<IReadOnlyList<Price>> GetAsync(CancellationToken ct);
 }

@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Text.Json;
+using ArturRios.Billing;
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
@@ -30,11 +31,14 @@ public sealed record CustomerAccountView(
     DateTime CreatedAt,
     string? BillingCycle,
     DateTime? CurrentPeriodEndsAt,
+    bool CancelsAtPeriodEnd,
     DateTime? GraceEndsAt,
     bool Subscribed,
     DateTime? SuspendedAt,
     DateTime? DeletionDueAt,
-    string? LapseCause);
+    string? LapseCause,
+    bool PendingCheckout,
+    DateTime? PendingCheckoutAt);
 
 /// <summary>Reads <see cref="CustomerAccountView" />s, one rule for every endpoint that shows an account.</summary>
 public class CustomerAccountViews(
@@ -106,6 +110,10 @@ public class CustomerAccountViews(
         var status = account.EffectiveStatusAt(now);
         var plan = status == CustomerAccountStatuses.NoPlan ? null : account.Plan;
         var usage = await limits.UsageAsync(account.Id, cancellationToken);
+        var configured = billing.ConfiguredProviderName(provider);
+
+        // UC-84: only a checkout the configured provider gave blocks a new one (AF-76j); with billing off, none does.
+        var pendingCheckout = configured is not null && account.PendingCheckoutIdAt(configured) is not null;
 
         return new CustomerAccountView(
             account.PublicId,
@@ -124,10 +132,13 @@ public class CustomerAccountViews(
             account.CreatedAt,
             account.BillingCycle is { } cycle ? JsonNamingPolicy.CamelCase.ConvertName(cycle.ToString()) : null,
             account.CurrentPeriodEndsAt,
+            account.CancelsAtPeriodEnd,
             account.GraceEndsAt,
-            account.HasSubscriptionAt(billing.ConfiguredProviderName(provider)),
+            account.HasSubscriptionAt(configured),
             account.SuspendedAt,
             account.DeletionDueAt,
-            account.LapseCause is { } cause ? JsonNamingPolicy.CamelCase.ConvertName(cause.ToString()) : null);
+            account.LapseCause is { } cause ? JsonNamingPolicy.CamelCase.ConvertName(cause.ToString()) : null,
+            pendingCheckout,
+            pendingCheckout ? account.PendingCheckoutAt : null);
     }
 }

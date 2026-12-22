@@ -72,9 +72,20 @@ public class PasswordRecoveryProcessorTests
     {
         public Person? Recipient { get; private set; }
 
+        /// <summary>The scope a Scope Admin's link was issued through (FR-PR-09); <c>null</c> for any other.</summary>
+        public long? OwnedScopeId { get; private set; }
+
         public Task IssueAndSendAsync(Person person)
         {
             Recipient = person;
+
+            return Task.CompletedTask;
+        }
+
+        public Task IssueAndSendForOwnedScopeAsync(Person admin, long scopeId)
+        {
+            Recipient = admin;
+            OwnedScopeId = scopeId;
 
             return Task.CompletedTask;
         }
@@ -106,6 +117,8 @@ public class PasswordRecoveryProcessorTests
     }
 
     private static PasswordRecoveryRequest Request(string email, Guid? scopeId = null) => new(email, scopeId);
+
+    private static PasswordRecoveryRequest ScopeAdminRequest(string email, Guid? scopeId) => new(email, scopeId, ScopeAdmin: true);
 
     [UnitFact]
     public async Task GivenUserWithMatchingScope_WhenProcessingRecovery_ThenTokenIsIssuedForThem()
@@ -359,5 +372,189 @@ public class PasswordRecoveryProcessorTests
 
         // Then — the cooldown is clamped to the link's lifetime
         Assert.Same(person, passwordReset.Recipient);
+    }
+
+    // FR-PR-09: with scopeAdmin, the request names a Scope Admin who owns the scope, never the scope's
+    // User of the same address, and the link goes out through that scope. Every other combination is
+    // AF-12a: nothing issued, so nothing is learned about who owns a scope.
+
+    [UnitFact]
+    public async Task GivenAnOwnerOfTheScope_WhenRecoveringAsScopeAdmin_ThenTheLinkIsIssuedThroughThatScope()
+    {
+        // Given
+        var scope = Scope(1);
+        var person = ScopeAdmin(10, "owner@test.local", Scope(2), scope);
+        var persons = await PersonsWith(person);
+        var passwordReset = new RecordingResetService();
+
+        // When
+        await ProcessorFor(persons, passwordReset).ProcessAsync(ScopeAdminRequest("owner@test.local", scope.PublicId));
+
+        // Then
+        Assert.Same(person, passwordReset.Recipient);
+        Assert.Equal(scope.Id, passwordReset.OwnedScopeId);
+    }
+
+    [UnitFact]
+    public async Task GivenAnAddressHeldByAUserOfTheScopeAndItsOwner_WhenRecoveringAsScopeAdmin_ThenTheOwnerIsChosen()
+    {
+        // Given the same address as a User of the scope and as the Scope Admin who owns it
+        var scope = Scope(1);
+        var user = User(10, "both@test.local", scope);
+        var owner = ScopeAdmin(11, "both@test.local", scope);
+        var persons = await PersonsWith(user, owner);
+        var passwordReset = new RecordingResetService();
+
+        // When
+        await ProcessorFor(persons, passwordReset).ProcessAsync(ScopeAdminRequest("both@test.local", scope.PublicId));
+
+        // Then
+        Assert.Same(owner, passwordReset.Recipient);
+        Assert.Equal(scope.Id, passwordReset.OwnedScopeId);
+    }
+
+    [UnitFact]
+    public async Task GivenAnAddressHeldByAUserOfTheScopeAndItsOwner_WhenRecoveringWithoutTheFlag_ThenTheUserIsChosen()
+    {
+        // Given — without the flag, a scope id still means a User, exactly as before
+        var scope = Scope(1);
+        var user = User(10, "both@test.local", scope);
+        var owner = ScopeAdmin(11, "both@test.local", scope);
+        var persons = await PersonsWith(user, owner);
+        var passwordReset = new RecordingResetService();
+
+        // When
+        await ProcessorFor(persons, passwordReset).ProcessAsync(Request("both@test.local", scope.PublicId));
+
+        // Then
+        Assert.Same(user, passwordReset.Recipient);
+        Assert.Null(passwordReset.OwnedScopeId);
+    }
+
+    [UnitFact]
+    public async Task GivenAScopeAdminRecoveringWithoutTheFlag_WhenProcessingRecovery_ThenNoScopeIsNamed()
+    {
+        // Given
+        var person = ScopeAdmin(10, "owner@test.local", Scope(1));
+        var persons = await PersonsWith(person);
+        var passwordReset = new RecordingResetService();
+
+        // When
+        await ProcessorFor(persons, passwordReset).ProcessAsync(Request("owner@test.local"));
+
+        // Then — Heimdall's own link and sender, as before
+        Assert.Same(person, passwordReset.Recipient);
+        Assert.Null(passwordReset.OwnedScopeId);
+    }
+
+    [UnitFact]
+    public async Task GivenTheFlagWithoutAScopeId_WhenProcessingRecovery_ThenNoTokenIsIssued()
+    {
+        // Given
+        var persons = await PersonsWith(ScopeAdmin(10, "owner@test.local", Scope(1)));
+        var passwordReset = new RecordingResetService();
+
+        // When
+        await ProcessorFor(persons, passwordReset).ProcessAsync(ScopeAdminRequest("owner@test.local", null));
+
+        // Then
+        Assert.Null(passwordReset.Recipient);
+    }
+
+    [UnitFact]
+    public async Task GivenAScopeAdminWhoDoesNotOwnTheScope_WhenRecoveringAsScopeAdmin_ThenNoTokenIsIssued()
+    {
+        // Given a Scope Admin of another scope
+        var named = Scope(1);
+        var persons = await PersonsWith(ScopeAdmin(10, "owner@test.local", Scope(2)));
+        var passwordReset = new RecordingResetService();
+
+        // When
+        await ProcessorFor(persons, passwordReset).ProcessAsync(ScopeAdminRequest("owner@test.local", named.PublicId));
+
+        // Then
+        Assert.Null(passwordReset.Recipient);
+    }
+
+    [UnitFact]
+    public async Task GivenAnOwnerOfADeletedScope_WhenRecoveringAsScopeAdmin_ThenNoTokenIsIssued()
+    {
+        // Given an owner who can still sign in through another scope, naming the deleted one
+        var deleted = Scope(1, isDeleted: true);
+        var persons = await PersonsWith(ScopeAdmin(10, "owner@test.local", deleted, Scope(2)));
+        var passwordReset = new RecordingResetService();
+
+        // When
+        await ProcessorFor(persons, passwordReset).ProcessAsync(ScopeAdminRequest("owner@test.local", deleted.PublicId));
+
+        // Then
+        Assert.Null(passwordReset.Recipient);
+    }
+
+    [UnitFact]
+    public async Task GivenASystemAdminOwningTheScope_WhenRecoveringAsScopeAdmin_ThenNoTokenIsIssued()
+    {
+        // Given — a System Admin's link never goes through a scope's page, even one they own
+        var scope = Scope(1);
+        var systemAdmin = Person(10, "root@test.local", Roles.SystemAdmin);
+        systemAdmin.ScopeOwnerships = [new ScopeOwner { ScopeId = scope.Id, Scope = scope }];
+        var persons = await PersonsWith(systemAdmin);
+        var passwordReset = new RecordingResetService();
+
+        // When
+        await ProcessorFor(persons, passwordReset).ProcessAsync(ScopeAdminRequest("root@test.local", scope.PublicId));
+
+        // Then
+        Assert.Null(passwordReset.Recipient);
+    }
+
+    [UnitFact]
+    public async Task GivenOnlyAUserOfTheScope_WhenRecoveringAsScopeAdmin_ThenNoTokenIsIssued()
+    {
+        // Given
+        var scope = Scope(1);
+        var persons = await PersonsWith(User(10, "user@test.local", scope));
+        var passwordReset = new RecordingResetService();
+
+        // When
+        await ProcessorFor(persons, passwordReset).ProcessAsync(ScopeAdminRequest("user@test.local", scope.PublicId));
+
+        // Then
+        Assert.Null(passwordReset.Recipient);
+    }
+
+    [UnitFact]
+    public async Task GivenARestrictedOwner_WhenRecoveringAsScopeAdmin_ThenNoTokenIsIssued()
+    {
+        // Given
+        var scope = Scope(1);
+        var owner = ScopeAdmin(10, "owner@test.local", scope);
+        owner.ProcessingRestrictedAt = DateTime.UtcNow.AddDays(-1);
+        var persons = await PersonsWith(owner);
+        var passwordReset = new RecordingResetService();
+
+        // When
+        await ProcessorFor(persons, passwordReset).ProcessAsync(ScopeAdminRequest("owner@test.local", scope.PublicId));
+
+        // Then
+        Assert.Null(passwordReset.Recipient);
+    }
+
+    [UnitFact]
+    public async Task GivenALinkIssuedToTheOwnerInsideTheCooldown_WhenRecoveringAsScopeAdmin_ThenNoneIsIssued()
+    {
+        // Given — the cooldown is the person's, with the flag or without
+        var scope = Scope(1);
+        var owner = ScopeAdmin(10, "owner@test.local", scope);
+        var persons = await PersonsWith(owner);
+        var tokens = await TokensIssuedAsync(owner, TimeSpan.FromMinutes(1));
+        var passwordReset = new RecordingResetService();
+
+        // When
+        await ProcessorFor(persons, passwordReset, tokens)
+            .ProcessAsync(ScopeAdminRequest("owner@test.local", scope.PublicId));
+
+        // Then
+        Assert.Null(passwordReset.Recipient);
     }
 }

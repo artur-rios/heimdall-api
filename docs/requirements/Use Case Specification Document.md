@@ -11,7 +11,7 @@ description: "The actor-facing use cases, each with its main flow and numbered a
 
 ### 1.1 Purpose
 
-This document specifies the actor-facing use cases for the **Heimdall API** — UC-01 through UC-29 and UC-31 through UC-83. UC-76 to UC-79 specify paying through a payment provider (Paddle is the current one); the use cases describe "the payment provider", so a second provider changes none of them. Each describes actor interactions, preconditions, postconditions, main flows, and alternative/exception flows.
+This document specifies the actor-facing use cases for the **Heimdall API** — UC-01 through UC-29 and UC-31 through UC-84. UC-76 to UC-79 specify paying through a payment provider (Moneta, the owner's billing system, is the current one); the use cases describe "the payment provider", so a second provider changes none of them. Each describes actor interactions, preconditions, postconditions, main flows, and alternative/exception flows.
 
 What a customer's missed payments do — grace, suspension and the deletion of the scopes — is time-driven, so it has no use case of its own: the hourly billing pass (FR-BI-20, FR-BI-21, FR-BI-23, FR-BI-24; the Operations & Infrastructure Document describes its running) acts, and its effects show in UC-75, UC-79, UC-80 and UC-81 and in the `402 Payment Required` flows that FR-BI-22 adds to the use cases of a scope, of its sign-in and of its applications.
 
@@ -31,7 +31,7 @@ Note on identifiers: every `{id}` / `{scopeId}` / `{personId}` referenced in the
 | **Google User** | A person authenticated via Google Sign-In rather than a password; always equivalent to the `User` role, stored in a separate table from Person |
 | **Google Identity Platform** | External system (Google) that authenticates the end user and issues a signed ID token containing their identity claims |
 | **Billing Pass** | Heimdall's own hourly scheduled pass (`CustomerBillingService`): it starts grace periods for ended free grants, suspends accounts whose grace has ended, deletes the scopes of accounts suspended too long, and emails the account holder (FR-BI-20). It acts on no request |
-| **Payment Provider** | External system that takes a customer's payment and tells Heimdall of it with signed events (currently Paddle, the merchant of record). It is a separate controller of the payment data (Privacy Notice); Heimdall holds only its customer and subscription identifiers and the events it sent |
+| **Payment Provider** | External system that takes a customer's payment and tells Heimdall of it with signed events (currently Moneta, the owner's own billing system, which charges cards through the owner's Stripe account; the owner is the seller). Stripe processes the card data for the owner; Heimdall holds only Moneta's customer and subscription identifiers and the events it sent |
 
 ### 1.3 Use Case Overview
 
@@ -142,6 +142,7 @@ graph LR
         UC80[UC-80: Grant a Complimentary Plan]
         UC81[UC-81: List Customer Accounts]
         UC82[UC-82: Move a Scope to Another Customer Account]
+        UC84[UC-84: Forget a Pending Checkout]
     end
 
     SA --> UC01 & UC02 & UC03 & UC04 & UC05
@@ -189,7 +190,7 @@ graph LR
     UC76 --> PP
     UC77 --> PP
     UC78 --> PP
-    SA --> UC80 & UC81 & UC82
+    SA --> UC80 & UC81 & UC82 & UC84
     BP --> ES
     BP --> PP
     BP -.-> UC79
@@ -748,7 +749,7 @@ sequenceDiagram
 | AF-09d | Actor is the person being deleted | Return `403 Forbidden` |
 | AF-09e | Person is the only active owner of one or more **unbilled** scopes, whatever their role: no other owner is live, unrestricted and without an erasure request (NFR-12). Billed scopes never refuse it (AF-09g) | Return `409 Conflict` — "This change would leave a scope without an owner. Add another owner first." |
 | AF-09f | Person is the last active System Admin: no other System Admin is live, unrestricted and without an erasure request (NFR-32) | Return `409 Conflict` — "This change would leave the system without an active System Admin. Add another System Admin first." Nothing is written |
-| AF-09h | Person holds a customer account with a subscription (`BillingSubscriptionId` set by the configured provider, or by any while billing is off) (FR-BI-18) | Return `409 Conflict` — "The customer account's subscription must be canceled first." Nothing is written. The person cancels it in the payment provider's portal (UC-78); once the provider's cancellation event arrives (UC-79) the subscription is forgotten and the deletion proceeds. Checked before AF-09g, under the account's row lock: a checkout the provider completed while the deletion waited for the lock refuses it too |
+| AF-09h | Person holds a customer account with a subscription (`BillingSubscriptionId` set by the configured provider, or by any while billing is off) (FR-BI-18) | Return `409 Conflict` — "The customer account's subscription must be canceled first." Nothing is written. The person cancels it in the payment provider's customer area (UC-78); once the provider's cancellation event arrives (UC-79) the subscription is forgotten and the deletion proceeds. Checked before AF-09g, under the account's row lock: a checkout the provider completed while the deletion waited for the lock refuses it too |
 | AF-09g | Person holds a customer account (FR-BI-07) | In the same transaction, every live billed scope the person alone owns — their account's, or another account's they are the last owner of who isn't deleted — is logically deleted as UC-04 does, with its Users, Google Users and applications, and the account becomes `NoPlan` with any free grant cleared. A billed scope with another owner who isn't deleted (restricted or awaiting erasure included) stays, frozen if their own account pays for it, untouched otherwise: its users keep working, and new users and scopes are refused until a System Admin moves it (UC-82). The account is written under its row lock — the lock the provider's events (UC-79), a grant (UC-80) and the billing pass take — taken after the scopes' locks, and read again under it: the write is made on the account as the last of them committed it. The actor reads what will happen first from `GET /api/persons/{id}/deletion-impact`, whose `subscriptionBlocks` says whether AF-09h refuses it |
 | AF-09i | The scope is billed to an account that is `Suspended` and the actor is an owner other than the account's holder (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is deleted. The holder and a System Admin delete as before |
 
@@ -954,8 +955,8 @@ sequenceDiagram
     participant DB as Database
     participant ES as Email Service
 
-    U->>API: POST /api/auth/password-recovery { email, scopeId? }
-    API->>DB: Find person by email (and scopeId, if provided, for a User)
+    U->>API: POST /api/auth/password-recovery { email, scopeId?, scopeAdmin? }
+    API->>DB: Find person by email (and scopeId, if provided, for a User, or with scopeAdmin for the scope's owner)
     DB-->>API: Person found
     API->>API: Generate time-limited reset token
     API->>DB: Store reset token
@@ -964,8 +965,8 @@ sequenceDiagram
     API-->>U: 200 OK "If the email exists, a reset link has been sent"
 ```
 
-1. Caller provides their email (and scope ID, if they are a `User`, since email is only unique within a scope for Users).
-2. The system locates the person.
+1. Caller provides their email (and scope ID, if they are a `User`, since email is only unique within a scope for Users). A `ScopeAdmin` may name a scope they own, with `scopeAdmin: true` (FR-PR-09).
+2. The system locates the person: with a scope ID, a `User` of that scope, or with `scopeAdmin` a `ScopeAdmin` who owns it; without one, an administrator.
 3. The system generates a time-limited password reset token.
 4. The system stores the token and sends a recovery email.
 5. The system returns a generic success message (does not reveal whether the email exists).
@@ -981,8 +982,18 @@ requests; a person who receives nothing asks again, as for any email that does n
 
 | ID | Condition | Outcome |
 | ---- | ----------- | --------- |
-| AF-12a | Email not found, or the person is logically deleted, restricted (NFR-24), or cannot sign in because their scope or scopes are deleted | Return `200 OK` with the same generic message, in the same time (prevents enumeration). No token is issued and nothing is sent |
+| AF-12a | Email not found, or the person is logically deleted, restricted (NFR-24), or cannot sign in because their scope or scopes are deleted; with `scopeAdmin`, also no scope ID, a scope the person does not own or that is deleted, or a `SystemAdmin` | Return `200 OK` with the same generic message, in the same time (prevents enumeration). No token is issued and nothing is sent |
 | AF-12b | A reset token was issued for the person within the cooldown (`HEIMDALL_ADMIN_EMAIL_COOLDOWN_IN_SECONDS`, five minutes by default), by an earlier request or by UC-52, used or not (FR-PR-07) | Return `200 OK` with the same generic message. Nothing is issued or sent; the link already mailed keeps working |
+
+> **A Scope Admin's own recovery (FR-PR-09).** An application on Heimdall whose owner is the Scope Admin of its
+> scope relays that owner's recovery too, and the owner should see that application, not Heimdall. A scope ID alone
+> cannot say so: one address can be a `User` of a scope and the Scope Admin who owns it, so `scopeAdmin: true` says
+> which is meant. The email then comes from the scope's sender and links to the scope's reset page, but only while
+> the admin is the scope's only live owner: any owner may set that page, and a co-owner's page must never receive
+> another owner's token (TH-72). A co-owned scope's admin gets Heimdall's own reset page, still from the scope's
+> sender. A `SystemAdmin` is never sought this way, even one who owns the scope, so a System Admin's token never
+> passes through a scope's page. Everything that does not match is AF-12a, answered before the lookup like every
+> request, so nothing is learned about who owns a scope.
 
 ---
 
@@ -3758,7 +3769,7 @@ sequenceDiagram
 ```
 
 1. The customer asks for their account.
-2. The system reads it, with its effective status (FR-BI-02: a lapsed free grant reads as `PastDue` until the billing pass starts its grace period), its plan's code and name, whether the plan is a free grant and until when, and the live billed scopes and users counted as FR-BI-01 counts them against the plan's limits. Paying adds `billingCycle` (`monthly` or `yearly`, null without a subscription), `currentPeriodEndsAt` (the end of the period paid for), `graceEndsAt` (while `PastDue`, the date the grace period ends), `suspendedAt` and `deletionDueAt` (while `Suspended`, the date it was suspended and the date its scopes are deleted), `lapseCause` (`paymentFailed`, `subscriptionEnded` or `grantEnded`, null without a lapse) and `subscribed` (whether the account has a subscription at the payment provider). The provider's own identifiers are never sent.
+2. The system reads it, with its effective status (FR-BI-02: a lapsed free grant reads as `PastDue` until the billing pass starts its grace period), its plan's code and name, whether the plan is a free grant and until when, and the live billed scopes and users counted as FR-BI-01 counts them against the plan's limits. Paying adds `billingCycle` (`monthly` or `yearly`, null without a subscription), `currentPeriodEndsAt` (the end of the period paid for), `graceEndsAt` (while `PastDue`, the date the grace period ends), `suspendedAt` and `deletionDueAt` (while `Suspended`, the date it was suspended and the date its scopes are deleted), `lapseCause` (`paymentFailed`, `subscriptionEnded` or `grantEnded`, null without a lapse) `subscribed` (whether the account has a subscription at the payment provider) and `cancelsAtPeriodEnd` (whether that subscription ends, rather than renews, at `currentPeriodEndsAt`: the customer canceled it in the provider's customer area). The provider's own identifiers are never sent.
 3. The system answers `200 OK` with them (FR-BI-10, FR-BI-14). A suspended holder still reads their account: it is how they see the date their scopes are deleted (FR-BI-22).
 
 **Alternative Flows:**
@@ -3777,9 +3788,9 @@ sequenceDiagram
 | **ID** | UC-76 |
 | **Name** | Start a Checkout |
 | **Actors** | Scope Admin holding a customer account; Payment Provider |
-| **Description** | Subscribe to a plan, via `POST /api/customer-account/checkout` `{ plan, cycle }`, where `plan` is a plan code and `cycle` is `monthly` or `yearly`. The system asks the payment provider (currently Paddle) for a checkout and answers its address; the customer pays on that page, not in Heimdall |
+| **Description** | Subscribe to a plan, via `POST /api/customer-account/checkout` `{ plan, cycle }`, where `plan` is a plan code and `cycle` is `monthly` or `yearly`. The system asks the payment provider (currently Moneta) for a hosted checkout and answers its address; the customer pays on the provider's page, not in Heimdall, and the provider sends them back to the billing page |
 | **Preconditions** | The caller is authenticated and holds a customer account; billing is on (`HEIMDALL_BILLING_PROVIDER` names a provider); the account has no subscription, and is `NoPlan`, `PastDue`, or `Active` on a free grant that has an end; the last checkout it started, if any, is not paid |
-| **Postconditions** | A transaction for the plan's price exists at the payment provider, carrying the account's public identifier, and the account remembers its identifier, with the provider that gave it, in place of any earlier checkout's; an earlier checkout still open is canceled at the provider. The account's plan and status are unchanged: they move only when the provider's event arrives (UC-79), which also forgets the checkout. The request is audited with the account as target |
+| **Postconditions** | A checkout for the plan's price exists at the payment provider, carrying the account's public identifier as its signed reference, and the account remembers its identifier, with the provider that gave it, in place of any earlier checkout's; an earlier checkout still open is canceled at the provider. The account's plan and status are unchanged: they move only when the provider's event arrives (UC-79), which also forgets the checkout. The request is audited with the account as target |
 
 **Main Flow:**
 
@@ -3795,18 +3806,18 @@ sequenceDiagram
     API->>DB: Read the caller's account
     opt The account remembers an earlier checkout
         API->>PP: Where does it stand?
-        PP-->>API: Open (then cancel it), closed, or paid (409, AF-76j)
+        PP-->>API: Open (then cancel it), closed, or paid or processing (409, AF-76j)
     end
-    API->>PP: Create a transaction for the plan's price, tagged with the account's PublicId
-    PP-->>API: The transaction's id and checkout address
+    API->>PP: Create a hosted checkout for the plan's price, its reference the account's PublicId
+    PP-->>API: The checkout's id and address
     API->>DB: Remember the checkout's id
     API-->>C: 200 OK { checkoutUrl }
 ```
 
 1. The customer sends a plan code and a billing cycle. Any other field of the body is ignored: the price is never taken from the caller.
 2. The system validates the code against the plans and the cycle against `monthly` and `yearly` (AF-76a, AF-76b).
-3. The system reads the caller's account, and refuses it when it already has a subscription (AF-76d) or is on a free grant with no end (AF-76e). When the account remembers an earlier checkout, the system asks the provider where it stands: paid, it refuses (AF-76j); still open, it cancels it at the provider, so that it can no longer be paid; closed, it goes on. Identifiers a payment provider no longer configured gave are none to the configured one: they neither refuse the checkout nor are sent to the provider.
-4. The system asks the payment provider to create a transaction for the price the provider's configuration holds for that plan and cycle, tagged with the account's public identifier and a proof of it only Heimdall can compute (UC-79 step 4), with the provider's customer when the account already has one, and to return the checkout's address (FR-BI-14). That address points to heimdall-ui's `/checkout` page, which hosts the provider's checkout.
+3. The system reads the caller's account, and refuses it when it already has a subscription (AF-76d) or is on a free grant with no end (AF-76e), and while its holder's email is not verified (AF-76l). When the account remembers an earlier checkout, the system asks the provider where it stands: paid or processing, it refuses (AF-76j); still open, it cancels it at the provider, so that it can no longer be paid (a cancel answered *already expired* goes on, *already paid* refuses as AF-76j, *not cancelable* as AF-76f); failed, expired or canceled, it goes on. Identifiers a payment provider no longer configured gave are none to the configured one: they neither refuse the checkout nor are sent to the provider.
+4. The system asks the payment provider to create a hosted checkout for the price the provider's configuration holds for that plan and cycle, for a quantity of 1, with the account's public identifier as its reference, signed with a proof only Heimdall and the provider's integration can compute (UC-79 step 4), with the provider's customer when the account already has one, else the holder's email, under a new idempotency key, and to return the checkout's address (FR-BI-14). That address is the provider's own payment page; once paid the provider sends the customer to heimdall-ui's billing page (`HEIMDALL_MONETA_SUCCESS_URL`), and when they leave without paying to the same page (`HEIMDALL_MONETA_CANCEL_URL`).
 5. The system stores the new checkout's identifier on the account, with the provider's name, in place of any earlier one, by a write of those columns alone that takes only while the account is as read in step 3 (AF-76k); applying any subscription event to the account later forgets it (UC-79), and so does the end of a subscription on a price the settings don't know.
 6. The system answers `200 OK` with `{ checkoutUrl }` and audits the request with the account as target.
 
@@ -3823,8 +3834,9 @@ sequenceDiagram
 | AF-76g | The payment provider rejects the request (a client error) — including a refusal to cancel an earlier checkout that was paid in the meantime | `503 Service Unavailable`, as AF-76f; the provider's error code is logged, never sent. A retry then finds the earlier checkout paid (AF-76j) |
 | AF-76h | The caller is not authenticated | `401 Unauthorized` |
 | AF-76i | The caller is not a Scope Admin | `403 Forbidden` |
-| AF-76j | The last checkout the account started is paid (or billed) at the provider, and its subscription's event has not been applied yet | `409 Conflict` — "Your payment is being confirmed. Check Billing again in a few minutes." No checkout is created, so the customer cannot pay twice. The event, when it is applied, forgets the checkout, and the subscription then refuses a new one (AF-76d). A paid checkout whose event is never applied (UC-79 AF-79h) keeps refusing until the operator resolves it at the provider: moving the subscription to a configured price applies it, and canceling it forgets the checkout |
+| AF-76j | The last checkout the account started is paid, or its payment is processing, at the provider, and its subscription's event has not been applied yet | `409 Conflict` — "Your payment is being confirmed. Check Billing again in a few minutes." No checkout is created, so the customer cannot pay twice. The event, when it is applied, forgets the checkout, and the subscription then refuses a new one (AF-76d). A paid checkout whose event is never applied keeps refusing until it is resolved. When the event names the account but a plan the settings don't know (UC-79 AF-79h), the operator moves the subscription to a configured price, which applies it. When no event can be matched to the account — its reference proof fails, as for a checkout opened before the webhook secret was rotated (UC-79 AF-79j) — no later event of that subscription reaches the account, so canceling it forgets nothing: the operator refunds and cancels the subscription at the provider, then a System Admin forgets the checkout (UC-84) and the customer checks out again |
 | AF-76k | The account changes while the checkout is being created — the earlier checkout's subscription is applied, or another checkout of the account is recorded first (a double click, another tab) | `409 Conflict` — "Your account changed while the checkout was opening. Reload Billing and try again." The new checkout is canceled at the provider and its address never given out; the account keeps what the other change wrote. The checkout is recorded by one conditional write of its own columns alone, which takes only while the account's pending checkout, subscription and newest applied event are as read |
+| AF-76l | The holder's email is not verified — never verified, or changed since (UC-08 step 4) | `409 Conflict` — "Verify your email address before subscribing: open the link we sent you, or send a new one from your profile." The provider is not asked, and the account is unchanged. A first checkout sends the holder's email, and the provider joins a customer it already knows by that email (Moneta's FR-CK-36), whose customer area Heimdall would then open: only an address the holder proved may name it (Threat Model TH-72) |
 
 ---
 
@@ -3835,9 +3847,9 @@ sequenceDiagram
 | **ID** | UC-77 |
 | **Name** | Change Plan |
 | **Actors** | Scope Admin holding a customer account; Payment Provider |
-| **Description** | Move an existing subscription to another plan or cycle, via `PUT /api/customer-account/plan` `{ plan, cycle }`. The payment provider (currently Paddle) bills the difference at once, prorated |
+| **Description** | Move an existing subscription to another plan or cycle, via `PUT /api/customer-account/plan` `{ plan, cycle }`. The payment provider (currently Moneta) applies a dearer price at once, billing the prorated difference, and a cheaper one at the next renewal |
 | **Preconditions** | The caller is authenticated and holds a customer account that has a subscription; billing is on |
-| **Postconditions** | The provider has been told to change the subscription. Heimdall's account is unchanged until the provider's event arrives (UC-79); the new plan shows on the account only once the payment is confirmed. The request is audited with the account as target |
+| **Postconditions** | The provider has been told to change the subscription. Heimdall's account is unchanged until the provider's event arrives (UC-79); the new plan shows on the account only once the provider confirms it: at once for a dearer plan once its payment is confirmed, at the next renewal for a cheaper one. The request is audited with the account as target |
 
 **Main Flow:**
 
@@ -3851,16 +3863,16 @@ sequenceDiagram
     C->>API: PUT /api/customer-account/plan { plan, cycle }
     API->>API: Validate the plan code and the cycle
     API->>DB: Read the caller's account
-    API->>PP: Change the subscription's price, prorated and billed at once
+    API->>PP: Change the subscription's price
     PP-->>API: Accepted
-    API-->>C: 202 Accepted — "Your plan change was sent; it shows on your account once the payment is confirmed."
+    API-->>C: 202 Accepted — "Your plan change was sent: a change that costs more shows on your account once its payment is confirmed, and one that costs less from your next renewal."
     PP--)API: Subscription event (UC-79)
 ```
 
 1. The customer sends a plan code and a billing cycle; the price comes from configuration, as UC-76 step 1.
-2. The system validates them (AF-77a, AF-77b), reads the account, and refuses one with no subscription (AF-77d) or already on that plan and cycle (AF-77e).
-3. The system asks the payment provider to change the subscription's price, prorated and billed immediately (FR-BI-15).
-4. The system answers `202 Accepted` — "Your plan change was sent; it shows on your account once the payment is confirmed." and audits the request with the account as target. It changes no plan, status or limit: the account takes the new plan when the provider's event reaches UC-79. Moving to a smaller plan than the account's usage is allowed; nothing is deleted, and the account is over its limit until it is brought back under it.
+2. The system validates them (AF-77a, AF-77b), reads the account, and refuses one with no subscription (AF-77d) or a `Suspended` one (AF-77j). The account's own plan and cycle go on (AF-77e).
+3. The system asks the payment provider to change the subscription's price, under a new idempotency key (FR-BI-15): the provider applies a dearer price at once, billing the prorated difference on the default payment method, and a cheaper one at the next renewal.
+4. The system answers `202 Accepted` — "Your plan change was sent: a change that costs more shows on your account once its payment is confirmed, and one that costs less from your next renewal." and audits the request with the account as target. It changes no plan, status or limit: the account takes the new plan when the provider's event reaches UC-79. Moving to a smaller plan than the account's usage is allowed; nothing is deleted, and the account is over its limit until it is brought back under it.
 
 **Alternative Flows:**
 
@@ -3870,11 +3882,12 @@ sequenceDiagram
 | AF-77b | The cycle is missing or neither `monthly` nor `yearly` | `400 Bad Request` — "Choose a billing cycle: monthly or yearly." |
 | AF-77c | The caller holds no customer account | `404 Not Found` — "You don't have a customer account." |
 | AF-77d | The account has no subscription at the configured provider (one a provider no longer configured gave counts as none) | `409 Conflict` — "Your account has no subscription. Choose a plan to subscribe." UC-76 serves it |
-| AF-77e | The subscription is already on that plan and cycle | `409 Conflict` — "Your subscription is already on this plan and cycle." |
+| AF-77e | The plan and cycle are the account's own | The provider is asked as in step 3: its rule is that the current terms again drop a change scheduled for the renewal, so this is how a customer takes back a cheaper plan they chose. `202 Accepted` — "Your plan stays as it is: a change waiting for your next renewal, if any, is canceled." |
 | AF-77f | The payment provider refuses the change (a client error: for example, the payment method fails) | `409 Conflict` — "The payment provider refused the change. Check your payment method and try again." Nothing is changed |
 | AF-77g | Billing is off, or the payment provider is unreachable, answers with a server error or times out | `503 Service Unavailable` — "Billing isn't available right now. Try again later." Nothing is changed |
 | AF-77h | The caller is not authenticated | `401 Unauthorized` |
 | AF-77i | The caller is not a Scope Admin | `403 Forbidden` |
+| AF-77j | The account is `Suspended` (the provider suspended it for an unpaid bill and keeps the subscription) | `409 Conflict` — "Your account is suspended: pay the open bill in Manage payment before changing your plan." A dearer plan would be charged while it stays suspended; paying the bill in the customer area restores it (UC-78, UC-79). Nothing is asked of the provider |
 
 ---
 
@@ -3885,9 +3898,9 @@ sequenceDiagram
 | **ID** | UC-78 |
 | **Name** | Open the Billing Portal |
 | **Actors** | Scope Admin holding a customer account; Payment Provider |
-| **Description** | Reach the payment provider's own customer portal — update the card, cancel, read invoices — via `POST /api/customer-account/portal`; the system answers the portal's address |
+| **Description** | Reach the payment provider's own customer area — update the card, pay an overdue bill, cancel, read bills — via `POST /api/customer-account/portal`; the system answers its address |
 | **Preconditions** | The caller is authenticated and holds a customer account that has paid before (it has a customer at the provider); billing is on |
-| **Postconditions** | A portal session exists at the payment provider. Nothing is written in Heimdall, and the request is audited with the account as target |
+| **Postconditions** | A customer-area session exists at the payment provider. Nothing is written in Heimdall, and the request is audited with the account as target |
 
 **Main Flow:**
 
@@ -3900,14 +3913,14 @@ sequenceDiagram
 
     C->>API: POST /api/customer-account/portal
     API->>DB: Read the caller's account
-    API->>PP: Create a portal session for the account's customer and subscription
-    PP-->>API: The portal's address
+    API->>PP: Create a customer-area session for the account's customer
+    PP-->>API: The session's address
     API-->>C: 200 OK { url }
 ```
 
-1. The customer asks for the portal. The request has no body.
+1. The customer asks for the customer area. The request has no body.
 2. The system reads the caller's account, and refuses one with no customer at the provider (AF-78b).
-3. The system asks the provider for a portal session for that customer, scoped to the account's subscription when it has one, and reads back its address.
+3. The system asks the provider for a customer-area session for that customer, returning to heimdall-ui's billing page (`HEIMDALL_MONETA_RETURN_URL`), and reads back its address. Moneta keeps one customer per email across the owner's apps billed through the same seller, so the customer area also shows that customer's subscriptions to those apps.
 4. The system answers `200 OK` with `{ url }`. The client opens it as it opens a checkout's address (heimdall-ui, UI-48).
 
 **Alternative Flows:**
@@ -3929,8 +3942,8 @@ sequenceDiagram
 | **ID** | UC-79 |
 | **Name** | Receive a Payment Provider Event |
 | **Actors** | Payment Provider |
-| **Description** | The payment provider (currently Paddle) tells Heimdall of a change to a subscription, via `POST /api/billing/{provider}/webhook`, where `{provider}` names the configured provider (`paddle`; Paddle's destination is `/api/billing/paddle/webhook`). The route is anonymous: the event is trusted only because the provider signs it |
-| **Preconditions** | Billing is on; the provider's destination points at the route and shares its signing secret with Heimdall |
+| **Description** | The payment provider (currently Moneta) tells Heimdall of a change to a subscription, via `POST /api/billing/{provider}/webhook`, where `{provider}` names the configured provider (`moneta`; the Heimdall integration's endpoint in Moneta is `/api/billing/moneta/webhook`). The route is anonymous: the event is trusted only because the provider signs it |
+| **Preconditions** | Billing is on; the provider's integration for Heimdall points its endpoint at the route and shares its signing secret with Heimdall |
 | **Postconditions** | The event is recorded once as a billing event. When it names the account's own subscription, is not older than one already applied and names a known plan, the account takes its plan, cycle, period end and status, with any change of status audited and the lapse's cause recorded or cleared; an event for the account's own subscription whose price is no longer configured is applied on the plan and cycle the account already has; otherwise it is recorded and not applied |
 
 **Main Flow:**
@@ -3941,7 +3954,7 @@ sequenceDiagram
     participant API as Heimdall API
     participant DB as Database
 
-    PP->>API: POST /api/billing/{provider}/webhook (raw body, signature header)
+    PP->>API: POST /api/billing/{provider}/webhook (raw body, signature headers)
     API->>API: Find the configured provider; it authenticates and reads the event
     API->>DB: BEGIN — record the billing event once
     API->>DB: Lock the account's row; check order, subscription and plan
@@ -3952,12 +3965,14 @@ sequenceDiagram
 1. The provider sends its event: the exact body and the headers it signs.
 2. The system finds the configured provider by the `{provider}` segment (AF-79a, AF-79b), and hands it the raw body and headers. The provider alone checks the signature and reads the payload, and answers one of three things: invalid (AF-79c), unreadable (AF-79d) or an event (FR-BI-17). Heimdall's commands never see a signature or a payload.
 3. The system records the event in the billing events with the provider's name, the provider's event identifier, its type, its time, the time it was received and the account it concerns. An event whose identifier was already recorded is answered `200 OK` and does nothing more (AF-79e).
-4. The system resolves the account: by the account's public identifier the checkout carried, when the provider proves that Heimdall's own checkout carried it, otherwise by the subscription's identifier as the configured provider gave it. The public identifier is not a secret, and anyone holding the provider's public client token can open a checkout of their own naming any account, so the provider reads the identifier only with its proof: for Paddle, `customerAccountProof` beside `customerAccountId` in the custom data, an HMAC of the identifier under a key derived from the webhook secret, checked in constant time. Without a valid proof the event names no account. An event for an unknown account is recorded with no account and logged at Warning; it applies nothing (AF-79j).
-5. The system locks the account's row, so events for one account are applied one at a time, then decides whether to apply the event (FR-BI-17). It records it without applying it, logging a Warning, when the event is older than the newest one already applied (AF-79f), names a subscription other than the account's current one or one another account holds (AF-79g), or, for an account taking its first subscription, names a plan the provider's configuration does not know (AF-79h), or is not an *active* one for a `Suspended` account, which only paying changes (FR-BI-17), or is a *past due* one for an account whose free grant is in force, which the grant keeps from grace (FR-BI-17; the Warning names the subscription, for the operator to cancel at the provider). That last is logged at Information instead when the event is *ended*: it is the billing pass's own cancellation coming back (step 6). An event for the account's own subscription whose price is no longer configured is applied on the plan and cycle the account already has, logging a Warning (AF-79h). An event that carries no subscription is recorded and not applied (AF-79i).
+4. The system resolves the account: by the account's public identifier the checkout carried, when the provider proves that Heimdall's own checkout carried it, otherwise by the subscription's identifier as the configured provider gave it. The public identifier is not a secret, so the provider reads the reference only with its proof: the checkout's metadata carries the reference beside an HMAC of it under a key derived from the webhook secret, checked in constant time (`ArturRios.Billing`'s reference proof). Without a valid proof the event names no account; another app's event (Moneta sends every event of the seller to each of its integrations) carries none Heimdall can verify. An event for an unknown account is recorded with no account and logged at Warning, or at Debug when its price is not one of Heimdall's, which marks it as another app's; it applies nothing (AF-79j).
+5. The system locks the account's row, so events for one account are applied one at a time, then decides whether to apply the event (FR-BI-17). It records it without applying it, logging a Warning, when the event is older than the newest one already applied (AF-79f), names a subscription other than the account's current one or one another account holds (AF-79g), or, for an account taking its first subscription, names a plan the provider's configuration does not know (AF-79h), or, for a `Suspended` account, is neither *active* nor an *ended* one for the subscription it holds (FR-BI-17), or is a *past due* or *suspended* one for an account whose free grant is in force, which the grant keeps from lapsing (FR-BI-17; the Warning names the subscription, for the operator to cancel at the provider). An *ended* event for a subscription a `Suspended` account no longer holds is logged at Information instead. An event for the account's own subscription whose price is no longer configured is applied on the plan and cycle the account already has, logging a Warning (AF-79h). An event that carries no subscription is recorded and not applied (AF-79i).
 6. The system applies a subscription event by the subscription's state, not by the event's type:
    - **Active:** the account is `Active` on the event's plan and billing cycle, with the period's end, the provider's customer and subscription identifiers stored with the provider's name, and its lapse cleared: a running grace period, or a suspension with its deletion date, and the cause. Paying restores a suspended account at once, with every scope as it was. Paying ends a free grant: the grant and its end are cleared.
-   - **Past due:** the account becomes `PastDue`, and its grace period ends the configured number of days from now (`HEIMDALL_BILLING_GRACE_DAYS`, default 14), unless one is already running; the cause `paymentFailed` is recorded unless one is. A `Suspended` account is unchanged.
-   - **Ended** (canceled or paused): the account forgets the subscription, so paying again is a new checkout (UC-76). An `Active` account that is not on a free grant becomes `PastDue` with a grace period and the cause `subscriptionEnded`; a `PastDue` account keeps its running grace period; a `Suspended` account is unchanged. The cancellation the billing pass asks for at suspension (FR-BI-21) comes back as this event once the account is `Suspended`, so step 5 records it without applying it, at Information.
+   - **Past due** (a failed renewal, which the provider retries and tells the customer of): an `Active` account becomes `PastDue` with the cause `paymentFailed` unless one is recorded, and no grace period; Heimdall sends no grace notice.
+   - **Suspended** (the provider's `unpaid` state: a bill unpaid 14 days, or a lost dispute): an `Active` or `PastDue` account becomes `Suspended` at once, with `SuspendedAt` now, no deletion date, the cause `paymentFailed` unless one is recorded, and the subscription kept, so paying the overdue bill in the provider's customer area brings an *active* event that restores it. An account billed for no scope, live or logically deleted, is suspended too: forgetting the subscription the provider still holds would let a second checkout charge the customer twice (UC-76 refuses it, AF-76d, while the subscription is held); when the provider ends it, the account returns to `NoPlan` (step 6, Ended).
+   - **Ended** (canceled, paused or expired): the account forgets the subscription, so paying again is a new checkout (UC-76). A `Suspended` account that held it keeps `SuspendedAt` and its deletion date is set, `HEIMDALL_BILLING_DELETION_DAYS` days from now; the billing pass sends the `Suspended` notice (FR-BI-20). One billed for no scope, live or logically deleted, has nothing to delete: it returns to `NoPlan` instead, with no countdown and no notice, and may check out again. An `Active` account that is not on a free grant becomes `PastDue` with a grace period of `HEIMDALL_BILLING_GRACE_DAYS` days (default 14) and the cause `subscriptionEnded`; a `PastDue` account with no grace period (a failed payment) starts one now with the cause `subscriptionEnded`; a running grace period is kept.
+   - **Other states** the provider never sends Heimdall (incomplete, unknown): recorded, not applied, logged at Warning.
 7. The system stores the event's time as the account's newest applied event, audits a change of status as a side effect named `CustomerAccountStatusChanged:<old>-><new>` with the account as target, and commits.
 8. The system answers `200 OK` — "Event received." The webhook's own audit entry targets the account, or nothing when the account is unknown.
 
@@ -3967,14 +3982,14 @@ sequenceDiagram
 | ---- | ----------- | --------- |
 | AF-79a | Billing is off | `503 Service Unavailable` — "Billing isn't available right now. Try again later." Nothing is recorded |
 | AF-79b | `{provider}` is not the configured provider's name | `404 Not Found` — "Unknown payment provider." |
-| AF-79c | The signature is absent, malformed, wrong, made over a different body, or its timestamp is more than 5 minutes old or ahead (Paddle's tolerance); a rotated secret's second signature is accepted | `401 Unauthorized` — "The event's signature is invalid." Nothing is recorded |
+| AF-79c | The signature is absent, malformed, wrong, made over a different body, or its timestamp is more than 5 minutes old or ahead (the Standard Webhooks tolerance); a rotated secret's second signature is accepted | `401 Unauthorized` — "The event's signature is invalid." Nothing is recorded |
 | AF-79d | The signature holds but the body cannot be read as an event | `400 Bad Request` — "The event couldn't be read." Nothing is recorded |
 | AF-79e | The provider's event identifier is already recorded (the provider re-sends events) | `200 OK` — "Event received." Nothing is applied twice |
 | AF-79f | The event is older than the account's newest applied event (the provider promises no order) | `200 OK`; recorded, not applied, logged at Warning. An older past-due event never undoes a newer activation |
 | AF-79g | The event names a subscription other than the account's current one, while the account has one | `200 OK`; recorded, not applied, logged at Warning. A customer cannot stack a second subscription or move another's. An event whose subscription another account holds at the configured provider is recorded and not applied in the same way. A subscription a provider no longer configured gave is not the account's current one to the configured provider: its event attaches its subscription in that one's place |
 | AF-79h | The event's price is not one of the provider's configured plans | `200 OK`, logged at Warning. For the account's own current subscription (a price since removed from the configuration, its subscribers kept on it) the event is applied on the plan and cycle the account already has: its status, period end and grace period still move, and an ending still releases the subscription. For an account taking its first subscription it is recorded, not applied |
 | AF-79i | The event is not a subscription event, or names no subscription | `200 OK`; recorded, not applied |
-| AF-79j | The account is unknown: the event carries no account identifier with a valid proof (a stranger's own checkout naming another's account, or a checkout opened before the webhook secret was rotated), and no account holds its subscription | `200 OK`; recorded with no account, logged at Warning. Nothing is applied; the operator acts at the provider (Operations & Infrastructure Document, §0.3) |
+| AF-79j | The account is unknown: the event carries no account identifier with a valid proof (another app's event, a stranger's own checkout naming another's account, or a checkout opened before the webhook secret was rotated), and no account holds its subscription | `200 OK`; recorded with no account, logged at Warning, or at Debug when the event's price is not one of Heimdall's (another app's event). Nothing is applied. When it is the account's own paid checkout (opened before the webhook secret was rotated), the account keeps it as pending and UC-76 refuses every new checkout (AF-76j): the operator refunds and cancels the subscription at the provider, then a System Admin forgets the checkout (UC-84), and the customer checks out again (Operations & Infrastructure Document, §0.3) |
 | AF-79k | Two events for one account arrive at once | Each takes the account's row lock in turn; the second reads what the first wrote |
 
 ---
@@ -4052,7 +4067,7 @@ sequenceDiagram
 ```
 
 1. The System Admin asks for a page, optionally by effective status.
-2. The system answers each account's identifier, holder (identifier, name and address, or none for a holderless account), effective status, plan, free-grant end, `suspendedAt`, `deletionDueAt` and `lapseCause` (as UC-75 gives them), and scope and user counts against the plan's limits (FR-BI-10).
+2. The system answers each account's identifier, holder (identifier, name and address, or none for a holderless account), effective status, plan, free-grant end, `suspendedAt`, `deletionDueAt` and `lapseCause` (as UC-75 gives them), scope and user counts against the plan's limits (FR-BI-10), and `pendingCheckout` with `pendingCheckoutAt`: whether the account has a checkout at the configured provider that no subscription event has settled yet, and when it was started (`null` when unknown), so a client can offer UC-84 (FR-BI-25). While billing is off, `pendingCheckout` is `false`.
 
 **Alternative Flows:**
 
@@ -4161,6 +4176,58 @@ see and revoke them (FR-RI-26). An application allowed to send may ask for eithe
 
 ---
 
+### UC-84: Forget a Pending Checkout
+
+| Field | Value |
+| ------- | ------- |
+| **ID** | UC-84 |
+| **Name** | Forget a Pending Checkout |
+| **Actors** | System Admin; Payment Provider |
+| **Description** | Forget the checkout a customer account remembers as pending, via `DELETE /api/customer-accounts/{accountId}/pending-checkout`, so its holder can check out again. It is the way out of a paid checkout whose subscription can never reach the account — its event is recorded with no account because the reference proof Heimdall's own checkout carried fails, as for a checkout opened before the webhook secret was rotated (UC-79 AF-79j) — which UC-76 otherwise refuses for good (AF-76j). **Refund the payment and cancel its subscription at the provider first**, or the customer pays twice |
+| **Preconditions** | Actor is an authenticated System Admin; billing is on; the account has a pending checkout the configured provider gave and no subscription at it |
+| **Postconditions** | The account remembers no pending checkout: its holder's next checkout (UC-76) asks the provider about none. Nothing else of the account changes, and nothing is asked of the provider but where the checkout stands. The request is audited with the account as target, and the checkout forgotten as a side effect `PendingCheckoutForgotten:<checkoutId>` |
+
+**Main Flow:**
+
+```mermaid
+sequenceDiagram
+    actor A as System Admin
+    participant API as Heimdall API
+    participant DB as Database
+    participant PP as Payment Provider
+
+    A->>API: DELETE /api/customer-accounts/{accountId}/pending-checkout
+    API->>DB: Read the account
+    API->>PP: Where does its pending checkout stand?
+    PP-->>API: Paid, failed, expired or canceled (open or processing: 409, AF-84e)
+    API->>DB: Forget it, while it is still the one asked about and no subscription has arrived
+    API-->>A: 200 OK { account } — "The pending checkout was forgotten. The customer can check out again."
+```
+
+1. The System Admin names the account. The request has no body. heimdall-ui offers the action only on an account whose listing (UC-81) shows `pendingCheckout`.
+2. The system reads the account, and refuses one that is unknown (AF-84a), while billing is off (AF-84b), one with a subscription at the configured provider (AF-84c), and one with no pending checkout that provider gave (AF-84d): a checkout another provider gave blocks no checkout (UC-76 step 3).
+3. The system asks the provider where the checkout stands. Paid, failed, expired or canceled, nothing more can be paid through it, and it goes on. Still open, or its payment processing, it refuses (AF-84e): forgetting a checkout that can still be paid would let the customer pay it and a new one too, since UC-76 would no longer cancel it; an open checkout strands nobody, as the customer's next checkout cancels it. A state the provider does not give is never guessed (AF-84f).
+4. The system forgets the checkout — its identifier, provider and start — by one write of those columns alone, which takes only while the account's pending checkout is still the one the provider was asked about and no subscription at the configured provider has been applied (AF-84g). No provider call is made inside a transaction.
+5. The system logs the account and the checkout at Information, for the operator to find it at the provider, and answers `200 OK` — "The pending checkout was forgotten. The customer can check out again." — with the account as UC-81 lists it. The request is audited with the account as target, and the checkout's identifier as a side effect named `PendingCheckoutForgotten:<checkoutId>`, never in the response.
+
+The system does not refund, cancel or otherwise touch the subscription the checkout created: Heimdall can attach it to no account, so it can't reach it. The operator does that at the provider first (Operations & Infrastructure Document, §0.3). A paid checkout forgotten while its subscription is still live leaves the customer paying for it beside the plan they check out next.
+
+**Alternative Flows:**
+
+| ID | Condition | Outcome |
+| ---- | ----------- | --------- |
+| AF-84a | The account is not found | `404 Not Found` — "Customer account not found." |
+| AF-84b | Billing is off | `503 Service Unavailable` — "Billing isn't available right now. Try again later." No provider can say where the checkout stands, and no checkout can start anyway |
+| AF-84c | The account has a subscription at the configured provider | `409 Conflict` — "This account has a subscription, so it has no pending checkout." The subscription's event forgot the checkout it settled (UC-79) |
+| AF-84d | The account has no pending checkout, or only one a provider no longer configured gave | `409 Conflict` — "This account has no pending checkout." |
+| AF-84e | The provider says the checkout is still open, or its payment is processing | `409 Conflict` — "The checkout is still open. The customer can check out again, which cancels it." / "The checkout's payment is being processed. Try again later." Nothing is written, and nothing is canceled |
+| AF-84f | The provider is unreachable, answers with a server error or times out, or refuses to read the checkout (a client error, such as a checkout it no longer knows) | `503 Service Unavailable` — "Billing isn't available right now. Try again later." Nothing is written; a refusal is logged at Warning with the provider's error code. A state the system does not know is never guessed to be closed. When the provider keeps refusing for a checkout it no longer knows, the operator's only way out is the database, by hand (Operations & Infrastructure Document, §0.3) |
+| AF-84g | The account changes while the provider is asked: the checkout's subscription is applied (UC-79), or the customer records another checkout (UC-76) | `409 Conflict` — "The account changed meanwhile. Reload and try again." Nothing is written; what the other change wrote stands |
+| AF-84h | The caller is not authenticated | `401 Unauthorized` |
+| AF-84i | The caller is not a System Admin | `403 Forbidden` |
+
+---
+
 ## 3. Use Case — Requirements Traceability
 
 | Use Case | Requirements Covered |
@@ -4176,7 +4243,7 @@ see and revoke them (FR-RI-26). An application allowed to send may ask for eithe
 | UC-09: Logical Delete Person | FR-PE-06, FR-PE-08, FR-BI-07, FR-BI-18, FR-BI-22 |
 | UC-10: Hard Delete Person | FR-PE-07, FR-BI-07, FR-BI-18 |
 | UC-11: Login | FR-AU-01, FR-AU-02, FR-AU-03, FR-AU-04, FR-AU-05, FR-AU-06, FR-AU-07, FR-AU-09, FR-AU-11, FR-2F-07, NFR-27, FR-BI-12, FR-BI-22 |
-| UC-12: Password Recovery | FR-PR-01, FR-PR-02 |
+| UC-12: Password Recovery | FR-PR-01, FR-PR-02, FR-PR-09 |
 | UC-13: Reset Password | FR-PR-03, FR-PR-04, FR-PR-08, FR-PE-17, FR-AU-11, NFR-24, NFR-27 |
 | UC-14: Email Verification | FR-EV-03, FR-EV-08, FR-PE-17, NFR-24, NFR-27 |
 | UC-15: Resend Verification Email | FR-EV-04 |
@@ -4239,9 +4306,10 @@ see and revoke them (FR-RI-26). An application allowed to send may ask for eithe
 | UC-78: Open the Billing Portal | FR-BI-16, FR-BI-19, NFR-09 |
 | UC-79: Receive a Payment Provider Event | FR-BI-17, FR-BI-19, NFR-09, FR-BI-21, FR-BI-24 |
 | UC-80: Grant a Complimentary Plan | FR-BI-09, NFR-09, FR-BI-20, FR-BI-24 |
-| UC-81: List Customer Accounts | FR-BI-10, FR-BI-02 |
+| UC-81: List Customer Accounts | FR-BI-10, FR-BI-02, FR-BI-25 |
 | UC-82: Move a Scope to Another Customer Account | FR-BI-11, NFR-09 |
 | UC-83: Allow an Application to Send Registration Invitations | FR-AP-17, FR-AP-18, FR-RI-27, NFR-09, FR-BI-22 |
+| UC-84: Forget a Pending Checkout | FR-BI-25, FR-BI-14, FR-BI-19, NFR-09 |
 
 ---
 

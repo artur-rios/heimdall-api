@@ -257,4 +257,117 @@ public class PasswordResetServiceTests
         // Then
         sender.Verify(s => s.SendAsync("admin@test.local", It.IsAny<string>(), null, null), Times.Once);
     }
+
+    // FR-PR-09: a Scope Admin's own recovery through a scope they own. The sender is the scope's, which only a
+    // System Admin sets (FR-SR-16); the link is the scope's only while the admin is its one live owner, since
+    // any owner may set it and a co-owner's page must never receive another owner's token (TH-72).
+
+    private static Person Admin(long id, bool isDeleted = false) =>
+        new() { Id = id, Email = $"admin-{id}@test.local", IsDeleted = isDeleted };
+
+    private static Scope OwnedScope(params Person[] owners)
+    {
+        var scope = new Scope
+        {
+            PublicId = Guid.NewGuid(),
+            Name = "Mosaic",
+            PasswordResetUrl = "https://mosaic.test/reset-password",
+            EmailVerificationUrl = "https://mosaic.test/verify-email",
+            EmailSenderAddress = "mosaic@mg.example.com",
+            EmailSenderName = "Mosaic"
+        };
+
+        foreach (var owner in owners)
+        {
+            scope.Owners.Add(new ScopeOwner { PersonId = owner.Id, Person = owner, Scope = scope });
+        }
+
+        return scope;
+    }
+
+    [UnitFact]
+    public async Task GivenTheScopesSoleOwner_WhenIssuingForTheOwnedScope_ThenTheEmailTakesTheScopesLinkAndSender()
+    {
+        // Given another scope beside it, whose settings must not be read
+        var admin = Admin(10);
+        var other = new Scope { Name = "Other", PasswordResetUrl = "https://other.test/reset", EmailSenderAddress = "other@mg.example.com" };
+        var scope = OwnedScope(admin);
+        var (service, sender) = await ServiceAsync(other, scope);
+
+        // When
+        await service.IssueAndSendForOwnedScopeAsync(admin, scope.Id);
+
+        // Then
+        sender.Verify(s => s.SendAsync(admin.Email, It.IsAny<string>(), "https://mosaic.test/reset-password",
+            new EmailSender("mosaic@mg.example.com", "Mosaic", scope.PublicId)), Times.Once);
+    }
+
+    [UnitFact]
+    public async Task GivenACoOwnedScope_WhenIssuingForTheOwnedScope_ThenTheLinkIsTheGlobalOneAndTheSenderTheScopes()
+    {
+        // Given a scope with two live owners
+        var admin = Admin(10);
+        var coOwner = Admin(11);
+        var scope = OwnedScope(admin, coOwner);
+        var (service, sender) = await ServiceAsync(scope);
+
+        // When
+        await service.IssueAndSendForOwnedScopeAsync(admin, scope.Id);
+
+        // Then — no link base, so Heimdall's own reset page; the scope's sender still
+        sender.Verify(s => s.SendAsync(admin.Email, It.IsAny<string>(), null,
+            new EmailSender("mosaic@mg.example.com", "Mosaic", scope.PublicId)), Times.Once);
+    }
+
+    [UnitFact]
+    public async Task GivenACoOwnerWhoIsLogicallyDeleted_WhenIssuingForTheOwnedScope_ThenTheAdminIsTheSoleLiveOwner()
+    {
+        // Given — a deleted owner cannot sign in, so cannot set the link any more
+        var admin = Admin(10);
+        var scope = OwnedScope(admin, Admin(11, isDeleted: true));
+        var (service, sender) = await ServiceAsync(scope);
+
+        // When
+        await service.IssueAndSendForOwnedScopeAsync(admin, scope.Id);
+
+        // Then
+        sender.Verify(s => s.SendAsync(admin.Email, It.IsAny<string>(), "https://mosaic.test/reset-password",
+            It.IsAny<EmailSender?>()), Times.Once);
+    }
+
+    [UnitFact]
+    public async Task GivenAScopeTheAdminDoesNotOwn_WhenIssuingForIt_ThenTheLinkIsTheGlobalOne()
+    {
+        // Given a scope whose one live owner is someone else
+        var admin = Admin(10);
+        var scope = OwnedScope(Admin(11));
+        var (service, sender) = await ServiceAsync(scope);
+
+        // When
+        await service.IssueAndSendForOwnedScopeAsync(admin, scope.Id);
+
+        // Then
+        sender.Verify(s => s.SendAsync(admin.Email, It.IsAny<string>(), null, It.IsAny<EmailSender?>()), Times.Once);
+    }
+
+    [UnitFact]
+    public async Task GivenTheScopesSoleOwner_WhenIssuingForTheOwnedScope_ThenTheTokenIsStoredForTheAdmin()
+    {
+        // Given
+        var admin = Admin(10);
+        var scope = OwnedScope(admin);
+        var scopes = new AsyncFakeRepository<Scope, long>();
+        await scopes.CreateAsync(scope);
+        var tokens = new AsyncFakeRepository<PasswordResetToken, long>();
+        var delivered = new List<string>();
+        var service = new PasswordResetService(tokens, scopes, RecordingSender(delivered).Object, new PasswordResetOptions());
+
+        // When
+        await service.IssueAndSendForOwnedScopeAsync(admin, scope.Id);
+
+        // Then
+        var stored = (await tokens.GetAllAsync()).Data!.Single();
+        Assert.Equal(admin.Id, stored.PersonId);
+        Assert.Equal(SingleUseTokenHash.Of(Assert.Single(delivered)), stored.TokenHash);
+    }
 }

@@ -7,6 +7,87 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [9.0.0] - 2026-12-18
+
+### Upgrading from 8.x to 9.0
+
+- **Release with heimdall-ui 5.0.0:** it reads the plans' new price lists and opens Moneta's hosted checkout; an
+  older heimdall-ui shows the plans without prices.
+- **Operators:** `HEIMDALL_BILLING_PROVIDER=paddle` now stops start-up, and the `HEIMDALL_PADDLE_*` settings are
+  gone. To take payments, set `HEIMDALL_BILLING_PROVIDER=moneta` and the `HEIMDALL_MONETA_*` settings (the base URL,
+  API key, webhook secret, price ids, and success and cancel URLs are required; the return URL is optional), and point
+  the Heimdall integration's webhook in Moneta at `/api/billing/moneta/webhook`. `docker-compose.yml` passes them
+  through. Paddle never went live, so no subscription moves.
+- **API clients:** `GET /api/plans` lists each plan's prices as `monthlyPrices` and `yearlyPrices`, one entry per
+  currency ordered by currency code, in place of `monthlyPrice` and `yearlyPrice`.
+
+### Added
+
+- A Scope Admin's password recovery through a scope they own: `POST /api/auth/password-recovery` takes an optional
+  `scopeAdmin`, and with the scope's `scopeId` it seeks the Scope Admin who owns that scope rather than a User of it
+  with the same address. The email comes from the scope's sender and, while they are its only owner, links to its
+  `passwordResetUrl`; with a co-owner, to Heimdall's own reset page. A System Admin is never sought this way, and a
+  request that matches no owner of a live scope sends nothing and is answered as any other (FR-PR-09).
+- Payments through Moneta (`ArturRios.Billing.Moneta`): a checkout opens Moneta's hosted page, sending the holder's
+  email address at the first checkout; the customer area is Moneta's; Moneta's events, signed with its webhook
+  secret, move the accounts.
+- The account shows `cancelsAtPeriodEnd`: whether the customer canceled the subscription in Moneta, so it ends,
+  rather than renews, when its period ends.
+- Choosing the account's own plan and cycle again asks Moneta for them, which takes back a cheaper plan chosen for
+  the next renewal: `202 Accepted` — "Your plan stays as it is…", in place of `409` "already on this plan".
+- A System Admin can forget a customer account's pending checkout (UC-84, FR-BI-25):
+  `DELETE /api/customer-accounts/{accountId}/pending-checkout`. It is the way out for a customer whose paid checkout
+  never reached their account (after a webhook secret rotation, AF-79j), whom **Subscribe** kept answering "Your
+  payment is being confirmed…". Heimdall asks Moneta first and forgets only a checkout that can no longer be paid
+  (paid, failed, expired or canceled); an open one, or one whose payment is processing, answers `409`, as do an
+  account with no pending checkout and one with a subscription. Refund and cancel the subscription in Moneta first,
+  or the customer pays twice. The audit trail records `PendingCheckoutForgotten:<checkoutId>`.
+- `GET /api/customer-accounts` and `GET /api/customer-account` show `pendingCheckout`, whether the account has a
+  checkout Moneta hasn't settled on it yet, and `pendingCheckoutAt`, when it was started.
+
+### Changed
+
+- Status rules follow Moneta (FR-BI-17, FR-BI-21): a failed renewal makes an account `PastDue` with no grace period
+  while Moneta retries it; Moneta's suspension suspends it with no deletion date, and only its cancellation starts
+  the countdown to the deletion of its scopes and sends the suspension notice; paying the open bill restores it. A
+  lost chargeback suspends the account as Moneta does. An ended subscription or free plan keeps its grace period.
+  An account billed for no scope is suspended too, keeping its subscription so a second checkout can't charge
+  twice; when Moneta cancels it, it returns to `NoPlan` rather than counting down to deleting nothing.
+- The billing pass calls no provider: an account whose grace has ended is suspended, or returned to `NoPlan` when
+  it is billed for no scope, under its row lock; a subscription still held then is logged for the operator. The
+  pass's summary no longer counts cancel failures.
+- A plan change's answer says that a change that costs more (a bigger plan, or yearly in place of monthly) shows
+  once its payment is confirmed, and one that costs less from the next renewal.
+- A suspended account can't change its plan (`409`, "pay the open bill in Manage payment"): a dearer plan would be
+  charged while it stays suspended.
+- The deletion of a suspended account's scopes waits three days after a checkout it started, while that payment's
+  event may still be on its way; an account left with no billed scope is returned to `NoPlan` with no "your
+  scopes have been deleted" email, and gets no deletion reminders.
+- Starting a checkout settles the previous one first: a paid or processing one answers that the payment is being
+  confirmed, and an open one is canceled before the new one starts.
+- The Privacy Notice is version 1.8: a customer now buys a plan from the operator through Moneta, the operator's
+  own billing system, with Stripe processing the card as the operator's processor, and Heimdall sends Moneta the
+  holder's email address at the first checkout. The legal basis records the new version.
+- The billing requirements, use cases and operations describe payments through Moneta, which decides renewals,
+  retries, suspension and cancellation; Heimdall follows its events and keeps the grace period of an ended
+  subscription or grant and the deletion of scopes.
+- The use cases and operations say how to free a customer whose paid checkout never reached their account (UC-76
+  AF-76j, UC-79 AF-79j, Operations §0.3 and "Rotating the webhook secret"): refund and cancel the subscription in
+  Moneta, then forget the pending checkout (UC-84, FR-BI-25), and the customer checks out again. Canceling alone no
+  longer reads as the way out: its event can't be matched to the account either.
+
+### Security
+
+- A checkout starts only once the account holder's email is verified: otherwise `409 Conflict` — "Verify your email
+  address before subscribing: open the link we sent you, or send a new one from your profile." (UC-76 AF-76l). A first
+  checkout sends the holder's email to Moneta, which joins a customer it already knows by that email, and Heimdall
+  would then open that customer's area for the holder (Threat Model TH-72). The Operations & Infrastructure Document
+  now says when and how to erase a departing customer in Moneta.
+
+### Removed
+
+- Paddle: its provider, settings and webhook route (`/api/billing/paddle/webhook` answers `404`).
+
 ## [8.5.1] - 2026-12-17
 
 ### Changed
@@ -1660,7 +1741,8 @@ First release.
 - Deployment with Docker Compose against a host PostgreSQL, applying pending EF Core migrations at container
   start-up.
 
-[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v8.5.1...HEAD
+[Unreleased]: https://github.com/artur-rios/heimdall-api/compare/v9.0.0...HEAD
+[9.0.0]: https://github.com/artur-rios/heimdall-api/compare/v8.5.1...v9.0.0
 [8.5.1]: https://github.com/artur-rios/heimdall-api/compare/v8.5.0...v8.5.1
 [8.5.0]: https://github.com/artur-rios/heimdall-api/compare/v8.4.0...v8.5.0
 [8.4.0]: https://github.com/artur-rios/heimdall-api/compare/v8.3.0...v8.4.0

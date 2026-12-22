@@ -263,105 +263,104 @@ The step-by-step setup of each environment is on the documentation site, under
 
 ## 0.3 Payments through a provider
 
-Customers pay for a plan through a **payment provider** that acts as merchant of record: it takes the
-payment, collects the tax and tells Heimdall of the result with signed events (FR-BI-13 to FR-BI-19,
-UC-76 to UC-79). **Paddle** is the current provider. Heimdall chooses it by configuration, reaches it
-only through a provider-neutral port, and keeps its code in one project, so replacing it later is a bounded
-piece of work (see *Changing the payment provider*, below).
+Customers pay for a plan through a **payment provider** (FR-BI-13 to FR-BI-19, UC-76 to UC-79): **Moneta**, the
+owner's own billing system, which charges cards through the owner's Stripe account. The owner is the seller;
+Stripe processes the card data for the owner. Heimdall reaches Moneta through `ArturRios.Billing`'s
+provider-neutral port and the `ArturRios.Billing.Moneta` package, chosen by configuration, so replacing it later
+is a bounded piece of work (see *Changing the payment provider*, below).
+
+**Moneta decides everything about payment.** It renews each period, retries a failed renewal on days 1, 3 and 7
+and emails the customer, suspends a subscription whose bill is still unpaid 14 days after its due date (or after a
+lost dispute), and cancels it when the seller's suspension period ends (30 days by default, 1 to 90, set in
+Moneta). Heimdall follows its events (FR-BI-17): a failed renewal makes the account `PastDue` without a grace
+period, Moneta's suspension makes it `Suspended` with no deletion date, and Moneta's cancellation of a suspended
+subscription starts Heimdall's deletion countdown (`HEIMDALL_BILLING_DELETION_DAYS`). At Moneta's defaults, an
+unpaid renewal suspends the account on day 14, Moneta cancels on day 44 and the scopes are deleted on day 134.
+Heimdall's own grace period applies only when a subscription ends while the account is in force (the customer
+canceled) and when a free grant ends.
 
 ### The variables
 
 Billing is off until `HEIMDALL_BILLING_PROVIDER` names a provider. Off, the customer endpoints and the
-webhook answer `503 Service Unavailable`, and `GET /api/plans` answers the plans' limits with no prices; the
-rest of Heimdall is unaffected. The development and homologation environments share one Paddle **sandbox**;
-production uses Paddle's **live** account. Their values differ, so each environment's env file holds its own.
+webhook answer `503 Service Unavailable`, and `GET /api/plans` answers the plans' limits with empty price lists;
+the rest of Heimdall is unaffected. Development and homologation use homologation Moneta (`moneta-api-hml`), whose
+seller is connected to Stripe's **test mode**; production uses production Moneta and the owner's **live** Stripe
+account. Their values differ, so each environment's env file holds its own.
 
 | Variable | Required | Meaning |
 | --- | --- | --- |
-| `HEIMDALL_BILLING_PROVIDER` | No | Empty turns billing off; `paddle` selects Paddle. Any other value fails startup |
-| `HEIMDALL_BILLING_GRACE_DAYS` | No | Days a `PastDue` account's grace period lasts (FR-BI-17, FR-BI-24). Default 14. Provider-neutral |
-| `HEIMDALL_BILLING_DELETION_DAYS` | No | Days a `Suspended` account has to pay before every scope it pays for is deleted (FR-BI-21, FR-BI-23). Default 90. A whole number from 1 to 365; any other value fails startup, as an invalid `HEIMDALL_BILLING_GRACE_DAYS` does. Provider-neutral, and read whether billing is on or off |
-| `HEIMDALL_PADDLE_ENVIRONMENT` | With `paddle` | `sandbox` or `production`; chooses Paddle's API address |
-| `HEIMDALL_PADDLE_API_KEY` | With `paddle` | Paddle's server-side API key. A secret. Its prefix must agree with the environment: `pdl_sdbx_` for `sandbox`, `pdl_live_` for `production`; a mismatch fails startup |
-| `HEIMDALL_PADDLE_WEBHOOK_SECRET` | With `paddle` | The notification destination's secret key, which verifies each event's signature. A secret |
-| `HEIMDALL_PADDLE_PRICE_IDS` | With `paddle` | Paddle's price identifiers, as `code:monthlyPriceId:yearlyPriceId` entries separated by commas, for example `starter:pri_a:pri_b,growth:pri_c:pri_d,scale:pri_e:pri_f`. Every seeded plan code (`starter`, `growth`, `scale`) must appear exactly once, and no price identifier may appear twice; startup fails otherwise |
-| `HEIMDALL_PADDLE_CHECKOUT_URL` | With `paddle` | The address of heimdall-ui's `/checkout` page in this environment, sent to Paddle as the transaction's checkout address. It is a setting of its own because development and homologation share one sandbox, whose single default payment link cannot serve both |
+| `HEIMDALL_BILLING_PROVIDER` | No | Empty turns billing off; `moneta` selects Moneta. Any other value fails startup (`fake` is accepted only in tests) |
+| `HEIMDALL_BILLING_GRACE_DAYS` | No | Days a `PastDue` account's grace period lasts, when a subscription ends or a free grant ends (FR-BI-17, FR-BI-24); a failed payment has none. Default 14. Provider-neutral |
+| `HEIMDALL_BILLING_DELETION_DAYS` | No | Days a `Suspended` account with a deletion date has before every scope it pays for is deleted (FR-BI-17, FR-BI-21, FR-BI-23). Default 90. A whole number from 1 to 365; any other value fails startup, as an invalid `HEIMDALL_BILLING_GRACE_DAYS` does. Provider-neutral, and read whether billing is on or off |
+| `HEIMDALL_MONETA_BASE_URL` | With `moneta` | Moneta's API address, for example `https://moneta-api-hml.techcraftsmen.net` |
+| `HEIMDALL_MONETA_API_KEY` | With `moneta` | The Heimdall integration's API key (`mk_…`). A secret |
+| `HEIMDALL_MONETA_WEBHOOK_SECRET` | With `moneta` | The integration's webhook signing secret (`whsec_…`), which verifies each event and keys the checkout's reference proof. A secret |
+| `HEIMDALL_MONETA_PRICE_IDS` | With `moneta` | Moneta's price identifiers, as `code:monthlyPriceId:yearlyPriceId` entries separated by commas: `starter:<m>:<y>,growth:<m>:<y>,scale:<m>:<y>`. Every seeded plan code must appear exactly once, and no price identifier twice; startup fails otherwise |
+| `HEIMDALL_MONETA_SUCCESS_URL` | With `moneta` | Where Moneta sends the customer once paid: heimdall-ui's `/billing?checkout=completed` |
+| `HEIMDALL_MONETA_CANCEL_URL` | With `moneta` | Where Moneta sends a customer who leaves the checkout: heimdall-ui's `/billing` |
+| `HEIMDALL_MONETA_RETURN_URL` | No | Where Moneta's customer area links back to: heimdall-ui's `/billing` |
 
-With `paddle`, startup fails naming each of the five Paddle variables that is missing, and an API key whose prefix contradicts the environment. The API key and the webhook secret are never logged, never returned and never written to the database. The adapter's request logs carry only the request's path, as a template without customer or subscription identifiers (`subscriptions/{id}`), its status and the provider's error code; the billing pass's lines for the operator may name a subscription, which the operator needs to cancel or refund it (*The customer-billing pass*, below).
+With `moneta`, startup fails naming each required variable that is missing or malformed. The API key and the
+webhook secret are never logged, never returned and never written to the database. The package's request logs
+carry only the request's templated path, its status and Moneta's error code.
 
-heimdall-ui has its own build arguments for the checkout page (`HEIMDALL_BILLING_PROVIDER`,
-`HEIMDALL_PADDLE_CLIENT_TOKEN`, `HEIMDALL_PADDLE_ENVIRONMENT`); the client token is public by Paddle's design and
-is set in yggdrasil's configuration for heimdall-ui, not here.
+heimdall-ui needs no billing setting: it opens the addresses the API answers, and learns whether billing is on
+from the API.
 
-### What the owner sets up in Paddle
+### What the owner sets up in Moneta
 
-Once, for the sandbox, and again for the live account when production goes live. These steps are in
-Paddle's dashboard, which has no commands; its menus may be named differently from the names used here.
+Once for homologation, and again in production when it goes live. In the Moneta seller (the one seller that bills
+Heimdall, Mosaic and Fortuna):
 
-1. **Account.** Create the Paddle account (sandbox first). Submit the live account's domain for Paddle's review
-   once the public page and the legal pages are live; Paddle will not take live payments before it.
-2. **Products and prices.** Create three products, `Starter`, `Growth` and `Scale`, each with two recurring
-   prices in USD, one monthly and one yearly: $9 and $90, $29 and $290, $79 and $790. Note the six price
-   identifiers (`pri_...`). The amounts live only in Paddle: Heimdall reads them (FR-BI-13).
-3. **Checkout.** In the checkout settings, set the default payment link to heimdall-ui's `/checkout` page for
-   the environment, and approve that domain.
-4. **Retry period.** Set Paddle's payment-retry (dunning) period to at least `HEIMDALL_BILLING_GRACE_DAYS`
-   (14 by default), so Paddle keeps retrying a failed card through the whole grace period. This is the owner's
-   prerequisite for the missed-payments stage: when the grace period ends, Heimdall cancels the subscription in
-   Paddle and then suspends the account (FR-BI-21), and the cancel stops every further charge, so a longer retry
-   period costs nothing; a shorter one would let Paddle give up on the card, and end the subscription, while
-   Heimdall still waits. Set it before the stage's release is deployed, in the sandbox and again in the live
-   account.
-5. **API key.** Under developer tools, create a server-side API key for the environment. Its prefix shows its
-   environment. Grant it only what Heimdall uses: **Transactions** (write), **Subscriptions** (write, which also
-   reads a subscription: the billing pass reads one whose cancel Paddle refused, to see whether it is already
-   canceled), **Customer portal sessions** (write) and **Prices** (read). Anything more is what a leaked key could do
-   (Threat Model TH-63).
-6. **Webhook destination.** Under developer tools, create a notification destination at
-   `https://<api host>/api/billing/paddle/webhook`, subscribed to the subscription events
-   (`subscription.created`, `.activated`, `.updated`, `.past_due`, `.paused`, `.resumed` and `.canceled`).
-   Copy its secret key.
-7. **Client-side token.** Create a client-side token for heimdall-ui's checkout page; it goes to yggdrasil's
-   configuration for heimdall-ui, not to the API's.
+1. **Payment account.** The seller's Stripe account is connected (test mode in homologation, live in production),
+   with its notification address registered at Stripe.
+2. **Catalogue.** In Moneta's **Catalogue** (not Stripe's), three products, `Starter`, `Growth` and `Scale`, each with
+   a monthly and a yearly recurring price, in BRL and USD. The amounts live only in Moneta: Heimdall reads them
+   (FR-BI-13). Read the six price identifiers with
+   `curl -s -H "Authorization: Bearer <key>" <base url>/api/v1/products | jq`, once the key below exists.
+3. **Integration.** An integration named **Heimdall**: copy its API key, and set its webhook endpoint to
+   `https://<api host>/api/billing/moneta/webhook` (homologation:
+   `https://heimdall-api-hml.techcraftsmen.net/api/billing/moneta/webhook`); copy its signing secret.
+4. **Suspension period.** In the seller's settings, the suspension period (30 days by default) decides how long a
+   suspended customer has to pay before Moneta cancels and Heimdall's deletion countdown starts.
 
 Then, on the Application Server, as the `ygg` user, set the variables of the environment. `ygg vars set
 heimdall-api@<env> KEY=value` stores one; `KEY=-` asks for the value typed hidden, which is how the two secrets
-are set so that they never appear on a command line or in a shell's history. For development:
+are set so that they never appear on a command line or in a shell's history. For homologation:
 
 ```bash
-ygg vars set heimdall-api@development HEIMDALL_BILLING_PROVIDER=paddle
-ygg vars set heimdall-api@development HEIMDALL_PADDLE_ENVIRONMENT=sandbox
-ygg vars set heimdall-api@development HEIMDALL_PADDLE_API_KEY=-
-ygg vars set heimdall-api@development HEIMDALL_PADDLE_WEBHOOK_SECRET=-
-ygg vars set heimdall-api@development HEIMDALL_PADDLE_PRICE_IDS=starter:pri_a:pri_b,growth:pri_c:pri_d,scale:pri_e:pri_f
-ygg vars set heimdall-api@development HEIMDALL_PADDLE_CHECKOUT_URL=https://heimdall-dev.example.com/checkout
-ygg vars set heimdall-api@development HEIMDALL_BILLING_GRACE_DAYS=14
-ygg vars set heimdall-api@development HEIMDALL_BILLING_DELETION_DAYS=90
+ygg vars set heimdall-api@homologation HEIMDALL_BILLING_PROVIDER=moneta
+ygg vars set heimdall-api@homologation HEIMDALL_MONETA_BASE_URL=https://moneta-api-hml.techcraftsmen.net
+ygg vars set heimdall-api@homologation HEIMDALL_MONETA_API_KEY=-
+ygg vars set heimdall-api@homologation HEIMDALL_MONETA_WEBHOOK_SECRET=-
+ygg vars set heimdall-api@homologation HEIMDALL_MONETA_PRICE_IDS=starter:<m>:<y>,growth:<m>:<y>,scale:<m>:<y>
+ygg vars set heimdall-api@homologation HEIMDALL_MONETA_SUCCESS_URL=https://heimdall-hml.techcraftsmen.net/billing?checkout=completed
+ygg vars set heimdall-api@homologation HEIMDALL_MONETA_CANCEL_URL=https://heimdall-hml.techcraftsmen.net/billing
+ygg vars set heimdall-api@homologation HEIMDALL_MONETA_RETURN_URL=https://heimdall-hml.techcraftsmen.net/billing
 ```
 
-Homologation takes the same commands with `heimdall-api@homologation` and its own checkout address, on the
-same sandbox; production takes `heimdall-api@production`, `HEIMDALL_PADDLE_ENVIRONMENT=production`, the
-live key, destination secret, price identifiers and checkout address. The variables take effect at the next
-deploy. The sandbox identifiers shown are placeholders.
+Production takes `heimdall-api@production`, production Moneta's address, its integration's key, secret and price
+identifiers, and production's heimdall-ui addresses. The variables take effect at the next deploy.
 
-**Checking it.** Start a checkout in the sandbox with Paddle's test card, and watch the account become
-`Active` once the subscription event arrives. A destination that Heimdall cannot verify shows in Paddle's
-notification log as a `401`, and in Heimdall's log as an invalid signature, which usually means the wrong
-secret for that environment.
+**Checking it.** Start a checkout in homologation with a Stripe test card, and watch the account become `Active`
+once the subscription event arrives. An endpoint Heimdall cannot verify shows in Moneta's delivery log as a `401`,
+and in Heimdall's log as an invalid signature, which usually means the wrong secret for that environment; a `404`
+means the endpoint's path is wrong.
 
 ### The customer-billing pass
 
 `CustomerBillingService` is a scheduled pass, named `customer-billing` in its metrics and its failure log, like
 the anonymisation pass. It runs every hour, the first time one hour after start, and does everything that depends
-on time (FR-BI-20):
+on time (FR-BI-20). It never calls the payment provider:
 
 - an ended free grant starts its grace period (FR-BI-24);
-- an account whose grace period has ended is suspended (FR-BI-21), after Heimdall cancels its subscription in
-  the payment provider; an account billed for no scope returns to `NoPlan` instead, its subscription canceled the same way;
-- an account whose deletion date (`HEIMDALL_BILLING_DELETION_DAYS` after its suspension) has come has every
-  scope it pays for hard-deleted (FR-BI-23);
+- an account whose grace period has ended (an ended subscription or an ended grant) is suspended (FR-BI-21); an
+  account billed for no scope returns to `NoPlan` instead;
+- an account whose deletion date has come has every scope it pays for hard-deleted (FR-BI-23);
 - the account holder is emailed at each step, once (`CustomerNotice`), and when the plan's users are used up
-  (`PlanFull`).
+  (`PlanFull`). The `Suspended` email goes once the account has a deletion date: at the pass's own suspension, or
+  after Moneta cancels a subscription it had suspended. A failed payment and Moneta's suspension are emailed by
+  Moneta, not by Heimdall.
 
 **With billing off it holds every account.** The pass is scheduled whether billing is on or off, but while
 `HEIMDALL_BILLING_PROVIDER` is empty a run does nothing at all: the customer can't pay (the checkout answers
@@ -370,12 +369,16 @@ starts or ends, nothing is suspended or deleted, and no email goes out, until a 
 startup line ends "billing is off, so it holds every account until a provider is configured". The dates are not
 moved: one that passed while billing was off is acted on at the first run after it is turned back on, so a grace
 period that ended suspends its account at once, and a deletion date that came deletes its scopes at once. Before
-turning billing back on after a long pause, list the `PastDue` and `Suspended` accounts (UC-81) and grant time
-(UC-80) to those that should have it. While billing is off a grant isn't refused for a subscription the account
-still has: it is granted, keeps the subscription's id, and logs the Warning below. The grant holds once billing is
-back on: a *past due* event for that subscription is recorded, not applied, while the grant is in force, so the
-account is not put in grace and the pass never cancels and suspends it (FR-BI-17). Cancel the subscription in the
-provider's dashboard anyway, so the customer isn't charged on a free plan.
+turning billing on, list the `PastDue` and `Suspended` accounts and those whose free grant has ended (UC-81), and
+grant time (UC-80) to those that should have it. While billing is off the webhook answers `503`, and Moneta retries an event
+for at most three days before marking it failed: an event that failed meanwhile — a payment that would restore an
+account, a cancellation — is lost to Heimdall until it is sent again. So, right after turning billing back on, resend
+the failed events from Moneta's event list (its resend action, FR-EV-11 in Moneta's requirements); an event older than
+one already applied is recorded, not applied, so resending more than needed is harmless. While billing is off a grant isn't refused for a subscription the
+account still has: it is granted, keeps the subscription's id, and logs the Warning below. The grant holds once
+billing is back on: a *past due* or *suspended* event for that subscription is recorded, not applied, while the
+grant is in force (FR-BI-17). Cancel the subscription in Moneta anyway, so the customer isn't charged on a free
+plan.
 
 When the deletion step deletes an account's scopes, it logs at Information the account and the public ids of
 the scopes it deleted (no names, no emails), for the record of what went.
@@ -383,88 +386,127 @@ the scopes it deleted (no names, no emails), for the record of what went.
 Each step takes at most 100 accounts per run, oldest first, so a backlog is worked off over a few hours. A run
 that finds nothing logs nothing. Each account is handled alone: one that fails is retried by the next run and
 does not hold up the others. Two instances running at once do no step twice. Nothing is deleted by this pass
-without the account having been `Suspended` for the whole deletion period, and the account is read again under
-its lock first, so a customer who pays, or is granted a plan, during the run is not touched.
-
-A run that could not finish a step logs at Error a line starting `SCHEDULED_PASS_FAILED customer-billing`; alert
-on the marker, not on the prose. The one the operator can
-expect is a cancel the provider did not accept (below): the pass never suspends an account without the
-cancel, so the account stays `PastDue` and its grace period keeps its date.
+without the account having a deletion date that has come, and the account is read again under its lock first, so
+a customer who pays, or is granted a plan, during the run is not touched. A run that could not finish a step logs
+at Error a line starting `SCHEDULED_PASS_FAILED customer-billing`; alert on the marker, not on the prose.
 
 | What you see | What it means | What to do |
 | --- | --- | --- |
-| `SCHEDULED_PASS_FAILED customer-billing` naming accounts whose subscription could not be canceled | The grace period of an account ended, and Paddle refused or did not answer the cancel. Paddle refuses every cancel with a 4xx, a canceled subscription's too, so after a refusal the pass reads the subscription: one already canceled (an earlier run's cancel whose write was lost) is not a failure, and the account is suspended. Otherwise the account stays `PastDue`; the next hourly run retries. A run moves at most 100 accounts in this step but reads up to 300, so up to 200 accounts stuck on a refused cancel hold up no newer one; once a cancel goes unanswered (Paddle down), the run stops at the first 100, so an outage costs at most 100 timed-out cancels a run | Check Paddle's status page and the key's **Subscriptions** permission; the next run then cancels and suspends. The account is refused as `PastDue` meanwhile, and its scopes keep working: nothing is lost by the delay |
-| `SCHEDULED_PASS_FAILED customer-billing` reporting "A subscription was canceled while its account was restored." | The pass canceled an account's subscription at Paddle, but when it read the account again under its lock the account had been restored (a payment or a grant). The account was left as it was, yet the subscription is canceled, and its canceled event may put the account back in grace | In Paddle, find the account's customer: if they had just paid, refund that transaction and ask them to check out again; if the account was restored by a grant, nothing to refund, and the grant keeps the account `Active` |
-| A customer says they paid, and the account was suspended anyway | They paid in the seconds between Heimdall's cancel and its write. The *active* event of that payment restores the account if it arrives after the suspension (FR-BI-17), but the subscription it names was canceled | In Paddle, find the customer's last transaction and refund it, and ask them to check out again; do not restore the account by hand unless they cannot |
-| A suspended customer asks for their account back without paying, or the owner agrees to give them time | Nothing in Heimdall lifts a suspension but paying or a grant, so the deletion date stays | As a System Admin, grant the account a free plan (UC-80, `PUT /api/customer-accounts/{accountId}/complimentary`, with an end date if it is to be temporary). That makes it `Active` at once, clears the suspension and its deletion date, and serves every scope again. When the grant ends, a new grace period starts (FR-BI-24). Only a System Admin may do this |
+| A suspended customer asks for their account back without paying, or the owner agrees to give them time | Nothing in Heimdall lifts a suspension but paying or a grant | While Moneta still holds the subscription (no deletion date yet), the customer pays the overdue bill in Moneta's customer area (Manage billing) and is restored at once. Otherwise, as a System Admin, grant the account a free plan (UC-80, `PUT /api/customer-accounts/{accountId}/complimentary`, with an end date if it is to be temporary): that makes it `Active` at once, clears the suspension and any deletion date, and serves every scope again; when the grant ends, a new grace period starts (FR-BI-24). A grant over a subscription Moneta still holds is refused (FR-BI-09): cancel it in Moneta first |
+| A customer lost a dispute (chargeback) and is suspended | Moneta suspends the subscription after a lost dispute; there may be no bill to pay, and a new checkout is refused while Moneta holds it | Decide case by case. To let them start over, cancel the subscription in Moneta: the account's deletion countdown starts, and the customer may check out again at once, which restores it |
 | A suspended customer's scopes were deleted and they want them back | The deletion is a hard deletion (FR-BI-23); Heimdall holds no copy except backups | Restoring from a backup restores every customer's data to that day and is the owner's decision, not a runbook step; see *Restoring without undoing an erasure*, above |
-| Warning `Account …'s subscription <id> is held at <provider>, no longer configured: it is not canceled here, and the operator cancels it there.`, or `Account … was granted a free plan while its subscription <id> is held at <provider>, which Heimdall can't reach (billing is off, or that provider isn't configured): it is not canceled here, and the operator cancels it there.`, or `A <provider> event … says subscription <id> is past due, and account … is on a free plan: recorded, not applied; the operator cancels the subscription at the provider.` | The pass suspended, or a System Admin granted a free plan to (UC-80), an account whose subscription Heimdall can't reach — at a retired provider, or any while billing is off (FR-BI-18, FR-BI-21, FR-BI-09) — or, once billing is back on, that subscription's provider says it is past due while the grant is in force (FR-BI-17). The subscription may still be charging the customer. The suspension forgets the id, so the pass's line is its only record; a grant keeps it on the account, and the grant stands | Cancel subscription `<id>` in that provider's dashboard |
+| Warning `Account … was granted a free plan while its subscription <id> is held at <provider>, which Heimdall can't reach (billing is off, or that provider isn't configured): it is not canceled here, and the operator cancels it there.`, or `A <provider> event … says subscription <id> is past due, and account … is on a free plan: recorded, not applied; the operator cancels the subscription at the provider.` | A System Admin granted a free plan (UC-80) to an account whose subscription Heimdall can't reach — at a retired provider, or any while billing is off (FR-BI-18, FR-BI-09) — or, once billing is back on, Moneta says that subscription is past due or suspended while the grant is in force (FR-BI-17). The subscription may still be charging the customer; the grant keeps its id on the account, and the grant stands | Cancel subscription `<id>` in that provider |
 
 ### Billing warnings and what to do
 
 Billing logs a Warning (an Error for a rejected checkout) whenever something needs the operator's eye. None of
 them carries a secret or a body. They name the provider, the event's identifier and type, and the account's public
-identifier, never a customer's identifier. Only the billing pass's lines name a subscription, because the operator
-needs it to cancel or refund it at the provider. Find the event in Paddle's dashboard (the notification
-log, by its `evt_...` identifier) to reach its subscription and customer. Where the table says to cancel or refund,
-do it in Paddle; the subscription's own cancellation event then reaches Heimdall and the next pass of anything
-waiting on it (deletion, anonymisation) goes ahead.
+identifier, never a customer's identifier. Find the event in Moneta's seller area (the integration's deliveries, by
+its event identifier) to reach its subscription and customer. Where the table says to cancel or refund, do it in
+Moneta; the subscription's own cancellation event then reaches Heimdall and the next pass of anything waiting on it
+(deletion, anonymisation) goes ahead.
 
-| Log message (abridged) | What it means | What to do |
+Moneta delivers every event of the seller to each of its integrations, so Heimdall also receives Mosaic's and
+Fortuna's. They carry no reference Heimdall can verify and a price it does not know: they are recorded with no
+account and logged at **Debug** only, and need nothing.
+
+| What you see | What it means | What to do |
 | --- | --- | --- |
-| `… event … names no known account: recorded without one.` (AF-79j) | A subscription Heimdall can attach to no account: a checkout whose account proof was missing or wrong (someone's own checkout naming an account that isn't theirs), a checkout opened before the webhook secret was rotated and paid after it, or a subscription whose account is gone | In Paddle, open the event's subscription and its customer. If it is one of your customers whose checkout lost its link (a rotation), cancel the subscription with a full refund and ask them to check out again; otherwise cancel and refund it. Nothing in Heimdall changed |
-| `… names a subscription other than account …'s: recorded, not applied.` (AF-79g) | A second subscription for an account that already has one: stacked, or another account's | Cancel the extra subscription in Paddle and refund it; the account keeps its first |
-| `… names a subscription another account holds, not account …'s: recorded, not applied.` (AF-79g) | The event names one account but its subscription belongs to another | Compare the two accounts with Paddle's subscription and customer; cancel and refund whichever subscription is not where it belongs |
-| `… names a plan its settings don't know, for account …: recorded, not applied.` (AF-79h) | A first subscription on a price missing from `HEIMDALL_PADDLE_PRICE_IDS`: the customer paid, but the account was not activated | Fix `HEIMDALL_PADDLE_PRICE_IDS` if it is wrong and deploy; then, in Paddle, move the subscription to a configured price (its update event applies it) or cancel and refund it. Until one of those events is applied, the customer's checkouts answer "Your payment is being confirmed" (AF-76j) |
-| `… names a price its settings don't have, for account …: applied on the account's current plan and cycle.` (AF-79h) | The account's own subscription is on a price no longer configured (a price change left it there) | Nothing is wrong for the customer. Move the subscription to a configured price in Paddle when convenient, or add the price back to the configuration |
-| `… is not an active subscription, and account … is suspended: recorded, not applied.` (FR-BI-17) | A *past due* event for a suspended account. The pass canceled the account's subscription before suspending it, so this is a late event or a subscription Heimdall doesn't know of. The same line for an *ended* event is the pass's own cancellation coming back, and is logged at Information: nothing to do | In Paddle, open the event's subscription: if it is still live, cancel it (the account stays suspended until the customer checks out again); if it is canceled, nothing to do |
-| `… is older than the newest applied to account …: recorded, not applied.` (AF-79f) | Paddle delivered events out of order | Usually nothing. If the account's status disagrees with the subscription's in Paddle, any change to the subscription in Paddle sends a fresh event |
-| `… persons past their retention window are not anonymised: their customer account still has a subscription (oldest: …)`, the pass's summary `… persons held by a live subscription`, or `Anonymising person … is skipped: …` (a subscription that landed during the run) / `Suspending person … for their erasure is skipped: …` | A person due for deletion or erasure still pays (FR-BI-18) | Cancel the subscription in Paddle (refund the unused period as your policy says); the next pass proceeds |
-| `The payment provider rejected a checkout for plan … (…): <code>.` (**Error**) | Paddle refused to create a transaction: a configuration problem, and every customer's checkout answers `503` until it is fixed | Read the code: a price identifier unknown or archived in this Paddle environment, a checkout address whose domain is not approved, or an API key without the **Transactions** permission. Fix it and deploy |
-| `The payment provider refused to read the previous checkout: <code>.` / `… to cancel the previous checkout: <code>.` | Before a new checkout, Paddle would not say where the account's last one stands, or would not cancel it (AF-76f, AF-76g). A cancel refused once is usually a payment that landed in the meantime: the customer's retry is told the payment is being confirmed | Nothing for a single cancel. If reads are refused for every customer, the API key has lost the **Transactions** permission |
-| `… ends a subscription on a plan its settings don't know, for account …: its checkout is forgotten.` (AF-79h) | The subscription the table's AF-79h row says to cancel has ended at Paddle | Nothing: the customer may check out again |
-| `A checkout created while account … changed could not be canceled: …` | Two checkouts raced, or a subscription arrived mid-checkout (AF-76k), and Paddle would not cancel the losing transaction. Its address was never given out, so nobody can pay it | Nothing, unless it repeats: then cancel the stray `ready` transaction in Paddle |
-| `Paddle answered /transactions/{id} with a status Heimdall does not know: <status>` | Paddle reported a transaction status Heimdall maps to none of open, paid or closed, so the customer's checkout answered `503` rather than risk a second payment | Check Paddle's changelog for the new status, and map it in `PaddleClient.GetCheckoutStateAsync` |
-| `The payment provider refused a change to plan … (…): <code>.` | Paddle refused a plan change, most often over the customer's payment method; the customer was told to check it | Nothing, unless it repeats for many customers: then read the code as above (**Subscriptions** permission) |
-| `The payment provider refused a portal session: <code>.` | Paddle refused to open the portal | Check that the customer exists in this Paddle environment (sandbox and live are separate) and that the key has **Customer portal sessions** |
-| `Paddle refused …`, `Paddle failed …`, `Paddle timed out …`, `Paddle was unreachable …`, `Paddle answered … but not what was asked` | The detail behind the lines above, with the templated path and status; a 5xx, a timeout or no connection is Paddle being unavailable | For refusals, the code says what to fix. For failures, check Paddle's status page; customers get `503` meanwhile and nothing in Heimdall changes |
-| `The payment provider did not answer the plan prices (…)` / `Reading the plan prices failed.` | The public page shows "Price shown at checkout" until the next successful read (a minute later at most) | If it lasts, check the price identifiers and the key's **Prices** read permission |
-| `A … webhook request was refused: its signature is invalid.` | A request with a wrong, stale or missing signature (AF-79c); nothing recorded | If Paddle's notification log shows `401`s, the destination's secret and `HEIMDALL_PADDLE_WEBHOOK_SECRET` differ for this environment: fix the variable. Otherwise someone is posting forged events; the route allows 300 requests a minute per address and answers `429` beyond |
-| `A … webhook request was authentic but its event couldn't be read.` | Paddle sent a body Heimdall cannot read (AF-79d) | Check the destination's API version against the fields this document lists; report it as a defect |
+| `… event … names no known account: recorded without one.` (AF-79j) | A subscription on one of Heimdall's prices that Heimdall can attach to no account: a checkout whose reference proof was missing or wrong (someone's own checkout naming an account that isn't theirs), or one opened before the webhook secret was rotated | Find the customer in Moneta. If they paid for Heimdall and have an account, that account still remembers the paid checkout and refuses every new one ("Your payment is being confirmed…", AF-76j), and no later event of that subscription will reach it. Free it as *A customer stuck on "Your payment is being confirmed"* says, below: refund and cancel in Moneta, then **Forget pending checkout**, then the customer checks out again |
+| `The payment provider refused to read the checkout <id> a System Admin asked to forget: <code>.` | A System Admin's **Forget pending checkout** (UC-84) found Moneta unwilling to say where the checkout stands, so it was kept and answered `503` (AF-84f) | Check the checkout in Moneta. If Moneta no longer knows it (a `not found` code), see the last step of *A customer stuck on "Your payment is being confirmed"* |
+| `… names a subscription other than account …'s: recorded, not applied.` (AF-79g) | A second subscription for an account that already has one: stacked, or another account's | Cancel the extra subscription in Moneta and refund it |
+| `… names a subscription another account holds, not account …'s: recorded, not applied.` (AF-79g) | The event names one account but its subscription belongs to another | Compare the two accounts with Moneta's subscription and customer; cancel and refund the one that is wrong |
+| `… names a plan its settings don't know, for account …: recorded, not applied.` (AF-79h) | A first subscription on a price missing from `HEIMDALL_MONETA_PRICE_IDS`: the customer paid, but the account was not activated | Fix `HEIMDALL_MONETA_PRICE_IDS`, then move the subscription to a configured price in Moneta, which sends an event that applies; or cancel and refund it |
+| `… names a price its settings don't have, for account …: applied on the account's current plan and cycle.` (AF-79h) | The account's own subscription is on a price no longer configured (a price change left it there) | Nothing, unless the plan should change: then change the subscription's price in Moneta |
+| `… is not an active subscription, and account … is suspended: recorded, not applied.` (FR-BI-17) | An event other than *active* for a suspended account's subscription, such as a late *past due* | Usually nothing. If the account and Moneta disagree, change nothing by hand: the next event of that subscription settles it |
+| `… is older than the newest applied to account …: recorded, not applied.` (AF-79f) | Moneta delivered events out of order | Usually nothing. If the account's status disagrees with the subscription's in Moneta, any change to the subscription sends a new event that settles it |
+| `… persons past their retention window are not anonymised: their customer account still has a subscription (oldest: …)`, the pass's summary `… persons held by a live subscription`, or `Anonymising person … is skipped: …` (a subscription that landed during the run) / `Suspending person … for their erasure is skipped: …` | A person due for deletion or erasure still pays (FR-BI-18) | Cancel the subscription in Moneta (refund the unused period as your policy says); the next pass proceeds |
+| `The payment provider rejected a checkout for plan … (…): <code>.` (**Error**) | Moneta refused to create a checkout: a configuration problem, and every customer's checkout answers `503` until it is fixed | Read the code (`billing.unknown_plan`, a price id that isn't the integration's seller's, an inactive price) and fix the settings or the Catalogue |
+| `The payment provider refused to read the previous checkout: <code>.` / `… to cancel the previous checkout: <code>.` | Before a new checkout, Moneta would not say where the account's last one stands, or would not cancel it (AF-76f, AF-76g) | Nothing if it passes; the customer is told to try again later. If it repeats, check the checkout in Moneta |
+| `A checkout created while account … changed could not be canceled: …` | Two checkouts raced, or a subscription arrived mid-checkout (AF-76k), and Moneta would not cancel the losing checkout. Its address was never given out | Nothing: it expires unpaid |
+| `The payment provider refused a change to plan … (…): <code>.` | Moneta refused a plan change, most often over the customer's payment method; the customer was told to check it | Nothing, unless it repeats for many customers: then check the prices in the Catalogue |
+| `The payment provider refused a portal session: <code>.` | Moneta refused to open the customer area | Check that the customer exists in this Moneta environment (homologation and production are separate) |
+| Lines of the `ArturRios.Billing.Moneta` category | The detail behind the lines above, with the templated path and status; a 5xx, a timeout or an unreachable Moneta answers the customer `503` | Check Moneta's health (`<base url>/health`) |
+| `A … webhook request was refused: its signature is invalid.` | A request with a wrong, stale or missing signature (AF-79c); nothing recorded | If Moneta's delivery log shows `401`s, the integration's secret and `HEIMDALL_MONETA_WEBHOOK_SECRET` disagree: set the variable again |
+| `A … webhook request was authentic but its event couldn't be read.` | Moneta sent a body Heimdall cannot read (AF-79d) | Report it as a defect of `ArturRios.Billing.Moneta` |
 
-**Rotating the webhook secret.** Heimdall derives the proof each checkout carries (FR-BI-17) from
-`HEIMDALL_PADDLE_WEBHOOK_SECRET`, so a new secret changes every proof. A checkout opened before the new value is
-deployed and paid after it arrives with a proof the new secret does not verify: the subscription is recorded with
-no account and the customer's account is not activated (the first row of the table). Rotate when few checkouts are
-open — a quiet hour — and watch for that Warning for the rest of the day; each one found is a paying customer to
-refund and send back to checkout. Events Paddle signs while its secret and the variable disagree are answered
-`401`; Paddle retries undelivered events, so set the variable as soon as the destination's secret changes.
+**Rotating the webhook secret.** Heimdall's checkout carries a reference proof keyed by
+`HEIMDALL_MONETA_WEBHOOK_SECRET` (FR-BI-17), so a new secret changes every proof. A checkout opened before the new
+value is deployed and paid after it arrives with a proof the new secret does not verify: the subscription is
+recorded with no account and the customer's account is not activated (the first row of the table), and the account
+keeps refusing new checkouts, since the checkout it remembers stays paid. Rotate when few checkouts are open — a quiet
+hour — and watch for that Warning for the rest of the day; each one found is a paying customer to free as the next
+section says: refund and cancel in Moneta, then **Forget pending checkout**, then they check out again. Events Moneta signs while its secret and the variable disagree are
+answered `401`; Moneta retries undelivered events, so set the variable as soon as the integration's secret changes.
+
+### A customer stuck on "Your payment is being confirmed"
+
+**Subscribe** answers `409` "Your payment is being confirmed. Check Billing again in a few minutes." (AF-76j) while the
+account remembers a checkout Moneta says is paid or processing, until that subscription's event is applied. When the
+event can never be applied — its reference proof fails, because the checkout was opened before the webhook secret was
+rotated (AF-79j, the first row of the warnings table) — the customer is stuck: refunding doesn't help, and nor does
+canceling, since the cancellation's event can't be matched to the account either. Give it a few minutes first: an
+event Moneta is still retrying settles it on its own.
+
+1. **Find the payment in Moneta.** In heimdall-ui, **System settings → Customer accounts** shows the account with
+   "Checkout pending since <date>". Find the customer in Moneta's seller area by the holder's email and the date, and
+   check that the subscription the checkout created reached no Heimdall account (the AF-79j Warning names the event).
+2. **Refund the payment and cancel its subscription in Moneta.** Do this first: Heimdall can't reach that
+   subscription, and forgetting the checkout while it is live leaves the customer paying for it beside the plan they
+   check out next.
+3. **Forget the pending checkout.** On the account's row, **Forget pending checkout** (UC-84,
+   `DELETE /api/customer-accounts/{accountId}/pending-checkout`, a System Admin's). Heimdall asks Moneta where the
+   checkout stands and forgets it only when nothing more can be paid through it; an open checkout, or one whose
+   payment is processing, is kept (`409`), and the customer's next checkout settles an open one anyway. The audit
+   trail records the System Admin's request and `PendingCheckoutForgotten:<checkoutId>`, and the API logs the account
+   and the checkout at Information.
+4. **Ask the customer to subscribe again from Billing.**
+
+If Moneta refuses to read the checkout (`503`, with the Warning `The payment provider refused to read the checkout …`
+naming a `not found` code), Moneta no longer knows it — an environment reset, a test-mode checkout — and Heimdall won't
+guess that it can't be paid. The only way out is the database, by hand, as the schema owner: clear
+`pending_checkout_id`, `pending_checkout_provider` and `pending_checkout_at` on that account's `customer_account` row,
+and nothing else.
+
+### Erasing a customer in Moneta
+
+Moneta keeps a customer, under their email, after Heimdall has let the person go: their account is deleted, or left
+holderless, so nothing in Heimdall links the person to that customer any more. A Heimdall account that later verifies the same address joins that customer at its first checkout,
+because Moneta matches the email the app gives (FR-CK-36). That is right when it is the same person. When the mailbox
+has changed hands (an address its email service recycled, or a work address given to someone else), the new holder
+would see the old one's bills, receipts with their CPF or CNPJ, and subscriptions (Threat Model TH-72). Erasing the
+Moneta customer closes that.
+
+**When:** a person asks to be erased (UC-42), or an account is deleted for good (UC-10), and the account paid through
+Moneta.
+
+1. **Wait for the subscription to end.** Heimdall refuses the deletion or erasure while the account has a
+   subscription (FR-BI-18). The person cancels it in the customer area, or you cancel it in Moneta.
+2. **Find the customer in Moneta's seller area by the person's email**, as the request gave it. Once the person is gone,
+   Heimdall can't point you to the customer.
+3. **Check their other subscriptions.** Erasing a customer (FR-CU-06) cancels *all* of their subscriptions at once,
+   to Mosaic and Fortuna as well as Heimdall, and removes their payment methods. If one is still live, don't erase:
+   ask the person first, since they asked Heimdall, not the other app.
+4. **Erase the customer's personal data** (Moneta's UC-41, `POST /api/sellers/{sellerId}/customers/{id}/erase`).
+   A `409` while a payment of theirs is being confirmed: try again later.
+
+Their bills, payments, refunds, receipts and invoice references stay in Moneta, with the data they carry, until their
+retention period ends (FR-CU-07): they are records the seller must keep. Moneta sends `customer.deleted` to every
+integration (FR-CU-08). Heimdall records it and applies nothing (AF-79i), so nothing more is needed.
 
 ### Changing the payment provider
 
-The provider is replaceable, and every place a second provider touches is listed here. Replacing Paddle, or
-preparing a second provider, means:
+The provider is replaceable, and every place a second provider touches is listed here:
 
-1. **Its project.** A new project, `src/Infrastructure/ArturRios.Heimdall.Billing.<Provider>`, referencing only
-   `ArturRios.Heimdall.Shared` and `ArturRios.Heimdall.Domain`, that implements the provider port (FR-BI-19):
-   checkout (returning the checkout's id with its address), a checkout's state (open, paid or closed — an unknown
-   status is unavailable, never closed) and its cancellation, a subscription's cancellation and its state
-   (canceled or not — an unknown status or a failed read is unavailable, never canceled), plan change, portal,
-   prices, and reading its own webhook. Its `Name` is the `{provider}` segment of
-   its webhook (`/api/billing/<provider>/webhook`) and what the accounts' `BillingProvider` holds, so keep it
-   short and lowercase. It must prove the account identifier its checkout carries, as Paddle's does (FR-BI-17),
-   or read none and resolve every event by its subscription. It holds its own settings and a registration
-   method, `Add<Provider>Billing`, with a `ProviderName` constant. Its tests go under
-   `tests/Presentation/ArturRios.Heimdall.WebApi.Tests/Billing/<Provider>/`. `BillingProviderIsolationTests`
-   finds the new project and holds it to the same rules as Paddle without being edited; removing Paddle does mean
-   editing it, since `GivenTheSources_WhenScanned_ThenPaddleIsAmongTheProviders` pins Paddle's project.
+1. **Its package.** A provider for `ArturRios.Billing` (as `ArturRios.Billing.Moneta` is), implementing
+   `IBillingProvider`: checkout and its state and cancellation, plan change, the customer area, prices, and reading
+   its own webhook into neutral events with a verified reference. Its `Name` is the `{provider}` segment of its
+   webhook (`/api/billing/<provider>/webhook`) and what the accounts' `BillingProvider` holds.
 2. **Its registration.** In `src/Presentation/ArturRios.Heimdall.WebApi/Registration/BillingRegistrationExtensions.cs`:
-   its `using`, its `ProviderName` in the list of known providers handed to `BillingOptions.From`, and the branch
-   that calls `Add<Provider>Billing` when `HEIMDALL_BILLING_PROVIDER` names it.
-3. **The build.** A `ProjectReference` to it in `ArturRios.Heimdall.WebApi.csproj` (the only project that may
-   reference it), the project in `src/ArturRios.Heimdall.sln`, and its `.csproj` in the `Dockerfile`'s list of
-   project files copied before `dotnet restore`: the image publishes with `--no-restore`, so a project missing
-   there fails the `docker` check.
+   its name in the list of known providers handed to `BillingOptions.From`, and the branch that calls its
+   registration when `HEIMDALL_BILLING_PROVIDER` names it.
+3. **The build.** Its package version in `Directory.Packages.props` and a `PackageReference` in
+   `ArturRios.Heimdall.WebApi.csproj`.
 4. **Its variables.** Every setting it reads goes in `docker-compose.yml` (under the API service's
    `environment`, or the container never sees it), in the template `src/Presentation/ArturRios.Heimdall.WebApi/Environments/.env`,
    as a commented placeholder in each `docker/*.env.example`, in `DeploymentVariablesTests.BillingVariables`, in the
@@ -474,38 +516,34 @@ preparing a second provider, means:
    `pending_checkout_provider` and `billing_event.provider` 32,
    `billing_event.provider_event_id` 128 and `billing_event.event_type` 64. An identifier that does not fit needs a
    migration first.
-6. **heimdall-ui.** A new implementation of the `HostedCheckout` interface for the provider's checkout page, its
-   build arguments in yggdrasil, and the provider's sources in `/checkout`'s content-security policy, which is the
-   only page that allows them. Billing and the public page need no change.
+6. **heimdall-ui.** Nothing, as long as the provider's checkout and customer area are pages of their own that the
+   API's answers point at.
 7. **The existing subscriptions.** A subscription lives at the provider that took it; Heimdall can neither move
    it nor read it from another provider. Every account stores which provider gave its identifiers, so from the
    moment `HEIMDALL_BILLING_PROVIDER` names the new provider the old one's are ignored without any data step: the
-   customer may check out again with the new provider (UC-76), the portal answers "Your account has no payments
-   yet." until they do, the account no longer reads as subscribed, and the old subscription no longer blocks the
-   holder's deletion (FR-BI-18). But the old provider keeps charging, and its webhook now answers `404`, so
-   Heimdall never sees those subscriptions end: **cancel every live subscription at the old provider** (or agree
-   with each customer to move them), and expect each moved account to need the new provider's checkout. Run the
-   query below and cancel what it lists **before the setting changes, or at that moment**: once a customer
-   subscribes with the new provider, their account's subscription identifier is the new one, so the query no longer
-   lists the old subscription, which the old provider keeps charging. The accounts holding the old provider's
-   subscription are, through the read-only database access:
+   customer may check out again with the new provider (UC-76), the customer area answers "Your account has no
+   payments yet." until they do, the account no longer reads as subscribed, and the old subscription no longer
+   blocks the holder's deletion (FR-BI-18). But the old provider keeps charging, and its webhook now answers `404`,
+   so Heimdall never sees those subscriptions end: **cancel every live subscription at the old provider** before
+   the setting changes, or at that moment. The accounts holding the old provider's subscription are, through the
+   read-only database access:
 
    ```sql
    SELECT public_id, billing_subscription_id
    FROM heimdall.customer_account
-   WHERE billing_provider = 'paddle' AND billing_subscription_id IS NOT NULL;
+   WHERE billing_provider = '<old provider>' AND billing_subscription_id IS NOT NULL;
    ```
 
    Keep that list: it is the only record of which old subscriptions must end. Heimdall's billing events record each
    event's provider (FR-BI-17), so the history stays attributable.
-8. **The legal texts.** The provider is the merchant of record and a processor, and these documents name it:
-   the [Privacy Notice](Privacy%20Notice.md) (a new version, which heimdall-ui then bundles with
+8. **The legal texts.** The seller, the payment processor and the billing system are named in the
+   [Privacy Notice](Privacy%20Notice.md) (a new version, which heimdall-ui then bundles with
    `tool/refresh_privacy_notice.dart`, and `LegalBasisRecorder`'s version with it), the
    [Data Processing Agreement](Data%20Processing%20Agreement.md), the
    [Data Protection Document](Data%20Protection%20Document.md), the
    [Data Protection Impact Assessment](Data%20Protection%20Impact%20Assessment.md) and the
    [Threat Model Document](Threat%20Model%20Document.md) (TB-6). heimdall-ui's own terms and refund policy name
-   it too; its Operations document lists them.
+   them too; its Operations document lists them.
 
 ## 1. Introduction
 

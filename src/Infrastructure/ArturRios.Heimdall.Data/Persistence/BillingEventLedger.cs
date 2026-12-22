@@ -1,3 +1,4 @@
+using ArturRios.Billing;
 using ArturRios.Heimdall.Command.Billing;
 using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Domain.Entities;
@@ -35,9 +36,10 @@ public sealed class BillingEventLedger(AppDbContext context, TimeProvider timePr
     : IBillingEventLedger
 {
     public async Task<LedgerResult> RecordAsync(
-        string provider, BillingProviderEvent providerEvent, Func<CustomerAccount, bool> apply, CancellationToken ct)
+        string provider, BillingProviderEvent providerEvent, Func<CustomerAccount, CancellationToken, Task<bool>> apply,
+        CancellationToken ct)
     {
-        var occurredAt = Utc(providerEvent.OccurredAt);
+        var occurredAt = providerEvent.OccurredAt.UtcDateTime;
         var subscription = providerEvent.Subscription;
         var strategy = context.Database.CreateExecutionStrategy();
 
@@ -94,7 +96,7 @@ public sealed class BillingEventLedger(AppDbContext context, TimeProvider timePr
 
             var from = account.Status;
 
-            if (!apply(account))
+            if (!await apply(account, ct))
             {
                 return await NotAppliedAsync(transaction, account, ct);
             }
@@ -131,7 +133,7 @@ public sealed class BillingEventLedger(AppDbContext context, TimeProvider timePr
 
         long? accountId = null;
 
-        if (subscription.AccountId is { } publicId)
+        if (Guid.TryParse(subscription.Reference, out var publicId))
         {
             var byPublicId = Column(accountType, nameof(CustomerAccount.PublicId));
             accountId = await LockAsync(
@@ -204,10 +206,4 @@ public sealed class BillingEventLedger(AppDbContext context, TimeProvider timePr
 
     private static string Column(IEntityType type, string property) => type.FindProperty(property)!.GetColumnName();
 
-    private static DateTime Utc(DateTime value) => value.Kind switch
-    {
-        DateTimeKind.Utc => value,
-        DateTimeKind.Local => value.ToUniversalTime(),
-        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
-    };
 }
