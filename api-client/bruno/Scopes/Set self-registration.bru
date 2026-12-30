@@ -1,0 +1,27 @@
+meta {
+  name: Set self-registration
+  type: http
+  seq: 15
+}
+
+put {
+  url: {{host}}/api/scopes/{{scopeId}}/self-registration
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "enabled": true
+  }
+}
+
+docs {
+  UC-47, FR-SR-02. System Admin, or the Scope Admin who owns the scope.
+
+  The earlier toggle, kept for clients that predate the registration mode: true sets OpenWithoutInvites and false sets Closed, under the same rules as Set registration mode. enabled is required, as for Google Sign-In.
+}

@@ -7,6 +7,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- The README's use case tracker lists UC-74 to UC-84, all delivered: the customer accounts and their billing, and an
+  application's permission to send registration invitations. It shows the LGPD & GDPR Compliance milestone as
+  complete (20 / 20), as its own tables of that milestone already did.
+- The API client collections in `api-client/` hold a request for each of the API's 112 operations. They said they
+  did while the `.http` files covered 84 and the Bruno collection 82. The new requests are customer accounts and
+  billing, the plans, the data subject rights, scope owner invitations, the deletion impact, a scope's move to
+  another customer account, the self-registration toggle and the second-factor code resend, and in Bruno also the
+  readiness check and a scope's email links. The `.http` note on a scope's email links says which fields a body
+  that leaves them out clears.
+- FR-AP-13 and UC-56 say an application token is signed ES256, as every token has been since 3.0.0 (they said
+  HMAC-SHA256).
+- The Vision Document says a System Admin may be a named owner of scopes, and that an application's owner is a
+  Scope Admin or System Admin who owns its scope, never a User, as FR-SC-08, FR-PE-10 and FR-AP-03 say (it said a
+  System Admin owns no scope, and that a User may own an application). It no longer says a Scope Admin must own at
+  least one scope: a new customer owns none until they create their first.
+- FR-SC-04 and FR-SC-05 say a Scope Admin updates and logically deletes the scopes their customer account pays for,
+  as FR-BI-04 and the code do (they named System Admins only).
+- The API client's README says which address each collection points at, and Bruno's `Local HTTPS` environment uses
+  the `https` launch profile's port, 7235 (it had 8080, where only plain HTTP is served).
+
 ## [9.0.0] - 2026-12-18
 
 ### Upgrading from 8.x to 9.0

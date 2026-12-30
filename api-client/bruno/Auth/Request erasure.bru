@@ -1,0 +1,27 @@
+meta {
+  name: Request erasure
+  type: http
+  seq: 23
+}
+
+post {
+  url: {{host}}/api/auth/erasure-request
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "password": "{{adminPassword}}"
+  }
+}
+
+docs {
+  UC-42. Authenticated: any role, or a Google User.
+
+  The body carries a credential: a person sends password, a Google User sends idToken (a freshly issued Google ID token) instead. The subject is never named: it is the bearer token's. A restricted subject may ask, and the answer's restrictionLifted says whether the request lifted the restriction. This asks for the erasure of the account that is signed in: sign in as the one you mean first.
+}

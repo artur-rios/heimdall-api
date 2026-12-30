@@ -1,0 +1,17 @@
+meta {
+  name: Accept a scope invitation
+  type: http
+  seq: 20
+}
+
+post {
+  url: {{host}}/api/scope-invitations/{{ownerInvitationId}}/accept
+  body: none
+  auth: inherit
+}
+
+docs {
+  UC-60. The invited System Admin or Scope Admin.
+
+  No body. The caller becomes an owner of the scope. Anyone but the invitee, and an ended or expired invitation, gets 404.
+}

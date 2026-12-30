@@ -1,0 +1,27 @@
+meta {
+  name: Restrict processing
+  type: http
+  seq: 25
+}
+
+post {
+  url: {{host}}/api/auth/processing-restriction
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "ground": 1
+  }
+}
+
+docs {
+  UC-44. Authenticated: any role, or a Google User.
+
+  Restricts processing of the caller's own identity. ground is one of GDPR Art. 18(1)'s four: 1 AccuracyContested, 2 UnlawfulButErasureOpposed, 3 NeededForLegalClaim, 4 ObjectionPending. No credential is asked. An identity already restricted answers 409.
+}

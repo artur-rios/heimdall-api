@@ -10,7 +10,7 @@ Ready-to-send requests for every endpoint the API exposes, in two formats:
 Both cover every operation — the same set the
 [published OpenAPI document](../docs/openapi/heimdall.json) describes — and both are organised by
 subject: authentication, scopes, persons, applications, scope permissions, Google Users, health, audit trail,
-and Heimdall's own settings (system).
+Heimdall's own settings (system), the waiting list, and customer accounts with their billing.
 
 For what each endpoint means and who may call it, see the
 [API reference](https://docs.artur-rios.tech/heimdall-docs/docs/api/reference/). To read the schemas,
@@ -25,8 +25,10 @@ Run the API locally — see [Getting started](https://docs.artur-rios.tech/heimd
 - `HEIMDALL_MASTER_USER_EMAIL` and `HEIMDALL_MASTER_USER_PASSWORD`. The master user is seeded at
   startup and is the only account that exists on a fresh database, so it is the only one that can log
   in before anything else is created.
-- The port. `http://localhost:5177` is the `http` launch profile, which both collections default to;
-  the `https` profile is `https://localhost:7235`.
+- The port. `http://localhost:5177` is the `http` launch profile, which the `.http` files default to;
+  the `https` profile is `https://localhost:7235`. Bruno's `Local` environment points at
+  `http://localhost:8080`, where the local Docker stack publishes the API (`API_PORT` in
+  `docker/local.env.example`), and `Local HTTPS` at the `https` profile.
 
 Put the credentials into the environment your client reads — `http/http-client.env.json` or
 `bruno/environments/Local.bru` — replacing the `admin@example.com` placeholders.

@@ -104,8 +104,8 @@ graph LR
 | FR-SC-01 | The system shall allow System Admins to **create** a new scope with a unique name and at least one initial owner (a person with the `ScopeAdmin` or `SystemAdmin` role — the System Admin creating it may own it) | High |
 | FR-SC-02 | The system shall allow authorized users to **read** scope details by ID: a System Admin any scope, a Scope Admin the scopes they own, a User the scope they belong to | High |
 | FR-SC-03 | The system shall allow System Admins to **list** all scopes, and Scope Admins to list the scopes they own, with pagination and an optional case-insensitive name filter. A Scope Admin's listing is filtered by ownership as recorded in the database — not by the token's owned-scope claim — before pagination, so its total counts their own scopes and nothing about other tenants. The collection endpoint is not exposed to Users, who reach their one scope through FR-SC-02 | High |
-| FR-SC-04 | The system shall allow System Admins to **update** scope information | High |
-| FR-SC-05 | The system shall allow System Admins to **logically delete** a scope by setting `IsDeleted = true` | High |
+| FR-SC-04 | The system shall allow System Admins to **update** scope information, and a Scope Admin that of the scopes their customer account pays for (FR-BI-04) | High |
+| FR-SC-05 | The system shall allow System Admins to **logically delete** a scope by setting `IsDeleted = true`, and a Scope Admin the scopes their customer account pays for (FR-BI-04) | High |
 | FR-SC-06 | The system shall allow System Admins to **hard delete** a scope, permanently removing it and its associated users and applications | High |
 | FR-SC-07 | Logically deleted scopes shall not appear in default query results unless explicitly requested | Medium |
 | FR-SC-08 | A scope shall be able to have **one or more owners**, each of which must be a person with the `ScopeAdmin` or `SystemAdmin` role. A System Admin governs every scope whether or not they own it; owning one makes them a named owner of it, which FR-AP-03 and NFR-12 then count | High |
@@ -216,7 +216,7 @@ graph LR
 | FR-AP-10 | The system shall let a System Admin, or a Scope Admin who owns an application and its scope, issue the application a credential: a random secret shown once and stored only as its SHA-256, optionally with an expiry | High |
 | FR-AP-11 | An application shall hold at most **two** live credentials (not revoked, not expired), so a new secret can be deployed before the old one is revoked | High |
 | FR-AP-12 | The same actors shall be able to list an application's credentials — never the secret or its hash — and revoke any one of them | High |
-| FR-AP-13 | The system shall exchange a live credential for an application token: HMAC-SHA256 with the person tokens' keys, a distinct audience, a lifetime of 10 minutes by default, and the claims `tokenKind = application`, `id`, `scopeId`, `credentialId` and `name`, with no role | High |
+| FR-AP-13 | The system shall exchange a live credential for an application token: signed ES256 with the person tokens' keys (NFR-31), a distinct audience, a lifetime of 10 minutes by default, and the claims `tokenKind = application`, `id`, `scopeId`, `credentialId` and `name`, with no role | High |
 | FR-AP-14 | Every refused exchange shall answer the same `401` with the same message, revealing nothing about which applications, scopes or credentials exist | High |
 | FR-AP-15 | The system shall let a consumer check an application token live, confirming the application, its scope and the issuing credential are still live | High |
 | FR-AP-16 | Revoking or expiring a credential, or deleting the application or its scope, shall make every token issued from it fail the live check at once | High |

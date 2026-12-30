@@ -1,0 +1,17 @@
+meta {
+  name: Withdraw an owner invitation
+  type: http
+  seq: 18
+}
+
+delete {
+  url: {{host}}/api/scopes/{{scopeId}}/owner-invitations/{{ownerInvitationId}}
+  body: none
+  auth: inherit
+}
+
+docs {
+  UC-58. System Admin, or the Scope Admin who owns the scope.
+
+  204 with no body. An ended, expired or unknown invitation, or another scope's, answers 404.
+}

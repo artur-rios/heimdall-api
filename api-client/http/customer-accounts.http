@@ -1,0 +1,123 @@
+### Customer accounts and billing — /api/customer-account, /api/customer-accounts, /api/plans and /api/billing
+#
+# Two callers. A customer — a ScopeAdmin holding a customer account, registered with auth.http's
+# "Register as a customer" or given an account by "Open a customer account" below — reads the account
+# and pays for it: sign in as one for the /api/customer-account requests. A SystemAdmin runs the
+# /api/customer-accounts requests. The plan codes are starter, growth and scale; the cycles are
+# monthly and yearly.
+#
+# Billing is off until HEIMDALL_BILLING_PROVIDER names a provider: until then checkout, plan change,
+# the portal and the webhook answer 503.
+
+### List the plans — anonymous.
+# By size, each with its limits and the payment provider's monthly and yearly prices, one per
+# currency. The prices are null when billing is off or the provider has not answered.
+GET {{host}}/api/plans
+
+### Read the caller's own customer account (UC-75) — Scope Admin.
+# Its plan and limits, what it uses of them, and its effective status. 404 for a Scope Admin who
+# holds no account.
+GET {{host}}/api/customer-account
+Authorization: Bearer {{token}}
+
+### Start a checkout (UC-76) — Scope Admin, the account's holder.
+# Asks the payment provider for a checkout of a plan and cycle and answers its address as checkoutUrl.
+# Only plan and cycle are read: the price is the provider's configuration. 409 for an account that
+# already has a subscription or a free plan with no end.
+POST {{host}}/api/customer-account/checkout
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "plan": "starter",
+  "cycle": "monthly"
+}
+
+### Change plan (UC-77) — Scope Admin, the account's holder.
+# Asks the payment provider to move the subscription to another plan or cycle. 202: the account
+# changes when the provider's event arrives. 409 for an account with no subscription or a refused
+# change.
+PUT {{host}}/api/customer-account/plan
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "plan": "growth",
+  "cycle": "monthly"
+}
+
+### Open the billing portal (UC-78) — Scope Admin, the account's holder.
+# No body. Answers the address of the payment provider's portal as url: update the card, cancel, read
+# invoices. Allowed for any account status. 409 for an account that has never paid.
+POST {{host}}/api/customer-account/portal
+Authorization: Bearer {{token}}
+
+### List customer accounts (UC-81) — System Admin.
+# Oldest first. status, optional, is noPlan, active, pastDue or suspended, the effective status: a
+# lapsed free plan or a holderless account is noPlan. Stores the first account's id as accountId.
+GET {{host}}/api/customer-accounts?status=active&pageNumber=1&pageSize=20
+Authorization: Bearer {{token}}
+
+> {%
+    if (response.body.data && response.body.data.length > 0) {
+        client.global.set("accountId", response.body.data[0].id);
+        client.log("Stored accountId " + response.body.data[0].id);
+    }
+%}
+
+### Open a customer account (UC-80) — System Admin.
+# For a live Scope Admin who has none. With plan, on that plan for free: with no end, or until
+# "until" (an ISO 8601 date-time) when that is sent too. Without plan, an account with no plan.
+# Answers 201 and stores the new account's id as accountId.
+POST {{host}}/api/customer-accounts
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "personId": "{{personId}}",
+  "plan": "starter"
+}
+
+> {%
+    if (response.body.data && response.body.data.id) {
+        client.global.set("accountId", response.body.data.id);
+        client.log("Stored accountId " + response.body.data.id);
+    }
+%}
+
+### Grant a complimentary plan (UC-80) — System Admin.
+# Puts the account on a plan for free, whatever it had before: with no end, or until "until" (an
+# ISO 8601 date-time) when that is sent too. 409 while the account has a subscription with the
+# payment provider: the customer cancels it first.
+PUT {{host}}/api/customer-accounts/{{accountId}}/complimentary
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "plan": "starter"
+}
+
+### End a complimentary plan (UC-80) — System Admin.
+# Now: the account becomes PastDue on the plan it had, and its grace period starts. 409 for an
+# account with no free plan.
+DELETE {{host}}/api/customer-accounts/{{accountId}}/complimentary
+Authorization: Bearer {{token}}
+
+### Forget a pending checkout (UC-84) — System Admin.
+# So the account's holder can check out again: the way out of a paid checkout whose subscription
+# never reached the account. Refund and cancel that subscription at the payment provider first, or
+# the customer pays twice. 409 while the checkout is still open or its payment is processing, for
+# an account with no pending checkout, or one with a subscription.
+DELETE {{host}}/api/customer-accounts/{{accountId}}/pending-checkout
+Authorization: Bearer {{token}}
+
+### Receive a payment provider event (UC-79) — anonymous; the provider signs its own request.
+# The route the provider calls, here for Moneta, not one to send by hand: the body is Moneta's event,
+# read raw, and the three headers are its Standard Webhooks signature of that body under
+# HEIMDALL_MONETA_WEBHOOK_SECRET. A request Moneta's signature does not authenticate, as with these
+# placeholders, is refused and records nothing: 401 for an invalid signature, 400 for a body that is
+# not an event. A provider other than the configured one answers 404.
+POST {{host}}/api/billing/moneta/webhook
+webhook-id: paste-the-event-id-here
+webhook-timestamp: paste-the-unix-timestamp-here
+webhook-signature: paste-the-v1-signature-here

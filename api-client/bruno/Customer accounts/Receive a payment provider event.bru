@@ -1,0 +1,23 @@
+meta {
+  name: Receive a payment provider event
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{host}}/api/billing/moneta/webhook
+  body: none
+  auth: none
+}
+
+headers {
+  webhook-id: paste-the-event-id-here
+  webhook-timestamp: paste-the-unix-timestamp-here
+  webhook-signature: paste-the-v1-signature-here
+}
+
+docs {
+  UC-79. Anonymous: the provider signs its own request.
+
+  The route the provider calls, here for Moneta, not one to send by hand: the body is Moneta's event, read raw, and the three headers are its Standard Webhooks signature of that body under HEIMDALL_MONETA_WEBHOOK_SECRET. A request Moneta's signature does not authenticate, as with these placeholders, is refused and records nothing: 401 for an invalid signature, 400 for a body that is not an event. A provider other than the configured one answers 404, and billing off 503.
+}

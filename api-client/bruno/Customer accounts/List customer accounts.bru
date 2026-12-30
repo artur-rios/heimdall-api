@@ -1,0 +1,23 @@
+meta {
+  name: List customer accounts
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{host}}/api/customer-accounts?pageNumber=1&pageSize=20
+  body: none
+  auth: inherit
+}
+
+script:post-response {
+  if (res.body.data && res.body.data.length > 0) {
+    bru.setEnvVar("accountId", res.body.data[0].id);
+  }
+}
+
+docs {
+  UC-81. System Admin.
+
+  Oldest first. Add &status=noPlan (or active, pastDue, suspended) to list one effective status: a lapsed free plan or a holderless account is noPlan. Stores the first account's id as accountId.
+}

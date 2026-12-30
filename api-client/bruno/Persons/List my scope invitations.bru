@@ -1,0 +1,23 @@
+meta {
+  name: List my scope invitations
+  type: http
+  seq: 19
+}
+
+get {
+  url: {{host}}/api/persons/me/scope-invitations?pageNumber=1&pageSize=20
+  body: none
+  auth: inherit
+}
+
+script:post-response {
+  if (res.body.data && res.body.data.length > 0) {
+    bru.setEnvVar("ownerInvitationId", res.body.data[0].id);
+  }
+}
+
+docs {
+  UC-59. System Admin or Scope Admin.
+
+  The caller's own open scope owner invitations, soonest to expire first: each one's id, the scope's id and name, the inviter's name, and when it was made and expires. Stores the first one's id as ownerInvitationId.
+}

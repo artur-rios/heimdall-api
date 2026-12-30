@@ -1,0 +1,17 @@
+meta {
+  name: Open the billing portal
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{host}}/api/customer-account/portal
+  body: none
+  auth: inherit
+}
+
+docs {
+  UC-78. Scope Admin, the account's holder.
+
+  No body. Answers the address of the payment provider's portal as url: update the card, cancel, read invoices. Allowed for any account status. 409 for an account that has never paid; 503 when billing is off or the provider fails.
+}

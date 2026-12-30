@@ -1,0 +1,27 @@
+meta {
+  name: Move to a customer account
+  type: http
+  seq: 16
+}
+
+put {
+  url: {{host}}/api/scopes/{{scopeId}}/customer-account
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "accountId": "{{accountId}}"
+  }
+}
+
+docs {
+  UC-82. System Admin.
+
+  Bills a frozen scope, one whose account lost its holder or its plan, to another customer account. accountId is the account of one of the scope's live owners: Customer accounts > List customer accounts stores one. A holderless account left with no scope is deleted.
+}

@@ -1,0 +1,17 @@
+meta {
+  name: Read my customer account
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{host}}/api/customer-account
+  body: none
+  auth: inherit
+}
+
+docs {
+  UC-75. Scope Admin.
+
+  The caller's own customer account: its plan and limits, what it uses of them, and its effective status. 404 for a Scope Admin who holds no account. Sign in as a customer first: one registered with Auth > Register as a customer by invitation, or given an account by Open a customer account.
+}

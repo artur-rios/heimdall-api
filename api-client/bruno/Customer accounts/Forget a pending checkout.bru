@@ -1,0 +1,17 @@
+meta {
+  name: Forget a pending checkout
+  type: http
+  seq: 10
+}
+
+delete {
+  url: {{host}}/api/customer-accounts/{{accountId}}/pending-checkout
+  body: none
+  auth: inherit
+}
+
+docs {
+  UC-84. System Admin.
+
+  So the account's holder can check out again: the way out of a paid checkout whose subscription never reached the account. Refund and cancel that subscription at the payment provider first, or the customer pays twice. 409 while the checkout is still open or its payment is processing, for an account with no pending checkout, or one with a subscription; 503 when billing is off or the provider can't say.
+}

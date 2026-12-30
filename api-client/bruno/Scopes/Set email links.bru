@@ -1,0 +1,29 @@
+meta {
+  name: Set email links
+  type: http
+  seq: 14
+}
+
+put {
+  url: {{host}}/api/scopes/{{scopeId}}/email-links
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "passwordResetUrl": "https://moneta.example.com/reset-password",
+    "senderAddress": "moneta@example.com",
+    "senderName": "Moneta"
+  }
+}
+
+docs {
+  FR-SR-10, FR-SR-16. System Admin (the sender), or the Scope Admin who owns the scope (the links).
+
+  The body is the whole state of the verification and password-reset links (emailVerificationUrl, passwordResetUrl): one left out, null or empty is cleared, and the global link applies again. The invitation link (registrationInvitationUrl) and the sender (senderAddress, senderName) keep their value when left out; null or empty clears them. The sender address must be one Hermes lists for Heimdall's client (400 otherwise, 503 when Hermes can't be reached); every email to the scope's users and invitees then comes from it.
+}

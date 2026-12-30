@@ -61,6 +61,48 @@ Content-Type: application/json
 POST {{host}}/api/scopes/{{scopeId}}/owners/{{personId}}
 Authorization: Bearer {{token}}
 
+### List a scope's open owner invitations (UC-58) — System Admin or owning Scope Admin.
+# Newest first: each one's id, the invitee's id, name and address, the inviter's name, and when it was
+# made and expires. Stores the first one's id as ownerInvitationId.
+GET {{host}}/api/scopes/{{scopeId}}/owner-invitations?pageNumber=1&pageSize=20
+Authorization: Bearer {{token}}
+
+> {%
+    if (response.body.data && response.body.data.length > 0) {
+        client.global.set("ownerInvitationId", response.body.data[0].id);
+        client.log("Stored ownerInvitationId " + response.body.data[0].id);
+    }
+%}
+
+### Withdraw an owner invitation (UC-58) — System Admin or owning Scope Admin.
+# 204 with no body. An ended, expired or unknown invitation, or another scope's, answers 404.
+DELETE {{host}}/api/scopes/{{scopeId}}/owner-invitations/{{ownerInvitationId}}
+Authorization: Bearer {{token}}
+
+### List the caller's own scope owner invitations (UC-59) — System Admin or Scope Admin.
+# The open ones, soonest to expire first: each one's id, the scope's id and name, the inviter's name,
+# and when it was made and expires. Stores the first one's id as ownerInvitationId.
+GET {{host}}/api/persons/me/scope-invitations?pageNumber=1&pageSize=20
+Authorization: Bearer {{token}}
+
+> {%
+    if (response.body.data && response.body.data.length > 0) {
+        client.global.set("ownerInvitationId", response.body.data[0].id);
+        client.log("Stored ownerInvitationId " + response.body.data[0].id);
+    }
+%}
+
+### Accept a scope owner invitation (UC-60) — the invited System Admin or Scope Admin.
+# No body. The caller becomes an owner of the scope. Anyone but the invitee, and an ended or expired
+# invitation, gets 404.
+POST {{host}}/api/scope-invitations/{{ownerInvitationId}}/accept
+Authorization: Bearer {{token}}
+
+### Decline a scope owner invitation (UC-61) — the invited System Admin or Scope Admin.
+# No body. Same caller and refusals as the acceptance.
+POST {{host}}/api/scope-invitations/{{ownerInvitationId}}/decline
+Authorization: Bearer {{token}}
+
 ### Promote a scope's User to owner (UC-23) — System Admin or owning Scope Admin.
 # The person must be a User of this scope; the promotion makes them a ScopeAdmin who owns it.
 POST {{host}}/api/scopes/{{scopeId}}/users/{{scopeUserId}}/promote
@@ -127,6 +169,19 @@ Authorization: Bearer {{token}}
 ### Remove an owner from a scope (UC-22) — System Admin or owning Scope Admin.
 # Refused if it would leave the scope with no owner.
 DELETE {{host}}/api/scopes/{{scopeId}}/owners/{{personId}}
+Authorization: Bearer {{token}}
+
+### What deleting the caller's own account would take with it — authenticated.
+# deleted: the billed scopes nobody else owns; frozen: the billed scopes somebody else owns, kept
+# until someone pays; blocking: the unbilled scopes nobody else owns, which refuse the deletion.
+# Reachable by a restricted session.
+GET {{host}}/api/persons/me/deletion-impact
+Authorization: Bearer {{token}}
+
+### What deleting a person would take with them (UC-09, UC-10) — System Admin.
+# As the request above answers it for the caller. permanent=true answers what the hard deletion
+# takes: also the billed scopes they alone own that are already logically deleted, and their members.
+GET {{host}}/api/persons/{{personId}}/deletion-impact?permanent=false
 Authorization: Bearer {{token}}
 
 ### Logically delete a person (UC-09) — System Admin or owning Scope Admin.

@@ -4,8 +4,9 @@
 # file here sends {{token}}. Requests that produce an identifier store that too, so the files can be
 # run top to bottom without copying GUIDs by hand.
 #
-# Every request in this file except the four authenticated ones is rate-limited to 10 requests per
-# minute per IP (Startup.AuthEndpointRateLimitPolicy). Re-running them in a tight loop answers 429.
+# Every anonymous request in this file, and the verification resend, the 2FA changes and the erasure
+# request, are rate-limited to 10 requests per minute per IP (AuthEndpointRateLimitPolicy). Re-running
+# them in a tight loop answers 429.
 
 ### Login (UC-11) — anonymous. A ScopeAdmin or SystemAdmin sends credentials alone.
 # Answers either a token, or a challenge token when the account has 2FA active — in which case
@@ -151,6 +152,21 @@ Content-Type: application/json
   "invitationCode": "paste-the-invitation-code-here"
 }
 
+### Register as a customer with a customer invitation code (UC-74) — anonymous.
+# Answers 201 with personId: a verified ScopeAdmin with no scope, holding a customer account, Active on
+# the invitation's free plan when it carries one and NoPlan otherwise. 403 while Heimdall's mode is
+# Closed; every failure of the code, a System Admin's or a scope's code included, answers the same 400;
+# 409 when a live administrator already holds the address, and the code is not spent.
+POST {{host}}/api/auth/customer-registration
+Content-Type: application/json
+
+{
+  "name": "Invited Customer",
+  "email": "new-customer@example.com",
+  "password": "ChangeMe1!",
+  "invitationCode": "paste-the-invitation-code-here"
+}
+
 ### Check an invitation code (UC-67) — anonymous.
 # valid, with expiresAt, when the code would be accepted for the target now; otherwise valid: false
 # and nothing else, whatever the cause. Leave scopeId out to check a Heimdall code. Never charges an
@@ -221,6 +237,17 @@ Content-Type: application/json
     }
 %}
 
+### Send a new second-factor email code (UC-46) — anonymous.
+# For the challenge "Login" stored, when the code it mailed never arrived. The challenge token travels
+# in the body, as above. Answers the same 200 with no data whether the challenge is valid, unknown,
+# expired, has no email method or has spent its reissues, and never lengthens the challenge.
+POST {{host}}/api/auth/2fa/challenge/resend
+Content-Type: application/json
+
+{
+  "challengeToken": "{{challengeToken}}"
+}
+
 ### Turn two-factor authentication off (UC-39) — authenticated.
 # Requires the current password *and* a second factor — as hard to satisfy as a login. Send either
 # code or recoveryCode. Revokes every token the person holds, this one included: sign in again.
@@ -249,3 +276,64 @@ Content-Type: application/json
 # unused. A caller who never enabled it gets a 200 with every flag false; a Google User gets a 403.
 GET {{host}}/api/auth/2fa
 Authorization: Bearer {{token}}
+
+### Export the caller's own personal data (UC-41) — authenticated, any role or a Google User.
+# No body: the subject is the token's, so one caller cannot export another's data. A POST although it
+# reads, so the answer is never cached and the export is audited. Reachable by a restricted session.
+POST {{host}}/api/auth/data-export
+Authorization: Bearer {{token}}
+
+### Request erasure of the caller's own identity (UC-42) — authenticated, any role or a Google User.
+# The body carries a credential: a person sends "password", a Google User sends "idToken" (a freshly
+# issued Google ID token) instead. The subject is never named: it is the token's. A restricted subject
+# may ask, and the answer's restrictionLifted says whether the request lifted the restriction.
+# This asks for the erasure of the account that is signed in: sign in as the one you mean first.
+POST {{host}}/api/auth/erasure-request
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "password": "{{adminPassword}}"
+}
+
+### List the outstanding erasure requests (UC-43) — System Admin.
+# Those not yet carried out: subjectId, isGoogleUser, requestedAt, dueAt, overdue and blockedReason.
+# overdueOnly=true lists only the overdue ones.
+GET {{host}}/api/auth/erasure-requests?overdueOnly=false&pageNumber=1&pageSize=20
+Authorization: Bearer {{token}}
+
+### Restrict processing of the caller's own identity (UC-44) — authenticated, any role or a Google User.
+# ground is one of GDPR Art. 18(1)'s four: 1 AccuracyContested, 2 UnlawfulButErasureOpposed,
+# 3 NeededForLegalClaim, 4 ObjectionPending. No credential is asked. 409 when already restricted.
+POST {{host}}/api/auth/processing-restriction
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "ground": 1
+}
+
+### Lift a restriction on processing (UC-45) — authenticated; a System Admin for somebody else's.
+# subjectId names whose restriction to lift, which only a System Admin may do, and the subject is
+# informed first: a failed notice refuses the lift. Send {} to lift the caller's own, which a
+# restricted session can do.
+POST {{host}}/api/auth/processing-restriction/lift
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "subjectId": "{{personId}}"
+}
+
+### Re-apply erasures after a database restore (NFR-25) — System Admin.
+# A step of the restore runbook, not an everyday request: it erases every identity named. subjectIds
+# are the public ids from the erasure ledger the anonymisation pass writes to the logs; replace the
+# placeholder with them. Answers the counts anonymised, alreadyAnonymised and notFound, and
+# scopeOwnerInvitationsVoided.
+POST {{host}}/api/auth/erasure-reconciliation
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "subjectIds": ["00000000-0000-0000-0000-000000000000"]
+}

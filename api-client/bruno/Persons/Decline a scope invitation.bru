@@ -1,0 +1,17 @@
+meta {
+  name: Decline a scope invitation
+  type: http
+  seq: 21
+}
+
+post {
+  url: {{host}}/api/scope-invitations/{{ownerInvitationId}}/decline
+  body: none
+  auth: inherit
+}
+
+docs {
+  UC-61. The invited System Admin or Scope Admin.
+
+  No body. Same caller and refusals as the acceptance.
+}
