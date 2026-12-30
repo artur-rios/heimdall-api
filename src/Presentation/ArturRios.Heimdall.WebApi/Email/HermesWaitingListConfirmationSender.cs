@@ -8,11 +8,11 @@ namespace ArturRios.Heimdall.WebApi.Email;
 ///     token (<c>&lt;base&gt;/confirm?token=</c>, <c>&lt;base&gt;/leave?token=</c>); to a confirmed address, only the
 ///     leave link.
 /// </summary>
-public class MailgunWaitingListConfirmationSender(
+public class HermesWaitingListConfirmationSender(
     IEmailService emailService,
     EmailDeliveryOptions options,
-    ILogger<MailgunWaitingListConfirmationSender> logger)
-    : MailgunSender(emailService, logger), IWaitingListConfirmationSender
+    ILogger<HermesWaitingListConfirmationSender> logger)
+    : HermesSender(emailService, logger), IWaitingListConfirmationSender
 {
     protected override string Purpose => "waiting-list confirmation";
 

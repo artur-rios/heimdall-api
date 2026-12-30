@@ -5,7 +5,7 @@ using ArturRios.Heimdall.Shared.Security;
 namespace ArturRios.Heimdall.WebApi.Email;
 
 /// <summary>
-///     Fallback <see cref="IEmailChangeNoticeSender" /> for environments without Mailgun, registered
+///     Fallback <see cref="IEmailChangeNoticeSender" /> for environments where Hermes is not configured, registered
 ///     beside <see cref="LoggingEmailVerificationSender" />. Logs a reference to the address, never the
 ///     address itself (NFR-22).
 /// </summary>

@@ -5,9 +5,9 @@ using ArturRios.Heimdall.Shared.Security;
 namespace ArturRios.Heimdall.WebApi.Email;
 
 /// <summary>
-///     Fallback <see cref="IEmailVerificationSender" /> for environments without Mailgun
+///     Fallback <see cref="IEmailVerificationSender" /> for environments where Hermes is not configured
 ///     credentials: logs the recipient and token instead of delivering a real email. Registered in
-///     place of <see cref="MailgunEmailVerificationSender" /> when
+///     place of <see cref="HermesEmailVerificationSender" /> when
 ///     <see cref="EmailDeliveryOptions.HermesConfigured" /> is false — which is how the functional
 ///     suite stays off the network.
 /// </summary>

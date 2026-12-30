@@ -25,7 +25,7 @@ public class PasswordRecoveryDispatcherTests
         {
             if (failFor.Contains(person.Email))
             {
-                throw new InvalidOperationException("Mailgun is down");
+                throw new InvalidOperationException("Hermes is down");
             }
 
             lock (Recipients)

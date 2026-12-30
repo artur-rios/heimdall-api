@@ -10,14 +10,14 @@ namespace ArturRios.Heimdall.WebApi.Email;
 /// <remarks>
 ///     <para>
 ///         A scope per request, not one for the service's lifetime: the database context and the
-///         Mailgun client are scoped, and each request's work should neither see the last one's
+///         email client are scoped, and each request's work should neither see the last one's
 ///         tracked entities nor depend on an HTTP request's scope that ended when it was answered.
 ///         That is the difference from firing the send off from the handler, which would have used a
 ///         client the request scope disposes underneath it.
 ///     </para>
 ///     <para>
 ///         One request at a time. Volume is bounded by the per-address rate limit, and a failure —
-///         a database blip, Mailgun refusing — is logged and the next request is taken, as the
+///         a database blip, Hermes refusing — is logged and the next request is taken, as the
 ///         scheduled passes do: one person's email must not stop the next person's.
 ///     </para>
 /// </remarks>

@@ -4,13 +4,13 @@ using ArturRios.Messaging.Email;
 namespace ArturRios.Heimdall.WebApi.Email;
 
 /// <summary>
-///     Delivers the scope owner invitation notices through Mailgun (UC-21, UC-60, UC-61). A failure is logged
-///     by <see cref="MailgunSender" /> and never propagated: the invitation or its answer is already stored.
+///     Delivers the scope owner invitation notices through Hermes (UC-21, UC-60, UC-61). A failure is logged
+///     by <see cref="HermesSender" /> and never propagated: the invitation or its answer is already stored.
 /// </summary>
-public class MailgunScopeInvitationNoticeSender(
+public class HermesScopeInvitationNoticeSender(
     IEmailService emailService,
-    ILogger<MailgunScopeInvitationNoticeSender> logger)
-    : MailgunSender(emailService, logger), IScopeInvitationNoticeSender
+    ILogger<HermesScopeInvitationNoticeSender> logger)
+    : HermesSender(emailService, logger), IScopeInvitationNoticeSender
 {
     protected override string Purpose => "scope invitation notice";
 

@@ -7,9 +7,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
-// Unit tests for MailgunWaitingListConfirmationSender (UC-70, FR-WL-01): both links built from
+// Unit tests for HermesWaitingListConfirmationSender (UC-70, FR-WL-01): both links built from
 // HEIMDALL_WAITING_LIST_URL with the token, a fixed subject, and a delivery failure that never reaches the caller.
-public class MailgunWaitingListConfirmationSenderTests
+public class HermesWaitingListConfirmationSenderTests
 {
     private sealed class StubEmailService : IEmailService
     {
@@ -35,9 +35,9 @@ public class MailgunWaitingListConfirmationSenderTests
 
     private const string Token = "AbCdEf0123456789";
 
-    private static MailgunWaitingListConfirmationSender Sender(IEmailService emailService, string url) =>
+    private static HermesWaitingListConfirmationSender Sender(IEmailService emailService, string url) =>
         new(emailService, new EmailDeliveryOptions { WaitingListUrl = url },
-            NullLogger<MailgunWaitingListConfirmationSender>.Instance);
+            NullLogger<HermesWaitingListConfirmationSender>.Instance);
 
     [UnitTheory]
     [InlineData("https://heimdall.example/waiting-list")]

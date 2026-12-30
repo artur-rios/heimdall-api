@@ -6,13 +6,13 @@ using Microsoft.Extensions.Logging;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
-// Unit tests for the three Mailgun senders MailgunSenderTests does not reach: the two-factor code
+// Unit tests for the three Hermes senders HermesSenderTests does not reach: the two-factor code
 // (UC-36), the registration-attempt notice (UC-47 AF-47b) and the restriction-lift notification
-// (GDPR Art. 18(3)). Each is pinned on what goes to Mailgun — recipient, fixed subject, body — and on
-// what a failure does: the two that extend MailgunSender swallow it; the lift notifier reports it as
+// (GDPR Art. 18(3)). Each is pinned on what goes to Hermes — recipient, fixed subject, body — and on
+// what a failure does: the two that extend HermesSender swallow it; the lift notifier reports it as
 // false, because its caller must not mark the person notified when they were not. No log line may carry
 // the address or the code (NFR-22).
-public class MailgunNoticeSendersTests
+public class HermesNoticeSendersTests
 {
     private const string Recipient = "person@test.local";
 
@@ -59,13 +59,13 @@ public class MailgunNoticeSendersTests
             Entries.Add((logLevel, formatter(state, exception) + exception));
     }
 
-    // MailgunTwoFactorEmailSender
+    // HermesTwoFactorEmailSender
 
     [UnitFact]
     public async Task GivenACode_WhenSendingTheTwoFactorEmail_ThenTheRecipientGetsTheFixedSubjectAndTheCode()
     {
         var emailService = new StubEmailService();
-        var sender = new MailgunTwoFactorEmailSender(emailService, new RecordingLogger<MailgunTwoFactorEmailSender>());
+        var sender = new HermesTwoFactorEmailSender(emailService, new RecordingLogger<HermesTwoFactorEmailSender>());
 
         await sender.SendAsync(Recipient, "123456", null);
 
@@ -77,9 +77,9 @@ public class MailgunNoticeSendersTests
     [UnitFact]
     public async Task GivenASuccessfulSend_WhenSendingTheTwoFactorEmail_ThenNeitherTheCodeNorTheAddressIsLogged()
     {
-        var logger = new RecordingLogger<MailgunTwoFactorEmailSender>();
+        var logger = new RecordingLogger<HermesTwoFactorEmailSender>();
 
-        await new MailgunTwoFactorEmailSender(new StubEmailService(), logger).SendAsync(Recipient, "123456", null);
+        await new HermesTwoFactorEmailSender(new StubEmailService(), logger).SendAsync(Recipient, "123456", null);
 
         Assert.NotEmpty(logger.Entries);
         Assert.All(logger.Entries, entry =>
@@ -90,14 +90,14 @@ public class MailgunNoticeSendersTests
     }
 
     [UnitFact]
-    public async Task GivenMailgunRefusesOrThrows_WhenSendingTheTwoFactorEmail_ThenItIsLoggedAndNothingEscapes()
+    public async Task GivenHermesRefusesOrThrows_WhenSendingTheTwoFactorEmail_ThenItIsLoggedAndNothingEscapes()
     {
-        var refused = new RecordingLogger<MailgunTwoFactorEmailSender>();
-        var thrown = new RecordingLogger<MailgunTwoFactorEmailSender>();
+        var refused = new RecordingLogger<HermesTwoFactorEmailSender>();
+        var thrown = new RecordingLogger<HermesTwoFactorEmailSender>();
 
-        await new MailgunTwoFactorEmailSender(new StubEmailService { ErrorToReport = "401 Unauthorized" }, refused)
+        await new HermesTwoFactorEmailSender(new StubEmailService { ErrorToReport = "401 Unauthorized" }, refused)
             .SendAsync(Recipient, "123456", null);
-        await new MailgunTwoFactorEmailSender(
+        await new HermesTwoFactorEmailSender(
             new StubEmailService { ExceptionToThrow = new HttpRequestException("down") }, thrown)
             .SendAsync(Recipient, "123456", null);
 
@@ -110,7 +110,7 @@ public class MailgunNoticeSendersTests
         });
     }
 
-    // MailgunRegistrationAttemptSender
+    // HermesRegistrationAttemptSender
 
     [UnitTheory]
     [InlineData(false, "Forgotten your password?")]
@@ -119,8 +119,8 @@ public class MailgunNoticeSendersTests
         bool googleAccount, string expectedHint)
     {
         var emailService = new StubEmailService();
-        var sender = new MailgunRegistrationAttemptSender(
-            emailService, new RecordingLogger<MailgunRegistrationAttemptSender>());
+        var sender = new HermesRegistrationAttemptSender(
+            emailService, new RecordingLogger<HermesRegistrationAttemptSender>());
 
         await sender.SendAsync(Recipient, googleAccount, null);
 
@@ -130,14 +130,14 @@ public class MailgunNoticeSendersTests
     }
 
     [UnitFact]
-    public async Task GivenMailgunRefusesOrThrows_WhenSendingTheAttemptNotice_ThenItIsLoggedWithoutTheAddress()
+    public async Task GivenHermesRefusesOrThrows_WhenSendingTheAttemptNotice_ThenItIsLoggedWithoutTheAddress()
     {
-        var refused = new RecordingLogger<MailgunRegistrationAttemptSender>();
-        var thrown = new RecordingLogger<MailgunRegistrationAttemptSender>();
+        var refused = new RecordingLogger<HermesRegistrationAttemptSender>();
+        var thrown = new RecordingLogger<HermesRegistrationAttemptSender>();
 
-        await new MailgunRegistrationAttemptSender(new StubEmailService { ErrorToReport = "401" }, refused)
+        await new HermesRegistrationAttemptSender(new StubEmailService { ErrorToReport = "401" }, refused)
             .SendAsync(Recipient, false, null);
-        await new MailgunRegistrationAttemptSender(
+        await new HermesRegistrationAttemptSender(
             new StubEmailService { ExceptionToThrow = new HttpRequestException("down") }, thrown)
             .SendAsync(Recipient, false, null);
 
@@ -147,14 +147,14 @@ public class MailgunNoticeSendersTests
             entry => Assert.DoesNotContain(Recipient, entry.Text));
     }
 
-    // MailgunRestrictionLiftNotifier
+    // HermesRestrictionLiftNotifier
 
     [UnitFact]
-    public async Task GivenMailgunAccepts_WhenNotifyingTheLiftOfARestriction_ThenItReportsTrueAndSendsTheNotice()
+    public async Task GivenHermesAccepts_WhenNotifyingTheLiftOfARestriction_ThenItReportsTrueAndSendsTheNotice()
     {
         var emailService = new StubEmailService();
-        var notifier = new MailgunRestrictionLiftNotifier(
-            emailService, new RecordingLogger<MailgunRestrictionLiftNotifier>());
+        var notifier = new HermesRestrictionLiftNotifier(
+            emailService, new RecordingLogger<HermesRestrictionLiftNotifier>());
 
         var accepted = await notifier.NotifyAsync(Recipient, null);
 
@@ -165,10 +165,10 @@ public class MailgunNoticeSendersTests
     }
 
     [UnitFact]
-    public async Task GivenMailgunRefuses_WhenNotifyingTheLiftOfARestriction_ThenItReportsFalseAndLogsWithoutTheAddress()
+    public async Task GivenHermesRefuses_WhenNotifyingTheLiftOfARestriction_ThenItReportsFalseAndLogsWithoutTheAddress()
     {
-        var logger = new RecordingLogger<MailgunRestrictionLiftNotifier>();
-        var notifier = new MailgunRestrictionLiftNotifier(new StubEmailService { ErrorToReport = "401" }, logger);
+        var logger = new RecordingLogger<HermesRestrictionLiftNotifier>();
+        var notifier = new HermesRestrictionLiftNotifier(new StubEmailService { ErrorToReport = "401" }, logger);
 
         var accepted = await notifier.NotifyAsync(Recipient, null);
 
@@ -178,10 +178,10 @@ public class MailgunNoticeSendersTests
     }
 
     [UnitFact]
-    public async Task GivenMailgunThrows_WhenNotifyingTheLiftOfARestriction_ThenItReportsFalseAndLogsWithoutTheAddress()
+    public async Task GivenHermesThrows_WhenNotifyingTheLiftOfARestriction_ThenItReportsFalseAndLogsWithoutTheAddress()
     {
-        var logger = new RecordingLogger<MailgunRestrictionLiftNotifier>();
-        var notifier = new MailgunRestrictionLiftNotifier(
+        var logger = new RecordingLogger<HermesRestrictionLiftNotifier>();
+        var notifier = new HermesRestrictionLiftNotifier(
             new StubEmailService { ExceptionToThrow = new HttpRequestException("down") }, logger);
 
         var accepted = await notifier.NotifyAsync(Recipient, null);

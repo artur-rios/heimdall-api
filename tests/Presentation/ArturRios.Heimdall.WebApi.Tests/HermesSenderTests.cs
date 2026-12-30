@@ -6,12 +6,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
-// Unit tests for the two Mailgun-backed senders (UC-12 FR-PR-02, UC-06 FR-EV-01/02) and the link
+// Unit tests for the two Hermes-backed senders (UC-12 FR-PR-02, UC-06 FR-EV-01/02) and the link
 // building they share. The property that carries the most weight is the last one: a delivery
 // failure must not propagate, because the endpoints that trigger these sends answer identically
 // whether or not the address belongs to anyone. A thrown exception would become a 500, and a 500
 // that only happens for real addresses is exactly the enumeration oracle AF-12a exists to deny.
-public class MailgunSenderTests
+public class HermesSenderTests
 {
     private const string Recipient = "person@test.local";
     private const string Token = "TOKEN123";
@@ -53,23 +53,23 @@ public class MailgunSenderTests
         }
     }
 
-    private static MailgunPasswordResetSender ResetSender(
+    private static HermesPasswordResetSender ResetSender(
         IEmailService emailService, string resetUrl = "https://app.test/reset") =>
         new(emailService,
             new EmailDeliveryOptions { PasswordResetUrl = resetUrl },
-            NullLogger<MailgunPasswordResetSender>.Instance);
+            NullLogger<HermesPasswordResetSender>.Instance);
 
-    private static MailgunEmailVerificationSender VerificationSender(
+    private static HermesEmailVerificationSender VerificationSender(
         IEmailService emailService, string verificationUrl = "https://app.test/verify") =>
         new(emailService,
             new EmailDeliveryOptions { VerificationUrl = verificationUrl },
-            NullLogger<MailgunEmailVerificationSender>.Instance);
+            NullLogger<HermesEmailVerificationSender>.Instance);
 
-    private static MailgunRegistrationLinkSender RegistrationSender(
+    private static HermesRegistrationLinkSender RegistrationSender(
         IEmailService emailService, string verificationUrl = "https://app.test/verify") =>
         new(emailService,
             new EmailDeliveryOptions { VerificationUrl = verificationUrl },
-            NullLogger<MailgunRegistrationLinkSender>.Instance);
+            NullLogger<HermesRegistrationLinkSender>.Instance);
 
     [UnitFact]
     public async Task GivenConfiguredResetUrl_WhenSendingPasswordReset_ThenEmailCarriesTheLink()
@@ -150,9 +150,9 @@ public class MailgunSenderTests
     }
 
     [UnitFact]
-    public async Task GivenMailgunReportsFailure_WhenSendingPasswordReset_ThenNothingIsThrown()
+    public async Task GivenHermesReportsFailure_WhenSendingPasswordReset_ThenNothingIsThrown()
     {
-        // Given Mailgun refusing the message — a bad key, a domain that is not verified
+        // Given Hermes refusing the message — a bad key, a domain that is not verified
         var emailService = new StubEmailService { ErrorToReport = "401 Unauthorized" };
 
         // When / Then — the caller's response must not vary with this
@@ -162,7 +162,7 @@ public class MailgunSenderTests
     }
 
     [UnitFact]
-    public async Task GivenMailgunThrows_WhenSendingPasswordReset_ThenNothingIsThrown()
+    public async Task GivenHermesThrows_WhenSendingPasswordReset_ThenNothingIsThrown()
     {
         // Given the network failing outright — a timeout, a refused connection, DNS
         var emailService = new StubEmailService { ExceptionToThrow = new HttpRequestException("down") };
@@ -174,7 +174,7 @@ public class MailgunSenderTests
     }
 
     [UnitFact]
-    public async Task GivenMailgunThrows_WhenSendingVerification_ThenNothingIsThrown()
+    public async Task GivenHermesThrows_WhenSendingVerification_ThenNothingIsThrown()
     {
         // Given the same failure on the other sender: person creation (UC-06) must not fail because
         // the welcome email could not go out — the token is persisted and UC-15 can resend it
@@ -316,8 +316,8 @@ public class MailgunSenderTests
 
     // FR-PE-15: the notice an email change sends to the previous address.
 
-    private static MailgunEmailChangeNoticeSender NoticeSender(IEmailService emailService) =>
-        new(emailService, NullLogger<MailgunEmailChangeNoticeSender>.Instance);
+    private static HermesEmailChangeNoticeSender NoticeSender(IEmailService emailService) =>
+        new(emailService, NullLogger<HermesEmailChangeNoticeSender>.Instance);
 
     [UnitFact]
     public async Task GivenAnEmailChange_WhenSendingTheNotice_ThenThePreviousAddressIsToldWithNoLinkAndNoNewAddress()
@@ -340,7 +340,7 @@ public class MailgunSenderTests
     }
 
     [UnitFact]
-    public async Task GivenMailgunThrows_WhenSendingTheEmailChangeNotice_ThenNothingIsThrown()
+    public async Task GivenHermesThrows_WhenSendingTheEmailChangeNotice_ThenNothingIsThrown()
     {
         // Given — the change has been made; a failed notice must not turn it into an error
         var emailService = new StubEmailService { ExceptionToThrow = new HttpRequestException("down") };

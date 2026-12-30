@@ -5,9 +5,9 @@ using ArturRios.Heimdall.WebApi.Registration;
 namespace ArturRios.Heimdall.WebApi.Email;
 
 /// <summary>
-///     Fallback <see cref="IRegistrationInvitationSender" /> for environments without Mailgun credentials: logs a
+///     Fallback <see cref="IRegistrationInvitationSender" /> for environments where Hermes is not configured: logs a
 ///     reference to the recipient and the code instead of delivering a real email, as the other logging senders
-///     log their tokens. Registered in place of <see cref="MailgunRegistrationInvitationSender" /> only outside
+///     log their tokens. Registered in place of <see cref="HermesRegistrationInvitationSender" /> only outside
 ///     Production (<see cref="EmailRegistrationExtensions" />), which is how the functional suite stays off the
 ///     network. Never the address itself (NFR-22).
 /// </summary>

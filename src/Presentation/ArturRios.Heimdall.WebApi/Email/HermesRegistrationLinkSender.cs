@@ -5,15 +5,15 @@ using ArturRios.Messaging.Email;
 namespace ArturRios.Heimdall.WebApi.Email;
 
 /// <summary>
-///     Delivers UC-47's registration link through Mailgun. It tells the registrant that the link alone
+///     Delivers UC-47's registration link through Hermes. It tells the registrant that the link alone
 ///     finishes nothing: the password chosen at sign-up must accompany it. A failure is logged by
-///     <see cref="MailgunSender" /> and never propagated.
+///     <see cref="HermesSender" /> and never propagated.
 /// </summary>
-public class MailgunRegistrationLinkSender(
+public class HermesRegistrationLinkSender(
     IEmailService emailService,
     EmailDeliveryOptions options,
-    ILogger<MailgunRegistrationLinkSender> logger)
-    : MailgunSender(emailService, logger), IRegistrationLinkSender
+    ILogger<HermesRegistrationLinkSender> logger)
+    : HermesSender(emailService, logger), IRegistrationLinkSender
 {
     private const string Subject = "Finish creating your account";
 

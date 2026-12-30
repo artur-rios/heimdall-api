@@ -75,7 +75,7 @@ public class PasswordRecoveryCommandHandlerTests
         // AF-12a's timing half, stated structurally: the handler cannot look anybody up, issue a
         // token or send an email, because it holds nothing that could. Before, it took the person
         // repository and the reset service, and a registered address waited for a token insert and a
-        // Mailgun round trip that an unknown one skipped.
+        // Hermes round trip that an unknown one skipped.
         var dependencies = typeof(PasswordRecoveryCommandHandler).GetConstructors()
             .Single()
             .GetParameters()

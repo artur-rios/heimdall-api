@@ -168,7 +168,7 @@ public static class AuthMessages
 
     /// <summary>
     ///     UC-15 success: the outstanding verification links were retired and a fresh one issued and
-    ///     mailed (FR-EV-04). Says nothing about delivery — <c>MailgunSender</c> logs a failed send
+    ///     mailed (FR-EV-04). Says nothing about delivery — <c>HermesSender</c> logs a failed send
     ///     rather than propagating it, and the token is persisted either way.
     /// </summary>
     public const string VerificationEmailSent = "Verification email sent.";

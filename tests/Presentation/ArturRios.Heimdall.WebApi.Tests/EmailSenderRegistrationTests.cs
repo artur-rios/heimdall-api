@@ -72,16 +72,16 @@ public class EmailSenderRegistrationTests
 
     public static TheoryData<Type, Type, Type> Senders => new()
     {
-        { typeof(IEmailVerificationSender), typeof(MailgunEmailVerificationSender), typeof(LoggingEmailVerificationSender) },
-        { typeof(IPasswordResetSender), typeof(MailgunPasswordResetSender), typeof(LoggingPasswordResetSender) },
-        { typeof(ITwoFactorEmailSender), typeof(MailgunTwoFactorEmailSender), typeof(LoggingTwoFactorEmailSender) },
-        { typeof(IRestrictionLiftNotifier), typeof(MailgunRestrictionLiftNotifier), typeof(LoggingRestrictionLiftNotifier) },
-        { typeof(IRegistrationAttemptSender), typeof(MailgunRegistrationAttemptSender), typeof(LoggingRegistrationAttemptSender) },
-        { typeof(IRegistrationLinkSender), typeof(MailgunRegistrationLinkSender), typeof(LoggingRegistrationLinkSender) },
-        { typeof(IEmailChangeNoticeSender), typeof(MailgunEmailChangeNoticeSender), typeof(LoggingEmailChangeNoticeSender) },
-        { typeof(IScopeInvitationNoticeSender), typeof(MailgunScopeInvitationNoticeSender), typeof(LoggingScopeInvitationNoticeSender) },
-        { typeof(IRegistrationInvitationSender), typeof(MailgunRegistrationInvitationSender), typeof(LoggingRegistrationInvitationSender) },
-        { typeof(ICustomerNoticeSender), typeof(MailgunCustomerNoticeSender), typeof(LoggingCustomerNoticeSender) }
+        { typeof(IEmailVerificationSender), typeof(HermesEmailVerificationSender), typeof(LoggingEmailVerificationSender) },
+        { typeof(IPasswordResetSender), typeof(HermesPasswordResetSender), typeof(LoggingPasswordResetSender) },
+        { typeof(ITwoFactorEmailSender), typeof(HermesTwoFactorEmailSender), typeof(LoggingTwoFactorEmailSender) },
+        { typeof(IRestrictionLiftNotifier), typeof(HermesRestrictionLiftNotifier), typeof(LoggingRestrictionLiftNotifier) },
+        { typeof(IRegistrationAttemptSender), typeof(HermesRegistrationAttemptSender), typeof(LoggingRegistrationAttemptSender) },
+        { typeof(IRegistrationLinkSender), typeof(HermesRegistrationLinkSender), typeof(LoggingRegistrationLinkSender) },
+        { typeof(IEmailChangeNoticeSender), typeof(HermesEmailChangeNoticeSender), typeof(LoggingEmailChangeNoticeSender) },
+        { typeof(IScopeInvitationNoticeSender), typeof(HermesScopeInvitationNoticeSender), typeof(LoggingScopeInvitationNoticeSender) },
+        { typeof(IRegistrationInvitationSender), typeof(HermesRegistrationInvitationSender), typeof(LoggingRegistrationInvitationSender) },
+        { typeof(ICustomerNoticeSender), typeof(HermesCustomerNoticeSender), typeof(LoggingCustomerNoticeSender) }
     };
 
     [UnitTheory]
@@ -238,7 +238,7 @@ public class EmailSenderRegistrationTests
         var sender = scope.ServiceProvider.GetRequiredService<IRegistrationInvitationSender>();
 
         // Then
-        Assert.IsType<MailgunRegistrationInvitationSender>(sender);
+        Assert.IsType<HermesRegistrationInvitationSender>(sender);
     }
 
     [UnitTheory]

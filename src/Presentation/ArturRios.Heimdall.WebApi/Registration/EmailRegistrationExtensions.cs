@@ -78,17 +78,17 @@ public static class EmailRegistrationExtensions
         services.AddScoped<IScopeEmailService>(provider => (HermesEmailService)provider.GetRequiredService<IEmailService>());
         // FR-SR-16: a scope's sender must be one Hermes lists for Heimdall's client.
         services.AddHttpClient<IHermesSenderList, HermesSenderList>(client => client.Timeout = s_hermesTimeout);
-        services.AddScoped<IEmailVerificationSender, MailgunEmailVerificationSender>();
-        services.AddScoped<IPasswordResetSender, MailgunPasswordResetSender>();
-        services.AddScoped<ITwoFactorEmailSender, MailgunTwoFactorEmailSender>();
-        services.AddScoped<IRestrictionLiftNotifier, MailgunRestrictionLiftNotifier>();
-        services.AddScoped<IRegistrationAttemptSender, MailgunRegistrationAttemptSender>();
-        services.AddScoped<IRegistrationLinkSender, MailgunRegistrationLinkSender>();
-        services.AddScoped<IEmailChangeNoticeSender, MailgunEmailChangeNoticeSender>();
-        services.AddScoped<IScopeInvitationNoticeSender, MailgunScopeInvitationNoticeSender>();
-        services.AddScoped<IRegistrationInvitationSender, MailgunRegistrationInvitationSender>();
-        services.AddScoped<IWaitingListConfirmationSender, MailgunWaitingListConfirmationSender>();
-        services.AddScoped<ICustomerNoticeSender, MailgunCustomerNoticeSender>();
+        services.AddScoped<IEmailVerificationSender, HermesEmailVerificationSender>();
+        services.AddScoped<IPasswordResetSender, HermesPasswordResetSender>();
+        services.AddScoped<ITwoFactorEmailSender, HermesTwoFactorEmailSender>();
+        services.AddScoped<IRestrictionLiftNotifier, HermesRestrictionLiftNotifier>();
+        services.AddScoped<IRegistrationAttemptSender, HermesRegistrationAttemptSender>();
+        services.AddScoped<IRegistrationLinkSender, HermesRegistrationLinkSender>();
+        services.AddScoped<IEmailChangeNoticeSender, HermesEmailChangeNoticeSender>();
+        services.AddScoped<IScopeInvitationNoticeSender, HermesScopeInvitationNoticeSender>();
+        services.AddScoped<IRegistrationInvitationSender, HermesRegistrationInvitationSender>();
+        services.AddScoped<IWaitingListConfirmationSender, HermesWaitingListConfirmationSender>();
+        services.AddScoped<ICustomerNoticeSender, HermesCustomerNoticeSender>();
 
         return services;
     }

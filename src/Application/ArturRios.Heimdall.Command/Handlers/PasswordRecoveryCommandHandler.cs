@@ -24,7 +24,7 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///     </para>
 ///     <para>
 ///         The same answer is not enough if it takes a different time to arrive. While the lookup,
-///         the token insert and the Mailgun call ran here, a registered address answered a Mailgun
+///         the token insert and the Hermes call ran here, a registered address answered a Hermes
 ///         round trip later than an unknown one. So this handler does no work that depends on the
 ///         address: it validates, queues, and answers — identically, and in the same time, for every
 ///         address. A queue that is full drops the request; the answer does not change, and the

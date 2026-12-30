@@ -5,7 +5,7 @@ namespace ArturRios.Heimdall.Command.Services;
 
 /// <summary>
 ///     The exact wording of the registration invitation email (UC-64, FR-RI-14), kept beside the port so the
-///     logging and Mailgun senders cannot drift apart.
+///     logging and Hermes senders cannot drift apart.
 /// </summary>
 /// <remarks>
 ///     The scope's and the inviter's names come from records administrators control and reach another person's

@@ -44,7 +44,7 @@ internal static class LoggingConfiguration
     ///         with the recipient's address in the clear — "Sending e-mail to …" and "accepted the
     ///         message for …" at Information, the same on a rejection at Error — which is exactly what
     ///         NFR-22 forbids, and this codebase's own redaction cannot reach a library's templates.
-    ///         Nothing is lost: <c>MailgunSender</c> already logs every outcome, refusal and exception
+    ///         Nothing is lost: <c>HermesSender</c> already logs every outcome, refusal and exception
     ///         included, under a <c>LogSafeEmail</c> reference.
     ///     </para>
     /// </remarks>
