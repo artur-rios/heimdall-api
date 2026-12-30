@@ -48,6 +48,8 @@ The project is built on a set of the author's own reusable libraries, all publis
 | **ArturRios.Data.Relational.Core** | `5.0.4` | Command, Query, Domain | Provider-agnostic **relational data layer**. Provides entity base types, the repository abstractions the handlers depend on (`IAsyncRepository<T, long>`, `IAsyncReadOnlyRepository<T, long>`), the EF Core `DbContext` base plus diagnostics options, and the DI entry point `AddDataConfigFromEnvironment<TDbContext>(prefix)` that binds the context to a connection from the environment. Entities derive from `Entity<long>`, and the repository contracts carry the key type. |
 | **ArturRios.Data.PostgreSql** | `4.0.4` | Data | **PostgreSQL binding** for the relational core. Provides `AddPostgreSqlProvider()`, which wires EF Core to Npgsql so the relational layer runs against PostgreSQL. |
 | **ArturRios.Messaging** | `1.5.3` | WebApi | **Outbound email.** Provides the `IEmailService` contract (namespace `ArturRios.Messaging.Email`) that `HermesEmailService` implements. Hermes, not Heimdall, delivers through the Mailgun HTTP API. |
+| **ArturRios.Billing** | `0.3.0` | Shared (and, through it, Command, Query, Data, WebApi) | The provider-neutral **billing contract**: `IBillingProvider`, with its checkouts, customer portal, plan changes, events and prices. The handlers of the billing use cases depend on it alone, so they do not know which payment provider is behind it. |
+| **ArturRios.Billing.Moneta** | `0.1.0` | WebApi | `IBillingProvider` over **Moneta's App API**, registered with `AddMonetaBilling` under the `HEIMDALL` prefix when `HEIMDALL_BILLING_PROVIDER` chooses Moneta; with billing off the API registers its own `NullBillingProvider` instead. |
 | **ArturRios.Util.Test** | `6.1.3` | all test projects | **Testing toolkit** (see §7). Provides the category test attributes (`[UnitFact]`/`[UnitTheory]`, `[FunctionalFact]`/`[FunctionalTheory]`), the `WebApiTest<TEntryPoint>` functional base class, `FakeRepository<T, long>`, `AsyncFakeRepository<T, long>` (async repository fake with an async-capable `Query()`), `FakeScheduler`, and `CustomAssert`. |
 
 > `ArturRios.Output` is a **namespace** surfaced by the `ArturRios.Util` family, not a separately referenced package.
@@ -93,7 +95,7 @@ The data access pattern is **repository-based**: application handlers depend on 
 | Result / error model | `DataOutput<T>` (namespace `ArturRios.Output`, from the `ArturRios.Util` family) | (see §3) | Handlers return success/errors/messages/data on a `DataOutput<T>` instead of throwing; `ToActionResult` maps it to an HTTP response. |
 | API documentation | **Swagger / OpenAPI** (via `ArturRios.Util.WebApi`) | — | Generated and served by the standard sequence in the environments it allows, described by `SwaggerConfiguration` (`options.Swagger.ConfigureGenerator`), which also defines the bearer scheme. |
 | Outbound email | **Hermes**, over its internal HTTP API | (see §3) | All of Heimdall's email. `EmailRegistrationExtensions.AddEmailSenders` registers the delivering senders only when `HERMES_BASE_URL` and `HERMES_API_KEY` are both set, and logging senders otherwise — so local runs and the functional suite work without credentials and never reach the network. Delivery failures are logged, never thrown: an anonymous caller's response must not vary with whether the mail went out. |
-| Metrics | **OpenTelemetry** (`OpenTelemetry.Extensions.Hosting`, `.Instrumentation.AspNetCore`, `.Instrumentation.Http`, `.Exporter.Prometheus.AspNetCore`) | `1.22.0` (instrumentation `1.22.0`) / exporter `1.20.1-beta.1` | ASP.NET Core, `HttpClient`, `System.Runtime`, Kestrel, EF Core and Npgsql meters, served for Prometheus at `/metrics` on the private port `HEIMDALL_METRICS_PORT` (9464) only. The exporter has never had a stable release; it is accepted as a beta because it only formats what the stable SDK collected, on a port that is never published. |
+| Metrics | **OpenTelemetry** (`OpenTelemetry.Extensions.Hosting`, `.Instrumentation.AspNetCore`, `.Instrumentation.Http`, `.Exporter.Prometheus.AspNetCore`) | `1.22.0` (instrumentation `1.22.0`) / exporter `1.22.0-beta.1` | ASP.NET Core, `HttpClient`, `System.Runtime`, Kestrel, EF Core and Npgsql meters, served for Prometheus at `/metrics` on the private port `HEIMDALL_METRICS_PORT` (9464) only. The exporter has never had a stable release; it is accepted as a beta because it only formats what the stable SDK collected, on a port that is never published. |
 | Configuration | `.env.<environment>` files + environment variables | — | Loaded by the `ArturRios.Util.WebApi` configuration loader; `.env*` files are copied next to the built assembly. |
 
 ---
@@ -127,6 +129,8 @@ Tests are split by **category** — unit tests exercise Command/Query handlers a
 | First-party | ArturRios.Util | `2.3.2` |
 | First-party | ArturRios.Util.WebApi | `6.0.3` |
 | First-party | ArturRios.Messaging | `1.5.3` |
+| First-party | ArturRios.Billing | `0.3.0` |
+| First-party | ArturRios.Billing.Moneta | `0.1.0` |
 | First-party | ArturRios.Util.Test | `6.1.3` |
 | First-party | ArturRios.Mediator | `2.0.4` |
 | First-party | ArturRios.Data.Relational.Core | `5.0.4` |
@@ -141,7 +145,7 @@ Tests are split by **category** — unit tests exercise Command/Query handlers a
 | Metrics | OpenTelemetry.Extensions.Hosting | `1.22.0` |
 | Metrics | OpenTelemetry.Instrumentation.AspNetCore | `1.22.0` |
 | Metrics | OpenTelemetry.Instrumentation.Http | `1.22.0` |
-| Metrics | OpenTelemetry.Exporter.Prometheus.AspNetCore | `1.20.1-beta.1` |
+| Metrics | OpenTelemetry.Exporter.Prometheus.AspNetCore | `1.22.0-beta.1` |
 | Testing | xunit.v3.mtp-off | `4.0.4` |
 | Testing | xunit.runner.visualstudio | `4.0.2` |
 | Testing | Microsoft.NET.Test.Sdk | `18.13.0` |
