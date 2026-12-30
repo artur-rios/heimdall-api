@@ -6,16 +6,16 @@ using ArturRios.Messaging.Email;
 namespace ArturRios.Heimdall.WebApi.Email;
 
 /// <summary>
-///     Sends GDPR Art. 18(3)'s notification through Mailgun, and reports whether it was accepted.
+///     Sends GDPR Art. 18(3)'s notification through Hermes, and reports whether it was accepted.
 /// </summary>
 /// <remarks>
-///     Deliberately does not extend <see cref="MailgunSender" />. That base class swallows delivery
+///     Deliberately does not extend <see cref="HermesSender" />. That base class swallows delivery
 ///     failures on purpose, which is right for every other email this API sends and wrong for this
 ///     one — see <see cref="IRestrictionLiftNotifier" />.
 /// </remarks>
-public class MailgunRestrictionLiftNotifier(
+public class HermesRestrictionLiftNotifier(
     IEmailService emailService,
-    ILogger<MailgunRestrictionLiftNotifier> logger) : IRestrictionLiftNotifier
+    ILogger<HermesRestrictionLiftNotifier> logger) : IRestrictionLiftNotifier
 {
     private const string Subject = "The restriction on your account is being lifted";
 

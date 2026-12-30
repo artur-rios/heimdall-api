@@ -7,10 +7,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
-// Unit tests for MailgunScopeInvitationNoticeSender (UC-21, UC-60, UC-61): each notice goes to the right
+// Unit tests for HermesScopeInvitationNoticeSender (UC-21, UC-60, UC-61): each notice goes to the right
 // person with a fixed subject and ScopeInvitationNoticeText's body, and a delivery failure never reaches the
 // caller — the invitation or the answer has already been stored.
-public class MailgunScopeInvitationNoticeSenderTests
+public class HermesScopeInvitationNoticeSenderTests
 {
     private sealed class StubEmailService : IEmailService
     {
@@ -36,8 +36,8 @@ public class MailgunScopeInvitationNoticeSenderTests
 
     private static readonly DateTime s_expiresAt = new(2026, 10, 23, 12, 0, 0, DateTimeKind.Utc);
 
-    private static MailgunScopeInvitationNoticeSender Sender(IEmailService emailService) =>
-        new(emailService, NullLogger<MailgunScopeInvitationNoticeSender>.Instance);
+    private static HermesScopeInvitationNoticeSender Sender(IEmailService emailService) =>
+        new(emailService, NullLogger<HermesScopeInvitationNoticeSender>.Instance);
 
     [UnitFact]
     public async Task GivenAnInvitation_WhenSent_ThenTheInviteeGetsTheFixedSubjectAndTheSentence()
@@ -101,7 +101,7 @@ public class MailgunScopeInvitationNoticeSenderTests
     }
 
     [UnitFact]
-    public async Task GivenMailgunThrows_WhenSending_ThenNothingEscapes()
+    public async Task GivenHermesThrows_WhenSending_ThenNothingEscapes()
     {
         // Given
         var emailService = new StubEmailService { ExceptionToThrow = new HttpRequestException("down") };

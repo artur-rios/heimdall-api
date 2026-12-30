@@ -27,7 +27,7 @@ public class RegistrationDispatcherTests
         {
             if (failFor.Contains(email))
             {
-                throw new InvalidOperationException("Mailgun is down");
+                throw new InvalidOperationException("Hermes is down");
             }
 
             lock (Recipients)

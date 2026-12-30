@@ -1,0 +1,17 @@
+meta {
+  name: Deletion impact of my account
+  type: http
+  seq: 22
+}
+
+get {
+  url: {{host}}/api/persons/me/deletion-impact
+  body: none
+  auth: inherit
+}
+
+docs {
+  Authenticated.
+
+  What deleting or erasing the caller's own account would take with it. deleted: the billed scopes nobody else owns; frozen: the billed scopes somebody else owns, kept until someone pays; blocking: the unbilled scopes nobody else owns, which refuse the deletion. Reachable by a restricted session.
+}

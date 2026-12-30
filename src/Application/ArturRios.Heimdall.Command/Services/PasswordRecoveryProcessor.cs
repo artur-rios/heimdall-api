@@ -15,7 +15,7 @@ namespace ArturRios.Heimdall.Command.Services;
 ///     <para>
 ///         <b>Why this is not on the request path.</b> The answer UC-12 gives is the same on every
 ///         path, but the time it took was not: a registered address waited for a token insert and a
-///         Mailgun round trip, an unknown one returned at once. That difference is readable from
+///         Hermes round trip, an unknown one returned at once. That difference is readable from
 ///         outside and answers the question the uniform answer exists to refuse. The handler now only
 ///         queues the request, so the request path does the same work whoever the address belongs
 ///         to, and the lookup, the insert and the send all happen here, after the caller has their
@@ -23,7 +23,7 @@ namespace ArturRios.Heimdall.Command.Services;
 ///     </para>
 ///     <para>
 ///         Run in its own DI scope per request (<c>PasswordRecoveryDispatcher</c>), so the database
-///         context and the Mailgun client it uses belong to this work and not to an HTTP request that
+///         context and the email client it uses belong to this work and not to an HTTP request that
 ///         has already completed.
 ///     </para>
 /// </remarks>

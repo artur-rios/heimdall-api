@@ -66,10 +66,22 @@ Content-Type: application/json
   "mode": "InviteOnly"
 }
 
+### Open or close self-registration, the earlier toggle (UC-47, FR-SR-02) — System Admin or the owning Scope Admin.
+# Kept for clients that predate the registration mode above: true sets OpenWithoutInvites and false
+# sets Closed, under the same rules. enabled is required, as for Google Sign-In.
+PUT {{host}}/api/scopes/{{scopeId}}/self-registration
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "enabled": true
+}
+
 ### Set the scope's email links and sender (FR-SR-16, FR-SR-17) — System Admin (the sender), or the owning Scope Admin (the links).
-# An omitted field keeps its value; null or "" clears it. The sender address must be one Hermes lists
-# for Heimdall's client (400 otherwise, 503 when Hermes can't be reached); every email to the scope's
-# users and invitees then comes from it.
+# The body is the whole state of the verification and password-reset links: one left out, null or ""
+# is cleared. The invitation link and the sender keep their value when left out; null or "" clears
+# them. The sender address must be one Hermes lists for Heimdall's client (400 otherwise, 503 when
+# Hermes can't be reached); every email to the scope's users and invitees then comes from it.
 PUT {{host}}/api/scopes/{{scopeId}}/email-links
 Authorization: Bearer {{token}}
 Content-Type: application/json
@@ -133,6 +145,18 @@ Authorization: Bearer {{token}}
 # or expired answers 409 saying which.
 DELETE {{host}}/api/scopes/{{scopeId}}/registration-invitations/{{invitationId}}
 Authorization: Bearer {{token}}
+
+### Bill a frozen scope to another customer account (UC-82) — System Admin.
+# For a scope whose account lost its holder or its plan. accountId is the customer account of one of
+# the scope's live owners: customer-accounts.http's "List customer accounts" stores one. A holderless
+# account left with no scope is deleted.
+PUT {{host}}/api/scopes/{{scopeId}}/customer-account
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "accountId": "{{accountId}}"
+}
 
 ### Logically delete a scope (UC-04) — System Admin.
 # Cascades to the scope's Users, Google Users and applications. They remain readable with

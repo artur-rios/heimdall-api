@@ -5,13 +5,13 @@ using ArturRios.Messaging.Email;
 namespace ArturRios.Heimdall.WebApi.Email;
 
 /// <summary>
-///     Delivers UC-47's registration-attempt notice through Mailgun (AF-47b). A failure is logged by
-///     <see cref="MailgunSender" /> and never propagated.
+///     Delivers UC-47's registration-attempt notice through Hermes (AF-47b). A failure is logged by
+///     <see cref="HermesSender" /> and never propagated.
 /// </summary>
-public class MailgunRegistrationAttemptSender(
+public class HermesRegistrationAttemptSender(
     IEmailService emailService,
-    ILogger<MailgunRegistrationAttemptSender> logger)
-    : MailgunSender(emailService, logger), IRegistrationAttemptSender
+    ILogger<HermesRegistrationAttemptSender> logger)
+    : HermesSender(emailService, logger), IRegistrationAttemptSender
 {
     private const string Subject = "Someone tried to create an account with your address";
 

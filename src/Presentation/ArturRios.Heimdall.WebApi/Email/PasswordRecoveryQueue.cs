@@ -15,7 +15,7 @@ namespace ArturRios.Heimdall.WebApi.Email;
 ///     </para>
 ///     <list type="bullet">
 ///         <item>
-///             A constant response-time floor. To hide a Mailgun round trip it would have to exceed
+///             A constant response-time floor. To hide a Hermes round trip it would have to exceed
 ///             Hermes's worst latency — the client's timeout, twenty-five seconds — or leak exactly on
 ///             the slow sends, and it would hold every caller's connection open for that long, which
 ///             turns the endpoint into a cheap way to tie up the server.
@@ -35,8 +35,8 @@ namespace ArturRios.Heimdall.WebApi.Email;
 ///     </para>
 ///     <para>
 ///         <b>Bounded, and dropping when full.</b> <see cref="Capacity" /> caps the memory a burst can
-///         take while Mailgun is slow or down. A request that does not fit is dropped and logged
-///         rather than waited for, because waiting would put Mailgun's latency back on the request
+///         take while Hermes is slow or down. A request that does not fit is dropped and logged
+///         rather than waited for, because waiting would put Hermes' latency back on the request
 ///         path — the thing the queue exists to remove.
 ///     </para>
 /// </remarks>

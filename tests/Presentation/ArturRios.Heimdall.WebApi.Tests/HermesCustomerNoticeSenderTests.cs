@@ -10,9 +10,9 @@ using Microsoft.Extensions.Logging;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
-// Unit tests for MailgunCustomerNoticeSender (stage 2c): the composed notice goes to Hermes, and a refusal or a
-// throw is reported as false and logged without the address, as MailgunRestrictionLiftNotifier does.
-public class MailgunCustomerNoticeSenderTests
+// Unit tests for HermesCustomerNoticeSender (stage 2c): the composed notice goes to Hermes, and a refusal or a
+// throw is reported as false and logged without the address, as HermesRestrictionLiftNotifier does.
+public class HermesCustomerNoticeSenderTests
 {
     private const string Recipient = "ada@test.local";
 
@@ -63,7 +63,7 @@ public class MailgunCustomerNoticeSenderTests
             Entries.Add((logLevel, formatter(state, exception) + exception));
     }
 
-    private static MailgunCustomerNoticeSender Sender(IEmailService service, RecordingLogger<MailgunCustomerNoticeSender> logger) =>
+    private static HermesCustomerNoticeSender Sender(IEmailService service, RecordingLogger<HermesCustomerNoticeSender> logger) =>
         new(service, new BillingOptions(), logger);
 
     [UnitFact]
@@ -71,7 +71,7 @@ public class MailgunCustomerNoticeSenderTests
     {
         var service = new StubEmailService();
 
-        var accepted = await Sender(service, new RecordingLogger<MailgunCustomerNoticeSender>())
+        var accepted = await Sender(service, new RecordingLogger<HermesCustomerNoticeSender>())
             .SendAsync(Recipient, s_content);
 
         var (subject, body) = CustomerNoticeText.Compose(s_content, new BillingOptions());
@@ -84,7 +84,7 @@ public class MailgunCustomerNoticeSenderTests
     [UnitFact]
     public async Task GivenHermesRefuses_WhenSending_ThenFalseAndTheAddressIsNotLogged()
     {
-        var logger = new RecordingLogger<MailgunCustomerNoticeSender>();
+        var logger = new RecordingLogger<HermesCustomerNoticeSender>();
 
         var accepted = await Sender(new StubEmailService { ErrorToReport = "401" }, logger).SendAsync(Recipient, s_content);
 
@@ -96,7 +96,7 @@ public class MailgunCustomerNoticeSenderTests
     [UnitFact]
     public async Task GivenHermesThrows_WhenSending_ThenFalseAndTheAddressIsNotLogged()
     {
-        var logger = new RecordingLogger<MailgunCustomerNoticeSender>();
+        var logger = new RecordingLogger<HermesCustomerNoticeSender>();
         var service = new StubEmailService { ExceptionToThrow = new HttpRequestException("down") };
 
         var accepted = await Sender(service, logger).SendAsync(Recipient, s_content);

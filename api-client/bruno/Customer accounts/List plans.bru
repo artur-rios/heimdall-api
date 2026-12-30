@@ -1,0 +1,17 @@
+meta {
+  name: List plans
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{host}}/api/plans
+  body: none
+  auth: none
+}
+
+docs {
+  Anonymous.
+
+  The plans by size (their codes are starter, growth and scale), each with its limits and the payment provider's monthly and yearly prices, one per currency. The prices are null when billing is off or the provider has not answered.
+}

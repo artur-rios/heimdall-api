@@ -1,0 +1,27 @@
+meta {
+  name: Lift a processing restriction
+  type: http
+  seq: 26
+}
+
+post {
+  url: {{host}}/api/auth/processing-restriction/lift
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "subjectId": "{{personId}}"
+  }
+}
+
+docs {
+  UC-45. Authenticated; a System Admin for somebody else's.
+
+  subjectId names whose restriction to lift, which only a System Admin may do, and the subject is informed first: a failed notice refuses the lift. Send an empty object to lift the caller's own, which a restricted session can do.
+}

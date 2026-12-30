@@ -1,0 +1,28 @@
+meta {
+  name: Change plan
+  type: http
+  seq: 4
+}
+
+put {
+  url: {{host}}/api/customer-account/plan
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "plan": "growth",
+    "cycle": "monthly"
+  }
+}
+
+docs {
+  UC-77. Scope Admin, the account's holder.
+
+  Asks the payment provider to move the subscription to another plan or cycle. 202: the account changes when the provider's event arrives. 409 for an account with no subscription or a refused change; 503 when billing is off or the provider fails.
+}

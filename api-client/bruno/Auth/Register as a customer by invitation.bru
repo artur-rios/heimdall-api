@@ -1,0 +1,30 @@
+meta {
+  name: Register as a customer by invitation
+  type: http
+  seq: 20
+}
+
+post {
+  url: {{host}}/api/auth/customer-registration
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "name": "Invited Customer",
+    "email": "new-customer@example.com",
+    "password": "ChangeMe1!",
+    "invitationCode": "paste-the-invitation-code-here"
+  }
+}
+
+docs {
+  UC-74. Anonymous.
+
+  Answers 201 with the new person's personId: a verified ScopeAdmin with no scope, holding a customer account, Active on the invitation's free plan when it carries one and NoPlan otherwise. While Heimdall's registration mode is Closed this answers 403. Every failure of the code, a missing one and a System Admin's or a scope's code included, answers the same 400. An address a live ScopeAdmin or SystemAdmin holds answers 409, and the code is not spent.
+}

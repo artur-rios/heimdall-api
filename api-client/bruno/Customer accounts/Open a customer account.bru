@@ -1,0 +1,34 @@
+meta {
+  name: Open a customer account
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{host}}/api/customer-accounts
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "personId": "{{personId}}",
+    "plan": "starter"
+  }
+}
+
+script:post-response {
+  if (res.body.data && res.body.data.id) {
+    bru.setEnvVar("accountId", res.body.data.id);
+  }
+}
+
+docs {
+  UC-80. System Admin.
+
+  For a live Scope Admin who has none. With plan, on that plan for free: with no end, or until "until" (an ISO 8601 date-time) when that is sent too. Without plan, an account with no plan. Answers 201 and stores the new account's id as accountId.
+}

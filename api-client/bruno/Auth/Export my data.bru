@@ -1,0 +1,17 @@
+meta {
+  name: Export my data
+  type: http
+  seq: 22
+}
+
+post {
+  url: {{host}}/api/auth/data-export
+  body: none
+  auth: inherit
+}
+
+docs {
+  UC-41. Authenticated: any role, or a Google User.
+
+  No body: the subject is the bearer token's, so one caller cannot export another's data. A POST although it reads, so the answer is never cached and the export is audited. Reachable by a restricted session.
+}

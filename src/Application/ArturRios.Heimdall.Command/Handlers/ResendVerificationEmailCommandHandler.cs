@@ -102,7 +102,7 @@ public class ResendVerificationEmailCommandHandler(
             return output.WithErrors(retirement);
         }
 
-        // UC-15 steps 4 and 5 (FR-EV-04). A delivery failure never reaches here: MailgunSender logs
+        // UC-15 steps 4 and 5 (FR-EV-04). A delivery failure never reaches here: HermesSender logs
         // and swallows it so UC-12's AF-12a cannot become an enumeration oracle. The token is
         // persisted before delivery is attempted, so a caller who receives nothing calls this endpoint
         // again — which is the whole point of the use case.

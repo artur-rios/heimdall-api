@@ -1,0 +1,27 @@
+meta {
+  name: Resend two-factor code
+  type: http
+  seq: 21
+}
+
+post {
+  url: {{host}}/api/auth/2fa/challenge/resend
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "challengeToken": "{{challengeToken}}"
+  }
+}
+
+docs {
+  UC-46. Anonymous.
+
+  Sends a new email code for the challenge Login stored, when the code it mailed never arrived. The challenge token travels in the body, as in Verify two-factor, never as an Authorization header. Answers the same 200 with no data whether the challenge is valid, unknown, expired, has no email method or has spent its reissues, and never lengthens the challenge.
+}

@@ -1,0 +1,27 @@
+meta {
+  name: Re-apply erasures
+  type: http
+  seq: 27
+}
+
+post {
+  url: {{host}}/api/auth/erasure-reconciliation
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "subjectIds": ["00000000-0000-0000-0000-000000000000"]
+  }
+}
+
+docs {
+  NFR-25. System Admin.
+
+  A step of the restore runbook, not an everyday request: it erases every identity named. subjectIds are the public ids from the erasure ledger the anonymisation pass writes to the logs; replace the placeholder with them. Answers the counts anonymised, alreadyAnonymised and notFound, and scopeOwnerInvitationsVoided.
+}

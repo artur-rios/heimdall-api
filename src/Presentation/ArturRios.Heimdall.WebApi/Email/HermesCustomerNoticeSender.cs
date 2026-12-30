@@ -7,16 +7,16 @@ using ArturRios.Messaging.Email;
 namespace ArturRios.Heimdall.WebApi.Email;
 
 /// <summary>
-///     Sends a customer notice through Mailgun, and reports whether it was accepted.
+///     Sends a customer notice through Hermes, and reports whether it was accepted.
 /// </summary>
 /// <remarks>
-///     Deliberately does not extend <see cref="MailgunSender" />, for the reason
-///     <see cref="MailgunRestrictionLiftNotifier" /> does not: the caller must know whether the notice went out.
+///     Deliberately does not extend <see cref="HermesSender" />, for the reason
+///     <see cref="HermesRestrictionLiftNotifier" /> does not: the caller must know whether the notice went out.
 /// </remarks>
-public class MailgunCustomerNoticeSender(
+public class HermesCustomerNoticeSender(
     IEmailService emailService,
     BillingOptions billingOptions,
-    ILogger<MailgunCustomerNoticeSender> logger) : ICustomerNoticeSender
+    ILogger<HermesCustomerNoticeSender> logger) : ICustomerNoticeSender
 {
     public async Task<bool> SendAsync(string email, CustomerNoticeContent content)
     {

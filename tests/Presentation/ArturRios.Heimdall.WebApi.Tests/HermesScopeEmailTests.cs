@@ -228,7 +228,7 @@ public class HermesScopeEmailTests
     }
 
     private sealed class TestSender(ArturRios.Messaging.Email.IEmailService service)
-        : MailgunSender(service, new RecordingLogger<TestSender>())
+        : HermesSender(service, new RecordingLogger<TestSender>())
     {
         protected override string Purpose => "test";
 
@@ -254,7 +254,7 @@ public class HermesScopeEmailTests
     {
         // Given
         var service = new ScopeEmailRecorder();
-        var notifier = new MailgunRestrictionLiftNotifier(service, new RecordingLogger<MailgunRestrictionLiftNotifier>());
+        var notifier = new HermesRestrictionLiftNotifier(service, new RecordingLogger<HermesRestrictionLiftNotifier>());
 
         // When
         var notified = await notifier.NotifyAsync(Recipient, new EmailSender("moneta@mg.example.com", "Moneta"));

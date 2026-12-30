@@ -1,0 +1,27 @@
+meta {
+  name: Grant a complimentary plan
+  type: http
+  seq: 8
+}
+
+put {
+  url: {{host}}/api/customer-accounts/{{accountId}}/complimentary
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "plan": "starter"
+  }
+}
+
+docs {
+  UC-80. System Admin.
+
+  Puts the account on a plan for free, whatever it had before: with no end, or until "until" (an ISO 8601 date-time) when that is sent too. 409 while the account has a subscription with the payment provider: the customer cancels it first.
+}

@@ -5,15 +5,15 @@ using ArturRios.Messaging.Email;
 namespace ArturRios.Heimdall.WebApi.Email;
 
 /// <summary>
-///     Delivers UC-06's verification token as a real email through Mailgun (FR-EV-01/02), replacing
+///     Delivers UC-06's verification token as a real email through Hermes (FR-EV-01/02), replacing
 ///     the <see cref="LoggingEmailVerificationSender" /> stub that use case shipped with. Registered
-///     whenever Mailgun is configured.
+///     whenever Hermes is configured.
 /// </summary>
-public class MailgunEmailVerificationSender(
+public class HermesEmailVerificationSender(
     IEmailService emailService,
     EmailDeliveryOptions options,
-    ILogger<MailgunEmailVerificationSender> logger)
-    : MailgunSender(emailService, logger), IEmailVerificationSender
+    ILogger<HermesEmailVerificationSender> logger)
+    : HermesSender(emailService, logger), IEmailVerificationSender
 {
     private const string Subject = "Verify your email address";
 

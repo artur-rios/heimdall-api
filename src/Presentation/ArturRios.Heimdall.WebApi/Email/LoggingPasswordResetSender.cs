@@ -5,9 +5,9 @@ using ArturRios.Heimdall.Shared.Security;
 namespace ArturRios.Heimdall.WebApi.Email;
 
 /// <summary>
-///     Fallback <see cref="IPasswordResetSender" /> for environments without Mailgun credentials:
+///     Fallback <see cref="IPasswordResetSender" /> for environments where Hermes is not configured:
 ///     logs the recipient and token instead of delivering a real email. Registered in place of
-///     <see cref="MailgunPasswordResetSender" /> when
+///     <see cref="HermesPasswordResetSender" /> when
 ///     <see cref="EmailDeliveryOptions.HermesConfigured" /> is false.
 /// </summary>
 public class LoggingPasswordResetSender(ILogger<LoggingPasswordResetSender> logger)

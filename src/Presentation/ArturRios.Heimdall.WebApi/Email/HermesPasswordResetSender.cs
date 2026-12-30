@@ -5,14 +5,14 @@ using ArturRios.Messaging.Email;
 namespace ArturRios.Heimdall.WebApi.Email;
 
 /// <summary>
-///     Delivers UC-12's password reset token as a real email through Mailgun (FR-PR-02). Registered
-///     in place of <see cref="LoggingPasswordResetSender" /> whenever Mailgun is configured.
+///     Delivers UC-12's password reset token as a real email through Hermes (FR-PR-02). Registered
+///     in place of <see cref="LoggingPasswordResetSender" /> whenever Hermes is configured.
 /// </summary>
-public class MailgunPasswordResetSender(
+public class HermesPasswordResetSender(
     IEmailService emailService,
     EmailDeliveryOptions options,
-    ILogger<MailgunPasswordResetSender> logger)
-    : MailgunSender(emailService, logger), IPasswordResetSender
+    ILogger<HermesPasswordResetSender> logger)
+    : HermesSender(emailService, logger), IPasswordResetSender
 {
     private const string Subject = "Reset your password";
 

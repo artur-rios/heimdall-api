@@ -442,7 +442,7 @@ public class RegistrationInvitationControllerApplicationTests(PostgresFixture db
     public async Task GivenCallerDelivery_WhenSending_ThenTheCodeIsInNoLogLineAndNothingIsMailed()
     {
         // Given — a host of its own, logging to a directory of its own so its lines can be read back; the
-        // logging invitation sender, which stands in for Mailgun here, writes every code it mails
+        // logging invitation sender, which stands in for Hermes here, writes every code it mails
         var (scope, _, _, _, token) = await SeedAsync();
         var caller = NewAddress();
         var mailed = NewAddress();

@@ -8,11 +8,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
-// Unit tests for MailgunRegistrationInvitationSender (UC-64, FR-RI-14): the link base it chooses — the scope's
+// Unit tests for HermesRegistrationInvitationSender (UC-64, FR-RI-14): the link base it chooses — the scope's
 // own, else HEIMDALL_REGISTRATION_INVITATION_URL with the scope appended, and for Heimdall
 // HEIMDALL_ADMIN_INVITATION_URL — the bare code when there is none, a subject no administrator controls, and a
 // delivery failure that never reaches the caller (AF-64j).
-public class MailgunRegistrationInvitationSenderTests
+public class HermesRegistrationInvitationSenderTests
 {
     private sealed class StubEmailService : IEmailService
     {
@@ -53,8 +53,8 @@ public class MailgunRegistrationInvitationSenderTests
         new("grace@test.local", Code, scopeId is null ? "Heimdall" : "Acme", "Ada", s_expiresAt, scopeId, scopeLinkBase,
             kind ?? (scopeId is null ? RegistrationInvitationKinds.SystemAdmin : RegistrationInvitationKinds.ScopeUser));
 
-    private static MailgunRegistrationInvitationSender Sender(IEmailService emailService, EmailDeliveryOptions? options = null) =>
-        new(emailService, options ?? s_options, NullLogger<MailgunRegistrationInvitationSender>.Instance);
+    private static HermesRegistrationInvitationSender Sender(IEmailService emailService, EmailDeliveryOptions? options = null) =>
+        new(emailService, options ?? s_options, NullLogger<HermesRegistrationInvitationSender>.Instance);
 
     [UnitFact]
     public async Task GivenAScopeWithItsOwnBase_WhenSent_ThenTheLinkIsTheScopesBaseWithTheCodeAndTheScope()

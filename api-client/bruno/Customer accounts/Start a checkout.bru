@@ -1,0 +1,28 @@
+meta {
+  name: Start a checkout
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{host}}/api/customer-account/checkout
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "plan": "starter",
+    "cycle": "monthly"
+  }
+}
+
+docs {
+  UC-76. Scope Admin, the account's holder.
+
+  Asks the payment provider for a checkout of a plan (starter, growth or scale) and cycle (monthly or yearly) and answers its address as checkoutUrl. Only plan and cycle are read: the price is the provider's configuration. 409 for an account that already has a subscription or a free plan with no end; 503 when billing is off or the provider fails.
+}

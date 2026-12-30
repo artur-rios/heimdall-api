@@ -2,7 +2,7 @@ namespace ArturRios.Heimdall.Command.Services;
 
 /// <summary>
 ///     The exact wording of the waiting-list confirmation email (UC-70), kept beside the port so the logging and
-///     Mailgun senders cannot drift apart. Nothing in it comes from the caller but the address it goes to.
+///     Hermes senders cannot drift apart. Nothing in it comes from the caller but the address it goes to.
 /// </summary>
 public static class WaitingListConfirmationText
 {

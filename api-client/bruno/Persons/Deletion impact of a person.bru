@@ -1,0 +1,17 @@
+meta {
+  name: Deletion impact of a person
+  type: http
+  seq: 23
+}
+
+get {
+  url: {{host}}/api/persons/{{personId}}/deletion-impact?permanent=false
+  body: none
+  auth: inherit
+}
+
+docs {
+  UC-09, UC-10. System Admin.
+
+  What deleting a person would take with them, as Deletion impact of my account answers it for the caller. permanent=true answers what the hard deletion takes: also the billed scopes they alone own that are already logically deleted, and their members.
+}

@@ -5,17 +5,17 @@ using ArturRios.Messaging.Email;
 namespace ArturRios.Heimdall.WebApi.Email;
 
 /// <summary>
-///     Delivers UC-08's email-change notice to the previous address through Mailgun (FR-PE-15). A
-///     failure is logged by <see cref="MailgunSender" /> and never propagated: the change has been
+///     Delivers UC-08's email-change notice to the previous address through Hermes (FR-PE-15). A
+///     failure is logged by <see cref="HermesSender" /> and never propagated: the change has been
 ///     made, and failing the response would not undo it.
 /// </summary>
 /// <remarks>
 ///     The body names neither the new address nor any link. See <see cref="IEmailChangeNoticeSender" />.
 /// </remarks>
-public class MailgunEmailChangeNoticeSender(
+public class HermesEmailChangeNoticeSender(
     IEmailService emailService,
-    ILogger<MailgunEmailChangeNoticeSender> logger)
-    : MailgunSender(emailService, logger), IEmailChangeNoticeSender
+    ILogger<HermesEmailChangeNoticeSender> logger)
+    : HermesSender(emailService, logger), IEmailChangeNoticeSender
 {
     private const string Subject = "The email address on your account was changed";
 

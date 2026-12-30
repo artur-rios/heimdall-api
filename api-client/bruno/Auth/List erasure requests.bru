@@ -1,0 +1,17 @@
+meta {
+  name: List erasure requests
+  type: http
+  seq: 24
+}
+
+get {
+  url: {{host}}/api/auth/erasure-requests?overdueOnly=false&pageNumber=1&pageSize=20
+  body: none
+  auth: inherit
+}
+
+docs {
+  UC-43. System Admin.
+
+  The erasure requests not yet carried out: subjectId, isGoogleUser, requestedAt, dueAt, overdue and blockedReason. overdueOnly=true lists only the overdue ones.
+}

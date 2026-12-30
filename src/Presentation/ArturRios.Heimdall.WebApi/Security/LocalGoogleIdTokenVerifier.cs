@@ -15,7 +15,7 @@ namespace ArturRios.Heimdall.WebApi.Security;
 ///         <b>Why this exists.</b> <c>WebApiTest&lt;T&gt;</c> keeps its <c>WebApplicationFactory</c>
 ///         private and its <c>Gateway</c> protected-readonly, so a functional test cannot replace a
 ///         DI registration; every substitution in this suite is therefore chosen at start-up from the
-///         environment, as <c>EmailRegistrationExtensions.AddEmailSenders</c> does for Mailgun. Without a substitute only
+///         environment, as <c>EmailRegistrationExtensions.AddEmailSenders</c> does for Hermes. Without a substitute only
 ///         AF-25a and AF-25b would be reachable — the main flow, AF-25c, and AF-25d all sit behind
 ///         token verification — and the Testing Specification §7.4 asks for every alternative flow.
 ///     </para>

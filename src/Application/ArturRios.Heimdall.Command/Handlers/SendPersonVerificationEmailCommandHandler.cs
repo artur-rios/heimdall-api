@@ -26,7 +26,7 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///         The send itself is UC-15's: every live link is retired, then
 ///         <see cref="IEmailVerificationService" /> issues and mails a new one, so the link uses the
 ///         scope's <c>EmailVerificationUrl</c> exactly as self-service does. The token never appears
-///         in the output or in a log. A Mailgun failure is swallowed by the sender as everywhere else,
+///         in the output or in a log. A Hermes failure is swallowed by the sender as everywhere else,
 ///         so success means the email was handed over, not delivered.
 ///     </para>
 /// </remarks>

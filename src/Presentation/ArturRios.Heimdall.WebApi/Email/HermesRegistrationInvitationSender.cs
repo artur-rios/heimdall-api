@@ -5,17 +5,17 @@ using ArturRios.Messaging.Email;
 namespace ArturRios.Heimdall.WebApi.Email;
 
 /// <summary>
-///     Delivers registration invitations through Mailgun (UC-64, FR-RI-14), choosing the link base: a scope's own
+///     Delivers registration invitations through Hermes (UC-64, FR-RI-14), choosing the link base: a scope's own
 ///     <c>RegistrationInvitationUrl</c>, else <see cref="EmailDeliveryOptions.RegistrationInvitationUrl" />, with the
 ///     code and the scope appended; for Heimdall, <see cref="EmailDeliveryOptions.AdminInvitationUrl" /> — or
-///     <see cref="EmailDeliveryOptions.CustomerInvitationUrl" /> for a customer's invitation — with the code. With no base the email carries the code alone. A failure is logged by <see cref="MailgunSender" /> and
+///     <see cref="EmailDeliveryOptions.CustomerInvitationUrl" /> for a customer's invitation — with the code. With no base the email carries the code alone. A failure is logged by <see cref="HermesSender" /> and
 ///     never propagated (AF-64j): the invitation is already stored.
 /// </summary>
-public class MailgunRegistrationInvitationSender(
+public class HermesRegistrationInvitationSender(
     IEmailService emailService,
     EmailDeliveryOptions options,
-    ILogger<MailgunRegistrationInvitationSender> logger)
-    : MailgunSender(emailService, logger), IRegistrationInvitationSender
+    ILogger<HermesRegistrationInvitationSender> logger)
+    : HermesSender(emailService, logger), IRegistrationInvitationSender
 {
     protected override string Purpose => "registration invitation";
 

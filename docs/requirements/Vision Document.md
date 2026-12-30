@@ -176,7 +176,7 @@ erDiagram
     }
 ```
 
-Note: `PERSON` has no `ScopeId` attribute. A `User`'s scope comes from its single `SCOPE_USER` row; a `ScopeAdmin`'s scopes come from its one-or-more `SCOPE_OWNER` rows; a `SystemAdmin` has neither. `GOOGLE_USER` is a separate table from `PERSON` — it has its own `ScopeId` FK directly, since a Google User always represents the `User` role and never needs the owner/multi-scope semantics that justify `SCOPE_OWNER`/`SCOPE_USER` for `PERSON`. Its fields mirror `PERSON` as closely as the Google identity claims allow (`Id`, `Name`, `Email`, `IsDeleted`), replacing `PasswordHash`/`Salt` with `GoogleId`, `EmailVerified`, and `ProfilePictureUrl` sourced from Google's ID token.
+Note: `PERSON` has no `ScopeId` attribute. A `User`'s scope comes from its single `SCOPE_USER` row; a `ScopeAdmin`'s scopes come from its `SCOPE_OWNER` rows, none for a customer who has not created a scope yet; a `SystemAdmin` has no `SCOPE_USER` row, and a `SCOPE_OWNER` row for each scope they are a named owner of. `GOOGLE_USER` is a separate table from `PERSON` — it has its own `ScopeId` FK directly, since a Google User always represents the `User` role and never needs the owner/multi-scope semantics that justify `SCOPE_OWNER`/`SCOPE_USER` for `PERSON`. Its fields mirror `PERSON` as closely as the Google identity claims allow (`Id`, `Name`, `Email`, `IsDeleted`), replacing `PasswordHash`/`Salt` with `GoogleId`, `EmailVerified`, and `ProfilePictureUrl` sourced from Google's ID token.
 
 Every top-level entity (`SCOPE`, `ROLE`, `PERSON`, `APPLICATION`, `GOOGLE_USER`) has two identifiers: an internal `Id` (`bigint`, auto-increment) used only for storage and foreign keys, and a `PublicId` (`GUID`) used everywhere the entity is addressed from outside the database — API paths, response bodies, and authentication token claims. Foreign keys (`ScopeId`, `RoleId`, `OwnerId`, and the columns in `SCOPE_OWNER`/`SCOPE_USER`) reference the internal `bigint Id`, not the `PublicId`. Join tables (`SCOPE_OWNER`, `SCOPE_USER`) are not directly addressable resources, so they carry no `PublicId` of their own.
 
@@ -209,16 +209,16 @@ graph TD
 - The API must be built with **.NET** (ASP.NET Core Web API). The full technology stack and versions are defined in the [Technology Stack Document](Technology%20Stack%20Document.md).
 - A person has no direct scope attribute; its scope relationship is determined by its role.
 - A `User` person must belong to exactly one scope.
-- A `ScopeAdmin` person must own at least one scope, and does not belong to any scope as a user.
-- A `SystemAdmin` person must not belong to any scope, either as an owner or as a user, and has all permissions across the system.
-- A scope must have one or more owners, each a `ScopeAdmin`, and may have one or more `User` persons.
+- A `ScopeAdmin` person owns the scopes they are a named owner of, none until a new customer creates their first, and does not belong to any scope as a user.
+- A `SystemAdmin` person must not belong to any scope as a user. They may be a named owner of scopes, govern every scope whether or not they own it, and have all permissions across the system.
+- A scope must have one or more owners, each a `ScopeAdmin` or a `SystemAdmin`, and may have one or more `User` persons.
 - A Scope Admin may add a co-owner to a scope they own either by creating a brand-new Scope Admin person, or by promoting an existing User of that scope (which removes that person's User scope membership).
 - Logical deletion must not remove data; it must set a flag.
 - Hard deletion must permanently erase data.
 - Email verification and password recovery require an external email delivery mechanism.
 - Passwords must be stored as a `PasswordHash` byte array together with a per-person `Salt` byte array.
 - Roles must be stored in a dedicated Role table (`Id`, `Name`, `Description`) and referenced by persons, not stored as a raw string or enum on the person record.
-- Every application must belong to exactly one scope and have exactly one owner, which must be a Person associated with that scope (a User who belongs to it, or a Scope Admin who owns it).
+- Every application must belong to exactly one scope and have exactly one owner, which must be a `ScopeAdmin` or `SystemAdmin` person who owns that scope. A `User` may never own an application.
 - A scope has a `GoogleSignInEnabled` flag, off by default, that only its owners (or a System Admin) may turn on or off.
 - Only accounts equivalent to the `User` role may sign up or sign in via Google; Google authentication must never create or authenticate a Scope Admin or System Admin.
 - A Google User belongs to exactly one scope and is subject to the same `IsDeleted` lifecycle (logical and hard deletion) as a Person.

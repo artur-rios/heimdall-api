@@ -5,13 +5,13 @@ using ArturRios.Messaging.Email;
 namespace ArturRios.Heimdall.WebApi.Email;
 
 /// <summary>
-///     Delivers UC-36's two-factor email code as a real email through Mailgun (FR-2F-03). Registered
-///     in place of <see cref="LoggingTwoFactorEmailSender" /> whenever Mailgun is configured.
+///     Delivers UC-36's two-factor email code as a real email through Hermes (FR-2F-03). Registered
+///     in place of <see cref="LoggingTwoFactorEmailSender" /> whenever Hermes is configured.
 /// </summary>
-public class MailgunTwoFactorEmailSender(
+public class HermesTwoFactorEmailSender(
     IEmailService emailService,
-    ILogger<MailgunTwoFactorEmailSender> logger)
-    : MailgunSender(emailService, logger), ITwoFactorEmailSender
+    ILogger<HermesTwoFactorEmailSender> logger)
+    : HermesSender(emailService, logger), ITwoFactorEmailSender
 {
     private const string Subject = "Your two-factor authentication code";
 

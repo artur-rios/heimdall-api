@@ -288,7 +288,7 @@ public class AuthControllerPasswordResetTests(PostgresFixture db) : WebApiTest<P
     {
         // This test used to join UC-12 to UC-13 — request a recovery, read the issued token back out
         // of the row, spend it — and it cannot any more, which is the point of TH-14: the token is
-        // mailed and nowhere else, and this suite has no Mailgun credentials and no seam to
+        // mailed and nowhere else, and this suite has no Hermes configured and no seam to
         // substitute a sender through, so there is no inbox for it to read.
         //
         // What it asserts instead is the property that replaced the one it lost: UC-12 wrote a live,

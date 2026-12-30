@@ -1,0 +1,17 @@
+meta {
+  name: End a complimentary plan
+  type: http
+  seq: 9
+}
+
+delete {
+  url: {{host}}/api/customer-accounts/{{accountId}}/complimentary
+  body: none
+  auth: inherit
+}
+
+docs {
+  UC-80. System Admin.
+
+  Now: the account becomes PastDue on the plan it had, and its grace period starts. 409 for an account with no free plan.
+}

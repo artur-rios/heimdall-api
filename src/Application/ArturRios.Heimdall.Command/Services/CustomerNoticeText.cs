@@ -6,7 +6,7 @@ using ArturRios.Heimdall.Shared.Billing;
 namespace ArturRios.Heimdall.Command.Services;
 
 /// <summary>
-///     The exact wording of the customer notices (stage 2c), kept beside the port so the logging and Mailgun senders
+///     The exact wording of the customer notices (stage 2c), kept beside the port so the logging and Hermes senders
 ///     cannot drift apart. Plain text, addressed to the account holder.
 /// </summary>
 public static class CustomerNoticeText

@@ -5,7 +5,7 @@ namespace ArturRios.Heimdall.Command.Services;
 
 /// <summary>
 ///     The exact wording of the scope owner invitation notices (UC-21, UC-60, UC-61), kept beside the port so
-///     the logging and Mailgun senders cannot drift from the sentence the specification fixes.
+///     the logging and Hermes senders cannot drift from the sentence the specification fixes.
 /// </summary>
 /// <remarks>
 ///     The names come from records administrators control — a Scope Admin can rename themselves — and reach

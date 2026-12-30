@@ -105,11 +105,11 @@ is the one you can read without leaving the repository.
 | --- | --- | --- |
 | [MVP](https://github.com/artur-rios/heimdall-api/milestone/1) | ✅ 18 / 18 | Scopes, persons, roles, authentication, password recovery, email verification |
 | [Google Sign-In](https://github.com/artur-rios/heimdall-api/milestone/2) | ✅ 6 / 6 | Google-authenticated identities and their administration |
-| [LGPD & GDPR Compliance](https://github.com/artur-rios/heimdall-api/milestone/3) | 🚧 18 / 20 | Data subject rights, retention, records, breach response |
+| [LGPD & GDPR Compliance](https://github.com/artur-rios/heimdall-api/milestone/3) | ✅ 20 / 20 | Data subject rights, retention, records, breach response |
 
-The compliance milestone is **not complete**, and the three items outstanding are marked
-`controller-action`: they need a decision or a contract from the controller and cannot be closed by
-writing code. Marking it complete while they stand would misrepresent the system's position — see
+The compliance milestone is **complete**. Three of its items are marked `controller-action`: they
+needed a decision or a contract from the controller and could not be closed by writing code. All
+three are now answered, one of them as not needed — see
 [Data protection & compliance](#data-protection--compliance) below.
 
 ### Scope Management
@@ -169,6 +169,7 @@ writing code. Marking it complete while they stand would misrepresent the system
 | UC-18: Update Application | ✅ | [#19](https://github.com/artur-rios/heimdall-api/issues/19) |
 | UC-19: Logical Delete Application | ✅ | [#20](https://github.com/artur-rios/heimdall-api/issues/20) |
 | UC-20: Hard Delete Application | ✅ | [#21](https://github.com/artur-rios/heimdall-api/issues/21) |
+| UC-83: Allow an Application to Send Registration Invitations | ✅ | — |
 
 ### Application Authentication
 
@@ -319,6 +320,26 @@ and 365 days from confirmation.
 | UC-71: Confirm or Leave the Waiting List | ✅ | — |
 | UC-72: List the Waiting List | ✅ | — |
 | UC-73: Remove a Waiting-List Entry | ✅ | — |
+
+### Customer Accounts
+
+A customer is a Scope Admin holding a customer account: one registers with a System Admin's
+invitation, or a System Admin opens an account for an existing Scope Admin. The account's plan limits
+the scopes and users it may have, and is free by a System Admin's grant or paid through the payment
+provider (Moneta), whose signed events move the account.
+
+| Use case | Status | Issue |
+| --- | --- | --- |
+| UC-74: Register as a Customer by Invitation | ✅ | — |
+| UC-75: View My Customer Account | ✅ | — |
+| UC-76: Start a Checkout | ✅ | — |
+| UC-77: Change Plan | ✅ | — |
+| UC-78: Open the Billing Portal | ✅ | — |
+| UC-79: Receive a Payment Provider Event | ✅ | — |
+| UC-80: Grant a Complimentary Plan | ✅ | — |
+| UC-81: List Customer Accounts | ✅ | — |
+| UC-82: Move a Scope to Another Customer Account | ✅ | — |
+| UC-84: Forget a Pending Checkout | ✅ | — |
 
 ### Platform
 
