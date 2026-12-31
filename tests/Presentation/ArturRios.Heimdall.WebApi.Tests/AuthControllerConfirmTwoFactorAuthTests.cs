@@ -30,8 +30,6 @@ public class AuthControllerConfirmTwoFactorAuthTests(PostgresFixture db)
     private const string Base32Secret = "JBSWY3DPEHPK3PXP";
     private const string EmailCode = "123456";
 
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
-
     private static string CurrentTotpCode(string base32Secret) =>
         new Totp(Base32Encoding.ToBytes(base32Secret)).ComputeTotp();
 
@@ -113,7 +111,7 @@ public class AuthControllerConfirmTwoFactorAuthTests(PostgresFixture db)
     {
         // Given a pending setup for both methods, enabled for real so the TOTP secret is genuinely
         // encrypted
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("admin") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("admin") });
         Authorize(TestTokens.For(person.PublicId, (int)Roles.SystemAdmin));
         var secret = await EnableAppAsync("App", "Email");
         var pending = (await ConfigurationForAsync(person))!;
@@ -143,7 +141,7 @@ public class AuthControllerConfirmTwoFactorAuthTests(PostgresFixture db)
     public async Task GivenOnlyAppEnabledAndValidAppCode_WhenPostConfirm2fa_ThenSetupIsActivated()
     {
         // Given, enabled for real so the TOTP secret is genuinely encrypted
-        var person = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = UniqueEmail("user") });
+        var person = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = Seeds.UniqueEmail("user") });
         Authorize(TestTokens.For(person.PublicId, (int)Roles.User));
         var secret = await EnableAppAsync("App");
 
@@ -160,7 +158,7 @@ public class AuthControllerConfirmTwoFactorAuthTests(PostgresFixture db)
     public async Task GivenOnlyEmailEnabledAndValidEmailCode_WhenPostConfirm2fa_ThenSetupIsActivated()
     {
         // Given
-        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = UniqueEmail("scope-admin") });
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = Seeds.UniqueEmail("scope-admin") });
         Authorize(TestTokens.For(person.PublicId, (int)Roles.ScopeAdmin));
         var pending = await SeedPendingAsync(person, appEnabled: false, emailEnabled: true);
         await SeedEmailCodeAsync(pending.Id);
@@ -178,7 +176,7 @@ public class AuthControllerConfirmTwoFactorAuthTests(PostgresFixture db)
     public async Task GivenNoPendingSetup_WhenPostConfirm2fa_ThenNotFound()
     {
         // Given — AF-37a
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("admin") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("admin") });
         Authorize(TestTokens.For(person.PublicId, (int)Roles.SystemAdmin));
 
         // When
@@ -209,7 +207,7 @@ public class AuthControllerConfirmTwoFactorAuthTests(PostgresFixture db)
     public async Task GivenAppEnabledAndMissingAppCode_WhenPostConfirm2fa_ThenUnauthorized()
     {
         // Given — AF-37b
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("admin") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("admin") });
         Authorize(TestTokens.For(person.PublicId, (int)Roles.SystemAdmin));
         await SeedPendingAsync(person, appEnabled: true, emailEnabled: false);
 
@@ -227,7 +225,7 @@ public class AuthControllerConfirmTwoFactorAuthTests(PostgresFixture db)
     public async Task GivenAppEnabledAndIncorrectAppCode_WhenPostConfirm2fa_ThenUnauthorized()
     {
         // Given — AF-37b, enabled for real so the TOTP secret is genuinely encrypted
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("admin") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("admin") });
         Authorize(TestTokens.For(person.PublicId, (int)Roles.SystemAdmin));
         await EnableAppAsync("App");
 
@@ -243,7 +241,7 @@ public class AuthControllerConfirmTwoFactorAuthTests(PostgresFixture db)
     public async Task GivenEmailEnabledAndMissingEmailCode_WhenPostConfirm2fa_ThenUnauthorized()
     {
         // Given — AF-37c
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("admin") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("admin") });
         Authorize(TestTokens.For(person.PublicId, (int)Roles.SystemAdmin));
         var pending = await SeedPendingAsync(person, appEnabled: false, emailEnabled: true);
         await SeedEmailCodeAsync(pending.Id);
@@ -262,7 +260,7 @@ public class AuthControllerConfirmTwoFactorAuthTests(PostgresFixture db)
     public async Task GivenEmailEnabledAndIncorrectEmailCode_WhenPostConfirm2fa_ThenUnauthorized()
     {
         // Given — AF-37c
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("admin") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("admin") });
         Authorize(TestTokens.For(person.PublicId, (int)Roles.SystemAdmin));
         var pending = await SeedPendingAsync(person, appEnabled: false, emailEnabled: true);
         await SeedEmailCodeAsync(pending.Id);
@@ -279,7 +277,7 @@ public class AuthControllerConfirmTwoFactorAuthTests(PostgresFixture db)
     public async Task GivenEmailEnabledAndExpiredEmailCode_WhenPostConfirm2fa_ThenUnauthorized()
     {
         // Given — AF-37c
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("admin") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("admin") });
         Authorize(TestTokens.For(person.PublicId, (int)Roles.SystemAdmin));
         var pending = await SeedPendingAsync(person, appEnabled: false, emailEnabled: true);
         await SeedEmailCodeAsync(pending.Id, expired: true);
@@ -296,7 +294,7 @@ public class AuthControllerConfirmTwoFactorAuthTests(PostgresFixture db)
     public async Task GivenEmailEnabledAndAlreadyUsedEmailCode_WhenPostConfirm2fa_ThenUnauthorized()
     {
         // Given — AF-37c
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("admin") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("admin") });
         Authorize(TestTokens.For(person.PublicId, (int)Roles.SystemAdmin));
         var pending = await SeedPendingAsync(person, appEnabled: false, emailEnabled: true);
         await SeedEmailCodeAsync(pending.Id, used: true);
@@ -313,7 +311,7 @@ public class AuthControllerConfirmTwoFactorAuthTests(PostgresFixture db)
     public async Task GivenAlreadyActiveConfiguration_WhenPostConfirm2fa_ThenConflict()
     {
         // Given — AF-37d
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("admin") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("admin") });
         Authorize(TestTokens.For(person.PublicId, (int)Roles.SystemAdmin));
         await using (var context = db.CreateContext())
         {

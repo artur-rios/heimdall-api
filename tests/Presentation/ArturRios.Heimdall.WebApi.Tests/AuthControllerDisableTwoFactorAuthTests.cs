@@ -29,8 +29,6 @@ public class AuthControllerDisableTwoFactorAuthTests(PostgresFixture db) : WebAp
     private const string Password = Seeds.Password;
     private const string EmailCode = "123456";
 
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
-
     private static string CurrentTotpCode(string base32Secret) =>
         new Totp(Base32Encoding.ToBytes(base32Secret)).ComputeTotp();
 
@@ -114,7 +112,7 @@ public class AuthControllerDisableTwoFactorAuthTests(PostgresFixture db) : WebAp
     {
         // Given an App-only configuration enabled and confirmed for real, so the stored TOTP secret
         // is genuinely Data-Protection-encrypted, plus a recovery code issued alongside it
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("app-disable") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("app-disable") });
         Authorize(TestTokens.For(person.PublicId, (int)Roles.SystemAdmin));
         var secret = await EnableAppSecretAsync(person);
         var twoFactorAuth = (await ConfigurationForAsync(person))!;
@@ -172,7 +170,7 @@ public class AuthControllerDisableTwoFactorAuthTests(PostgresFixture db) : WebAp
     public async Task GivenValidPasswordAndEmailCode_WhenPostDisable_ThenTwoFactorAuthIsRemoved()
     {
         // Given an active email-only configuration and a live email code
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("email-disable") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("email-disable") });
         var twoFactorAuth = await SeedActiveAsync(person, appEnabled: false, emailEnabled: true);
         await SeedEmailCodeAsync(twoFactorAuth.Id, EmailCode);
         Authorize(TestTokens.For(person.PublicId, (int)Roles.SystemAdmin));
@@ -190,7 +188,7 @@ public class AuthControllerDisableTwoFactorAuthTests(PostgresFixture db) : WebAp
     public async Task GivenValidPasswordAndRecoveryCode_WhenPostDisable_ThenTwoFactorAuthAndRecoveryCodesAreRemoved()
     {
         // Given an active configuration and one of the person's recovery codes
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("recovery-disable") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("recovery-disable") });
         var twoFactorAuth = await SeedActiveAsync(
             person, appEnabled: true, emailEnabled: false, totpSecretEncrypted: [1, 2, 3, 4]);
         var recoveryCode = await SeedRecoveryCodeAsync(twoFactorAuth.Id);
@@ -214,7 +212,7 @@ public class AuthControllerDisableTwoFactorAuthTests(PostgresFixture db) : WebAp
     public async Task GivenTwoFactorNeverEnabled_WhenPostDisable_ThenNotFound()
     {
         // Given — AF-39a: no TWO_FACTOR_AUTH row at all
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("never-enabled") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("never-enabled") });
         Authorize(TestTokens.For(person.PublicId, (int)Roles.SystemAdmin));
 
         // When
@@ -229,7 +227,7 @@ public class AuthControllerDisableTwoFactorAuthTests(PostgresFixture db) : WebAp
     public async Task GivenPendingNotYetActiveConfiguration_WhenPostDisable_ThenNotFound()
     {
         // Given — AF-39a: a row exists (UC-36 initiated it) but was never confirmed by UC-37
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("pending-only") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("pending-only") });
         await using (var context = db.CreateContext())
         {
             context.TwoFactorAuths.Add(new TwoFactorAuth
@@ -255,7 +253,7 @@ public class AuthControllerDisableTwoFactorAuthTests(PostgresFixture db) : WebAp
     public async Task GivenWrongPassword_WhenPostDisable_ThenUnauthorizedAndRowSurvives()
     {
         // Given — AF-39b
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("wrong-password") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("wrong-password") });
         await SeedActiveAsync(person, appEnabled: true, emailEnabled: false, totpSecretEncrypted: [1, 2, 3, 4]);
         Authorize(TestTokens.For(person.PublicId, (int)Roles.SystemAdmin));
 
@@ -272,7 +270,7 @@ public class AuthControllerDisableTwoFactorAuthTests(PostgresFixture db) : WebAp
     public async Task GivenCorrectPasswordAndWrongCode_WhenPostDisable_ThenUnauthorizedAndRowSurvives()
     {
         // Given — AF-39c
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("wrong-factor") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("wrong-factor") });
         await SeedActiveAsync(person, appEnabled: true, emailEnabled: false, totpSecretEncrypted: [1, 2, 3, 4]);
         Authorize(TestTokens.For(person.PublicId, (int)Roles.SystemAdmin));
 
@@ -289,7 +287,7 @@ public class AuthControllerDisableTwoFactorAuthTests(PostgresFixture db) : WebAp
     public async Task GivenCorrectPasswordAndAlreadyUsedRecoveryCode_WhenPostDisable_ThenUnauthorized()
     {
         // Given — AF-39c's recovery-code shape
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("used-recovery-disable") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("used-recovery-disable") });
         var twoFactorAuth = await SeedActiveAsync(
             person, appEnabled: true, emailEnabled: false, totpSecretEncrypted: [1, 2, 3, 4]);
         var recoveryCode = await SeedRecoveryCodeAsync(twoFactorAuth.Id, used: true);

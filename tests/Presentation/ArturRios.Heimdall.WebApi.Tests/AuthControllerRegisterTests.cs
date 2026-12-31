@@ -24,8 +24,6 @@ public class AuthControllerRegisterTests(PostgresFixture db) : WebApiTest<Progra
 {
     private const string Password = Seeds.Password;
 
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
-
     private Task<HttpOutput<DataOutput<RegisterCommandOutput?>?>> RegisterAsync(
         string email, Guid? scopeId, string password = Password, string name = "New Person") =>
         Gateway.PostAsync<DataOutput<RegisterCommandOutput?>>(
@@ -65,7 +63,7 @@ public class AuthControllerRegisterTests(PostgresFixture db) : WebApiTest<Progra
     private async Task SettleAsync()
     {
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { SelfRegistrationEnabled = true });
-        var email = UniqueEmail("sentinel");
+        var email = Seeds.UniqueEmail("sentinel");
 
         await RegisterAsync(email, scope.PublicId);
 
@@ -86,7 +84,7 @@ public class AuthControllerRegisterTests(PostgresFixture db) : WebApiTest<Progra
     public async Task GivenAFreeAddressInAnOpenScope_WhenRegistering_ThenAcceptedAndOnlyAPendingRegistrationExists()
     {
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { SelfRegistrationEnabled = true });
-        var email = UniqueEmail("new");
+        var email = Seeds.UniqueEmail("new");
 
         var response = await RegisterAsync(email, scope.PublicId);
         await SettleAsync();
@@ -102,7 +100,7 @@ public class AuthControllerRegisterTests(PostgresFixture db) : WebApiTest<Progra
     public async Task GivenATakenAddress_WhenRegistering_ThenTheSameAnswerAndNoPendingRegistration()
     {
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { SelfRegistrationEnabled = true });
-        var email = UniqueEmail("taken");
+        var email = Seeds.UniqueEmail("taken");
         var existing = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = scope });
 
         var response = await RegisterAsync(email.ToUpperInvariant(), scope.PublicId);
@@ -118,7 +116,7 @@ public class AuthControllerRegisterTests(PostgresFixture db) : WebApiTest<Progra
     public async Task GivenTheSameNewAddressTwice_WhenRegistering_ThenTwoPendingRegistrationsAndNoPerson()
     {
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { SelfRegistrationEnabled = true });
-        var email = UniqueEmail("twice");
+        var email = Seeds.UniqueEmail("twice");
 
         var first = await RegisterAsync(email, scope.PublicId);
         var second = await RegisterAsync(email, scope.PublicId);
@@ -135,7 +133,7 @@ public class AuthControllerRegisterTests(PostgresFixture db) : WebApiTest<Progra
     {
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { SelfRegistrationEnabled = false });
 
-        var response = await RegisterAsync(UniqueEmail("closed"), scope.PublicId);
+        var response = await RegisterAsync(Seeds.UniqueEmail("closed"), scope.PublicId);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Contains(AuthMessages.RegistrationUnavailable, response.Body!.Errors);
@@ -146,7 +144,7 @@ public class AuthControllerRegisterTests(PostgresFixture db) : WebApiTest<Progra
     {
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { SelfRegistrationEnabled = true, IsDeleted = true });
 
-        var response = await RegisterAsync(UniqueEmail("deleted"), scope.PublicId);
+        var response = await RegisterAsync(Seeds.UniqueEmail("deleted"), scope.PublicId);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Contains(AuthMessages.RegistrationUnavailable, response.Body!.Errors);
@@ -155,7 +153,7 @@ public class AuthControllerRegisterTests(PostgresFixture db) : WebApiTest<Progra
     [FunctionalFact]
     public async Task GivenAnUnknownScope_WhenRegistering_ThenForbiddenWithTheUnavailableMessage()
     {
-        var response = await RegisterAsync(UniqueEmail("nowhere"), Guid.NewGuid());
+        var response = await RegisterAsync(Seeds.UniqueEmail("nowhere"), Guid.NewGuid());
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Contains(AuthMessages.RegistrationUnavailable, response.Body!.Errors);
@@ -180,7 +178,7 @@ public class AuthControllerRegisterTests(PostgresFixture db) : WebApiTest<Progra
     public async Task GivenAShortPassword_WhenRegistering_ThenBadRequestAndNothingIsCreated()
     {
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { SelfRegistrationEnabled = true });
-        var email = UniqueEmail("short");
+        var email = Seeds.UniqueEmail("short");
 
         var response = await RegisterAsync(email, scope.PublicId, password: "1234567");
         await SettleAsync();
@@ -196,7 +194,7 @@ public class AuthControllerRegisterTests(PostgresFixture db) : WebApiTest<Progra
     {
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { SelfRegistrationEnabled = true });
 
-        var response = await RegisterAsync(UniqueEmail("echo"), scope.PublicId);
+        var response = await RegisterAsync(Seeds.UniqueEmail("echo"), scope.PublicId);
 
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         Assert.DoesNotContain(Password, System.Text.Json.JsonSerializer.Serialize(response.Body));
@@ -207,7 +205,7 @@ public class AuthControllerRegisterTests(PostgresFixture db) : WebApiTest<Progra
     {
         // Given — FR-SR-13: each pending registration is a confirmation mail to the address
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { SelfRegistrationEnabled = true });
-        var email = UniqueEmail("capped");
+        var email = Seeds.UniqueEmail("capped");
 
         // When
         for (var attempt = 1; attempt <= 4; attempt++)
@@ -235,7 +233,7 @@ public class AuthControllerRegisterTests(PostgresFixture db) : WebApiTest<Progra
                 {
                     ScopeId = full.Id,
                     Name = "Waiting",
-                    Email = UniqueEmail($"waiting{i}"),
+                    Email = Seeds.UniqueEmail($"waiting{i}"),
                     PasswordHash = [1],
                     Salt = [2],
                     TokenHash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
@@ -245,11 +243,11 @@ public class AuthControllerRegisterTests(PostgresFixture db) : WebApiTest<Progra
             await context.SaveChangesAsync();
         }
 
-        var email = UniqueEmail("capped-scope");
+        var email = Seeds.UniqueEmail("capped-scope");
 
         // When — one registration into the full scope, and one into an open one to compare with
         var capped = await RegisterAsync(email, full.PublicId);
-        var accepted = await RegisterAsync(UniqueEmail("compare"), open.PublicId);
+        var accepted = await RegisterAsync(Seeds.UniqueEmail("compare"), open.PublicId);
         await SettleAsync();
 
         // Then — answered exactly as the one that was stored, and nothing was stored for it
@@ -269,7 +267,7 @@ public class AuthControllerRegisterTests(PostgresFixture db) : WebApiTest<Progra
     {
         // Given — FR-SR-14: the holder is told of an attempt at most three times a day
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { SelfRegistrationEnabled = true });
-        var email = UniqueEmail("noticed");
+        var email = Seeds.UniqueEmail("noticed");
         await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = scope });
 
         // When
@@ -296,7 +294,7 @@ public class AuthControllerRegisterTests(PostgresFixture db) : WebApiTest<Progra
         var account = await CustomerSeeds.AccountAsync(db, planId: null, status: CustomerAccountStatuses.NoPlan);
         var scope = await CustomerSeeds.BilledScopeAsync(
             db, account, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites });
-        var email = UniqueEmail("unbillable");
+        var email = Seeds.UniqueEmail("unbillable");
 
         // When
         var response = await RegisterAsync(email, scope.PublicId);
@@ -315,7 +313,7 @@ public class AuthControllerRegisterTests(PostgresFixture db) : WebApiTest<Progra
         var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.PastDue);
         var scope = await CustomerSeeds.BilledScopeAsync(
             db, account, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites });
-        var email = UniqueEmail("overdue");
+        var email = Seeds.UniqueEmail("overdue");
 
         // When
         var response = await RegisterAsync(email, scope.PublicId);
@@ -335,7 +333,7 @@ public class AuthControllerRegisterTests(PostgresFixture db) : WebApiTest<Progra
         var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
         var scope = await CustomerSeeds.BilledScopeAsync(
             db, account, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites });
-        var email = UniqueEmail("suspended");
+        var email = Seeds.UniqueEmail("suspended");
 
         // When
         var response = await RegisterAsync(email, scope.PublicId);

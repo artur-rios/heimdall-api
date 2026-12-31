@@ -33,8 +33,6 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 public class AuthControllerPasswordRecoveryTests(PostgresFixture db) : WebApiTest<Program>(EnvironmentType.Local)
 {
 
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
-
     private Task<HttpOutput<DataOutput<PasswordRecoveryCommandOutput?>?>> RecoverAsync(
         string email, Guid? scopeId = null, bool scopeAdmin = false) =>
         Gateway.PostAsync<DataOutput<PasswordRecoveryCommandOutput?>>(
@@ -49,7 +47,7 @@ public class AuthControllerPasswordRecoveryTests(PostgresFixture db) : WebApiTes
     /// </summary>
     private async Task SettleAsync()
     {
-        var sentinel = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("sentinel") });
+        var sentinel = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("sentinel") });
 
         await RecoverAsync(sentinel.Email);
 
@@ -84,7 +82,7 @@ public class AuthControllerPasswordRecoveryTests(PostgresFixture db) : WebApiTes
     {
         // Given a User of a live scope
         var scope = await Seeds.ScopeAsync(db);
-        var email = UniqueEmail("user");
+        var email = Seeds.UniqueEmail("user");
         var person = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = scope });
 
         // When
@@ -106,7 +104,7 @@ public class AuthControllerPasswordRecoveryTests(PostgresFixture db) : WebApiTes
     {
         // Given a ScopeAdmin owning a live scope, recovering without naming one
         var scope = await Seeds.ScopeAsync(db);
-        var email = UniqueEmail("admin");
+        var email = Seeds.UniqueEmail("admin");
         var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email, Owns = [scope] });
 
         // When
@@ -122,7 +120,7 @@ public class AuthControllerPasswordRecoveryTests(PostgresFixture db) : WebApiTes
     public async Task GivenEmailDifferingInCase_WhenPostPasswordRecovery_ThenTokenIsStoredForThem()
     {
         // Given a stored email in mixed case
-        var email = UniqueEmail("MiXeD").ToUpperInvariant();
+        var email = Seeds.UniqueEmail("MiXeD").ToUpperInvariant();
         var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email });
 
         // When recovering with the lower-case form
@@ -139,7 +137,7 @@ public class AuthControllerPasswordRecoveryTests(PostgresFixture db) : WebApiTes
     {
         // Given someone who asks twice — a lost first email, an impatient second click — or someone
         // else asking again and again for the same address
-        var email = UniqueEmail("admin");
+        var email = Seeds.UniqueEmail("admin");
         var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email });
 
         // When
@@ -160,7 +158,7 @@ public class AuthControllerPasswordRecoveryTests(PostgresFixture db) : WebApiTes
     {
         // Given — AF-12a: the address belongs to nobody
         // When
-        var response = await RecoverAsync(UniqueEmail("nobody"));
+        var response = await RecoverAsync(Seeds.UniqueEmail("nobody"));
 
         // Then — indistinguishable from the main flow above
         AssertGenericSuccess(response);
@@ -178,7 +176,7 @@ public class AuthControllerPasswordRecoveryTests(PostgresFixture db) : WebApiTes
         // Given — AF-12a: the User exists, but in another scope
         var theirScope = await Seeds.ScopeAsync(db);
         var otherScope = await Seeds.ScopeAsync(db);
-        var email = UniqueEmail("user");
+        var email = Seeds.UniqueEmail("user");
         var person = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = theirScope });
 
         // When
@@ -195,7 +193,7 @@ public class AuthControllerPasswordRecoveryTests(PostgresFixture db) : WebApiTes
     {
         // Given — AF-12a: without a scope id the admin lookup runs, which must not reach a User
         var scope = await Seeds.ScopeAsync(db);
-        var email = UniqueEmail("user");
+        var email = Seeds.UniqueEmail("user");
         var person = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = scope });
 
         // When
@@ -212,7 +210,7 @@ public class AuthControllerPasswordRecoveryTests(PostgresFixture db) : WebApiTes
     {
         // Given an account UC-11 refuses to authenticate: a reset link would produce a password that
         // cannot be used, and answering differently would confirm the account exists
-        var email = UniqueEmail("deleted");
+        var email = Seeds.UniqueEmail("deleted");
         var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email, IsDeleted = true });
 
         // When
@@ -229,7 +227,7 @@ public class AuthControllerPasswordRecoveryTests(PostgresFixture db) : WebApiTes
     {
         // Given a live User of a deleted scope — refused at login by AF-11d
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { IsDeleted = true });
-        var email = UniqueEmail("user");
+        var email = Seeds.UniqueEmail("user");
         var person = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = scope });
 
         // When
@@ -245,7 +243,7 @@ public class AuthControllerPasswordRecoveryTests(PostgresFixture db) : WebApiTes
     public async Task GivenScopeAdminWhoseScopesAreAllDeleted_WhenPostPasswordRecovery_ThenNoTokenIsStored()
     {
         // Given a ScopeAdmin with nothing left to administer — refused at login by AF-11e
-        var email = UniqueEmail("admin");
+        var email = Seeds.UniqueEmail("admin");
         var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email, Owns = [await Seeds.ScopeAsync(db, new ScopeOptions { IsDeleted = true }), await Seeds.ScopeAsync(db, new ScopeOptions { IsDeleted = true })] });
 
         // When
@@ -263,12 +261,12 @@ public class AuthControllerPasswordRecoveryTests(PostgresFixture db) : WebApiTes
         // Given one address that exists and one that does not. Each preceding test asserts its own
         // path; this one puts the two responses side by side, which is the property AF-12a actually
         // states — a caller comparing them must find nothing to tell them apart.
-        var email = UniqueEmail("admin");
+        var email = Seeds.UniqueEmail("admin");
         await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email });
 
         // When
         var known = await RecoverAsync(email);
-        var unknown = await RecoverAsync(UniqueEmail("nobody"));
+        var unknown = await RecoverAsync(Seeds.UniqueEmail("nobody"));
 
         // Then
         Assert.Equal(known.StatusCode, unknown.StatusCode);
@@ -297,7 +295,7 @@ public class AuthControllerPasswordRecoveryTests(PostgresFixture db) : WebApiTes
     {
         // Given no bearer token on the gateway: someone who has lost their password cannot hold one,
         // so the authentication middleware must let the request through ([AllowAnonymous])
-        var response = await RecoverAsync(UniqueEmail("anonymous"));
+        var response = await RecoverAsync(Seeds.UniqueEmail("anonymous"));
 
         // Then
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -308,7 +306,7 @@ public class AuthControllerPasswordRecoveryTests(PostgresFixture db) : WebApiTes
     {
         // A deleted admin awaiting anonymisation still holds the address its live successor now
         // holds (FR-PE-09 is unique among live persons only). The recovery goes to the live one.
-        var email = UniqueEmail("reused-admin");
+        var email = Seeds.UniqueEmail("reused-admin");
         var deleted = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email, IsDeleted = true });
         var current = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email });
 
@@ -369,7 +367,7 @@ public class AuthControllerPasswordRecoveryTests(PostgresFixture db) : WebApiTes
     {
         // Given the same address as a User of the scope and as the Scope Admin who owns it, as Mosaic's Owner
         var scope = await Seeds.ScopeAsync(db);
-        var email = UniqueEmail("both");
+        var email = Seeds.UniqueEmail("both");
         var user = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = scope });
         var owner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email, Owns = [scope] });
 
@@ -388,7 +386,7 @@ public class AuthControllerPasswordRecoveryTests(PostgresFixture db) : WebApiTes
     {
         // Given
         var scope = await Seeds.ScopeAsync(db);
-        var email = UniqueEmail("owner");
+        var email = Seeds.UniqueEmail("owner");
         var owner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email, Owns = [scope] });
 
         // When
@@ -406,7 +404,7 @@ public class AuthControllerPasswordRecoveryTests(PostgresFixture db) : WebApiTes
         // Given a Scope Admin of another scope, naming one they do not own
         var named = await Seeds.ScopeAsync(db);
         var theirs = await Seeds.ScopeAsync(db);
-        var email = UniqueEmail("owner");
+        var email = Seeds.UniqueEmail("owner");
         var admin = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email, Owns = [theirs] });
 
         // When
@@ -423,7 +421,7 @@ public class AuthControllerPasswordRecoveryTests(PostgresFixture db) : WebApiTes
     {
         // Given
         var scope = await ScopeWithEmailSettingsAsync();
-        var email = UniqueEmail("owner");
+        var email = Seeds.UniqueEmail("owner");
         await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email, Owns = [scope] });
         var recorder = new RecordingResetSender();
         await using var factory = FactoryRecordingInto(recorder);
@@ -446,7 +444,7 @@ public class AuthControllerPasswordRecoveryTests(PostgresFixture db) : WebApiTes
     {
         // Given a second live owner, who could have pointed the scope's link at a page of their own (TH-72)
         var scope = await ScopeWithEmailSettingsAsync();
-        var email = UniqueEmail("owner");
+        var email = Seeds.UniqueEmail("owner");
         await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email, Owns = [scope] });
         await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "co-owner", Owns = [scope] });
         var recorder = new RecordingResetSender();

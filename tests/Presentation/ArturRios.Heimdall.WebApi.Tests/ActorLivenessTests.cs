@@ -24,8 +24,6 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 public class ActorLivenessTests(PostgresFixture db) : WebApiTest<Program>(EnvironmentType.Local)
 {
 
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
-
     private async Task DeleteAsync(Person person)
     {
         await using var context = db.CreateContext();
@@ -111,7 +109,7 @@ public class ActorLivenessTests(PostgresFixture db) : WebApiTest<Program>(Enviro
                 PublicId = Guid.NewGuid(),
                 GoogleId = $"google-{Guid.NewGuid():N}",
                 Name = "Deleted Google User",
-                Email = UniqueEmail("google-deleted"),
+                Email = Seeds.UniqueEmail("google-deleted"),
                 ScopeId = scope.Id,
                 IsDeleted = true
             });
@@ -149,7 +147,7 @@ public class ActorLivenessTests(PostgresFixture db) : WebApiTest<Program>(Enviro
                 PublicId = Guid.NewGuid(),
                 GoogleId = $"google-{Guid.NewGuid():N}",
                 Name = "Live Google User",
-                Email = UniqueEmail("google-live"),
+                Email = Seeds.UniqueEmail("google-live"),
                 ScopeId = scope.Id
             });
             await context.SaveChangesAsync();
@@ -218,7 +216,7 @@ public class ActorLivenessTests(PostgresFixture db) : WebApiTest<Program>(Enviro
         // When they try to promote themselves back on the strength of the old claim
         var response = await Gateway.PutAsync<DataOutput<object?>>(
             $"/api/persons/{admin.PublicId}",
-            new { name = "Restored", email = UniqueEmail("restored"), roleId = (int)Roles.SystemAdmin });
+            new { name = "Restored", email = Seeds.UniqueEmail("restored"), roleId = (int)Roles.SystemAdmin });
 
         // Then
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);

@@ -33,8 +33,6 @@ public class SecurityStampTests(PostgresFixture db) : WebApiTest<Program>(Enviro
     private const string Password = Seeds.Password;
     private const string NewPassword = "N3w-Str0ng-Stamp-Pass!";
 
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
-
     private static string CurrentTotpCode(string base32Secret) =>
         new Totp(Base32Encoding.ToBytes(base32Secret)).ComputeTotp();
 
@@ -221,7 +219,7 @@ public class SecurityStampTests(PostgresFixture db) : WebApiTest<Program>(Enviro
         ActAs(TestTokens.For(admin.PublicId, (int)Roles.SystemAdmin));
         var update = await Gateway.PutAsync<DataOutput<UpdatePersonCommandOutput?>>(
             $"/api/persons/{person.PublicId}",
-            new UpdatePersonCommand { Name = person.Name, Email = UniqueEmail("stamp-email-new") });
+            new UpdatePersonCommand { Name = person.Name, Email = Seeds.UniqueEmail("stamp-email-new") });
         Assert.Equal(HttpStatusCode.OK, update.StatusCode);
 
         // Then the person's earlier token is refused, and the administrator's own still works

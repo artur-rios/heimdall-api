@@ -24,8 +24,6 @@ public class AuthControllerScopePermissionClaimTests(PostgresFixture db)
 {
     private const string Password = Seeds.Password;
 
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
-
     private async Task SeedScopePermissionAsync(
         Scope scope, string name, bool includeAsJwtClaim, bool isDeleted = false)
     {
@@ -61,7 +59,7 @@ public class AuthControllerScopePermissionClaimTests(PostgresFixture db)
         var unflagged = $"documents.write-{Guid.NewGuid():N}";
         await SeedScopePermissionAsync(scope, flagged, includeAsJwtClaim: true);
         await SeedScopePermissionAsync(scope, unflagged, includeAsJwtClaim: false);
-        var email = UniqueEmail("user");
+        var email = Seeds.UniqueEmail("user");
         await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = scope });
 
         // When
@@ -84,7 +82,7 @@ public class AuthControllerScopePermissionClaimTests(PostgresFixture db)
         var secondPermission = $"second.read-{Guid.NewGuid():N}";
         await SeedScopePermissionAsync(first, firstPermission, includeAsJwtClaim: true);
         await SeedScopePermissionAsync(second, secondPermission, includeAsJwtClaim: true);
-        var email = UniqueEmail("admin");
+        var email = Seeds.UniqueEmail("admin");
         await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email, Owns = [first, second] });
 
         // When
@@ -104,7 +102,7 @@ public class AuthControllerScopePermissionClaimTests(PostgresFixture db)
         var scope = await Seeds.ScopeAsync(db);
         var deleted = $"deleted.read-{Guid.NewGuid():N}";
         await SeedScopePermissionAsync(scope, deleted, includeAsJwtClaim: true, isDeleted: true);
-        var email = UniqueEmail("user");
+        var email = Seeds.UniqueEmail("user");
         await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = scope });
 
         // When

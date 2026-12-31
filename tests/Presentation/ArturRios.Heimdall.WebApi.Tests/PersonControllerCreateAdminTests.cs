@@ -14,8 +14,6 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 [Collection(nameof(FunctionalCollection))]
 public class PersonControllerCreateAdminTests(PostgresFixture db) : WebApiTest<Program>(EnvironmentType.Local)
 {
-    private static string UniqueEmail() => $"admin-{Guid.NewGuid():N}@test.local";
-
     private static CreateAdminCommand Command(string email, int role) => new()
     {
         Name = "Admin",
@@ -29,7 +27,7 @@ public class PersonControllerCreateAdminTests(PostgresFixture db) : WebApiTest<P
     {
         // Given
         Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
-        var email = UniqueEmail();
+        var email = Seeds.UniqueEmail("admin");
 
         // When
         var response = await Gateway.PostAsync<DataOutput<CreatePersonCommandOutput?>>(
@@ -54,7 +52,7 @@ public class PersonControllerCreateAdminTests(PostgresFixture db) : WebApiTest<P
     [FunctionalFact]
     public async Task GivenDuplicateAdminEmail_WhenPostPersons_ThenConflict()
     {
-        var existing = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = UniqueEmail() });
+        var existing = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = Seeds.UniqueEmail("admin") });
         Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
 
         var response = await Gateway.PostAsync<DataOutput<CreatePersonCommandOutput?>>(
@@ -67,7 +65,7 @@ public class PersonControllerCreateAdminTests(PostgresFixture db) : WebApiTest<P
     public async Task GivenDuplicateAdminEmailDifferentCase_WhenPostPersons_ThenConflict()
     {
         // AF-06a is case-insensitive: an admin email differing only by case is a duplicate.
-        var existing = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = UniqueEmail() });
+        var existing = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = Seeds.UniqueEmail("admin") });
         Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
 
         var response = await Gateway.PostAsync<DataOutput<CreatePersonCommandOutput?>>(
@@ -82,7 +80,7 @@ public class PersonControllerCreateAdminTests(PostgresFixture db) : WebApiTest<P
         Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
 
         var response = await Gateway.PostAsync<DataOutput<CreatePersonCommandOutput?>>(
-            "/api/persons", Command(UniqueEmail(), (int)Roles.User));
+            "/api/persons", Command(Seeds.UniqueEmail("admin"), (int)Roles.User));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -94,7 +92,7 @@ public class PersonControllerCreateAdminTests(PostgresFixture db) : WebApiTest<P
         Authorize(TestTokens.ForRole((int)Roles.ScopeAdmin));
 
         var response = await Gateway.PostAsync<DataOutput<CreatePersonCommandOutput?>>(
-            "/api/persons", Command(UniqueEmail(), (int)Roles.ScopeAdmin));
+            "/api/persons", Command(Seeds.UniqueEmail("admin"), (int)Roles.ScopeAdmin));
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
@@ -103,7 +101,7 @@ public class PersonControllerCreateAdminTests(PostgresFixture db) : WebApiTest<P
     public async Task GivenNoToken_WhenPostPersons_ThenUnauthorized()
     {
         var response = await Gateway.PostAsync<DataOutput<CreatePersonCommandOutput?>>(
-            "/api/persons", Command(UniqueEmail(), (int)Roles.ScopeAdmin));
+            "/api/persons", Command(Seeds.UniqueEmail("admin"), (int)Roles.ScopeAdmin));
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }

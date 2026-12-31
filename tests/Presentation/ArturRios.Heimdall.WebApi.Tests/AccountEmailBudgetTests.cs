@@ -27,8 +27,6 @@ public class AccountEmailBudgetTests(PostgresFixture db) : WebApiTest<Program>(E
 {
     private const string Password = Seeds.Password;
 
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
-
     private async Task<Person> ReloadAsync(Person person)
     {
         await using var context = db.CreateContext();
@@ -138,7 +136,7 @@ public class AccountEmailBudgetTests(PostgresFixture db) : WebApiTest<Program>(E
         // Given an own change away from the victim's address, which mails the victim a notice
         var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "switch" });
         var victim = person.Email;
-        var elsewhere = UniqueEmail("elsewhere");
+        var elsewhere = Seeds.UniqueEmail("elsewhere");
         ActAs(person);
 
         var away = await ChangeEmailAsync(person, elsewhere);
@@ -163,7 +161,7 @@ public class AccountEmailBudgetTests(PostgresFixture db) : WebApiTest<Program>(E
         ActAs(person);
 
         // When
-        var response = await ChangeEmailAsync(person, UniqueEmail("sixth"));
+        var response = await ChangeEmailAsync(person, Seeds.UniqueEmail("sixth"));
 
         // Then
         Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);

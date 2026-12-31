@@ -28,8 +28,6 @@ public class PersonControllerUpdateEmailTests(PostgresFixture db) : WebApiTest<P
 {
     private const string Password = Seeds.Password;
 
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
-
     /// <summary>
     ///     An active configuration holding one recovery code, which the test returns: the App method, or
     ///     the Email method, which an own email change refuses (FR-PE-18).
@@ -99,7 +97,7 @@ public class PersonControllerUpdateEmailTests(PostgresFixture db) : WebApiTest<P
         ActAs(person);
 
         // When
-        var response = await UpdateAsync(person, person.Name, UniqueEmail("attacker"));
+        var response = await UpdateAsync(person, person.Name, Seeds.UniqueEmail("attacker"));
 
         // Then
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
@@ -115,7 +113,7 @@ public class PersonControllerUpdateEmailTests(PostgresFixture db) : WebApiTest<P
         ActAs(person);
 
         // When
-        var response = await UpdateAsync(person, person.Name, UniqueEmail("attacker"), "not-the-password");
+        var response = await UpdateAsync(person, person.Name, Seeds.UniqueEmail("attacker"), "not-the-password");
 
         // Then
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
@@ -132,7 +130,7 @@ public class PersonControllerUpdateEmailTests(PostgresFixture db) : WebApiTest<P
         ActAs(person);
 
         // When
-        var response = await UpdateAsync(person, person.Name, UniqueEmail("attacker"), Password);
+        var response = await UpdateAsync(person, person.Name, Seeds.UniqueEmail("attacker"), Password);
 
         // Then
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
@@ -147,7 +145,7 @@ public class PersonControllerUpdateEmailTests(PostgresFixture db) : WebApiTest<P
         var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "reauth-code" });
         var recoveryCode = await SeedActiveTwoFactorAsync(person);
         ActAs(person);
-        var newEmail = UniqueEmail("reauth-code-new");
+        var newEmail = Seeds.UniqueEmail("reauth-code-new");
 
         // When
         var response = await UpdateAsync(person, person.Name, newEmail, Password, recoveryCode);
@@ -173,7 +171,7 @@ public class PersonControllerUpdateEmailTests(PostgresFixture db) : WebApiTest<P
         // Given
         var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "reauth-password" });
         ActAs(person);
-        var newEmail = UniqueEmail("reauth-password-new");
+        var newEmail = Seeds.UniqueEmail("reauth-password-new");
 
         // When
         var response = await UpdateAsync(person, person.Name, newEmail, Password);
@@ -202,7 +200,7 @@ public class PersonControllerUpdateEmailTests(PostgresFixture db) : WebApiTest<P
         }
 
         ActAs(person);
-        var changed = await UpdateAsync(person, person.Name, UniqueEmail("reset-link-new"), Password);
+        var changed = await UpdateAsync(person, person.Name, Seeds.UniqueEmail("reset-link-new"), Password);
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
 
         // When the link is followed afterwards
@@ -225,7 +223,7 @@ public class PersonControllerUpdateEmailTests(PostgresFixture db) : WebApiTest<P
         var target = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "reauth-target" });
         await SeedActiveTwoFactorAsync(target);
         ActAs(admin);
-        var newEmail = UniqueEmail("reauth-target-new");
+        var newEmail = Seeds.UniqueEmail("reauth-target-new");
 
         // When
         var response = await UpdateAsync(target, target.Name, newEmail);
@@ -261,7 +259,7 @@ public class PersonControllerUpdateEmailTests(PostgresFixture db) : WebApiTest<P
         ActAs(admin);
 
         // When
-        var response = await UpdateAsync(admin, admin.Name, UniqueEmail("reauth-own-admin-new"));
+        var response = await UpdateAsync(admin, admin.Name, Seeds.UniqueEmail("reauth-own-admin-new"));
 
         // Then
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
@@ -275,7 +273,7 @@ public class PersonControllerUpdateEmailTests(PostgresFixture db) : WebApiTest<P
         // Given
         var admin = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { EmailPrefix = "reauth-own-admin-ok" });
         ActAs(admin);
-        var newEmail = UniqueEmail("reauth-own-admin-ok-new");
+        var newEmail = Seeds.UniqueEmail("reauth-own-admin-ok-new");
 
         // When
         var response = await UpdateAsync(admin, admin.Name, newEmail, Password);
@@ -319,7 +317,7 @@ public class PersonControllerUpdateEmailTests(PostgresFixture db) : WebApiTest<P
         ActAs(person);
 
         // When
-        var response = await UpdateAsync(person, person.Name, UniqueEmail("elsewhere"), Password, recoveryCode);
+        var response = await UpdateAsync(person, person.Name, Seeds.UniqueEmail("elsewhere"), Password, recoveryCode);
 
         // Then — refused, nothing changed, and the recovery code is still good
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);

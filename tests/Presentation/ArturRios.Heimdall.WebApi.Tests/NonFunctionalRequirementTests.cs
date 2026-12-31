@@ -27,8 +27,6 @@ public class NonFunctionalRequirementTests(PostgresFixture db) : WebApiTest<Prog
 {
     private const string Password = Seeds.Password;
 
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
-
     // ---------------------------------------------------------------- NFR-07
 
     [FunctionalFact]
@@ -190,7 +188,7 @@ public class NonFunctionalRequirementTests(PostgresFixture db) : WebApiTest<Prog
         {
             PublicId = Guid.NewGuid(),
             Name = "Owner",
-            Email = UniqueEmail("nfr-owner"),
+            Email = Seeds.UniqueEmail("nfr-owner"),
             PasswordHash = [1],
             Salt = [1],
             RoleId = (long)Roles.ScopeAdmin
@@ -199,7 +197,7 @@ public class NonFunctionalRequirementTests(PostgresFixture db) : WebApiTest<Prog
         {
             PublicId = Guid.NewGuid(),
             Name = "Member",
-            Email = UniqueEmail("nfr-member"),
+            Email = Seeds.UniqueEmail("nfr-member"),
             PasswordHash = [1],
             Salt = [1],
             RoleId = (long)Roles.User,
@@ -222,7 +220,7 @@ public class NonFunctionalRequirementTests(PostgresFixture db) : WebApiTest<Prog
             PublicId = Guid.NewGuid(),
             GoogleId = $"g-{Guid.NewGuid():N}",
             Name = "Google",
-            Email = UniqueEmail("nfr-google"),
+            Email = Seeds.UniqueEmail("nfr-google"),
             ScopeId = scope.Id
         });
         context.ScopePermissions.Add(new ScopePermission

@@ -165,7 +165,7 @@ public class SingleUseWriteFailureTests(PostgresFixture db)
     {
         // Given
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { SelfRegistrationEnabled = true });
-        var email = UniqueEmail("atomic-pending");
+        var email = Seeds.UniqueEmail("atomic-pending");
         var token = await SeedPendingAsync(scope, email);
         var fault = new FailingCommand("INSERT", "person");
 
@@ -193,7 +193,7 @@ public class SingleUseWriteFailureTests(PostgresFixture db)
     {
         // Given a registration whose address a User of the scope now holds
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { SelfRegistrationEnabled = true });
-        var email = UniqueEmail("atomic-taken");
+        var email = Seeds.UniqueEmail("atomic-taken");
         var token = await SeedPendingAsync(scope, email);
         await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Name = "Existing", Email = email, MemberOf = scope });
 
@@ -244,8 +244,6 @@ public class SingleUseWriteFailureTests(PostgresFixture db)
         new WriteTransactions(context),
         NullLogger<PendingRegistrationConfirmer>.Instance,
         TestCustomerLimits.For(context));
-
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
 
     private async Task SeedResetTokenAsync(Person person, string token)
     {

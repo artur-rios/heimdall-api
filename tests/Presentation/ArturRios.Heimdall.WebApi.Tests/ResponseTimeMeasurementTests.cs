@@ -51,8 +51,6 @@ public class ResponseTimeMeasurementTests(PostgresFixture db) : WebApiTest<Progr
 
     private static readonly List<(string Endpoint, string Class, double Median, double Slowest)> s_measurements = [];
 
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
-
     private async Task SeedUsersAsync(Scope scope, int count)
     {
         await using var context = db.CreateContext();
@@ -63,7 +61,7 @@ public class ResponseTimeMeasurementTests(PostgresFixture db) : WebApiTest<Progr
             {
                 PublicId = Guid.NewGuid(),
                 Name = $"Member {i:D3}",
-                Email = UniqueEmail($"member-{i}"),
+                Email = Seeds.UniqueEmail($"member-{i}"),
                 PasswordHash = [1],
                 Salt = [1],
                 RoleId = (long)Roles.User,
@@ -169,7 +167,7 @@ public class ResponseTimeMeasurementTests(PostgresFixture db) : WebApiTest<Progr
     public async Task GivenAnAuthenticatedRead_WhenMeasured_ThenWithinItsCeiling()
     {
         // A token-authenticated read: claims parsing, the actor-liveness lookup, one indexed query.
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("read") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("read") });
         Authorize(TestTokens.For(person.PublicId, (int)Roles.SystemAdmin));
 
         var (median, slowest) = await MeasureAsync("GET /api/persons/{id}", "authenticated read", HttpStatusCode.OK, async () =>
@@ -227,7 +225,7 @@ public class ResponseTimeMeasurementTests(PostgresFixture db) : WebApiTest<Progr
         // No ceiling below a second is asserted here. The cost is set by the hashing library's
         // parameters, not by this API, and pinning it would turn a deliberate security property into
         // a test that fails when it is strengthened. The figure is measured and published instead.
-        var email = UniqueEmail("login");
+        var email = Seeds.UniqueEmail("login");
         await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email });
 
         // Fifteen logins from one address would meet the limiter's ten a minute, and the last five would time

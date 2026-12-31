@@ -25,8 +25,6 @@ public class AuthControllerConfirmRegistrationTests(PostgresFixture db) : WebApi
 {
     private const string Password = Seeds.Password;
 
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
-
     /// <summary>Writes a pending registration directly, so the test holds the plaintext token.</summary>
     private async Task<string> SeedPendingAsync(
         Scope scope, string email, TimeSpan? lifetime = null, int failedAttempts = 0)
@@ -146,7 +144,7 @@ public class AuthControllerConfirmRegistrationTests(PostgresFixture db) : WebApi
     public async Task GivenAPendingRegistrationToken_WhenPostVerifyEmail_ThenAVerifiedUserExistsAndCanSignIn()
     {
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { SelfRegistrationEnabled = true });
-        var email = UniqueEmail("pending");
+        var email = Seeds.UniqueEmail("pending");
         var token = await SeedPendingAsync(scope, email);
 
         var response = await VerifyAsync(token);
@@ -171,7 +169,7 @@ public class AuthControllerConfirmRegistrationTests(PostgresFixture db) : WebApi
     public async Task GivenAPendingRegistrationToken_WhenPostedWithoutAPassword_ThenUnprocessableAndNothingIsCreated()
     {
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { SelfRegistrationEnabled = true });
-        var email = UniqueEmail("nopassword");
+        var email = Seeds.UniqueEmail("nopassword");
         var token = await SeedPendingAsync(scope, email);
 
         var response = await VerifyWithoutPasswordFieldAsync(token);
@@ -186,7 +184,7 @@ public class AuthControllerConfirmRegistrationTests(PostgresFixture db) : WebApi
     public async Task GivenAPendingRegistrationToken_WhenPostedWithAWrongPassword_ThenUnauthorizedAndTheRowIsKept()
     {
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { SelfRegistrationEnabled = true });
-        var email = UniqueEmail("wrongpassword");
+        var email = Seeds.UniqueEmail("wrongpassword");
         var token = await SeedPendingAsync(scope, email);
 
         var response = await VerifyAsync(token, "wrong");
@@ -201,7 +199,7 @@ public class AuthControllerConfirmRegistrationTests(PostgresFixture db) : WebApi
     public async Task GivenWrongPasswords_WhenPostedForAPendingRegistration_ThenEachIsCountedOnTheRow()
     {
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { SelfRegistrationEnabled = true });
-        var email = UniqueEmail("counted");
+        var email = Seeds.UniqueEmail("counted");
         var token = await SeedPendingAsync(scope, email);
 
         await VerifyAsync(token, "wrong-one");
@@ -215,7 +213,7 @@ public class AuthControllerConfirmRegistrationTests(PostgresFixture db) : WebApi
     {
         // Nine are seeded rather than posted: the auth endpoints allow ten requests a minute per address.
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { SelfRegistrationEnabled = true });
-        var email = UniqueEmail("capped");
+        var email = Seeds.UniqueEmail("capped");
         var token = await SeedPendingAsync(scope, email, failedAttempts: 9);
 
         var tenth = await VerifyAsync(token, "wrong");
@@ -237,7 +235,7 @@ public class AuthControllerConfirmRegistrationTests(PostgresFixture db) : WebApi
         // thing that can refuse. Counted after the comparison, the ten all read six and all wrote seven,
         // and every one of them was compared and answered 401.
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { SelfRegistrationEnabled = true });
-        var email = UniqueEmail("burst");
+        var email = Seeds.UniqueEmail("burst");
         var token = await SeedPendingAsync(scope, email, failedAttempts: 6);
 
         // When ten wrong passwords arrive together
@@ -261,7 +259,7 @@ public class AuthControllerConfirmRegistrationTests(PostgresFixture db) : WebApi
     {
         // Given a row whose ten guesses were all charged but which a lost delete left behind
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { SelfRegistrationEnabled = true });
-        var email = UniqueEmail("spent");
+        var email = Seeds.UniqueEmail("spent");
         var token = await SeedPendingAsync(scope, email, failedAttempts: 10);
 
         // When the right password arrives
@@ -278,7 +276,7 @@ public class AuthControllerConfirmRegistrationTests(PostgresFixture db) : WebApi
     public async Task GivenAPendingRegistrationToken_WhenPostedTwice_ThenTheSecondIsInvalidAndThereIsOnePerson()
     {
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { SelfRegistrationEnabled = true });
-        var email = UniqueEmail("twice");
+        var email = Seeds.UniqueEmail("twice");
         var token = await SeedPendingAsync(scope, email);
 
         var first = await VerifyAsync(token);
@@ -294,7 +292,7 @@ public class AuthControllerConfirmRegistrationTests(PostgresFixture db) : WebApi
     public async Task GivenAnExpiredPendingRegistrationToken_WhenPostVerifyEmail_ThenTokenExpiredAndNoPerson()
     {
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { SelfRegistrationEnabled = true });
-        var email = UniqueEmail("expired");
+        var email = Seeds.UniqueEmail("expired");
         var token = await SeedPendingAsync(scope, email, TimeSpan.FromMinutes(-5));
 
         var response = await VerifyAsync(token);
@@ -310,8 +308,8 @@ public class AuthControllerConfirmRegistrationTests(PostgresFixture db) : WebApi
         // Given a free address registered through the API (so only a pending registration exists) and
         // an existing User whose password is about to be got wrong
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { SelfRegistrationEnabled = true });
-        var email = UniqueEmail("unconfirmed");
-        var existingEmail = UniqueEmail("existing");
+        var email = Seeds.UniqueEmail("unconfirmed");
+        var existingEmail = Seeds.UniqueEmail("existing");
         await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = existingEmail, MemberOf = scope });
 
         var registration = await RegisterAsync(email, scope.PublicId);
@@ -338,7 +336,7 @@ public class AuthControllerConfirmRegistrationTests(PostgresFixture db) : WebApi
         // Given — the limit was reached after the request was accepted (FR-BI-05)
         var (scope, _) = await CustomerSeeds.ScopeAtUserLimitAsync(
             db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites });
-        var email = UniqueEmail("late");
+        var email = Seeds.UniqueEmail("late");
         var token = await SeedPendingAsync(scope, email);
 
         // When
@@ -356,7 +354,7 @@ public class AuthControllerConfirmRegistrationTests(PostgresFixture db) : WebApi
         var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.Suspended);
         var scope = await CustomerSeeds.BilledScopeAsync(
             db, account, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites });
-        var email = UniqueEmail("suspended");
+        var email = Seeds.UniqueEmail("suspended");
         var token = await SeedPendingAsync(scope, email);
 
         // When
