@@ -150,4 +150,68 @@ public class CustomerScopeCascadeTests
             fakes.Accounts.Query().Single(x => x.Id == own.Id).Status);
         Assert.Equal([own.Id], fakes.Locks.AccountLocks.Distinct());
     }
+
+    // #385: "no scope is billed to it any more" is asked under the account's row lock, or not at all.
+
+    [UnitFact]
+    public async Task GivenAHolderlessEmptyAccountTheCallerDidNotLock_WhenDeletedIfOrphaned_ThenItThrowsAndTheAccountStays()
+    {
+        // Given
+        var fakes = new Fakes();
+        var orphan = new CustomerAccount { PublicId = Guid.NewGuid(), Status = CustomerAccountStatuses.NoPlan };
+        await fakes.Accounts.CreateAsync(orphan);
+
+        // When
+        var deletion = () => fakes.Cascade().DeleteIfOrphanedAsync(orphan.Id);
+
+        // Then
+        await Assert.ThrowsAsync<InvalidOperationException>(deletion);
+        Assert.NotNull(fakes.Accounts.Query().SingleOrDefault(x => x.Id == orphan.Id));
+    }
+
+    [UnitFact]
+    public async Task GivenAHolderlessEmptyAccountUnderItsLock_WhenDeletedIfOrphaned_ThenItIsDeleted()
+    {
+        // Given
+        var fakes = new Fakes();
+        var orphan = new CustomerAccount { PublicId = Guid.NewGuid(), Status = CustomerAccountStatuses.NoPlan };
+        await fakes.Accounts.CreateAsync(orphan);
+        await fakes.Locks.LockCustomerAccountAsync(orphan.Id);
+
+        // When
+        await fakes.Cascade().DeleteIfOrphanedAsync(orphan.Id);
+
+        // Then
+        Assert.Null(fakes.Accounts.Query().SingleOrDefault(x => x.Id == orphan.Id));
+    }
+
+    [UnitFact]
+    public async Task GivenAHolderlessAccountStillBilledForAScope_WhenDeletedIfOrphaned_ThenItStays()
+    {
+        // Given
+        var fakes = new Fakes();
+        var account = new CustomerAccount { PublicId = Guid.NewGuid(), Status = CustomerAccountStatuses.NoPlan };
+        await fakes.Accounts.CreateAsync(account);
+        await fakes.Scopes.CreateAsync(new Scope { PublicId = Guid.NewGuid(), Name = "Shop", CustomerAccountId = account.Id });
+        await fakes.Locks.LockCustomerAccountAsync(account.Id);
+
+        // When
+        await fakes.Cascade().DeleteIfOrphanedAsync(account.Id);
+
+        // Then
+        Assert.NotNull(fakes.Accounts.Query().SingleOrDefault(x => x.Id == account.Id));
+    }
+
+    [UnitFact]
+    public async Task GivenNoAccount_WhenDeletedIfOrphaned_ThenNothingIsAskedOrLocked()
+    {
+        // Given — an unbilled scope's deletion passes no account
+        var fakes = new Fakes();
+
+        // When
+        await fakes.Cascade().DeleteIfOrphanedAsync(null);
+
+        // Then
+        Assert.Empty(fakes.Locks.AccountLocks);
+    }
 }

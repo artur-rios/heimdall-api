@@ -55,7 +55,16 @@ public interface ICustomerScopeCascade
     /// </summary>
     Task FinishAsync(long personId, DateTime now);
 
-    /// <summary>Deletes a holderless account no scope is billed to any more.</summary>
+    /// <summary>
+    ///     Deletes a holderless account no scope is billed to any more. The caller holds the account's row lock
+    ///     (<see cref="IInvariantLocks.LockCustomerAccountAsync" />) and has removed its own scope from the account
+    ///     in the same transaction: every writer that empties an account asks this under that lock, so the one that
+    ///     removes the last scope sees the others' committed and deletes the account (#385). Without the lock two
+    ///     of them each see the other's scope still there, and the account is left with no holder and no scope.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    ///     The open transaction doesn't hold the account's lock. The caller's transaction rolls back.
+    /// </exception>
     Task DeleteIfOrphanedAsync(long? customerAccountId);
 
     /// <summary>
@@ -182,8 +191,19 @@ public class CustomerScopeCascade(
 
     public async Task DeleteIfOrphanedAsync(long? customerAccountId)
     {
-        if (customerAccountId is not { } id ||
-            await scopeReader.Query().AnyAsync(scope => scope.CustomerAccountId == id))
+        if (customerAccountId is not { } id)
+        {
+            return;
+        }
+
+        // Asked without the lock, "no scope left" can be answered wrongly by two transactions at once (#385).
+        if (!locks.HoldsCustomerAccountLock(id))
+        {
+            throw new InvalidOperationException(
+                $"Customer account {id} would be checked for scopes and deleted without its row lock.");
+        }
+
+        if (await scopeReader.Query().AnyAsync(scope => scope.CustomerAccountId == id))
         {
             return;
         }

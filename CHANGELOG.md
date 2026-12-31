@@ -9,6 +9,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A holderless customer account is deleted with its last scope also when its last scopes leave it at the same
+  moment (#385). Hard-deleting a scope (UC-05) asked whether a scope was still billed to the account without
+  holding the account's row lock, so two requests that each removed one of its last two scopes — two hard deletes,
+  or one beside a scope's move to another account (UC-82) or the hard deletion of the other scope's only owner
+  (UC-10) — each still saw the other's scope and both kept the account. It was left with no holder and no scope,
+  shown in the account list, and nothing deleted it any more. The hard delete of a billed scope now locks the
+  account's row after the scope's and before it removes anything, as every other writer of an account does, and
+  decides under it; it also acts on the account the scope is billed to once its lock is held, not the one read
+  before. No request or response changes. **Operators:** an account already left that way is not removed by
+  this change; none is expected unless two such requests were sent together. One shows in
+  `GET /api/customer-accounts` with no holder and no scope.
 - A hard delete no longer ends in a deadlock with a request that redeems something of the same person or scope
   (#260). The two took the same rows in opposite orders: resetting a password or verifying an address writes the
   token and then the person, while the hard delete of their scope locked the person and reached the token through

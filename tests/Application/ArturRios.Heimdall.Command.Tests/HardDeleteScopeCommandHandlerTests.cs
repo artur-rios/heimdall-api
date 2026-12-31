@@ -28,10 +28,10 @@ public class HardDeleteScopeCommandHandlerTests
     {
         public InMemoryInvariantLocks Locks { get; } = new();
 
-        public HardDeleteScopeCommandHandler Handler() => new(
+        public HardDeleteScopeCommandHandler Handler(InMemoryInvariantLocks? locks = null) => new(
             Scopes, Scopes, Persons, GoogleUsers, Applications, ScopePermissions, ErasedSubjects,
-            new InMemoryScopeCascades(Persons, GoogleUsers, Applications), InMemoryWriteTransactions.Instance, Locks,
-            NoCustomerScopeCascade.Instance);
+            new InMemoryScopeCascades(Persons, GoogleUsers, Applications), InMemoryWriteTransactions.Instance,
+            locks ?? Locks, NoCustomerScopeCascade.Instance);
     }
 
     private static async Task<Fakes> EmptyFakes()
@@ -302,5 +302,75 @@ public class HardDeleteScopeCommandHandlerTests
         // Then
         Assert.True(output.Success);
         Assert.Equal([scope.Id], Assert.Single(fakes.Locks.ScopeLocks));
+    }
+
+    // #385: a billed scope's account is locked too, after the scope and before anything is removed, so the account
+    // is asked for its last scope under its row lock. The account is the one the scope names under its own lock.
+
+    [UnitFact]
+    public async Task GivenABilledScope_WhenHandlingHardDeleteScopeCommand_ThenItsAccountIsLockedBeforeAnythingIsRemoved()
+    {
+        // Given — a billed scope with a member; whether the member is still there is noted as the account is locked
+        var fakes = await EmptyFakes();
+        var scope = new Scope { PublicId = Guid.NewGuid(), Name = "Shop", CustomerAccountId = 7 };
+        await fakes.Scopes.CreateAsync(scope);
+        await SeedUserAsync(fakes, scope.Id);
+        int? membersWhenLocked = null;
+        var locks = new InMemoryInvariantLocks
+        {
+            OnAccountLock = () =>
+            {
+                membersWhenLocked = fakes.Persons.Query().Count();
+                return Task.CompletedTask;
+            }
+        };
+
+        // When
+        var output = await fakes.Handler(locks).HandleAsync(new HardDeleteScopeCommand { Id = scope.PublicId });
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Equal([7L], locks.AccountLocks);
+        Assert.Equal(1, membersWhenLocked);
+        Assert.Empty(fakes.Persons.Query());
+    }
+
+    [UnitFact]
+    public async Task GivenAScopeMovedToAnotherAccountBeforeItsLock_WhenHandlingHardDeleteScopeCommand_ThenThatAccountIsLocked()
+    {
+        // Given — a scope read as billed to one account, and billed to another by the time its lock is held (UC-82)
+        var fakes = await EmptyFakes();
+        var scope = new Scope { PublicId = Guid.NewGuid(), Name = "Shop", CustomerAccountId = 7 };
+        await fakes.Scopes.CreateAsync(scope);
+        var locks = new InMemoryInvariantLocks
+        {
+            OnLock = () =>
+            {
+                scope.CustomerAccountId = 8;
+                return Task.CompletedTask;
+            }
+        };
+
+        // When
+        var output = await fakes.Handler(locks).HandleAsync(new HardDeleteScopeCommand { Id = scope.PublicId });
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Equal([8L], locks.AccountLocks);
+    }
+
+    [UnitFact]
+    public async Task GivenAnUnbilledScope_WhenHandlingHardDeleteScopeCommand_ThenNoAccountIsLocked()
+    {
+        // Given
+        var fakes = await EmptyFakes();
+        var scope = await SeedScopeAsync(fakes);
+
+        // When
+        var output = await fakes.Handler().HandleAsync(new HardDeleteScopeCommand { Id = scope.PublicId });
+
+        // Then
+        Assert.True(output.Success);
+        Assert.Empty(fakes.Locks.AccountLocks);
     }
 }
