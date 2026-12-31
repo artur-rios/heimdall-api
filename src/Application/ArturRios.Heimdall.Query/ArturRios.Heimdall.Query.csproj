@@ -8,6 +8,9 @@
            EntityFrameworkCore's async query operators directly, so it is a real dependency of
            this project rather than an implementation detail of another one. -->
       <PackageReference Include="Microsoft.EntityFrameworkCore" />
+      <!-- Declared although Microsoft.Extensions.Logging.Abstractions also brings it: Registration's
+           QueryServiceCollectionExtensions extends IServiceCollection. -->
+      <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
       <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     </ItemGroup>
 
