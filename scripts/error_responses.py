@@ -27,6 +27,10 @@ For each action that dispatches an input through the mediator:
 - code that derives a password hash through `PasswordHashGate.Shared` can meet a saturated gate,
   which PasswordHashSaturationFilter answers with 503 and `Retry-After: 5`: listed as
   `PasswordHashGate`;
+- code that names an interface of the domain's `Persistence` folder, or reaches a class of the data
+  project's, runs the persistence layer's own statements -- a set-based write, a lock statement, a
+  save outside a repository -- which throw. One of them can be the statement PostgreSQL ends to
+  break a deadlock (40P01), which DeadlockVictimFilter answers with 503: listed as `Deadlock`;
 - a 429 from code that takes an `IRetryAfterAdvisor` may carry a `Retry-After` header: listed as
   `IRetryAfterAdvisor`.
 
@@ -54,6 +58,7 @@ CATALOG = REPO_ROOT / "src/Presentation/ArturRios.Heimdall.WebApi/Documentation/
 VALIDATION = "IValidator"
 PASSWORD_HASH = "PasswordHashGate"
 RETRY_ADVISOR = "IRetryAfterAdvisor"
+DEADLOCK = "Deadlock"
 DATA_ACCESS = [
     "RelationalErrors.ConcurrencyMessage",
     "RelationalErrors.IntegrityViolationMessage",
@@ -83,6 +88,12 @@ MAP_ENTRY = re.compile(r"\[\s*([\w.]+)\s*\]\s*=\s*(?:HttpStatusCodes|BillingStat
 # A string literal may hold a semicolon ("... was sent; it shows ..."), which must not end the declaration.
 CONSTANT = re.compile(r'public\s+const\s+string\s+(\w+)\s*=((?:"(?:[^"\\]|\\.)*"|[^;"])*);', re.S)
 METHOD_NAME = re.compile(r"(\w+)\(")
+INTERFACE = re.compile(r"\binterface\s+(I\w+)")
+# Where the interfaces of the persistence layer's own statements are declared: not followed (the domain
+# holds no logic that fails a request), but naming one of them is what reaches those statements. The
+# classes that run them are followed, when the interface is one the application declares.
+PERSISTENCE = ("ArturRios.Heimdall.Domain", "Persistence")
+PERSISTENCE_CLASSES = ("ArturRios.Heimdall.Data", "Persistence")
 
 
 def strip_comments(text):
@@ -123,6 +134,13 @@ class Source:
         for path in self.files:
             for validated in VALIDATOR_OF.findall(self.code[path]):
                 self.validators.setdefault(validated, set()).add(path)
+
+        self.persistence = {
+            name
+            for path in self.files
+            if path.parts[-3:-1] == PERSISTENCE
+            for name in INTERFACE.findall(self.code[path])
+        }
 
         self.values = self._message_values()
         self.maps = self._status_maps()
@@ -264,6 +282,10 @@ def derive(root=REPO_ROOT):
 
         if any("PasswordHashGate.Shared." in code for code in reached_code):
             add(503, PASSWORD_HASH)
+
+        if (any(path.parts[-3:-1] == PERSISTENCE_CLASSES for path in reached)
+                or any(source.persistence & set(IDENTIFIER.findall(code)) for code in reached_code)):
+            add(503, DEADLOCK)
 
         if "429" in statuses and any(RETRY_ADVISOR in code for code in reached_code):
             add(429, RETRY_ADVISOR)

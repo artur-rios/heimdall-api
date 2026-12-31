@@ -45,10 +45,17 @@ public static class DataAccessMessageMap
         // valid when they made it and may well succeed on a retry.
         [RelationalErrors.ConcurrencyMessage] = HttpStatusCodes.Conflict,
 
-        // The database is unreachable or overloaded. 503 rather than 500: it says the condition is
-        // temporary, which is the one thing a client needs to know to decide whether to retry.
+        // The database is unreachable or overloaded, or ended this request's transaction to break a
+        // deadlock (40P01), which the library classifies with them. 503 rather than 500: it says the
+        // condition is temporary, which is the one thing a client needs to know to decide whether to retry.
         [RelationalErrors.TransientMessage] = HttpStatusCodes.ServiceUnavailable
     };
+
+    /// <summary>
+    ///     The persistence failures alone, for an answer that is one of them and no use case's: the one a
+    ///     deadlock's victim gets when the abort reaches the pipeline as an exception (#382).
+    /// </summary>
+    public static IReadOnlyDictionary<string, int> StatusCodes => s_statusCodes;
 
     /// <summary>
     ///     Combines a use case's own message-to-status map with the persistence failures above.

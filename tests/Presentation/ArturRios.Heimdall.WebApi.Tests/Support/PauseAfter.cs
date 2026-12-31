@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Npgsql;
 
 namespace ArturRios.Heimdall.WebApi.Tests.Support;
 
@@ -43,6 +44,13 @@ public sealed class PauseAfter : DbCommandInterceptor
     /// <summary>Completes when the matching command has run and the context is held.</summary>
     public Task Reached => _reached.Task;
 
+    /// <summary>
+    ///     The server process of the connection held, once <see cref="Reached" /> has completed: what a test
+    ///     watches in <c>pg_stat_activity</c> when the held request is one it sent through HTTP, whose context it
+    ///     never sees.
+    /// </summary>
+    public int Pid { get; private set; }
+
     public void Resume() => _resume.TrySetResult();
 
     public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command,
@@ -73,6 +81,7 @@ public sealed class PauseAfter : DbCommandInterceptor
             return;
         }
 
+        Pid = (command.Connection as NpgsqlConnection)?.ProcessID ?? 0;
         _reached.TrySetResult();
         await _resume.Task.WaitAsync(s_bound);
     }

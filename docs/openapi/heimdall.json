@@ -1335,6 +1335,21 @@
               }
             }
           },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetApplicationInvitationPermissionCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetApplicationInvitationPermissionCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "504": {
             "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
             "content": {
@@ -1498,7 +1513,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1736,6 +1751,21 @@
               "text/plain": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueApplicationCredentialCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueApplicationCredentialCommandOutputDataOutput"
                 }
               }
             }
@@ -2086,6 +2116,21 @@
               }
             }
           },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeApplicationCredentialCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeApplicationCredentialCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "504": {
             "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
             "content": {
@@ -2264,6 +2309,21 @@
               "text/plain": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueApplicationTokenCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueApplicationTokenCommandOutputDataOutput"
                 }
               }
             }
@@ -2739,7 +2799,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds.",
+            "description": "Service Unavailable. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -2751,12 +2811,12 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/LoginCommandOutputDataOutput"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/LoginCommandOutputDataOutput"
                 }
               }
             }
@@ -3125,7 +3185,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -3337,7 +3397,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -3549,7 +3609,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -3731,7 +3791,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds.",
+            "description": "Service Unavailable. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -3743,12 +3803,12 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/ResetPasswordCommandOutputDataOutput"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/ResetPasswordCommandOutputDataOutput"
                 }
               }
             }
@@ -3958,7 +4018,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -4145,6 +4205,21 @@
               "text/plain": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResendVerificationEmailCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResendVerificationEmailCommandOutputDataOutput"
                 }
               }
             }
@@ -4373,7 +4448,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4733,7 +4808,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -4979,7 +5054,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -5195,7 +5270,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds.",
+            "description": "Service Unavailable. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -5207,12 +5282,12 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/VerifyTwoFactorAuthCommandOutputDataOutput"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/VerifyTwoFactorAuthCommandOutputDataOutput"
                 }
               }
             }
@@ -5377,7 +5452,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds.",
+            "description": "Service Unavailable. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -5389,12 +5464,12 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/ResendTwoFactorChallengeCodeCommandOutputDataOutput"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/ResendTwoFactorChallengeCodeCommandOutputDataOutput"
                 }
               }
             }
@@ -5619,7 +5694,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -5865,7 +5940,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -6232,7 +6307,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds.",
+            "description": "Service Unavailable. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -6244,12 +6319,12 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/RequestErasureCommandOutputDataOutput"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/RequestErasureCommandOutputDataOutput"
                 }
               }
             }
@@ -6457,6 +6532,21 @@
               }
             }
           },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestrictProcessingCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestrictProcessingCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "504": {
             "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
             "content": {
@@ -6641,6 +6731,21 @@
               "text/plain": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReapplyErasuresCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReapplyErasuresCommandOutputDataOutput"
                 }
               }
             }
@@ -6849,7 +6954,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7555,7 +7660,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8254,7 +8359,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8420,7 +8525,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8588,7 +8693,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8797,7 +8902,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9721,6 +9826,21 @@
               }
             }
           },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteGoogleUserCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteGoogleUserCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "504": {
             "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
             "content": {
@@ -9884,7 +10004,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10528,7 +10648,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -11433,6 +11553,21 @@
               }
             }
           },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddScopeOwnerCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddScopeOwnerCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "504": {
             "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
             "content": {
@@ -11604,6 +11739,21 @@
               "text/plain": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoveScopeOwnerCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoveScopeOwnerCommandOutputDataOutput"
                 }
               }
             }
@@ -11793,6 +11943,21 @@
               "text/plain": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromoteScopeUserCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromoteScopeUserCommandOutputDataOutput"
                 }
               }
             }
@@ -12041,7 +12206,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds.",
+            "description": "Service Unavailable. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -12053,12 +12218,12 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/UpdatePersonCommandOutputDataOutput"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProcessOutput"
+                  "$ref": "#/components/schemas/UpdatePersonCommandOutputDataOutput"
                 }
               }
             }
@@ -12225,6 +12390,21 @@
               "text/plain": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletePersonCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletePersonCommandOutputDataOutput"
                 }
               }
             }
@@ -12554,7 +12734,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13882,6 +14062,21 @@
               }
             }
           },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "504": {
             "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
             "content": {
@@ -14295,6 +14490,21 @@
               }
             }
           },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRegistrationInvitationsCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "504": {
             "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
             "content": {
@@ -14649,6 +14859,21 @@
               }
             }
           },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeRegistrationInvitationCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeRegistrationInvitationCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "504": {
             "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
             "content": {
@@ -14813,6 +15038,21 @@
               "text/plain": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeRegistrationInvitationCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeRegistrationInvitationCommandOutputDataOutput"
                 }
               }
             }
@@ -15400,6 +15640,21 @@
               }
             }
           },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateScopeCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateScopeCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "504": {
             "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
             "content": {
@@ -15547,6 +15802,21 @@
               "text/plain": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteScopeCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteScopeCommandOutputDataOutput"
                 }
               }
             }
@@ -15876,7 +16146,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16110,6 +16380,21 @@
               }
             }
           },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveScopeToCustomerAccountCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveScopeToCustomerAccountCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "504": {
             "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
             "content": {
@@ -16326,6 +16611,21 @@
               "text/plain": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetGoogleSignInCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetGoogleSignInCommandOutputDataOutput"
                 }
               }
             }
@@ -16550,6 +16850,21 @@
               }
             }
           },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetScopeRegistrationModeCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetScopeRegistrationModeCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "504": {
             "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
             "content": {
@@ -16770,6 +17085,21 @@
               }
             }
           },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetSelfRegistrationCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetSelfRegistrationCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "504": {
             "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
             "content": {
@@ -16976,7 +17306,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17694,6 +18024,21 @@
               }
             }
           },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectDataOutput"
+                }
+              }
+            }
+          },
           "504": {
             "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
             "content": {
@@ -17989,6 +18334,21 @@
               }
             }
           },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptScopeOwnerInvitationCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptScopeOwnerInvitationCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "504": {
             "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
             "content": {
@@ -18123,6 +18483,21 @@
               "text/plain": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeclineScopeOwnerInvitationCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeclineScopeOwnerInvitationCommandOutputDataOutput"
                 }
               }
             }
@@ -20196,6 +20571,21 @@
               }
             }
           },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingListEntryCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingListEntryCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "504": {
             "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
             "content": {
@@ -20348,6 +20738,21 @@
               }
             }
           },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingListLinkCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingListLinkCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "504": {
             "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
             "content": {
@@ -20492,6 +20897,21 @@
               "text/plain": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingListLinkCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingListLinkCommandOutputDataOutput"
                 }
               }
             }

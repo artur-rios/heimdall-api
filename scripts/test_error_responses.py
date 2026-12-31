@@ -213,6 +213,58 @@ class DeriveTests(unittest.TestCase):
 
         self.assertEqual({"503": [error_responses.PASSWORD_HASH]}, catalog["Widget_Update"])
 
+    def test_given_a_persistence_interface_reached_through_a_service_when_derived_then_the_deadlocks_503_is_listed(self):
+        extra = {
+            "src/Domain/ArturRios.Heimdall.Domain/Persistence/IWidgetLocks.cs": textwrap.dedent("""\
+                public interface IWidgetLocks
+                {
+                    Task LockAsync(long widgetId);
+                }
+                """),
+            "src/Application/Sample.Command/Services/WidgetGuard.cs": textwrap.dedent("""\
+                public sealed class WidgetGuard(IWidgetLocks locks)
+                {
+                    public Task HoldAsync(long widgetId) => locks.LockAsync(widgetId);
+                }
+                """),
+        }
+
+        catalog = self.derive(
+            handler("await guard.HoldAsync(1);\nreturn output.WithError(WidgetMessages.WidgetNotFound);",
+                    "WidgetGuard guard"),
+            extra)
+
+        self.assertEqual(
+            {"404": ["WidgetMessages.WidgetNotFound"], "503": [error_responses.DEADLOCK]}, catalog["Widget_Update"])
+
+    def test_given_a_persistence_class_reached_through_an_interface_of_the_application_when_derived_then_the_deadlocks_503_is_listed(self):
+        extra = {
+            "src/Application/Sample.Command/Billing/IWidgetLedger.cs":
+                "public interface IWidgetLedger\n{\n    Task RecordAsync(long widgetId);\n}\n",
+            "src/Infrastructure/ArturRios.Heimdall.Data/Persistence/WidgetLedger.cs": textwrap.dedent("""\
+                public sealed class WidgetLedger(AppDbContext context) : IWidgetLedger
+                {
+                    public Task RecordAsync(long widgetId) => context.SaveChangesAsync();
+                }
+                """),
+        }
+
+        catalog = self.derive(handler("await ledger.RecordAsync(1);", "IWidgetLedger ledger"), extra)
+
+        self.assertEqual({"503": [error_responses.DEADLOCK]}, catalog["Widget_Update"])
+
+    def test_given_a_persistence_record_and_no_interface_when_derived_then_no_deadlock_is_listed(self):
+        extra = {
+            "src/Domain/ArturRios.Heimdall.Domain/Persistence/IWidgetLocks.cs":
+                "public sealed record WidgetOutcome(bool Written);\n\npublic interface IWidgetLocks;\n",
+        }
+
+        catalog = self.derive(
+            handler("var outcome = new WidgetOutcome(true);\nreturn output.WithError(WidgetMessages.WidgetNotFound);"),
+            extra)
+
+        self.assertEqual({"404": ["WidgetMessages.WidgetNotFound"]}, catalog["Widget_Update"])
+
     def test_given_the_repository_when_derived_then_the_committed_catalog_is_current(self):
         self.assertEqual(
             error_responses.render(error_responses.derive()),

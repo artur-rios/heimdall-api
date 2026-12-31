@@ -37,6 +37,7 @@ public partial class OpenApiResponseContractTests
         [typeof(SubjectRightsOnlyGuardFilter)] = [ErrorSource.SubjectRights],
         [typeof(ActorLivenessFilter)] = [ErrorSource.Authentication],
         [typeof(PasswordHashSaturationFilter)] = [ErrorSource.PasswordHash],
+        [typeof(DeadlockVictimFilter)] = [ErrorSource.Deadlock],
         // Answers nothing: it logs a 5xx something else answered.
         [typeof(ServerErrorLoggingFilter)] = [],
         [typeof(MalformedRequestFilter)] = [ErrorSource.Malformed],

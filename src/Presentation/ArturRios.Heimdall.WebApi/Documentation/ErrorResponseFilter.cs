@@ -44,6 +44,13 @@ public enum ErrorSource
     PasswordHash,
 
     /// <summary>
+    ///     <c>DeadlockVictimFilter</c>: the request PostgreSQL ended to break a deadlock.
+    ///     <c>DataOutput&lt;object?&gt;</c> with a null <c>data</c>, as a handler answers a repository's
+    ///     transient failure.
+    /// </summary>
+    Deadlock,
+
+    /// <summary>
     ///     Kestrel refusing the request body while the action's body binding reads it: a
     ///     <c>BadHttpRequestException</c> that <c>ExceptionMiddleware</c> answers with its own status and
     ///     <c>DataOutput&lt;string&gt;</c>, an empty <c>data</c> and the reason phrase as the error,
@@ -91,7 +98,8 @@ public enum ErrorSource
 ///     success statuses, and scripts/openapi.py runs it before generating the document; its
 ///     <c>--check</c> fails when the committed file is out of date. Each entry is a status and what
 ///     answers it: message constants (<c>ScopeMessages.ScopeNotFound</c>), and the markers
-///     <see cref="Validation" />, <see cref="PasswordHash" /> and <see cref="RetryAdvisor" />.
+///     <see cref="Validation" />, <see cref="PasswordHash" />, <see cref="Deadlock" /> and
+///     <see cref="RetryAdvisor" />.
 /// </remarks>
 public static class ErrorResponseCatalog
 {
@@ -102,6 +110,13 @@ public static class ErrorResponseCatalog
 
     /// <summary>A password hash derived through <c>PasswordHashGate.Shared</c>: the saturated gate's 503.</summary>
     public const string PasswordHash = "PasswordHashGate";
+
+    /// <summary>
+    ///     A statement of the persistence layer's own (a set-based write, a lock statement, a save outside a
+    ///     repository), reached through an interface of the domain's <c>Persistence</c> folder or a class of the
+    ///     data project's, that PostgreSQL can end to break a deadlock: <c>DeadlockVictimFilter</c>'s 503.
+    /// </summary>
+    public const string Deadlock = "Deadlock";
 
     /// <summary>A 429 whose handler can advise a <c>Retry-After</c>.</summary>
     public const string RetryAdvisor = "IRetryAfterAdvisor";
@@ -147,8 +162,9 @@ public static class ErrorResponseCatalog
 ///         subject-rights guard on every authenticated operation that is not <c>[DataSubjectRight]</c>,
 ///         the rate limiter's 429 under <c>[EnableRateLimiting]</c>, a 400 from
 ///         <c>MalformedRequestFilter</c> wherever a body or query is bound, the exception
-///         middleware's 500 everywhere, Kestrel's refusals of a request body (400, 408, 413) wherever a
-///         body is bound, and Kestrel's own refusals of a request line or headers (400, 408, 414, 431,
+///         middleware's 500 everywhere, the deadlock victim's 503 wherever the catalog says the code
+///         reaches a statement that can be one, Kestrel's refusals of a request body (400, 408, 413)
+///         wherever a body is bound, and Kestrel's own refusals of a request line or headers (400, 408, 414, 431,
 ///         505, without a body) everywhere, Kestrel's bodiless 500 when a failure escapes the exception
 ///         middleware everywhere, and, from the proxy in front of the API in production, Traefik's
 ///         500, 502 and 504 everywhere and its 429 on the credential routes its limited router
@@ -157,8 +173,9 @@ public static class ErrorResponseCatalog
 ///     <para>
 ///         One schema per response, the narrowest that every body the sources write validates
 ///         against. <c>ProcessOutput</c> when only a filter or middleware answers without
-///         <c>data</c>. The action's own envelope when the handler answers too: it is what the handler
-///         writes, with a null <c>data</c>, and a <c>ProcessOutput</c> or a <c>DataOutput&lt;object?&gt;</c>
+///         <c>data</c>. The action's own envelope when the handler answers too, or the deadlock
+///         filter, which answers as a handler does: it is what the handler writes, with a null
+///         <c>data</c>, and a <c>ProcessOutput</c> or a <c>DataOutput&lt;object?&gt;</c>
 ///         with a null <c>data</c> validates against it as well, because <c>data</c> is nullable and
 ///         no member is required. <c>ObjectDataOutput</c> (<c>data</c> any value) for an action without
 ///         an envelope of its own, or wherever the exception middleware's empty-string <c>data</c> meets
@@ -305,7 +322,8 @@ public sealed class ErrorResponseFilter : IOperationFilter
 
         foreach (var (status, entries) in catalog)
         {
-            if (entries.Any(entry => entry is not ErrorResponseCatalog.PasswordHash and not ErrorResponseCatalog.RetryAdvisor))
+            if (entries.Any(entry => entry is not ErrorResponseCatalog.PasswordHash
+                    and not ErrorResponseCatalog.Deadlock and not ErrorResponseCatalog.RetryAdvisor))
             {
                 Add(status, ErrorSource.Handler);
             }
@@ -313,6 +331,11 @@ public sealed class ErrorResponseFilter : IOperationFilter
             if (entries.Contains(ErrorResponseCatalog.PasswordHash))
             {
                 Add(status, ErrorSource.PasswordHash);
+            }
+
+            if (entries.Contains(ErrorResponseCatalog.Deadlock))
+            {
+                Add(status, ErrorSource.Deadlock);
             }
         }
 
@@ -451,10 +474,13 @@ public sealed class ErrorResponseFilter : IOperationFilter
         // StringDataOutput and ObjectDataOutput admits.
         var text = sources.Any(source => source is ErrorSource.Exception or ErrorSource.RequestBody);
 
+        // The deadlock filter answers as a handler does, with the envelope and a null data.
+        var envelopes = sources.Any(source => source is ErrorSource.Handler or ErrorSource.Deadlock);
+
         var type = sources switch
         {
-            _ when sources.Contains(ErrorSource.Handler) && text => typeof(DataOutput<object>),
-            _ when sources.Contains(ErrorSource.Handler) => null,
+            _ when envelopes && text => typeof(DataOutput<object>),
+            _ when envelopes => null,
             _ when sources.All(source => source is ErrorSource.Exception or ErrorSource.RequestBody) =>
                 typeof(DataOutput<string>),
             _ when text || sources.Any(source => source is ErrorSource.Malformed or ErrorSource.RateLimit) =>
@@ -520,6 +546,8 @@ public sealed class ErrorResponseFilter : IOperationFilter
         ErrorSource.Exception => "An unexpected failure: the body's `data` is an empty string.",
         ErrorSource.PasswordHash =>
             "Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds.",
+        ErrorSource.Deadlock =>
+            "The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
         _ => throw new ArgumentOutOfRangeException(nameof(source), source, null)
     };
 }

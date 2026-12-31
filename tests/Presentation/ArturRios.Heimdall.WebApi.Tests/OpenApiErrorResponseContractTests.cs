@@ -21,7 +21,8 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 ///     check the derivation itself against the running code: that each message the catalog lists is
 ///     one its action's map really gives that status (by the message's text, as the server looks it
 ///     up), that the source names it, that every error a handler fails with directly is listed, and
-///     that the hashing paths are the ones the source reaches from both ends.
+///     that the hashing paths, and the paths to the persistence layer's own statements (#382), are the
+///     ones the source reaches from both ends.
 /// </remarks>
 public partial class OpenApiResponseContractTests
 {
@@ -30,7 +31,16 @@ public partial class OpenApiResponseContractTests
         ["ArturRios.Heimdall.Domain", "Messages", "Controllers", "Input", "Output", "Documentation", "Migrations", "EntityMaps"];
 
     private static readonly string[] s_markers =
-        [ErrorResponseCatalog.Validation, ErrorResponseCatalog.PasswordHash, ErrorResponseCatalog.RetryAdvisor];
+    [
+        ErrorResponseCatalog.Validation, ErrorResponseCatalog.PasswordHash, ErrorResponseCatalog.Deadlock,
+        ErrorResponseCatalog.RetryAdvisor
+    ];
+
+    // What ErrorResponseFilter writes for ErrorSource.Deadlock, as far as a reader needs to tell it apart.
+    private const string DeadlockSentence = "to break a deadlock";
+
+    [GeneratedRegex(@"\binterface\s+(I\w+)")]
+    private static partial Regex InterfaceDeclaration();
 
     [GeneratedRegex(@"/\*.*?\*/", RegexOptions.Singleline)]
     private static partial Regex BlockComment();
@@ -230,6 +240,91 @@ public partial class OpenApiResponseContractTests
         foreach (var operationId in hashing)
         {
             Assert.Contains(ErrorResponseCatalog.PasswordHash, ErrorResponseCatalog.For(operationId)[503]);
+        }
+    }
+
+    [UnitFact]
+    public void GivenPathsToThePersistenceLayersOwnStatements_WhenFoundFromTheSource_ThenExactlyThoseOperationsDocumentTheDeadlocks503()
+    {
+        using var document = LoadDocument();
+
+        // From the other end than the script: start at the classes that run their own statements, the
+        // data project's Persistence folder, and at the names of the domain's interfaces for them, and
+        // mark every file that names a marked type, or an interface a marked type implements, until
+        // nothing changes. A handler is on such a path when it is marked.
+        var sources = FollowedSources();
+        var declared = sources.SelectMany(source => source.Declared).ToHashSet();
+        var marked = new HashSet<string>();
+        var names = Directory
+            .EnumerateFiles(Repository.PathTo("src", "Domain", "ArturRios.Heimdall.Domain", "Persistence"), "*.cs")
+            .SelectMany(path => InterfaceDeclaration().Matches(File.ReadAllText(path)).Select(match => match.Groups[1].Value))
+            .ToHashSet();
+
+        Assert.Contains("IScopeCascades", names);
+
+        void Absorb(SourceFile source)
+        {
+            marked.Add(source.Path);
+            names.UnionWith(source.Declared);
+            names.UnionWith(source.Bases.Where(name => name.StartsWith('I') && declared.Contains(name)));
+        }
+
+        var persistence = Repository.PathTo("src", "Infrastructure", "ArturRios.Heimdall.Data", "Persistence");
+
+        foreach (var source in sources.Where(source => Path.GetDirectoryName(source.Path) == persistence))
+        {
+            Absorb(source);
+        }
+
+        Assert.NotEmpty(marked);
+
+        bool changed;
+
+        do
+        {
+            changed = false;
+
+            foreach (var source in sources.Where(source => !marked.Contains(source.Path)))
+            {
+                if (source.Identifiers.Overlaps(names))
+                {
+                    Absorb(source);
+                    changed = true;
+                }
+            }
+        } while (changed);
+
+        var reaching = Actions()
+            .Select(action => action.OperationId)
+            .Where(operationId => MediatorInput().Match(ActionSourceOf(operationId)) is { Success: true } input
+                                  && marked.Contains(HandlerPath(input.Groups[1].Value)))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        var documenting = Operations(document)
+            .Where(operation => operation.Operation.GetProperty("responses").TryGetProperty("503", out var response)
+                                && response.GetProperty("description").GetString()!.Contains(DeadlockSentence, StringComparison.Ordinal))
+            .Select(operation => operation.OperationId)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        // The two a deadlock was produced in through HTTP (DeadlockVictimTests), and one that only reads.
+        Assert.Contains("Scope_HardDelete", reaching);
+        Assert.Contains("Auth_ResetPassword", reaching);
+        Assert.DoesNotContain("Scope_GetById", reaching);
+        Assert.Equal(reaching, documenting);
+
+        foreach (var operationId in reaching)
+        {
+            Assert.Contains(ErrorResponseCatalog.Deadlock, ErrorResponseCatalog.For(operationId)[503]);
+
+            // Answered as a repository write's transient failure is: no Retry-After of its own.
+            var response = Operations(document).Single(operation => operation.OperationId == operationId)
+                .Operation.GetProperty("responses").GetProperty("503");
+
+            Assert.Equal(
+                ErrorResponseCatalog.For(operationId)[503].Contains(ErrorResponseCatalog.PasswordHash),
+                response.TryGetProperty("headers", out var headers) && headers.TryGetProperty("Retry-After", out _));
         }
     }
 
