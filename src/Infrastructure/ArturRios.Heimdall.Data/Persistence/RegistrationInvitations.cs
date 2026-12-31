@@ -87,6 +87,24 @@ public sealed class RegistrationInvitations(AppDbContext context) : IRegistratio
         return charged;
     }
 
+    public async Task LockAsync(RegistrationInvitation invitation)
+    {
+        if (context.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException(
+                "An invitation's lock is taken inside the redemption's transaction; outside one it ends with its statement.");
+        }
+
+        // The table and column names come from the model, never from input; the id stays a parameter. FOR NO KEY
+        // UPDATE is the lock the spend's UPDATE takes, so nothing waits here that would not wait there.
+        var invitationType = context.Model.FindEntityType(typeof(RegistrationInvitation))!;
+        var table = invitationType.GetSchemaQualifiedTableName();
+        var id = invitationType.FindProperty(nameof(RegistrationInvitation.Id))!.GetColumnName();
+
+        var sql = $"SELECT 1 FROM {table} WHERE {id} = {{0}} FOR NO KEY UPDATE";
+        await context.Database.ExecuteSqlRawAsync(sql, invitation.Id);
+    }
+
     public async Task<bool> TrySpendAsync(
         RegistrationInvitation invitation, string email, DateTime now, Guid? personPublicId, Guid? googleUserPublicId)
     {

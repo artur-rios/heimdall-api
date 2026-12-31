@@ -121,6 +121,7 @@ public class HardDeleteAtomicityTests(PostgresFixture db)
         new EfRepository<EmailVerificationToken, long>(context),
         new EfRepository<EmailVerificationToken, long>(context),
         new ErasedSubjects(context),
+        new ScopeCascades(context),
         new WriteTransactions(context),
         new InvariantLocks(context),
         TestCustomerScopeCascade.For(context));

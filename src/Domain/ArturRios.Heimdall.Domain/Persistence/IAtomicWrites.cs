@@ -164,6 +164,19 @@ public interface IAtomicWrites
         Person person, int maxPerWindow, DateTime now, DateTime lastSentBefore, DateTime windowEndsAt);
 
     /// <summary>
+    ///     Takes the configuration's row lock (<c>SELECT … FOR NO KEY UPDATE</c>) for the caller's
+    ///     <see cref="IWriteTransaction" />, before the caller spends one of its codes and then writes the
+    ///     configuration (UC-37). A delete of the configuration — a person's or a scope's hard delete, UC-39 —
+    ///     takes the configuration's row and then its codes, through their foreign keys; taken in the same order
+    ///     here (<see cref="IScopeCascades" />, #260), the two wait at the configuration, neither holding what the
+    ///     other asks for next.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    ///     No transaction is open: the lock would end with the statement.
+    /// </exception>
+    Task LockTwoFactorAuthAsync(TwoFactorAuth configuration);
+
+    /// <summary>
     ///     FR-2F-10: makes <paramref name="challengeId" /> the configuration's one outstanding
     ///     challenge, with all of its reissues (FR-2F-16) and guesses available.
     /// </summary>

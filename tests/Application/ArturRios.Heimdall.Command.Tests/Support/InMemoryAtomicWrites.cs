@@ -198,6 +198,9 @@ public sealed class InMemoryAtomicWrites : IAtomicWrites
         return Task.FromResult(AccountEmailReservation.Reserved);
     }
 
+    /// <summary>Nothing: there is no row to lock, and the order of the writes is the functional suite's to show.</summary>
+    public Task LockTwoFactorAuthAsync(TwoFactorAuth configuration) => Task.CompletedTask;
+
     public Task StartChallengeAsync(TwoFactorAuth configuration, Guid challengeId)
     {
         configuration.ChallengeId = challengeId;

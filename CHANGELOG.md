@@ -9,6 +9,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A hard delete no longer ends in a deadlock with a request that redeems something of the same person or scope
+  (#260). The two took the same rows in opposite orders: resetting a password or verifying an address writes the
+  token and then the person, while the hard delete of their scope locked the person and reached the token through
+  its foreign key; PostgreSQL ended one of them, as a 500 or a "temporarily unavailable" answer. The same held for
+  the confirmation of a second factor, a pending registration's confirmation, a registration by invitation code, a
+  scope owner invitation's acceptance, a new invitation code to an address that had one while its sender, a person
+  or an application, was hard-deleted, and a scope's logical delete beside the hard delete of a member who owns an
+  application. Every write of these rows now follows one order, written down at `IScopeCascades`: what references
+  a row before the row. A hard delete removes the tokens, the two-factor configuration and the invitations itself,
+  and clears the sender's name on the invitations sent, before the person, the application or the scope; a scope's
+  logical delete marks its applications before its members; a redemption locks its invitation, and a confirmation
+  its two-factor configuration, before writing anything else. No request, response or stored data changes.
 - A blocked erasure request names the guard that blocks it now (#261). The daily retry released a request once
   neither guard held, but kept the first reason when the block moved from one to the other: a System Admin who
   handed over the scope they alone owned was still told to transfer its ownership, in UC-43's list and in their

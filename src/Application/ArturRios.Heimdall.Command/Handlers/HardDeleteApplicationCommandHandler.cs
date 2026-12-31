@@ -1,6 +1,7 @@
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
+using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Mediator.Command.Interfaces;
 using ArturRios.Output;
@@ -14,12 +15,22 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///     inside the addressed scope in any deletion state (AF-20a) and permanently removes the record.
 ///     The database cascades the removal to the application's credentials (UC-53), its only
 ///     dependent rows; the scope and owner its foreign keys point at are left intact. Authorization is entirely the endpoint's: UC-20's only
-///     actor is the System Admin, so no rule is left for the handler to apply. All failures are
-///     returned as errors on the <see cref="DataOutput{T}" /> rather than thrown.
+///     actor is the System Admin, so no rule is left for the handler to apply. A failure of the
+///     delete is returned as errors on the <see cref="DataOutput{T}" /> rather than thrown.
 /// </summary>
+/// <remarks>
+///     <b>The invitations before the application</b> (#260). The registration invitations the application sent
+///     stop naming it first, in the same transaction, and then its row is deleted: the order every write takes
+///     the two in (<see cref="IScopeCascades" />). Left to the invitations' foreign key (<c>ON DELETE SET
+///     NULL</c>), they would be reached after the application's row is locked, while the application's own
+///     request for a new code to an address that has one holds the earlier invitation and waits to name the
+///     application — each waiting on the other until PostgreSQL ends one.
+/// </remarks>
 public class HardDeleteApplicationCommandHandler(
     IAsyncReadOnlyRepository<Application, long> applicationReader,
-    IAsyncRepository<Application, long> applicationWriter)
+    IAsyncRepository<Application, long> applicationWriter,
+    IScopeCascades scopeCascades,
+    IWriteTransactions transactions)
     : ICommandHandlerAsync<HardDeleteApplicationCommand, HardDeleteApplicationCommandOutput>
 {
     public async Task<DataOutput<HardDeleteApplicationCommandOutput?>> HandleAsync(
@@ -45,12 +56,20 @@ public class HardDeleteApplicationCommandHandler(
         // UC-20 step 2: remove the record for good. No dependent is deleted first — no entity carries
         // a foreign key to an application, so no foreign key can be violated and there is no total to
         // report, unlike the scope and person hard deletes.
+        // One transaction, so the invitations keep their sender's name when the delete does not go through:
+        // leaving it by a return or an exception before the commit rolls it back.
+        await using var transaction = await transactions.BeginAsync();
+
+        await scopeCascades.ForgetSentInvitationsAsync([], [application.Id]);
+
         var delete = await applicationWriter.DeleteAsync(application, cancellationToken);
 
         if (!delete.Success)
         {
             return output.WithErrors(delete.Errors);
         }
+
+        await transaction.CommitAsync();
 
         // UC-20 step 3.
         return output

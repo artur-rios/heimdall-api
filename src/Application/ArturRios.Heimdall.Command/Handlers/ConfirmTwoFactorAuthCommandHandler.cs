@@ -45,9 +45,12 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///         the pending factor's codes without bound, nor learn which of the two codes was wrong.
 ///     </para>
 ///     <para>
-///         <b>One transaction</b> (#209). Spending the email code, clearing the re-authentication
-///         budget, replacing the security stamp, storing the recovery codes and activating the
-///         configuration share one <see cref="IWriteTransactions" /> transaction, so a failure among
+///         <b>One transaction</b> (#209). Spending the email code, storing the recovery codes, activating
+///         the configuration, clearing the re-authentication budget and replacing the security stamp
+///         share one <see cref="IWriteTransactions" /> transaction, which first takes the configuration's
+///         row lock and writes the person's row last — the order every write takes them in
+///         (<see cref="IScopeCascades" />, #260), so a hard delete of the person and this never wait on
+///         each other — and a failure among
 ///         them keeps none of it: the email code can be presented again, no session is revoked and no
 ///         codes are left that nobody was shown. The half-write that mattered most — "two-factor is
 ///         active but the caller holds no recovery codes", which would lock a caller out on the strength
@@ -137,6 +140,10 @@ public class ConfirmTwoFactorAuthCommandHandler(
         // (#209): leaving the transaction by any return or exception before the commit rolls it back.
         await using (var transaction = await transactions.BeginAsync())
         {
+            // The configuration's row first (#260): a delete of the configuration takes it and then its codes,
+            // so this takes it before it spends one (the write order, IScopeCascades).
+            await atomicWrites.LockTwoFactorAuthAsync(twoFactorAuth);
+
             // UC-37 step 7, brought forward: the code is spent before anything is issued, in a write
             // only one request can win, so two confirmations racing on the same code cannot both issue
             // a set of recovery codes and activate.
@@ -144,14 +151,6 @@ public class ConfirmTwoFactorAuthCommandHandler(
             {
                 return output.WithError(AuthMessages.PasswordOrCodeIncorrect);
             }
-
-            await ReauthenticationBudget.ClearAsync(atomicWrites, person);
-
-            // FR-AU-11: every token issued before the second factor was required is revoked —
-            // including the one confirming it, so the caller signs in again, this time through UC-38.
-            // A token that predates the factor proves only the password, which is what the factor
-            // guards against.
-            await atomicWrites.RotateSecurityStampAsync(person);
 
             // UC-37 steps 4-5 (FR-2F-05, FR-2F-20): ten fresh recovery codes, hashed at rest, returned
             // once — written before the activation below.
@@ -172,6 +171,16 @@ public class ConfirmTwoFactorAuthCommandHandler(
             {
                 return output.WithErrors(activation.Errors);
             }
+
+            // The person's row last (#260): the write order puts the two-factor configuration before the person
+            // it belongs to, as a hard delete of that person takes them.
+            await ReauthenticationBudget.ClearAsync(atomicWrites, person);
+
+            // FR-AU-11: every token issued before the second factor was required is revoked —
+            // including the one confirming it, so the caller signs in again, this time through UC-38.
+            // A token that predates the factor proves only the password, which is what the factor
+            // guards against.
+            await atomicWrites.RotateSecurityStampAsync(person);
 
             await transaction.CommitAsync();
         }

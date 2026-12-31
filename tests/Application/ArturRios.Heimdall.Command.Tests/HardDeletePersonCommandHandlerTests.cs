@@ -32,12 +32,15 @@ public class HardDeletePersonCommandHandlerTests
         public InMemoryWriteTransactions Transactions { get; } = new();
         public InMemoryInvariantLocks Locks { get; } = new();
 
+        public InMemoryScopeCascades Cascades { get; } =
+            new(Persons, new AsyncFakeRepository<GoogleUser, long>(), Applications);
+
         public HardDeletePersonCommandHandler Handler() => new(
             Persons, Persons,
             Applications, Applications,
             PasswordResetTokens, PasswordResetTokens,
             EmailVerificationTokens, EmailVerificationTokens,
-            ErasedSubjects, Transactions, Locks, NoCustomerScopeCascade.Instance);
+            ErasedSubjects, Cascades, Transactions, Locks, NoCustomerScopeCascade.Instance);
     }
 
     private static Fakes EmptyFakes() => new(
@@ -146,6 +149,23 @@ public class HardDeletePersonCommandHandlerTests
         Assert.Empty((await fakes.Applications.GetAllAsync()).Data!);
         Assert.Empty((await fakes.PasswordResetTokens.GetAllAsync()).Data!);
         Assert.Empty((await fakes.EmailVerificationTokens.GetAllAsync()).Data!);
+    }
+
+    [UnitFact]
+    public async Task GivenPerson_WhenHandlingHardDeletePerson_ThenWhatReferencesThemIsRemovedBeforeThePerson()
+    {
+        // Given
+        var fakes = EmptyFakes();
+        var target = await SeedUserAsync(fakes, Scope(1));
+
+        // When
+        var output = await fakes.Handler().HandleAsync(CommandFor(target));
+
+        // Then the rows that reference the person were deleted while the person was still stored (#260)
+        Assert.True(output.Success);
+        var deletion = Assert.Single(fakes.Cascades.DependentsDeletions);
+        Assert.Equal([target.Id], deletion.PersonIds);
+        Assert.True(deletion.PersonsStillStored);
     }
 
     [UnitFact]

@@ -39,9 +39,11 @@ public interface IInvitationRedemption
         string? code, long? scopeId, string email, DateTime now, RegistrationInvitationKinds kind);
 
     /// <summary>
-    ///     In one transaction: runs <paramref name="createIdentity" />, then spends <paramref name="invitation" />
-    ///     for the identity it reports, committing only when both took. <c>null</c> when they did; otherwise
-    ///     nothing is kept.
+    ///     In one transaction: locks <paramref name="invitation" />, runs <paramref name="createIdentity" />, then
+    ///     spends the invitation for the identity it reports, committing only when both took. <c>null</c> when
+    ///     they did; otherwise nothing is kept. The invitation's row is locked before the identity is inserted
+    ///     because that is the order every write takes them in (<see cref="IScopeCascades" />, #260): a hard
+    ///     delete of the scope removes its invitations before its own row, which the insert's foreign key holds.
     /// </summary>
     /// <param name="invitation">An invitation <see cref="ClaimAsync" /> returned.</param>
     /// <param name="email">The address registered; the spend takes only if it is the invitation's.</param>
@@ -136,6 +138,10 @@ public class InvitationRedemption(IRegistrationInvitations invitations, IWriteTr
     {
         // Every return before the commit rolls back, and so does an exception, which is left to the caller.
         await using var transaction = await transactions.BeginAsync();
+
+        // The invitation's row first (#260): the identity's insert takes a key-share lock on the scope, and the write
+        // order (IScopeCascades) puts the invitation before it, as a hard delete of the scope takes them.
+        await invitations.LockAsync(invitation);
 
         (bool created, Guid? personId, Guid? googleUserId) identity;
 

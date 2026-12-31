@@ -85,6 +85,16 @@ public sealed class InMemoryRegistrationInvitations(
         return Task.FromResult(true);
     }
 
+    /// <summary>The invitations <see cref="LockAsync" /> was called for, in order.</summary>
+    public List<RegistrationInvitation> Locked { get; } = [];
+
+    public Task LockAsync(RegistrationInvitation invitation)
+    {
+        Locked.Add(invitation);
+
+        return Task.CompletedTask;
+    }
+
     public Task<bool> TrySpendAsync(
         RegistrationInvitation invitation, string email, DateTime now, Guid? personPublicId, Guid? googleUserPublicId)
     {
