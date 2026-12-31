@@ -410,6 +410,12 @@ Steps 3 to 6 are one transaction (#212): if any of them fails, nothing is remove
 member, and no tombstone is left for an identity that still exists. Only the members' ids are read, and they are removed
 2,000 to a statement (#204), so the request's memory does not grow with the scope.
 
+A scope billed to a customer account takes that account's row lock too, after its own lock and before anything is
+removed: the lock the provider's events (UC-79), a grant (UC-80), a move (UC-82), the holder's deletion (UC-10) and
+the billing pass take. Once the scope is gone, in the same transaction, a holderless account left with no scope is
+deleted with it (FR-BI-07), which is decided under that lock: two requests that each remove one of an account's last
+scopes decide one after the other, and the second, finding it empty, deletes it (#385).
+
 **Alternative Flows:**
 
 | ID | Condition | Outcome |

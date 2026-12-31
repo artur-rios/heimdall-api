@@ -50,6 +50,18 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///         scope run one after the other: an owner removal that follows finds the scope gone (AF-22a),
 ///         and the deletion never acts on a scope another request removed after it was read.
 ///     </para>
+///     <para>
+///         <b>Then under its account's lock</b> (#385). A billed scope's deletion next locks the row of the
+///         customer account the scope names under its own lock
+///         (<see cref="IInvariantLocks.LockCustomerAccountAsync" />): after the scope's row, as every writer
+///         takes the two, and before its first write, so it never waits for the account while holding a row.
+///         A holderless account goes with its last scope, and "last" is asked once the scope is gone. Two
+///         transactions that each remove one of an account's last two scopes — two hard deletes, or one
+///         beside a move (UC-82) or the hard deletion of the other scope's only owner (UC-10) — would
+///         otherwise each still see the other's scope, uncommitted, and both keep the account: no holder,
+///         no scope, and nothing left to delete it. Under the lock the second asks after the first has
+///         committed.
+///     </para>
 /// </remarks>
 public class HardDeleteScopeCommandHandler(
     IAsyncReadOnlyRepository<Scope, long> scopeReader,
@@ -83,10 +95,24 @@ public class HardDeleteScopeCommandHandler(
         await using var transaction = await transactions.BeginAsync();
         await locks.LockAsync([scope.Id]);
 
-        // Read again under the lock: a hard delete that committed since the read above answers AF-05a.
-        if (!await scopeReader.Query().AnyAsync(x => x.Id == scope.Id, cancellationToken))
+        // Read again under the lock: a hard delete that committed since the read above answers AF-05a, and a move
+        // that did (UC-82) bills the scope to another account than the one it was read with.
+        var billed = await scopeReader.Query()
+            .Where(x => x.Id == scope.Id)
+            .Select(x => new { x.CustomerAccountId })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (billed is null)
         {
             return output.WithError(ScopeMessages.ScopeNotFound);
+        }
+
+        // The account's row, after the scope's and before anything is written (#385): whether the account is left
+        // empty is asked below, and every other writer that empties an account or takes its holder asks or writes
+        // under this lock.
+        if (billed.CustomerAccountId is { } accountId)
+        {
+            await locks.LockCustomerAccountAsync(accountId);
         }
 
         var scopePermissionCount = await scopePermissionReader.Query()
@@ -102,8 +128,8 @@ public class HardDeleteScopeCommandHandler(
             return output.WithErrors(purge.Errors);
         }
 
-        // A holderless account this was the last scope of goes with it (UC-82).
-        await customerCascade.DeleteIfOrphanedAsync(scope.CustomerAccountId);
+        // A holderless account this was the last scope of goes with it (UC-82), decided under its lock.
+        await customerCascade.DeleteIfOrphanedAsync(billed.CustomerAccountId);
 
         await transaction.CommitAsync();
 
