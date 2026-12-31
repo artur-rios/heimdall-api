@@ -66,6 +66,37 @@ public class ServerErrorLoggingFilterTests
     }
 
     [UnitFact]
+    public void GivenAnExceptionFilterGaveTheCauseOfIts503_WhenTheResultIsExecuted_ThenTheOneLineCarriesIt()
+    {
+        // Given the exception an exception filter answered 503 for (#382)
+        var logger = new RecordingLogger();
+        var cause = new InvalidOperationException("The cause.");
+
+        // When
+        Run(logger, StatusCodes.Status503ServiceUnavailable, out var traceId, cause: cause);
+
+        // Then the line is the same one, with the exception beside it and not in its text
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Equal($"Request to {Template} answered 503 (trace {traceId})", entry.Message);
+        Assert.Same(cause, Assert.Single(logger.Exceptions));
+    }
+
+    [UnitFact]
+    public void GivenAnActionAnswering500ItReturned_WhenTheResultIsExecuted_ThenTheLineCarriesNoException()
+    {
+        // Given
+        var logger = new RecordingLogger();
+
+        // When
+        Run(logger, StatusCodes.Status500InternalServerError, out _);
+
+        // Then
+        Assert.Single(logger.Entries);
+        Assert.Empty(logger.Exceptions);
+    }
+
+    [UnitFact]
     public void GivenTwoReadinessProbesAnswering503_WhenTheirResultsAreExecuted_ThenNoRequestLineIsLogged()
     {
         // Given the real readiness action's own metadata, as routing would hand it to the filter
@@ -99,7 +130,7 @@ public class ServerErrorLoggingFilterTests
     }
 
     private static void Run(RecordingLogger logger, int statusCode, out string traceId,
-        IEnumerable<object>? endpointMetadata = null)
+        IEnumerable<object>? endpointMetadata = null, Exception? cause = null)
     {
         var httpContext = new DefaultHttpContext();
         httpContext.Response.StatusCode = statusCode;
@@ -108,6 +139,11 @@ public class ServerErrorLoggingFilterTests
         httpContext.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("203.0.113.9");
         httpContext.TraceIdentifier = "trace-for-the-test";
         traceId = httpContext.TraceIdentifier;
+
+        if (cause is not null)
+        {
+            ServerErrorLoggingFilter.Explain(httpContext, cause);
+        }
 
         var descriptor = new ActionDescriptor
         {
@@ -124,11 +160,21 @@ public class ServerErrorLoggingFilterTests
     {
         public List<(LogLevel Level, string Message)> Entries { get; } = [];
 
+        public List<Exception> Exceptions { get; } = [];
+
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
         public bool IsEnabled(LogLevel logLevel) => true;
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-            Func<TState, Exception?, string> formatter) => Entries.Add((logLevel, formatter(state, exception)));
+            Func<TState, Exception?, string> formatter)
+        {
+            Entries.Add((logLevel, formatter(state, exception)));
+
+            if (exception is not null)
+            {
+                Exceptions.Add(exception);
+            }
+        }
     }
 }

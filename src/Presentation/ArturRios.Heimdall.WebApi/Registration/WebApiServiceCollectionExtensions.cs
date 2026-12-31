@@ -112,6 +112,12 @@ public static class WebApiServiceCollectionExtensions
             // can meet it, and each has its own message map.
             options.Filters.Add<PasswordHashSaturationFilter>();
 
+            // Answers the request PostgreSQL ended to break a deadlock (40P01) as a repository write
+            // answers its transient failure, 503, wherever the abort was raised (#382). An exception
+            // filter for the same reason: any statement that takes a lock can be the one ended, in any
+            // use case, and the ones outside a repository throw.
+            options.Filters.Add<DeadlockVictimFilter>();
+
             // A server-side line for every 5xx the pipeline produces as a result, which nothing else
             // writes (#227); an unhandled exception is already logged by ExceptionMiddleware.
             options.Filters.Add<ServerErrorLoggingFilter>();

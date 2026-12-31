@@ -9,6 +9,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A request that PostgreSQL ends to break a deadlock with another write is answered the same way wherever it was
+  ended (#382, NFR-33): `503 Service Unavailable` with "The data store is temporarily unavailable. Please
+  retry.", a null `data` and no `Retry-After`. That was already the answer when the statement ended was a save
+  made through a repository. When it was an update or a delete of several rows in one statement, or the taking of
+  a row lock or of an advisory lock, the request was answered `500` with "Internal server error, please try again
+  later", as for a fault nobody can act on: the hard delete of a scope (UC-05), for one, could get either, and a
+  password reset (UC-13) ended while writing the new password got the `500`. The answer means what it meant
+  before: the ended transaction was rolled back, and the same request sent again is decided anew. The API does
+  not retry it itself, and no other failure is answered differently. The OpenAPI document lists this `503` on the
+  55 operations that can reach such a statement, 28 of which listed no `503` before; on the 6 whose only `503`
+  was the password-hash gate's, the response's schema is now the operation's own envelope, which both bodies fit.
+  **Operators:** the request is logged once, as `Request to <route> answered 503 (trace <id>)` at Warning with
+  PostgreSQL's error beside it, where it was an Error with a stack trace from the exception middleware. An alert
+  on `500`s no longer sees a deadlock, and each such line is still worth reading: a deadlock means two writes
+  took their rows in different orders.
 - Hard-deleting a person no longer ends in a deadlock with a reset or a verification that is retiring the same
   person's other links (#383). Once a link has reset the password (UC-13) or verified the address (UC-14), the
   person's other live links of that kind are retired one row after another. They were taken in the order the

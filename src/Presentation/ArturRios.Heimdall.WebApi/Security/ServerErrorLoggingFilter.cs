@@ -24,18 +24,34 @@ namespace ArturRios.Heimdall.WebApi.Security;
 ///         carries no query string, body, header or caller identity: ids and addresses in a log are
 ///         personal data the retention schedule would then have to cover (NFR-22). 503 is logged at
 ///         Warning instead — in this API it is always a deliberate answer (a saturated password-hash
-///         gate, which <see cref="PasswordHashSaturationFilter" /> keeps out of the error log, or a
-///         readiness probe reporting the database down), and a probe every few seconds would otherwise
-///         bury real faults.
+///         gate, which <see cref="PasswordHashSaturationFilter" /> keeps out of the error log, a
+///         readiness probe reporting the database down, or a write the database could not take just
+///         then: a repository's transient failure, or the request ended to break a deadlock), and a
+///         probe every few seconds would otherwise bury real faults.
 ///     </para>
 ///     <para>
 ///         The readiness action carries <see cref="SuppressServerErrorLogAttribute" /> and gets no line
 ///         here at all: <c>ReadinessCache</c> holds the answer for a window, and the database check
 ///         writes one Warning per window with the cause, which is the only line an outage should cost.
 ///     </para>
+///     <para>
+///         An exception filter that answers a 5xx for an exception hands it over with
+///         <see cref="Explain" />, and the line carries it: the filter has handled the exception, so
+///         <c>ExceptionMiddleware</c> never sees it, and without it the log would say that a request was
+///         answered 503 and not why. <see cref="DeadlockVictimFilter" /> does (#382). The exception goes
+///         beside the line, as the middleware logs the ones it catches, never into its text.
+///     </para>
 /// </remarks>
 public class ServerErrorLoggingFilter(ILogger<ServerErrorLoggingFilter> logger) : IAlwaysRunResultFilter
 {
+    private static readonly object s_causeKey = new();
+
+    /// <summary>
+    ///     Gives the request's line the exception its 5xx answers: for an exception filter that handles one,
+    ///     which nothing else would then log.
+    /// </summary>
+    public static void Explain(HttpContext context, Exception cause) => context.Items[s_causeKey] = cause;
+
     public void OnResultExecuting(ResultExecutingContext context)
     {
     }
@@ -58,6 +74,9 @@ public class ServerErrorLoggingFilter(ILogger<ServerErrorLoggingFilter> logger) 
         var traceId = Activity.Current?.TraceId.ToString() ?? context.HttpContext.TraceIdentifier;
         var level = statusCode == StatusCodes.Status503ServiceUnavailable ? LogLevel.Warning : LogLevel.Error;
 
-        logger.Log(level, "Request to {Route} answered {StatusCode} (trace {TraceId})", route, statusCode, traceId);
+        var cause = context.HttpContext.Items.TryGetValue(s_causeKey, out var explained) ? explained as Exception : null;
+
+        logger.Log(
+            level, cause, "Request to {Route} answered {StatusCode} (trace {TraceId})", route, statusCode, traceId);
     }
 }
