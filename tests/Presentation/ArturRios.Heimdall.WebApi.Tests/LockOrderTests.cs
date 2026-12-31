@@ -14,7 +14,9 @@ using ArturRios.Util.Hashing;
 using ArturRios.Util.Test.Attributes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
@@ -89,6 +91,189 @@ public class LockOrderTests(PostgresFixture db)
         Assert.True(blocked);
         Assert.True(verification.Success, string.Join(" | ", verification.Errors));
         Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
+        await AssertGoneAsync(scope, member);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAResetRetiringThePersonsOtherLinks_WhenAnotherOfTheirLinksIsFollowed_ThenBothFinish()
+    {
+        // Given a person with four reset links: two that are followed, and between them two that are not, the
+        // later of those stored first; and the reset of the first held once it has retired one of the two
+        var scope = await Seeds.ScopeAsync(db);
+        var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope });
+        var token = await SeedResetTokenAsync(member);
+        await SeedLinksStoredLaterFirstAsync("password_reset_token", member);
+        var another = await SeedResetTokenAsync(member);
+        var hold = RetiredLink("password_reset_token");
+        var log = new RecordingLogger<ResetPasswordCommandHandler>();
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When the other link is followed, and its reset goes on to retire the same two links
+        var (reset, second, blocked) = await OverlapAsync(
+            hold,
+            () => ResetPassword(held, log).HandleAsync(new ResetPasswordCommand { Token = token, NewPassword = "N3w-Passw0rd!" }),
+            other,
+            () => ResetPassword(other, log).HandleAsync(new ResetPasswordCommand { Token = another, NewPassword = "An0ther-Passw0rd!" }));
+
+        // Then the second waited at the link the first held, both went through, and no link is left to follow
+        Assert.True(blocked);
+        Assert.True(reset.Success, string.Join(" | ", reset.Errors));
+        Assert.True(second.Success, string.Join(" | ", second.Errors));
+        Assert.Empty(log.Entries);
+        await using var check = db.CreateContext();
+        Assert.False(await check.PasswordResetTokens.AnyAsync(x => x.PersonId == member.Id && !x.Used));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAVerificationRetiringThePersonsOtherLinks_WhenAnotherOfTheirLinksIsFollowed_ThenBothFinish()
+    {
+        // Given a person with four verification links: two that are followed, and between them two that are
+        // not, the later of those stored first; and the verification of the first held once it has retired one
+        // of the two
+        var scope = await Seeds.ScopeAsync(db);
+        var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope, EmailVerified = false });
+        var token = await SeedVerificationTokenAsync(member);
+        await SeedLinksStoredLaterFirstAsync("email_verification_token", member);
+        var another = await SeedVerificationTokenAsync(member);
+        var hold = RetiredLink("email_verification_token");
+        var log = new RecordingLogger<VerifyEmailCommandHandler>();
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When the other link is followed, and its verification goes on to retire the same two links
+        var (verification, second, blocked) = await OverlapAsync(
+            hold,
+            () => VerifyEmail(held, log).HandleAsync(new VerifyEmailCommand { Token = token }),
+            other,
+            () => VerifyEmail(other, log).HandleAsync(new VerifyEmailCommand { Token = another }));
+
+        // Then
+        Assert.True(blocked);
+        Assert.True(verification.Success, string.Join(" | ", verification.Errors));
+        Assert.True(second.Success, string.Join(" | ", second.Errors));
+        Assert.Empty(log.Entries);
+        await using var check = db.CreateContext();
+        Assert.False(await check.EmailVerificationTokens.AnyAsync(x => x.PersonId == member.Id && !x.Used));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAResetRetiringThePersonsOtherLinks_WhenThePersonIsHardDeleted_ThenBothFinish()
+    {
+        // Given a member with two more reset links than the one followed, the later of them stored first, and a
+        // reset held once it has retired one of the two
+        var scope = await Seeds.ScopeAsync(db);
+        var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope });
+        var token = await SeedResetTokenAsync(member);
+        await SeedLinksStoredLaterFirstAsync("password_reset_token", member);
+        var hold = RetiredLink("password_reset_token");
+        var log = new RecordingLogger<ResetPasswordCommandHandler>();
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When the person is hard-deleted while the reset is about to retire the other link
+        var (reset, deletion, blocked) = await OverlapAsync(
+            hold,
+            () => ResetPassword(held, log).HandleAsync(new ResetPasswordCommand { Token = token, NewPassword = "N3w-Passw0rd!" }),
+            other,
+            () => HardDeletePerson(other).HandleAsync(
+                new HardDeletePersonCommand { Id = member.PublicId, ActingPersonId = Guid.NewGuid() }));
+
+        // Then the deletion waited at the link the reset held, holding none it had still to retire, and both went
+        // through
+        Assert.True(blocked);
+        Assert.True(reset.Success, string.Join(" | ", reset.Errors));
+        Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
+        Assert.Empty(log.Entries);
+        await AssertGoneAsync(member);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAVerificationRetiringThePersonsOtherLinks_WhenThePersonIsHardDeleted_ThenBothFinish()
+    {
+        // Given a member with two more verification links than the one followed, the later of them stored first,
+        // and a verification held once it has retired one of the two
+        var scope = await Seeds.ScopeAsync(db);
+        var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope, EmailVerified = false });
+        var token = await SeedVerificationTokenAsync(member);
+        await SeedLinksStoredLaterFirstAsync("email_verification_token", member);
+        var hold = RetiredLink("email_verification_token");
+        var log = new RecordingLogger<VerifyEmailCommandHandler>();
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When the person is hard-deleted while the verification is about to retire the other link
+        var (verification, deletion, blocked) = await OverlapAsync(
+            hold,
+            () => VerifyEmail(held, log).HandleAsync(new VerifyEmailCommand { Token = token }),
+            other,
+            () => HardDeletePerson(other).HandleAsync(
+                new HardDeletePersonCommand { Id = member.PublicId, ActingPersonId = Guid.NewGuid() }));
+
+        // Then
+        Assert.True(blocked);
+        Assert.True(verification.Success, string.Join(" | ", verification.Errors));
+        Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
+        Assert.Empty(log.Entries);
+        await AssertGoneAsync(member);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAResetRetiringTheMembersOtherLinks_WhenTheirScopeIsHardDeleted_ThenBothFinish()
+    {
+        // Given a member with two more reset links than the one followed, the later of them stored first, and a
+        // reset held once it has retired one of the two
+        var scope = await Seeds.ScopeAsync(db);
+        var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope });
+        var token = await SeedResetTokenAsync(member);
+        await SeedLinksStoredLaterFirstAsync("password_reset_token", member);
+        var hold = RetiredLink("password_reset_token");
+        var log = new RecordingLogger<ResetPasswordCommandHandler>();
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When the scope is hard-deleted, which deletes its members' links in one statement, while the reset is
+        // about to retire the other link
+        var (reset, deletion, blocked) = await OverlapAsync(
+            hold,
+            () => ResetPassword(held, log).HandleAsync(new ResetPasswordCommand { Token = token, NewPassword = "N3w-Passw0rd!" }),
+            other,
+            () => HardDeleteScope(other).HandleAsync(new HardDeleteScopeCommand { Id = scope.PublicId }));
+
+        // Then
+        Assert.True(blocked);
+        Assert.True(reset.Success, string.Join(" | ", reset.Errors));
+        Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
+        Assert.Empty(log.Entries);
+        await AssertGoneAsync(scope, member);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAVerificationRetiringTheMembersOtherLinks_WhenTheirScopeIsHardDeleted_ThenBothFinish()
+    {
+        // Given a member with two more verification links than the one followed, the later of them stored first,
+        // and a verification held once it has retired one of the two
+        var scope = await Seeds.ScopeAsync(db);
+        var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope, EmailVerified = false });
+        var token = await SeedVerificationTokenAsync(member);
+        await SeedLinksStoredLaterFirstAsync("email_verification_token", member);
+        var hold = RetiredLink("email_verification_token");
+        var log = new RecordingLogger<VerifyEmailCommandHandler>();
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When the scope is hard-deleted while the verification is about to retire the other link
+        var (verification, deletion, blocked) = await OverlapAsync(
+            hold,
+            () => VerifyEmail(held, log).HandleAsync(new VerifyEmailCommand { Token = token }),
+            other,
+            () => HardDeleteScope(other).HandleAsync(new HardDeleteScopeCommand { Id = scope.PublicId }));
+
+        // Then
+        Assert.True(blocked);
+        Assert.True(verification.Success, string.Join(" | ", verification.Errors));
+        Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
+        Assert.Empty(log.Entries);
         await AssertGoneAsync(scope, member);
     }
 
@@ -487,22 +672,24 @@ public class LockOrderTests(PostgresFixture db)
     private AppDbContext Runtime(params IInterceptor[] interceptors) =>
         PostgresFixture.CreateContext(db.RuntimeConnectionString, interceptors);
 
-    private static ResetPasswordCommandHandler ResetPassword(AppDbContext context) => new(
+    private static ResetPasswordCommandHandler ResetPassword(
+        AppDbContext context, ILogger<ResetPasswordCommandHandler>? logger = null) => new(
         new ResetPasswordCommandValidator(),
         new EfRepository<PasswordResetToken, long>(context),
         new EfRepository<PasswordResetToken, long>(context),
         new AtomicWrites(context),
         new WriteTransactions(context),
-        NullLogger<ResetPasswordCommandHandler>.Instance);
+        logger ?? NullLogger<ResetPasswordCommandHandler>.Instance);
 
-    private static VerifyEmailCommandHandler VerifyEmail(AppDbContext context) => new(
+    private static VerifyEmailCommandHandler VerifyEmail(
+        AppDbContext context, ILogger<VerifyEmailCommandHandler>? logger = null) => new(
         new VerifyEmailCommandValidator(),
         new EfRepository<EmailVerificationToken, long>(context),
         new EfRepository<EmailVerificationToken, long>(context),
         new AtomicWrites(context),
         Confirmer(context),
         new WriteTransactions(context),
-        NullLogger<VerifyEmailCommandHandler>.Instance);
+        logger ?? NullLogger<VerifyEmailCommandHandler>.Instance);
 
     private static PendingRegistrationConfirmer Confirmer(AppDbContext context)
     {
@@ -620,6 +807,73 @@ public class LockOrderTests(PostgresFixture db)
 
         return token;
     }
+
+    /// <summary>
+    ///     Two more live links of the person in <paramref name="table" />, the one with the later id stored first:
+    ///     how any two rows can lie in a table that reuses the room its purged rows left. A read with no
+    ///     <c>ORDER BY</c> follows the table and a write by id follows the ids, so the two take such rows
+    ///     opposite ways (#383).
+    /// </summary>
+    private async Task SeedLinksStoredLaterFirstAsync(string table, Person person)
+    {
+        await using var connection = new NpgsqlConnection(db.ConnectionString);
+        await connection.OpenAsync();
+
+        // Where a row goes is the table's choice, so the arrangement is read back, and made again if a row
+        // landed elsewhere.
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var earlier = await NextIdAsync();
+            var later = await NextIdAsync();
+            await InsertAsync(later);
+            await InsertAsync(earlier);
+
+            await using var stored = new NpgsqlCommand(
+                $"SELECT id FROM heimdall.{table} WHERE id IN (@earlier, @later) ORDER BY ctid LIMIT 1", connection);
+            stored.Parameters.AddWithValue("earlier", earlier);
+            stored.Parameters.AddWithValue("later", later);
+
+            if ((long)(await stored.ExecuteScalarAsync())! == later)
+            {
+                return;
+            }
+
+            await using var removal = new NpgsqlCommand(
+                $"DELETE FROM heimdall.{table} WHERE id IN (@earlier, @later)", connection);
+            removal.Parameters.AddWithValue("earlier", earlier);
+            removal.Parameters.AddWithValue("later", later);
+            await removal.ExecuteNonQueryAsync();
+        }
+
+        throw new InvalidOperationException($"No two rows of {table} were stored the later one first.");
+
+        async Task<long> NextIdAsync()
+        {
+            await using var next = new NpgsqlCommand(
+                $"SELECT nextval(pg_get_serial_sequence('heimdall.{table}', 'id'))", connection);
+
+            return (long)(await next.ExecuteScalarAsync())!;
+        }
+
+        async Task InsertAsync(long id)
+        {
+            await using var insert = new NpgsqlCommand(
+                $"INSERT INTO heimdall.{table} (id, person_id, token_hash, expires_at, used) " +
+                "VALUES (@id, @person, @hash, @expires, FALSE)", connection);
+            insert.Parameters.AddWithValue("id", id);
+            insert.Parameters.AddWithValue("person", person.Id);
+            insert.Parameters.AddWithValue("hash", SingleUseTokenHash.Of(SingleUseToken.New()));
+            insert.Parameters.AddWithValue("expires", DateTime.UtcNow.AddHours(1));
+            await insert.ExecuteNonQueryAsync();
+        }
+    }
+
+    /// <summary>
+    ///     Holds a redemption once it has retired one of the person's other links in <paramref name="table" />:
+    ///     the save of a link it read, which writes the whole row, not the conditional write that spends the link
+    ///     presented.
+    /// </summary>
+    private static PauseAfter RetiredLink(string table) => new($"UPDATE heimdall.{table}", "SET expires_at");
 
     /// <summary>
     ///     A second factor enabled and not yet confirmed (UC-36): the authenticator app, or the email method with
