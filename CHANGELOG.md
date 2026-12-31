@@ -9,6 +9,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Hard-deleting a person no longer ends in a deadlock with a reset or a verification that is retiring the same
+  person's other links (#383). Once a link has reset the password (UC-13) or verified the address (UC-14), the
+  person's other live links of that kind are retired one row after another. They were taken in the order the
+  table stores them, which is not the order of their ids once the table reuses the room of purged rows, while the
+  hard delete of the person (UC-10) removes the same rows by id. With two such links stored the later one first,
+  each request held one and waited for the other until PostgreSQL ended one of them: the deletion, answered as
+  "temporarily unavailable", or the retirement, which is logged and leaves the links to expire. The links are now
+  retired in ascending id order, written down at `IScopeCascades` as the order for several rows of one kind, and
+  the hard delete of a person's scope (UC-05), which deletes its members' links in one statement, locks them in
+  that order first, so it cannot meet the retirement the other way round either. Two links of one person followed
+  at the same moment already retired the others the same way and never waited on each other in opposite orders.
+  No request, response or stored data changes.
 - A user created in a scope while that scope is being deleted is no longer left behind (#384). Deleting a scope
   acts on the members it finds, and a `User` created at that moment — by an owner or a System Admin (UC-06), by
   following a registration's confirmation link (UC-47) or by registering with an invitation code (UC-68) — was not

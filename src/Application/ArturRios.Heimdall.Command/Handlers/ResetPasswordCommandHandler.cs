@@ -198,23 +198,16 @@ public class ResetPasswordCommandHandler(
         {
             await using var transaction = await transactions.BeginAsync();
 
-            var live = await tokenReader.Query()
-                .Where(x => x.PersonId == token.PersonId && !x.Used && x.ExpiresAt > now)
-                .ToListAsync();
+            // One row after another, each locked until the commit: by id, the order every write takes a
+            // person's links in (#383), which the shared retirement reads them in.
+            var errors = await PasswordResetTokenRetirement.RetireLiveAsync(tokenReader, tokenWriter, token.PersonId, now);
 
-            foreach (var outstanding in live)
+            if (errors is not null)
             {
-                outstanding.Used = true;
+                logger.LogWarning("The other password reset links of a reset password could not be retired: {Errors}",
+                    string.Join(" | ", errors));
 
-                var update = await tokenWriter.UpdateAsync(outstanding);
-
-                if (!update.Success)
-                {
-                    logger.LogWarning("The other password reset links of a reset password could not be retired: {Errors}",
-                        string.Join(" | ", update.Errors));
-
-                    return;
-                }
+                return;
             }
 
             await transaction.CommitAsync();

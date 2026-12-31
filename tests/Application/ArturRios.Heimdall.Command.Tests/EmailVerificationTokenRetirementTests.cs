@@ -1,4 +1,5 @@
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
@@ -37,6 +38,32 @@ public class EmailVerificationTokenRetirementTests
         Assert.Null(errors);
         Assert.True(first.Used);
         Assert.True(second.Used);
+    }
+
+    [UnitFact]
+    public async Task GivenLiveTokensStoredLaterFirst_WhenRetiring_ThenTheyAreWrittenInAscendingIdOrder()
+    {
+        // Given two live tokens, the one with the later id stored first, as a table that reuses room holds them
+        var nextId = 3L;
+        var tokens = new AsyncFakeRepository<EmailVerificationToken, long>(() => --nextId);
+        await tokens.CreateAsync(Token(1, s_now.AddHours(1)));
+        await tokens.CreateAsync(Token(1, s_now.AddHours(1)));
+        var written = new List<long>();
+        var writer = new ScriptedRepository<EmailVerificationToken, long>(tokens)
+        {
+            AfterUpdate = token =>
+            {
+                written.Add(token.Id);
+                return Task.CompletedTask;
+            }
+        };
+
+        // When
+        var errors = await EmailVerificationTokenRetirement.RetireLiveAsync(tokens, writer, 1, s_now);
+
+        // Then each row is taken in the one order every write of a person's links takes them in (#383)
+        Assert.Null(errors);
+        Assert.Equal([1L, 2L], written);
     }
 
     [UnitFact]

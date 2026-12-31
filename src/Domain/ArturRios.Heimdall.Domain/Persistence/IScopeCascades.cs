@@ -44,6 +44,18 @@ public sealed record ScopeMemberIds(
 ///         <item>the scope's own row, when it is deleted.</item>
 ///     </list>
 ///     <para>
+///         <b>Several rows of one kind, in ascending id order</b> (#383). The list orders the tables. Within
+///         one, a transaction that writes more than one of a person's password reset tokens, or of their email
+///         verification tokens, takes them by id. PostgreSQL stores a row wherever the table has room, not in
+///         the order of the ids, and a read with no <c>ORDER BY</c> or a set-based statement follows the table,
+///         while a save of several rows goes by key. Taken both ways, two of a person's links leave the
+///         redemption that retires their other links (UC-13, UC-14) and a hard delete of the person or of their
+///         scope each holding one and waiting for the other. So the retirement reads the links by id before it
+///         writes them one after another, and <see cref="DeletePersonDependentsAsync" /> locks them by id, in
+///         one statement, before the statement that deletes them. The saves that delete several — UC-10's, the
+///         anonymisation pass's, the purge's — go by id as EF Core sends them.
+///     </para>
+///     <para>
 ///         <b>An insert counts as a write of the row it references.</b> Its foreign key check takes a key-share
 ///         lock on the person, application or scope named, which a delete of that row waits for. So a
 ///         transaction writes the existing rows it needs first and inserts after: a confirmation claims its
@@ -115,8 +127,9 @@ public interface IScopeCascades
     ///     <paramref name="personIds" />, in the write order above — the applications they own, their password
     ///     reset and email verification tokens, their two-factor configuration and the owner invitations naming
     ///     them as invitee — so the delete of the persons themselves, which the caller makes next, finds no
-    ///     foreign key left to cascade to a row another request may hold. A row the caller has already removed
-    ///     costs a statement that finds nothing.
+    ///     foreign key left to cascade to a row another request may hold. The tokens of each kind are locked in
+    ///     ascending id order before they are deleted (#383). A row the caller has already removed costs a
+    ///     statement that finds nothing.
     /// </summary>
     Task DeletePersonDependentsAsync(IReadOnlyCollection<long> personIds);
 }

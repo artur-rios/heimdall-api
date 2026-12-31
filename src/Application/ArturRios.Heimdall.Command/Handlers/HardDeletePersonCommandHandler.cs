@@ -162,7 +162,8 @@ public class HardDeletePersonCommandHandler(
         // is locked.
         await scopeCascades.ForgetSentInvitationsAsync([person.Id], []);
 
-        // Then the applications and the tokens.
+        // Then the applications and the tokens. Each save removes its rows by id, as EF Core sends the commands of
+        // one save: the order every write takes a person's links in (#383).
         var deleteErrors = (await DeleteAllAsync(applications, applicationWriter))
             .Concat(await DeleteAllAsync(passwordResetTokens, passwordResetTokenWriter))
             .Concat(await DeleteAllAsync(emailVerificationTokens, emailVerificationTokenWriter))

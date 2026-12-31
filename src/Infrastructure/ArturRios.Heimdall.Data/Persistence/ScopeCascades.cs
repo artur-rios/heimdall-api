@@ -1,5 +1,6 @@
 using ArturRios.Data.Relational.Core.Entities;
 using ArturRios.Heimdall.Data.Configuration;
+using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -126,13 +127,17 @@ public sealed class ScopeCascades(AppDbContext context) : IScopeCascades
             await context.Applications.Where(x => batch.Contains(x.OwnerId)).ExecuteDeleteAsync();
         }
 
+        // The links are locked in ascending id order first (#383): the delete follows the table, which does not
+        // keep its rows in the order of their ids, while the redemption of one retires the person's others by id.
         foreach (var batch in batches)
         {
+            await LockInIdOrderAsync<PasswordResetToken>(nameof(PasswordResetToken.PersonId), batch);
             await context.PasswordResetTokens.Where(x => batch.Contains(x.PersonId)).ExecuteDeleteAsync();
         }
 
         foreach (var batch in batches)
         {
+            await LockInIdOrderAsync<EmailVerificationToken>(nameof(EmailVerificationToken.PersonId), batch);
             await context.EmailVerificationTokens.Where(x => batch.Contains(x.PersonId)).ExecuteDeleteAsync();
         }
 
@@ -148,6 +153,25 @@ public sealed class ScopeCascades(AppDbContext context) : IScopeCascades
         {
             await context.ScopeOwnerInvitations.Where(x => batch.Contains(x.InviteePersonId)).ExecuteDeleteAsync();
         }
+    }
+
+    /// <summary>
+    ///     Locks the rows of <typeparamref name="T" /> whose <paramref name="personProperty" /> is one of
+    ///     <paramref name="personIds" />, in ascending id order and in one statement (<c>SELECT … ORDER BY id FOR
+    ///     UPDATE</c>, the lock a delete takes): the order every transaction takes several of a person's links in
+    ///     (<see cref="IScopeCascades" />, #383). The statement that then deletes them finds them all held, in
+    ///     whatever order it scans.
+    /// </summary>
+    private async Task LockInIdOrderAsync<T>(string personProperty, long[] personIds) where T : Entity<long>
+    {
+        // The table and column names come from the model, never from input; the ids stay a parameter.
+        var type = context.Model.FindEntityType(typeof(T))!;
+        var table = type.GetSchemaQualifiedTableName();
+        var id = type.FindProperty(nameof(Entity<long>.Id))!.GetColumnName();
+        var person = type.FindProperty(personProperty)!.GetColumnName();
+
+        var sql = $"SELECT 1 FROM {table} WHERE {person} = ANY({{0}}) ORDER BY {id} FOR UPDATE";
+        await context.Database.ExecuteSqlRawAsync(sql, personIds);
     }
 
     private static async Task DeleteInBatchesAsync<T>(DbSet<T> set, IReadOnlyCollection<long> ids)
