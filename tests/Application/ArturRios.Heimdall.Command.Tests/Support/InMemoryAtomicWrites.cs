@@ -808,6 +808,22 @@ public sealed class InMemoryAtomicWrites : IAtomicWrites
         return Task.FromResult(true);
     }
 
+    public Task<bool> TryChangeErasureBlockedReasonAsync(Person person, string blockedReason, DateTime now)
+    {
+        BeforeConditionalWrite?.Invoke(person);
+
+        if (person.IsDeleted || person.ErasureRequestedAt is null || person.ErasureBlockedReason is null ||
+            person.ErasureBlockedReason == blockedReason || person.ProcessingRestrictedAt is not null)
+        {
+            return Task.FromResult(false);
+        }
+
+        person.ErasureBlockedReason = blockedReason;
+        person.UpdatedAt = now;
+
+        return Task.FromResult(true);
+    }
+
     public Task<bool> TryRestrictProcessingAsync(Person person, int ground, DateTime at)
     {
         BeforeConditionalWrite?.Invoke(person);

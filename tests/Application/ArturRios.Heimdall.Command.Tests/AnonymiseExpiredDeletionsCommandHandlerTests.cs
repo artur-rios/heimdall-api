@@ -1288,6 +1288,87 @@ public class AnonymiseExpiredDeletionsCommandHandlerTests
         Assert.Null(blocked.ErasureBlockedReason);
     }
 
+    // #261: a request still blocked names the guard that blocks it now.
+
+    [UnitFact]
+    public async Task GivenARequestBlockedAsTheLastOwner_WhenOnlyTheLastSystemAdminGuardBlocksItNow_ThenTheReasonNamesThatGuard()
+    {
+        // The only active System Admin handed over the scope they alone owned
+        var fakes = Fakes.New();
+        var requestedAt = DateTime.UtcNow.AddDays(-5);
+        var blocked = await SeedPersonAsync(
+            fakes, deletedAt: null, kind: null, isDeleted: false,
+            erasureRequestedAt: requestedAt,
+            erasureDueAt: requestedAt.AddDays(30),
+            erasureBlockedReason: ErasureMessages.BlockedByLastScopeOwnership,
+            role: Roles.SystemAdmin);
+
+        await fakes.Handler().HandleAsync(new AnonymiseExpiredDeletionsCommand());
+
+        Assert.False(blocked.IsDeleted);
+        Assert.Equal(ErasureMessages.BlockedByLastSystemAdmin, blocked.ErasureBlockedReason);
+        Assert.Equal(requestedAt, blocked.ErasureRequestedAt);
+    }
+
+    [UnitFact]
+    public async Task GivenARequestBlockedAsTheLastSystemAdmin_WhenOnlyTheLastOwnerGuardBlocksItNow_ThenTheReasonNamesThatGuard()
+    {
+        // Another System Admin is active now, and the person became the only owner of a scope
+        var fakes = Fakes.New();
+        var requestedAt = DateTime.UtcNow.AddDays(-5);
+        var blocked = await SeedPersonAsync(
+            fakes, deletedAt: null, kind: null, isDeleted: false,
+            erasureRequestedAt: requestedAt,
+            erasureDueAt: requestedAt.AddDays(30),
+            erasureBlockedReason: ErasureMessages.BlockedByLastSystemAdmin,
+            role: Roles.SystemAdmin,
+            ownedScopeIds: 7);
+        await SeedPersonAsync(fakes, deletedAt: null, kind: null, isDeleted: false, role: Roles.SystemAdmin);
+
+        await fakes.Handler().HandleAsync(new AnonymiseExpiredDeletionsCommand());
+
+        Assert.False(blocked.IsDeleted);
+        Assert.Equal(ErasureMessages.BlockedByLastScopeOwnership, blocked.ErasureBlockedReason);
+    }
+
+    [UnitFact]
+    public async Task GivenARequestBothGuardsBlock_WhenAnonymising_ThenTheReasonIsTheOneTheRequestWouldRecord()
+    {
+        // The request records the last ownership before the last System Admin (UC-42); the retry keeps that order
+        var fakes = Fakes.New();
+        var requestedAt = DateTime.UtcNow.AddDays(-5);
+        var blocked = await SeedPersonAsync(
+            fakes, deletedAt: null, kind: null, isDeleted: false,
+            erasureRequestedAt: requestedAt,
+            erasureDueAt: requestedAt.AddDays(30),
+            erasureBlockedReason: ErasureMessages.BlockedByLastSystemAdmin,
+            role: Roles.SystemAdmin,
+            ownedScopeIds: 7);
+
+        await fakes.Handler().HandleAsync(new AnonymiseExpiredDeletionsCommand());
+
+        Assert.False(blocked.IsDeleted);
+        Assert.Equal(ErasureMessages.BlockedByLastScopeOwnership, blocked.ErasureBlockedReason);
+    }
+
+    [UnitFact]
+    public async Task GivenARequestWhoseReasonChanged_WhenAnonymising_ThenTheWriteIsCommitted()
+    {
+        var fakes = Fakes.New();
+        var requestedAt = DateTime.UtcNow.AddDays(-5);
+        await SeedPersonAsync(
+            fakes, deletedAt: null, kind: null, isDeleted: false,
+            erasureRequestedAt: requestedAt,
+            erasureDueAt: requestedAt.AddDays(30),
+            erasureBlockedReason: ErasureMessages.BlockedByLastScopeOwnership,
+            role: Roles.SystemAdmin);
+
+        await fakes.Handler().HandleAsync(new AnonymiseExpiredDeletionsCommand());
+
+        Assert.Equal(1, fakes.Transactions.Committed);
+        Assert.Equal(0, fakes.Transactions.RolledBack);
+    }
+
     private static async Task<RegistrationInvitation> SeedUsedInvitationAsync(
         Fakes fakes, Guid? personPublicId = null, Guid? googleUserPublicId = null)
     {

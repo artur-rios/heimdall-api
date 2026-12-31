@@ -196,6 +196,73 @@ public class PersonStaleSaveTests(PostgresFixture db)
     }
 
     [FunctionalFact]
+    public async Task GivenACopyReadBeforeABlockedErasuresReasonChanges_WhenSavedAsAWholeRow_ThenTheNewReasonStands()
+    {
+        // Given
+        var requestedAt = Now().AddDays(-2);
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions
+        {
+            Name = RealName,
+            EmailPrefix = "stale",
+            Configure = p =>
+        {
+            p.ErasureRequestedAt = requestedAt;
+            p.ErasureDueAt = requestedAt.AddDays(30);
+            p.ErasureBlockedReason = "blocked";
+        }
+        });
+
+        // When
+        var stored = await StaleSaveAcrossAsync(person.Id, async (writes, current) =>
+            Assert.True(await writes.TryChangeErasureBlockedReasonAsync(current, "blocked otherwise", Now())));
+
+        // Then the request stands as it was, with the new reason
+        Assert.Equal("blocked otherwise", stored.ErasureBlockedReason);
+        Assert.Equal(requestedAt, stored.ErasureRequestedAt!.Value, TimeSpan.FromMilliseconds(1));
+        Assert.False(stored.IsDeleted);
+    }
+
+    [FunctionalTheory]
+    [InlineData("released")]
+    [InlineData("restricted")]
+    [InlineData("deleted")]
+    [InlineData("same")]
+    public async Task GivenARequestNoLongerBlockedAsRead_WhenItsReasonIsChanged_ThenNothingIsWritten(string how)
+    {
+        // Given a request that was released, restricted or deleted since it was read, or blocked for this very reason
+        var requestedAt = Now().AddDays(-2);
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions
+        {
+            Name = RealName,
+            EmailPrefix = "stale",
+            Configure = p =>
+        {
+            p.ErasureRequestedAt = requestedAt;
+            p.ErasureDueAt = requestedAt.AddDays(30);
+            p.ErasureBlockedReason = how == "released" ? null : "blocked";
+            p.ProcessingRestrictedAt = how == "restricted" ? Now() : null;
+            p.RestrictionGround = how == "restricted" ? (int)RestrictionGrounds.ObjectionPending : null;
+            p.IsDeleted = how == "deleted";
+            p.DeletedAt = how == "deleted" ? Now() : null;
+            p.DeletionKind = how == "deleted" ? (int)DeletionKinds.Administrative : null;
+        }
+        });
+
+        // When
+        bool written;
+        await using (var writing = db.CreateContext())
+        {
+            var current = await writing.Persons.SingleAsync(x => x.Id == person.Id);
+            written = await new AtomicWrites(writing).TryChangeErasureBlockedReasonAsync(
+                current, how == "same" ? "blocked" : "blocked otherwise", Now());
+        }
+
+        // Then
+        Assert.False(written);
+        Assert.Equal(how == "released" ? null : "blocked", (await StoredAsync(person.Id)).ErasureBlockedReason);
+    }
+
+    [FunctionalFact]
     public async Task GivenACopyReadBeforeAnonymisation_WhenSavedAsAWholeRow_ThenTheAnonymisationStands()
     {
         // Given a deleted person with a lockout on record

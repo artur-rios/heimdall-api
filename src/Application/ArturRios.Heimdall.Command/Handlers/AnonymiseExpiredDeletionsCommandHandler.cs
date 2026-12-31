@@ -527,11 +527,26 @@ public class AnonymiseExpiredDeletionsCommandHandler(
                         // Released once neither NFR-12 nor NFR-32 blocks it, whichever blocked it first (#203).
                         // A targeted write (#237), made only while the request is still blocked and the record
                         // live and unrestricted, so a restriction or deletion that landed since stands.
-                        var stillBlocked = locked is null ||
-                            await LastScopeOwnerGuard.WouldStripLastUnbilledOwnerAsync(
-                                person.Id, locked.OwnedScopeIds, personReader) ||
-                            (locked.IsLiveSystemAdmin &&
-                             await LastSystemAdminGuard.WouldLeaveNoneAsync(person.Id, personReader));
+                        // The guard that blocks it now, asked in the order the request asks them (UC-42), so
+                        // a request both block reads as it would if it were made today.
+                        var blockedReason = locked is null
+                            ? null
+                            : await LastScopeOwnerGuard.WouldStripLastUnbilledOwnerAsync(
+                                person.Id, locked.OwnedScopeIds, personReader)
+                                ? ErasureMessages.BlockedByLastScopeOwnership
+                                : locked.IsLiveSystemAdmin &&
+                                  await LastSystemAdminGuard.WouldLeaveNoneAsync(person.Id, personReader)
+                                    ? ErasureMessages.BlockedByLastSystemAdmin
+                                    : null;
+                        var stillBlocked = locked is null || blockedReason is not null;
+
+                        // Still blocked, but by the other guard (#261): the reason UC-43 and the data export
+                        // show is the one that holds now, so nobody is told to hand over a scope they no
+                        // longer own. A targeted write of the reason alone, as the release below is.
+                        if (blockedReason is not null && blockedReason != person.ErasureBlockedReason)
+                        {
+                            await atomicWrites.TryChangeErasureBlockedReasonAsync(person, blockedReason, now);
+                        }
 
                         // A live subscription (FR-BI-18), asked under the account's lock, keeps the
                         // suspension waiting, as the request itself is refused.
