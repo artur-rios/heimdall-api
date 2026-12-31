@@ -513,6 +513,15 @@ public interface IAtomicWrites
     Task<bool> TrySuspendBlockedErasureAsync(Person person, DateTime now);
 
     /// <summary>
+    ///     #261: records why a blocked erasure request is blocked now, when the guard that blocks it is no
+    ///     longer the one on record (the last ownership of a scope, NFR-12, or the last active System Admin,
+    ///     NFR-32). The reason alone is written, while the request is still blocked for another reason, the
+    ///     person not deleted, and processing not restricted. <c>false</c> means one of those changed after
+    ///     the caller read them, or the reason on record is already this one, and nothing was written.
+    /// </summary>
+    Task<bool> TryChangeErasureBlockedReasonAsync(Person person, string blockedReason, DateTime now);
+
+    /// <summary>
     ///     UC-44: restricts processing on <paramref name="ground" /> from <paramref name="at" />,
     ///     clearing any earlier lift notice, while processing is not already restricted and the record
     ///     is not anonymised. <c>false</c> means it was restricted, possibly since the caller read it,

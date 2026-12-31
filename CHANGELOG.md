@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A blocked erasure request names the guard that blocks it now (#261). The daily retry released a request once
+  neither guard held, but kept the first reason when the block moved from one to the other: a System Admin who
+  handed over the scope they alone owned was still told to transfer its ownership, in UC-43's list and in their
+  data export, when what blocked them was being the last active System Admin. The retry now writes the reason
+  that holds, asking the guards in the order the request does.
 - The README's use case tracker lists UC-74 to UC-84, all delivered: the customer accounts and their billing, and an
   application's permission to send registration invitations. It shows the LGPD & GDPR Compliance milestone as
   complete (20 / 20), as its own tables of that milestone already did.

@@ -1176,6 +1176,27 @@ public sealed class AtomicWrites(AppDbContext context) : IAtomicWrites
         return written;
     }
 
+    public async Task<bool> TryChangeErasureBlockedReasonAsync(Person person, string blockedReason, DateTime now)
+    {
+        // The reason alone, and only over another one: a request released, restricted or deleted since the
+        // caller read it keeps what that wrote.
+        var written = await context.Persons
+            .Where(x => x.Id == person.Id && !x.IsDeleted && x.ErasureRequestedAt != null &&
+                        x.ErasureBlockedReason != null && x.ErasureBlockedReason != blockedReason &&
+                        x.ProcessingRestrictedAt == null)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.ErasureBlockedReason, blockedReason)
+                .SetProperty(x => x.UpdatedAt, now)) == 1;
+
+        if (written)
+        {
+            Accept(person, x => x.ErasureBlockedReason, blockedReason);
+            Accept(person, x => x.UpdatedAt, now);
+        }
+
+        return written;
+    }
+
     public async Task<bool> TryRestrictProcessingAsync(Person person, int ground, DateTime at)
     {
         var written = await context.Persons
