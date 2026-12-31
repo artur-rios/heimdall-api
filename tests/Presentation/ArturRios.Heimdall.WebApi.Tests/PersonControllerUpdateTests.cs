@@ -21,8 +21,6 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 [Collection(nameof(FunctionalCollection))]
 public class PersonControllerUpdateTests(PostgresFixture db) : WebApiTest<Program>(EnvironmentType.Local)
 {
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
-
     private static UpdatePersonCommand Body(string name, string email, int? roleId = null) =>
         new() { Name = name, Email = email, RoleId = roleId };
 
@@ -33,7 +31,7 @@ public class PersonControllerUpdateTests(PostgresFixture db) : WebApiTest<Progra
         var scope = await Seeds.ScopeAsync(db);
         var person = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Name = "Member", EmailPrefix = "user", MemberOf = scope });
         Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
-        var email = UniqueEmail("renamed");
+        var email = Seeds.UniqueEmail("renamed");
 
         // When
         var response = await Gateway.PutAsync<DataOutput<UpdatePersonCommandOutput?>>(
@@ -77,7 +75,7 @@ public class PersonControllerUpdateTests(PostgresFixture db) : WebApiTest<Progra
 
         // When the address is changed to one nobody has proved they read
         var update = await Gateway.PutAsync<DataOutput<UpdatePersonCommandOutput?>>(
-            $"/api/persons/{person.PublicId}", Body(person.Name, UniqueEmail("unproven")));
+            $"/api/persons/{person.PublicId}", Body(person.Name, Seeds.UniqueEmail("unproven")));
         Assert.Equal(HttpStatusCode.OK, update.StatusCode);
 
         var verify = await Gateway.PostAsync<DataOutput<VerifyEmailCommandOutput?>>(
@@ -271,7 +269,7 @@ public class PersonControllerUpdateTests(PostgresFixture db) : WebApiTest<Progra
 
         // When
         var response = await Gateway.PutAsync<DataOutput<UpdatePersonCommandOutput?>>(
-            $"/api/persons/{Guid.NewGuid()}", Body("Ghost", UniqueEmail("ghost")));
+            $"/api/persons/{Guid.NewGuid()}", Body("Ghost", Seeds.UniqueEmail("ghost")));
 
         // Then
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);

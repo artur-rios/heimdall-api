@@ -25,8 +25,6 @@ public class AuthControllerCustomerRegistrationTests(PostgresFixture db) : WebAp
     private const string Route = "/api/auth/customer-registration";
     private const string Password = "Cust0mer-Str0ng-Pass!";
 
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
-
     private async Task<(RegistrationInvitation Invitation, IssuedInvitationCode Code)> SeedAsync(
         string email, RegistrationInvitationKinds kind = RegistrationInvitationKinds.Customer, long? planId = null,
         DateTime? until = null)
@@ -87,7 +85,7 @@ public class AuthControllerCustomerRegistrationTests(PostgresFixture db) : WebAp
     public async Task GivenACustomerCode_WhenRegistered_Then201AndAScopeAdminWithANoPlanAccount()
     {
         // Given
-        var email = UniqueEmail("customer");
+        var email = Seeds.UniqueEmail("customer");
         var (seeded, code) = await SeedAsync(email);
 
         // When
@@ -120,7 +118,7 @@ public class AuthControllerCustomerRegistrationTests(PostgresFixture db) : WebAp
     public async Task GivenACustomerCodeWithAGrant_WhenRegistered_ThenTheAccountIsActiveOnThatPlan()
     {
         // Given
-        var email = UniqueEmail("granted");
+        var email = Seeds.UniqueEmail("granted");
         var until = DateTime.UtcNow.AddYears(1);
         var (_, code) = await SeedAsync(email, planId: Plan.ScaleId, until: until);
 
@@ -141,7 +139,7 @@ public class AuthControllerCustomerRegistrationTests(PostgresFixture db) : WebAp
     public async Task GivenAnAdministratorCode_WhenUsedForCustomerRegistration_Then400AndNothingCreated()
     {
         // Given
-        var email = UniqueEmail("admin-code");
+        var email = Seeds.UniqueEmail("admin-code");
         var (_, code) = await SeedAsync(email, RegistrationInvitationKinds.SystemAdmin);
 
         // When
@@ -157,7 +155,7 @@ public class AuthControllerCustomerRegistrationTests(PostgresFixture db) : WebAp
     public async Task GivenTheAddressIsOnTheWaitingList_WhenRegistered_ThenItsEntryIsDeleted()
     {
         // Given
-        var email = UniqueEmail("listed");
+        var email = Seeds.UniqueEmail("listed");
         var (_, code) = await SeedAsync(email);
         await using (var context = db.CreateContext())
         {
@@ -187,7 +185,7 @@ public class AuthControllerCustomerRegistrationTests(PostgresFixture db) : WebAp
     public async Task GivenHeimdallClosed_WhenRegistered_Then403SignUpClosed()
     {
         // Given
-        var email = UniqueEmail("closed");
+        var email = Seeds.UniqueEmail("closed");
         var (_, code) = await SeedAsync(email);
         SystemSettings original;
 
@@ -221,7 +219,7 @@ public class AuthControllerCustomerRegistrationTests(PostgresFixture db) : WebAp
     public async Task GivenAnAdministratorHoldsTheAddress_WhenRegistered_Then409()
     {
         // Given
-        var email = UniqueEmail("held");
+        var email = Seeds.UniqueEmail("held");
         var (_, code) = await SeedAsync(email);
         await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email });
 
@@ -238,7 +236,7 @@ public class AuthControllerCustomerRegistrationTests(PostgresFixture db) : WebAp
     public async Task GivenTheCode_WhenRegisteredTwice_ThenTheSecondIs400()
     {
         // Given
-        var email = UniqueEmail("twice");
+        var email = Seeds.UniqueEmail("twice");
         var (_, code) = await SeedAsync(email);
         Assert.Equal(HttpStatusCode.Created, (await RegisterAsync(email, code.Display)).Status);
 

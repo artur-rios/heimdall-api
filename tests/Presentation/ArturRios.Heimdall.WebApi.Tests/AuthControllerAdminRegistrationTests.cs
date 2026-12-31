@@ -27,8 +27,6 @@ public class AuthControllerAdminRegistrationTests(PostgresFixture db) : WebApiTe
     private const string Route = "/api/auth/admin-registration";
     private const string Password = "Adm1n-Str0ng-Pass!";
 
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
-
     private async Task<(RegistrationInvitation Invitation, IssuedInvitationCode Code)> SeedAsync(
         string email, Scope? scope = null, RegistrationInvitationKinds? kind = null)
     {
@@ -99,7 +97,7 @@ public class AuthControllerAdminRegistrationTests(PostgresFixture db) : WebApiTe
     public async Task GivenAValidHeimdallCode_WhenRegisteringAsAdmin_ThenVerifiedSystemAdminCreated()
     {
         // Given, with no token at all
-        var email = UniqueEmail("new-admin");
+        var email = Seeds.UniqueEmail("new-admin");
         var (seeded, code) = await SeedAsync(email);
 
         // When
@@ -138,7 +136,7 @@ public class AuthControllerAdminRegistrationTests(PostgresFixture db) : WebApiTe
     public async Task GivenACreatedAdmin_WhenLoggingIn_ThenTokenIssued()
     {
         // Given
-        var email = UniqueEmail("admin-login");
+        var email = Seeds.UniqueEmail("admin-login");
         var (_, code) = await SeedAsync(email);
         Assert.Equal(HttpStatusCode.Created, (await RegisterAsync(email, code.Display)).Status);
 
@@ -155,8 +153,8 @@ public class AuthControllerAdminRegistrationTests(PostgresFixture db) : WebApiTe
     public async Task GivenHeimdallClosed_WhenRegisteringAsAdmin_ThenForbidden()
     {
         // Given — Heimdall closed, and a code the closed mode must not look at (another address would be charged)
-        var (seeded, code) = await SeedAsync(UniqueEmail("closed"));
-        var stranger = UniqueEmail("stranger");
+        var (seeded, code) = await SeedAsync(Seeds.UniqueEmail("closed"));
+        var stranger = Seeds.UniqueEmail("stranger");
         SystemSettings original;
 
         await using (var context = db.CreateContext())
@@ -191,7 +189,7 @@ public class AuthControllerAdminRegistrationTests(PostgresFixture db) : WebApiTe
     {
         // Given — an invitation to a scope, for this very address
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly });
-        var email = UniqueEmail("scope-invitee");
+        var email = Seeds.UniqueEmail("scope-invitee");
         var (seeded, code) = await SeedAsync(email, scope);
 
         // When
@@ -211,7 +209,7 @@ public class AuthControllerAdminRegistrationTests(PostgresFixture db) : WebApiTe
     public async Task GivenNoCodeOrAMalformedOne_WhenRegisteringAsAdmin_ThenInvalidCode(string? code)
     {
         // Given
-        var email = UniqueEmail("no-code");
+        var email = Seeds.UniqueEmail("no-code");
 
         // When
         var (status, body) = await RegisterAsync(email, code);
@@ -226,8 +224,8 @@ public class AuthControllerAdminRegistrationTests(PostgresFixture db) : WebApiTe
     public async Task GivenTheWrongAddress_WhenRegisteringAsAdmin_ThenInvalidCodeAndOneAttemptCharged()
     {
         // Given
-        var (seeded, code) = await SeedAsync(UniqueEmail("invited-admin"));
-        var guess = UniqueEmail("guess");
+        var (seeded, code) = await SeedAsync(Seeds.UniqueEmail("invited-admin"));
+        var guess = Seeds.UniqueEmail("guess");
 
         // When
         var (status, body) = await RegisterAsync(guess, code.Display);
@@ -245,12 +243,12 @@ public class AuthControllerAdminRegistrationTests(PostgresFixture db) : WebApiTe
     public async Task GivenFiveWrongAddresses_WhenTheRightOneIsTried_ThenInvalid()
     {
         // Given
-        var email = UniqueEmail("exhausted-admin");
+        var email = Seeds.UniqueEmail("exhausted-admin");
         var (seeded, code) = await SeedAsync(email);
 
         for (var i = 0; i < RegistrationInvitation.MaxFailedAttempts; i++)
         {
-            Assert.Equal(HttpStatusCode.BadRequest, (await RegisterAsync(UniqueEmail("guess"), code.Display)).Status);
+            Assert.Equal(HttpStatusCode.BadRequest, (await RegisterAsync(Seeds.UniqueEmail("guess"), code.Display)).Status);
         }
 
         // When
@@ -267,7 +265,7 @@ public class AuthControllerAdminRegistrationTests(PostgresFixture db) : WebApiTe
     public async Task GivenTheInvitedAddressInOtherCase_WhenRegisteringAsAdmin_ThenCreatedAndNoAttemptCharged()
     {
         // Given
-        var email = UniqueEmail("Mixed.Admin");
+        var email = Seeds.UniqueEmail("Mixed.Admin");
         var (seeded, code) = await SeedAsync(email);
 
         // When
@@ -287,7 +285,7 @@ public class AuthControllerAdminRegistrationTests(PostgresFixture db) : WebApiTe
     public async Task GivenAnAdministratorHoldsTheAddress_WhenRegisteringAsAdmin_ThenConflictAndCodeNotSpent(Roles role)
     {
         // Given
-        var email = UniqueEmail("held");
+        var email = Seeds.UniqueEmail("held");
         var (seeded, code) = await SeedAsync(email);
         await Seeds.PersonAsync(db, role, new PersonOptions { Email = email.ToUpperInvariant() });
 
@@ -305,11 +303,11 @@ public class AuthControllerAdminRegistrationTests(PostgresFixture db) : WebApiTe
     public async Task GivenAMalformedName_WhenRegisteringAsAdmin_ThenBadRequestWithItsMessageAndTheCodeNotLookedAt()
     {
         // Given
-        var email = UniqueEmail("malformed");
+        var email = Seeds.UniqueEmail("malformed");
         var (seeded, code) = await SeedAsync(email);
 
         // When
-        var (status, body) = await RegisterAsync(UniqueEmail("guess"), code.Display, name: "");
+        var (status, body) = await RegisterAsync(Seeds.UniqueEmail("guess"), code.Display, name: "");
 
         // Then
         Assert.Equal(HttpStatusCode.BadRequest, status);
@@ -321,7 +319,7 @@ public class AuthControllerAdminRegistrationTests(PostgresFixture db) : WebApiTe
     public async Task GivenOneCode_WhenTwoAdminRegistrationsRaceIt_ThenExactlyOneAdministratorExists()
     {
         // Given
-        var email = UniqueEmail("admin-race");
+        var email = Seeds.UniqueEmail("admin-race");
         var (seeded, code) = await SeedAsync(email);
 
         // When
@@ -339,7 +337,7 @@ public class AuthControllerAdminRegistrationTests(PostgresFixture db) : WebApiTe
     public async Task GivenACustomerCode_WhenUsedForAdminRegistration_Then400InvitationCodeInvalidAndNoPerson()
     {
         // Given — Review Focus 1: a customer's code, for this very address (FR-RI-25)
-        var email = UniqueEmail("customer-invitee");
+        var email = Seeds.UniqueEmail("customer-invitee");
         var (seeded, code) = await SeedAsync(email, kind: RegistrationInvitationKinds.Customer);
 
         // When

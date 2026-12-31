@@ -28,8 +28,6 @@ public class AuthControllerVerifyEmailTests(PostgresFixture db) : WebApiTest<Pro
 {
     private const string Password = Seeds.Password;
 
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
-
     private static string UniqueToken() => $"token-{Guid.NewGuid():N}";
 
     /// <summary>
@@ -83,7 +81,7 @@ public class AuthControllerVerifyEmailTests(PostgresFixture db) : WebApiTest<Pro
     public async Task GivenLiveToken_WhenPostVerifyEmail_ThenEmailIsVerifiedAndTokenConsumed()
     {
         // Given an admin holding a verification token
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("admin"), EmailVerified = false });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("admin"), EmailVerified = false });
         var token = await SeedTokenAsync(person);
 
         // When
@@ -105,7 +103,7 @@ public class AuthControllerVerifyEmailTests(PostgresFixture db) : WebApiTest<Pro
         // Given a User, whose login needs a scope id but whose verification does not — the token
         // identifies them on its own, which is the whole reason UC-06 made it long and random
         var scope = await Seeds.ScopeAsync(db);
-        var person = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = UniqueEmail("user"), EmailVerified = false, MemberOf = scope });
+        var person = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = Seeds.UniqueEmail("user"), EmailVerified = false, MemberOf = scope });
         var token = await SeedTokenAsync(person);
 
         // When
@@ -120,7 +118,7 @@ public class AuthControllerVerifyEmailTests(PostgresFixture db) : WebApiTest<Pro
     public async Task GivenLiveToken_WhenPostVerifyEmail_ThenUpdatedAtIsStamped()
     {
         // Given no database trigger maintains UpdatedAt — the handler does
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("admin"), EmailVerified = false });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("admin"), EmailVerified = false });
         var token = await SeedTokenAsync(person);
 
         // When
@@ -137,7 +135,7 @@ public class AuthControllerVerifyEmailTests(PostgresFixture db) : WebApiTest<Pro
     {
         // Given someone issued a token at creation and another later, so two links work. Once one has
         // verified the address, the others verify an address that is already verified.
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("admin"), EmailVerified = false });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("admin"), EmailVerified = false });
         var first = await SeedTokenAsync(person);
         var second = await SeedTokenAsync(person);
 
@@ -159,7 +157,7 @@ public class AuthControllerVerifyEmailTests(PostgresFixture db) : WebApiTest<Pro
     {
         // Given a token already dead by AF-14a. Rewriting it would only make it report a different
         // reason for being dead.
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("admin"), EmailVerified = false });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("admin"), EmailVerified = false });
         var expired = await SeedTokenAsync(person, expiresAt: DateTime.UtcNow.AddHours(-1));
         var live = await SeedTokenAsync(person);
 
@@ -180,8 +178,8 @@ public class AuthControllerVerifyEmailTests(PostgresFixture db) : WebApiTest<Pro
     public async Task GivenAnotherPersonHoldsALiveToken_WhenPostVerifyEmail_ThenTheirTokenSurvives()
     {
         // Given the boundary of the rule above: invalidation reaches the person's own tokens and stops
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("admin"), EmailVerified = false });
-        var other = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("other"), EmailVerified = false });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("admin"), EmailVerified = false });
+        var other = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("other"), EmailVerified = false });
         await SeedTokenAsync(other);
 
         // When
@@ -196,7 +194,7 @@ public class AuthControllerVerifyEmailTests(PostgresFixture db) : WebApiTest<Pro
     public async Task GivenExpiredToken_WhenPostVerifyEmail_ThenBadRequestAndEmailStaysUnverified()
     {
         // Given — AF-14a (FR-EV-02)
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("admin"), EmailVerified = false });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("admin"), EmailVerified = false });
         var token = await SeedTokenAsync(person, expiresAt: DateTime.UtcNow.AddHours(-1));
 
         // When
@@ -215,7 +213,7 @@ public class AuthControllerVerifyEmailTests(PostgresFixture db) : WebApiTest<Pro
     public async Task GivenUsedToken_WhenPostVerifyEmail_ThenBadRequestAndEmailStaysUnverified()
     {
         // Given — AF-14b
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("admin"), EmailVerified = false });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("admin"), EmailVerified = false });
         var token = await SeedTokenAsync(person, used: true);
 
         // When
@@ -244,7 +242,7 @@ public class AuthControllerVerifyEmailTests(PostgresFixture db) : WebApiTest<Pro
     {
         // Given — AF-14c. The lookup is case-sensitive, unlike every email comparison in this system:
         // the token is a random secret, and folding its case would throw away part of its alphabet.
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("admin"), EmailVerified = false });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("admin"), EmailVerified = false });
         var token = await SeedTokenAsync(person, $"MiXeD-{Guid.NewGuid():N}".ToUpperInvariant());
 
         // When
@@ -276,7 +274,7 @@ public class AuthControllerVerifyEmailTests(PostgresFixture db) : WebApiTest<Pro
     {
         // Given an address verified before this link was clicked. UC-14 defines no alternative flow
         // for it — AF-15a rejects a *request* for another email, a different thing.
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("admin") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("admin") });
         var token = await SeedTokenAsync(person);
 
         // When
@@ -311,7 +309,7 @@ public class AuthControllerVerifyEmailTests(PostgresFixture db) : WebApiTest<Pro
         // longer be spent here. What remains assertable is that UC-06 issued a live, unused token
         // against an unverified address, and stored a 32-byte digest rather than the token. The
         // spending half is covered by VerifyEmailCommandHandlerTests through the same helper.
-        var email = UniqueEmail("created");
+        var email = Seeds.UniqueEmail("created");
         Authorize(TestTokens.ForRole((int)Roles.SystemAdmin));
 
         var creation = await Gateway.PostAsync<DataOutput<CreatePersonCommandOutput?>>(
@@ -344,7 +342,7 @@ public class AuthControllerVerifyEmailTests(PostgresFixture db) : WebApiTest<Pro
     public async Task GivenAPersonRestrictedSinceTheLinkWasMailed_WhenPostVerifyEmail_ThenInvalidTokenAndNothingIsWritten()
     {
         // Given
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("restricted"), EmailVerified = false });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("restricted"), EmailVerified = false });
         var token = await SeedTokenAsync(person);
 
         await using (var context = db.CreateContext())
@@ -370,7 +368,7 @@ public class AuthControllerVerifyEmailTests(PostgresFixture db) : WebApiTest<Pro
     public async Task GivenAPersonDeletedSinceTheLinkWasMailed_WhenPostVerifyEmail_ThenInvalidTokenAndNothingIsWritten()
     {
         // Given
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("deleted"), EmailVerified = false, IsDeleted = true });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("deleted"), EmailVerified = false, IsDeleted = true });
         var token = await SeedTokenAsync(person);
 
         // When
@@ -387,7 +385,7 @@ public class AuthControllerVerifyEmailTests(PostgresFixture db) : WebApiTest<Pro
     public async Task GivenTheAddressChangedAfterThePersonWasRead_WhenMarkedVerified_ThenNothingIsWritten()
     {
         // Given a person read, as UC-14 reads them with the token, and an address change saved after
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("raced"), EmailVerified = false });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("raced"), EmailVerified = false });
 
         await using var reading = db.CreateContext();
         var read = await reading.Persons.SingleAsync(x => x.Id == person.Id);
@@ -395,7 +393,7 @@ public class AuthControllerVerifyEmailTests(PostgresFixture db) : WebApiTest<Pro
         await using (var changing = db.CreateContext())
         {
             await changing.Persons.Where(x => x.Id == person.Id)
-                .ExecuteUpdateAsync(set => set.SetProperty(x => x.Email, UniqueEmail("moved")));
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.Email, Seeds.UniqueEmail("moved")));
         }
 
         // When
@@ -411,7 +409,7 @@ public class AuthControllerVerifyEmailTests(PostgresFixture db) : WebApiTest<Pro
     public async Task GivenARestrictionAfterThePersonWasRead_WhenMarkedVerified_ThenNothingIsWritten()
     {
         // Given a person read, as UC-14 reads them with the token, and then restricted
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("raced-restricted"), EmailVerified = false });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("raced-restricted"), EmailVerified = false });
 
         await using var reading = db.CreateContext();
         var read = await reading.Persons.SingleAsync(x => x.Id == person.Id);

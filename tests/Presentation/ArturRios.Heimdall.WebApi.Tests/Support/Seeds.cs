@@ -81,6 +81,13 @@ public static class Seeds
     /// <summary>The password every seeded person can sign in with.</summary>
     public const string Password = "Str0ng-Test-Pass!";
 
+    /// <summary>
+    ///     An address no other test uses: <paramref name="prefix" />, a new GUID, and <paramref name="domain" />.
+    ///     The prefix says what the address is for when a test fails; the domain is one no mail is sent to.
+    /// </summary>
+    public static string UniqueEmail(string prefix = "user", string domain = "test.local") =>
+        $"{prefix}-{Guid.NewGuid():N}@{domain}";
+
     private static readonly Lazy<(byte[] Hash, byte[] Salt)> s_sharedCredentials = new(() =>
     {
         var hash = Hash.EncodeWithRandomSalt(Password, out var salt, PasswordHashing.Configuration);

@@ -31,8 +31,6 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
 {
     private const string Password = Seeds.Password;
 
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
-
     private Task<HttpOutput<DataOutput<LoginCommandOutput?>?>> LoginAsync(
         string email, string password = Password, Guid? scopeId = null) =>
         Gateway.PostAsync<DataOutput<LoginCommandOutput?>>(
@@ -48,7 +46,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
     {
         // Given a User of a live scope
         var scope = await Seeds.ScopeAsync(db);
-        var email = UniqueEmail("user");
+        var email = Seeds.UniqueEmail("user");
         var person = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = scope });
 
         // When
@@ -75,7 +73,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
         // Given a ScopeAdmin owning two live scopes
         var first = await Seeds.ScopeAsync(db);
         var second = await Seeds.ScopeAsync(db);
-        var email = UniqueEmail("admin");
+        var email = Seeds.UniqueEmail("admin");
         var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email, Owns = [first, second] });
 
         // When
@@ -115,7 +113,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
 
         var scope = await Seeds.ScopeAsync(db);
-        var person = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = UniqueEmail("member"), MemberOf = scope });
+        var person = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = Seeds.UniqueEmail("member"), MemberOf = scope });
         Authorize(login.Body!.Data!.Token!);
 
         // When the token is used on an endpoint that requires authentication
@@ -130,7 +128,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
     public async Task GivenEmailDifferingInCase_WhenPostLogin_ThenLoginSucceeds()
     {
         // Given a stored email in mixed case
-        var email = UniqueEmail("MiXeD").ToUpperInvariant();
+        var email = Seeds.UniqueEmail("MiXeD").ToUpperInvariant();
         await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email });
 
         // When authenticating with the lower-case form
@@ -145,7 +143,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
     {
         // Given — AF-11a
         // When
-        var response = await LoginAsync(UniqueEmail("nobody"));
+        var response = await LoginAsync(Seeds.UniqueEmail("nobody"));
 
         // Then
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
@@ -158,7 +156,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
         // Given — AF-11a: the User exists, but in another scope
         var theirScope = await Seeds.ScopeAsync(db);
         var otherScope = await Seeds.ScopeAsync(db);
-        var email = UniqueEmail("user");
+        var email = Seeds.UniqueEmail("user");
         await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = theirScope });
 
         // When
@@ -173,7 +171,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
     {
         // Given — AF-11a: without a scope id the admin lookup runs, which must not reach a User
         var scope = await Seeds.ScopeAsync(db);
-        var email = UniqueEmail("user");
+        var email = Seeds.UniqueEmail("user");
         await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = scope });
 
         // When
@@ -187,7 +185,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
     public async Task GivenWrongPassword_WhenPostLogin_ThenUnauthorized()
     {
         // Given — AF-11b
-        var email = UniqueEmail("admin");
+        var email = Seeds.UniqueEmail("admin");
         await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email });
 
         // When
@@ -202,7 +200,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
     public async Task GivenLogicallyDeletedPerson_WhenPostLogin_ThenUnauthorized()
     {
         // Given — AF-11c (FR-AU-05): correct credentials, deleted account
-        var email = UniqueEmail("deleted");
+        var email = Seeds.UniqueEmail("deleted");
         await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email, IsDeleted = true });
 
         // When
@@ -217,7 +215,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
     {
         // Given — AF-11d (FR-AU-06)
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { IsDeleted = true });
-        var email = UniqueEmail("user");
+        var email = Seeds.UniqueEmail("user");
         await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = scope });
 
         // When
@@ -233,7 +231,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
         // Given — AF-11e (FR-AU-07)
         var first = await Seeds.ScopeAsync(db, new ScopeOptions { IsDeleted = true });
         var second = await Seeds.ScopeAsync(db, new ScopeOptions { IsDeleted = true });
-        var email = UniqueEmail("admin");
+        var email = Seeds.UniqueEmail("admin");
         await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email, Owns = [first, second] });
 
         // When
@@ -249,7 +247,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
         // Given — the AF-11e boundary: one owned scope deleted, one live
         var live = await Seeds.ScopeAsync(db);
         var deleted = await Seeds.ScopeAsync(db, new ScopeOptions { IsDeleted = true });
-        var email = UniqueEmail("admin");
+        var email = Seeds.UniqueEmail("admin");
         await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email, Owns = [deleted, live] });
 
         // When
@@ -292,7 +290,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
     public async Task GivenUnverifiedPerson_WhenPostAuthLogin_ThenResponseReportsEmailVerifiedFalse()
     {
         // Given an admin who never confirmed their address (FR-EV-05)
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("unverified"), EmailVerified = false });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("unverified"), EmailVerified = false });
 
         // When
         var response = await LoginAsync(person.Email);
@@ -306,7 +304,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
     public async Task GivenVerifiedPerson_WhenPostAuthLogin_ThenResponseReportsEmailVerifiedTrue()
     {
         // Given an admin who confirmed their address
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("verified") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("verified") });
 
         // When
         var response = await LoginAsync(person.Email);
@@ -327,7 +325,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
         // The gate is static, and the host under test runs in this process, so configuring it here
         // configures the one the API uses. Functional tests share a collection and so run one at a
         // time; the original bound is restored either way.
-        var email = UniqueEmail("saturated");
+        var email = Seeds.UniqueEmail("saturated");
         await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email });
 
         var release = new TaskCompletionSource();
@@ -377,7 +375,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
         // #201, end to end and without hand-seeding: each shed login must leave an audit entry with the
         // canonical reason, and the TH-03 signal counts exactly those. Before, the exception passed
         // through the audit decorator, nothing was written, and the signal could never fire.
-        var email = UniqueEmail("shed-signal");
+        var email = Seeds.UniqueEmail("shed-signal");
         await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email });
 
         // A shed leaves no account on its audit row (the login is refused before anyone is resolved),
@@ -454,7 +452,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
     {
         // Given nine failures, seeded rather than sent: the nine that matter here are the count, not
         // nine hashes
-        var email = UniqueEmail("shed-tenth");
+        var email = Seeds.UniqueEmail("shed-tenth");
         var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email });
 
         await using (var seed = db.CreateContext())
@@ -522,7 +520,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
     public async Task GivenARowStuckAtTheLimitWithNoLock_WhenPostLogin_ThenItIsLockedAndUnlocksByItself()
     {
         // Given a row left at the limit with no lockout date, as an older instance or a lowered limit can
-        var email = UniqueEmail("stuck");
+        var email = Seeds.UniqueEmail("stuck");
         var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email });
 
         await using (var seed = db.CreateContext())
@@ -561,7 +559,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
         // Both rows share the seed's default password, so the password cannot tell them apart: the test
         // still discriminates because resolving the deleted row answers 401 (a deleted person cannot
         // sign in), not 200.
-        var email = UniqueEmail("reused-admin");
+        var email = Seeds.UniqueEmail("reused-admin");
         await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email, IsDeleted = true });
         var current = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email });
 
@@ -582,7 +580,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
     {
         // The per-scope half of the same rule.
         var scope = await Seeds.ScopeAsync(db);
-        var email = UniqueEmail("reused-user");
+        var email = Seeds.UniqueEmail("reused-user");
         await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, IsDeleted = true, MemberOf = scope });
         await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = scope });
 
@@ -600,7 +598,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
     public async Task GivenAScopeAdminWithACustomerAccountAndNoScope_WhenSigningIn_ThenATokenIsIssued()
     {
         // Given
-        var email = UniqueEmail("customer");
+        var email = Seeds.UniqueEmail("customer");
         var holder = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email });
         await using (var context = db.CreateContext())
         {
@@ -622,7 +620,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
     public async Task GivenAScopeAdminWithoutAccountOrScope_WhenSigningIn_ThenInvalidCredentials()
     {
         // Given
-        var email = UniqueEmail("scopeless");
+        var email = Seeds.UniqueEmail("scopeless");
         await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email });
 
         // When
@@ -645,7 +643,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
     {
         // Given
         var (_, scope) = await SuspendedScopeAsync();
-        var email = UniqueEmail("user");
+        var email = Seeds.UniqueEmail("user");
         await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = scope });
 
         // When
@@ -662,7 +660,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
     {
         // Given
         var (_, scope) = await SuspendedScopeAsync();
-        var email = UniqueEmail("user");
+        var email = Seeds.UniqueEmail("user");
         var person = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = scope });
 
         // When
@@ -698,7 +696,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
         // Given
         var (_, suspended) = await SuspendedScopeAsync();
         var other = await Seeds.ScopeAsync(db);
-        var email = UniqueEmail("coowner");
+        var email = Seeds.UniqueEmail("coowner");
         await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email, Owns = [suspended, other] });
 
         // When
@@ -714,7 +712,7 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
     {
         // Given
         var (_, suspended) = await SuspendedScopeAsync();
-        var email = UniqueEmail("coowner");
+        var email = Seeds.UniqueEmail("coowner");
         await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = email, Owns = [suspended] });
 
         // When
@@ -731,9 +729,9 @@ public class AuthControllerLoginTests(PostgresFixture db) : WebApiTest<Program>(
         // Given — only Suspended refuses
         var account = await CustomerSeeds.AccountAsync(db, status: CustomerAccountStatuses.PastDue);
         var scope = await CustomerSeeds.BilledScopeAsync(db, account);
-        var userEmail = UniqueEmail("user");
+        var userEmail = Seeds.UniqueEmail("user");
         await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = userEmail, MemberOf = scope });
-        var coOwnerEmail = UniqueEmail("coowner");
+        var coOwnerEmail = Seeds.UniqueEmail("coowner");
         await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Email = coOwnerEmail, Owns = [scope] });
 
         // When

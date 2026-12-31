@@ -27,8 +27,6 @@ public class AuthControllerRegisterByInvitationTests(PostgresFixture db) : WebAp
     private const string Route = "/api/auth/register";
     private const string Password = "An0ther-Str0ng-Pass!";
 
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
-
     private Task<Scope> ScopeAsync(RegistrationModes mode = RegistrationModes.InviteOnly) =>
         Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = mode });
 
@@ -105,7 +103,7 @@ public class AuthControllerRegisterByInvitationTests(PostgresFixture db) : WebAp
     {
         // Given, with no token at all
         var scope = await ScopeAsync(mode);
-        var email = UniqueEmail("invited");
+        var email = Seeds.UniqueEmail("invited");
         var (seeded, code) = await SeedAsync(scope, email);
 
         // When
@@ -144,7 +142,7 @@ public class AuthControllerRegisterByInvitationTests(PostgresFixture db) : WebAp
     {
         // Given
         var scope = await ScopeAsync();
-        var email = UniqueEmail("login");
+        var email = Seeds.UniqueEmail("login");
         var (_, code) = await SeedAsync(scope, email);
         Assert.Equal(HttpStatusCode.Created, (await RegisterAsync(scope, email, code.Display)).Status);
 
@@ -163,7 +161,7 @@ public class AuthControllerRegisterByInvitationTests(PostgresFixture db) : WebAp
     {
         // Given
         var scope = await ScopeAsync();
-        var email = UniqueEmail("nocode");
+        var email = Seeds.UniqueEmail("nocode");
 
         // When
         var (status, body) = await RegisterAsync(scope, email, null);
@@ -179,7 +177,7 @@ public class AuthControllerRegisterByInvitationTests(PostgresFixture db) : WebAp
     {
         // Given — a code that would be valid in an accepting mode
         var scope = await ScopeAsync(RegistrationModes.OpenWithoutInvites);
-        var email = UniqueEmail("nocodes-here");
+        var email = Seeds.UniqueEmail("nocodes-here");
         var (seeded, code) = await SeedAsync(scope, email);
 
         // When
@@ -197,7 +195,7 @@ public class AuthControllerRegisterByInvitationTests(PostgresFixture db) : WebAp
     {
         // Given
         var scope = await ScopeAsync(RegistrationModes.OpenWithInvites);
-        var email = UniqueEmail("queued");
+        var email = Seeds.UniqueEmail("queued");
 
         // When
         var (status, body) = await RegisterAsync(scope, email, null);
@@ -223,10 +221,10 @@ public class AuthControllerRegisterByInvitationTests(PostgresFixture db) : WebAp
         var scope = deleted
             ? await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly, IsDeleted = true })
             : await ScopeAsync(RegistrationModes.Closed);
-        var (seeded, code) = await SeedAsync(scope, UniqueEmail("closed"));
+        var (seeded, code) = await SeedAsync(scope, Seeds.UniqueEmail("closed"));
 
         // When
-        var (status, body) = await RegisterAsync(scope, UniqueEmail("stranger"), code.Display);
+        var (status, body) = await RegisterAsync(scope, Seeds.UniqueEmail("stranger"), code.Display);
 
         // Then
         Assert.Equal(HttpStatusCode.Forbidden, status);
@@ -240,7 +238,7 @@ public class AuthControllerRegisterByInvitationTests(PostgresFixture db) : WebAp
         // Given — a code of another scope and a Heimdall code, both for this address
         var scope = await ScopeAsync();
         var other = await ScopeAsync();
-        var email = UniqueEmail("elsewhere");
+        var email = Seeds.UniqueEmail("elsewhere");
         var (theirs, theirCode) = await SeedAsync(other, email);
         var (heimdalls, heimdallCode) = await SeedAsync(null, email);
 
@@ -263,8 +261,8 @@ public class AuthControllerRegisterByInvitationTests(PostgresFixture db) : WebAp
     {
         // Given
         var scope = await ScopeAsync();
-        var (seeded, code) = await SeedAsync(scope, UniqueEmail("invited"));
-        var guess = UniqueEmail("guess");
+        var (seeded, code) = await SeedAsync(scope, Seeds.UniqueEmail("invited"));
+        var guess = Seeds.UniqueEmail("guess");
 
         // When
         var (status, body) = await RegisterAsync(scope, guess, code.Display);
@@ -283,12 +281,12 @@ public class AuthControllerRegisterByInvitationTests(PostgresFixture db) : WebAp
     {
         // Given
         var scope = await ScopeAsync();
-        var email = UniqueEmail("exhausted");
+        var email = Seeds.UniqueEmail("exhausted");
         var (seeded, code) = await SeedAsync(scope, email);
 
         for (var i = 0; i < RegistrationInvitation.MaxFailedAttempts; i++)
         {
-            Assert.Equal(HttpStatusCode.BadRequest, (await RegisterAsync(scope, UniqueEmail("guess"), code.Display)).Status);
+            Assert.Equal(HttpStatusCode.BadRequest, (await RegisterAsync(scope, Seeds.UniqueEmail("guess"), code.Display)).Status);
         }
 
         // When
@@ -308,7 +306,7 @@ public class AuthControllerRegisterByInvitationTests(PostgresFixture db) : WebAp
     {
         // Given
         var scope = await ScopeAsync();
-        var email = UniqueEmail("Mixed.Case");
+        var email = Seeds.UniqueEmail("Mixed.Case");
         var (seeded, code) = await SeedAsync(scope, email);
 
         // When — the address in upper case, the code in lower case without hyphens
@@ -328,7 +326,7 @@ public class AuthControllerRegisterByInvitationTests(PostgresFixture db) : WebAp
     {
         // Given — a User of the scope took the address after the invitation was sent
         var scope = await ScopeAsync();
-        var email = UniqueEmail("taken");
+        var email = Seeds.UniqueEmail("taken");
         var (seeded, code) = await SeedAsync(scope, email);
         await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email.ToUpperInvariant(), MemberOf = scope });
 
@@ -347,7 +345,7 @@ public class AuthControllerRegisterByInvitationTests(PostgresFixture db) : WebAp
     {
         // Given
         var scope = await ScopeAsync();
-        var email = UniqueEmail("race");
+        var email = Seeds.UniqueEmail("race");
         var (seeded, code) = await SeedAsync(scope, email);
 
         // When — both at once, the second in another case so neither is a byte-for-byte repeat
@@ -372,7 +370,7 @@ public class AuthControllerRegisterByInvitationTests(PostgresFixture db) : WebAp
         // Given (FR-BI-05)
         var (scope, _) = await CustomerSeeds.ScopeAtUserLimitAsync(
             db, new ScopeOptions { RegistrationMode = RegistrationModes.InviteOnly });
-        var email = UniqueEmail("invited-late");
+        var email = Seeds.UniqueEmail("invited-late");
         var (seeded, code) = await SeedAsync(scope, email);
 
         // When

@@ -29,8 +29,6 @@ public class AuthControllerRegenerateRecoveryCodesTests(PostgresFixture db) : We
     private const string Password = Seeds.Password;
     private const string EmailCode = "123456";
 
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
-
     private static string CurrentTotpCode(string base32Secret) =>
         new Totp(Base32Encoding.ToBytes(base32Secret)).ComputeTotp();
 
@@ -146,7 +144,7 @@ public class AuthControllerRegenerateRecoveryCodesTests(PostgresFixture db) : We
     {
         // Given an App-only configuration enabled and confirmed for real, plus an extra pre-existing
         // recovery code seeded directly (on top of the ten UC-37's confirm already issued)
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("app-regenerate") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("app-regenerate") });
         Authorize(TestTokens.For(person.PublicId, (int)Roles.SystemAdmin));
         var secret = await EnableAppSecretAsync(person);
         var twoFactorAuth = (await ConfigurationForAsync(person))!;
@@ -174,7 +172,7 @@ public class AuthControllerRegenerateRecoveryCodesTests(PostgresFixture db) : We
     public async Task GivenValidEmailCode_WhenPostRegenerate_ThenTenNewRecoveryCodesAreIssued()
     {
         // Given an active email-only configuration, a live email code, and one pre-existing recovery code
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("email-regenerate") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("email-regenerate") });
         var twoFactorAuth = await SeedActiveAsync(person, appEnabled: false, emailEnabled: true);
         await SeedEmailCodeAsync(twoFactorAuth.Id, EmailCode);
         await SeedRecoveryCodeAsync(twoFactorAuth.Id);
@@ -193,7 +191,7 @@ public class AuthControllerRegenerateRecoveryCodesTests(PostgresFixture db) : We
     public async Task GivenValidRecoveryCode_WhenPostRegenerate_ThenOldRecoveryCodesNoLongerValidate()
     {
         // Given an active configuration and one of the person's recovery codes
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("recovery-regenerate") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("recovery-regenerate") });
         var twoFactorAuth = await SeedActiveAsync(
             person, appEnabled: true, emailEnabled: false, totpSecretEncrypted: [1, 2, 3, 4]);
         var recoveryCode = await SeedRecoveryCodeAsync(twoFactorAuth.Id);
@@ -223,7 +221,7 @@ public class AuthControllerRegenerateRecoveryCodesTests(PostgresFixture db) : We
     public async Task GivenTwoFactorNeverEnabled_WhenPostRegenerate_ThenNotFound()
     {
         // Given — AF-40a: no TWO_FACTOR_AUTH row at all
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("never-enabled-regen") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("never-enabled-regen") });
         Authorize(TestTokens.For(person.PublicId, (int)Roles.SystemAdmin));
 
         // When
@@ -238,7 +236,7 @@ public class AuthControllerRegenerateRecoveryCodesTests(PostgresFixture db) : We
     public async Task GivenPendingNotYetActiveConfiguration_WhenPostRegenerate_ThenNotFound()
     {
         // Given — AF-40a: a row exists (UC-36 initiated it) but was never confirmed by UC-37
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("pending-only-regen") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("pending-only-regen") });
         await using (var context = db.CreateContext())
         {
             context.TwoFactorAuths.Add(new TwoFactorAuth
@@ -264,7 +262,7 @@ public class AuthControllerRegenerateRecoveryCodesTests(PostgresFixture db) : We
     public async Task GivenWrongCode_WhenPostRegenerate_ThenUnauthorizedAndOldCodesSurvive()
     {
         // Given — AF-40b
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("wrong-factor-regen") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("wrong-factor-regen") });
         var twoFactorAuth = await SeedActiveAsync(
             person, appEnabled: true, emailEnabled: false, totpSecretEncrypted: [1, 2, 3, 4]);
         await SeedRecoveryCodeAsync(twoFactorAuth.Id);
@@ -283,7 +281,7 @@ public class AuthControllerRegenerateRecoveryCodesTests(PostgresFixture db) : We
     public async Task GivenAlreadyUsedRecoveryCode_WhenPostRegenerate_ThenUnauthorized()
     {
         // Given — AF-40b's recovery-code shape
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("used-recovery-regen") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("used-recovery-regen") });
         var twoFactorAuth = await SeedActiveAsync(
             person, appEnabled: true, emailEnabled: false, totpSecretEncrypted: [1, 2, 3, 4]);
         var recoveryCode = await SeedRecoveryCodeAsync(twoFactorAuth.Id, used: true);

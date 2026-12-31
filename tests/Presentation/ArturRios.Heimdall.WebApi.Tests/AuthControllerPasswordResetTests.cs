@@ -30,8 +30,6 @@ public class AuthControllerPasswordResetTests(PostgresFixture db) : WebApiTest<P
     private const string OldPassword = Seeds.Password;
     private const string NewPassword = "Str0ng-Reset-Pass!";
 
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
-
     private static string UniqueToken() => $"token-{Guid.NewGuid():N}";
 
     /// <summary>
@@ -84,7 +82,7 @@ public class AuthControllerPasswordResetTests(PostgresFixture db) : WebApiTest<P
     public async Task GivenLiveToken_WhenPostPasswordReset_ThenPasswordIsChangedAndTokenConsumed()
     {
         // Given an admin holding a reset token
-        var email = UniqueEmail("admin");
+        var email = Seeds.UniqueEmail("admin");
         var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email });
         var token = await SeedTokenAsync(person);
 
@@ -110,7 +108,7 @@ public class AuthControllerPasswordResetTests(PostgresFixture db) : WebApiTest<P
         // Given a User, whose login needs a scope id but whose reset does not — the token identifies
         // them on its own, which is the whole reason UC-12 made it long and random
         var scope = await Seeds.ScopeAsync(db);
-        var email = UniqueEmail("user");
+        var email = Seeds.UniqueEmail("user");
         var person = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = email, MemberOf = scope });
         var token = await SeedTokenAsync(person);
 
@@ -129,7 +127,7 @@ public class AuthControllerPasswordResetTests(PostgresFixture db) : WebApiTest<P
     {
         // Given — UC-13 step 3 asks for a new random salt, not a re-use of the stored one, so the new
         // hash shares nothing with the one it replaces (FR-RO-04, NFR-02)
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("admin") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("admin") });
         var originalHash = person.PasswordHash;
         var originalSalt = person.Salt;
         var token = await SeedTokenAsync(person);
@@ -150,7 +148,7 @@ public class AuthControllerPasswordResetTests(PostgresFixture db) : WebApiTest<P
     {
         // Given someone who clicked "forgot password" twice, so UC-12 issued two working links.
         // UC-12's own tests leave both live and say UC-13 decides; this is that decision.
-        var email = UniqueEmail("admin");
+        var email = Seeds.UniqueEmail("admin");
         var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email });
         var first = await SeedTokenAsync(person);
         var second = await SeedTokenAsync(person);
@@ -173,8 +171,8 @@ public class AuthControllerPasswordResetTests(PostgresFixture db) : WebApiTest<P
     public async Task GivenAnotherPersonHoldsALiveToken_WhenPostPasswordReset_ThenTheirTokenSurvives()
     {
         // Given the boundary of the rule above: invalidation reaches the person's own tokens and stops
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("admin") });
-        var other = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("other") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("admin") });
+        var other = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("other") });
         var theirToken = await SeedTokenAsync(other);
 
         // When
@@ -190,7 +188,7 @@ public class AuthControllerPasswordResetTests(PostgresFixture db) : WebApiTest<P
     public async Task GivenExpiredToken_WhenPostPasswordReset_ThenBadRequestAndPasswordIsUnchanged()
     {
         // Given — AF-13a (FR-PR-04)
-        var email = UniqueEmail("admin");
+        var email = Seeds.UniqueEmail("admin");
         var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email });
         var token = await SeedTokenAsync(person, expiresAt: DateTime.UtcNow.AddHours(-1));
 
@@ -210,7 +208,7 @@ public class AuthControllerPasswordResetTests(PostgresFixture db) : WebApiTest<P
     public async Task GivenUsedToken_WhenPostPasswordReset_ThenBadRequestAndPasswordIsUnchanged()
     {
         // Given — AF-13b
-        var email = UniqueEmail("admin");
+        var email = Seeds.UniqueEmail("admin");
         var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email });
         var token = await SeedTokenAsync(person, used: true);
 
@@ -240,7 +238,7 @@ public class AuthControllerPasswordResetTests(PostgresFixture db) : WebApiTest<P
     {
         // Given — AF-13c. The lookup is case-sensitive, unlike every email comparison in this system:
         // the token is a random secret, and folding its case would throw away part of its alphabet.
-        var email = UniqueEmail("admin");
+        var email = Seeds.UniqueEmail("admin");
         var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email });
         var token = await SeedTokenAsync(person, $"MiXeD-{Guid.NewGuid():N}".ToUpperInvariant());
 
@@ -297,7 +295,7 @@ public class AuthControllerPasswordResetTests(PostgresFixture db) : WebApiTest<P
         // PasswordResetServiceTests captures it from the sender and pins the stored digest to it,
         // and ResetPasswordCommandHandlerTests seeds through the same helper and spends it — so both
         // halves go through SingleUseTokenHash and would fail together if it changed.
-        var email = UniqueEmail("admin");
+        var email = Seeds.UniqueEmail("admin");
         await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email });
 
         // When
@@ -344,7 +342,7 @@ public class AuthControllerPasswordResetTests(PostgresFixture db) : WebApiTest<P
     public async Task GivenAPersonRestrictedSinceTheLinkWasMailed_WhenPostPasswordReset_ThenInvalidTokenAndTheRecordIsKept()
     {
         // Given
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("restricted") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("restricted") });
         var token = await SeedTokenAsync(person);
 
         await using (var context = db.CreateContext())
@@ -369,7 +367,7 @@ public class AuthControllerPasswordResetTests(PostgresFixture db) : WebApiTest<P
     public async Task GivenAPersonDeletedSinceTheLinkWasMailed_WhenPostPasswordReset_ThenInvalidTokenAndTheRecordIsKept()
     {
         // Given
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("deleted"), IsDeleted = true });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("deleted"), IsDeleted = true });
         var token = await SeedTokenAsync(person);
 
         // When
@@ -386,7 +384,7 @@ public class AuthControllerPasswordResetTests(PostgresFixture db) : WebApiTest<P
     {
         // Given
         var scope = await Seeds.ScopeAsync(db);
-        var person = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = UniqueEmail("scope-gone"), MemberOf = scope });
+        var person = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { Email = Seeds.UniqueEmail("scope-gone"), MemberOf = scope });
         var token = await SeedTokenAsync(person);
 
         await using (var context = db.CreateContext())
@@ -408,7 +406,7 @@ public class AuthControllerPasswordResetTests(PostgresFixture db) : WebApiTest<P
     public async Task GivenTheAddressChangedAfterThePersonWasRead_WhenThePasswordIsWritten_ThenNothingIsWritten()
     {
         // Given a person read, as UC-13 reads them with the token, and an address change saved after
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("raced") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("raced") });
 
         await using var reading = db.CreateContext();
         var read = await reading.Persons.SingleAsync(x => x.Id == person.Id);
@@ -416,7 +414,7 @@ public class AuthControllerPasswordResetTests(PostgresFixture db) : WebApiTest<P
         await using (var changing = db.CreateContext())
         {
             await changing.Persons.Where(x => x.Id == person.Id)
-                .ExecuteUpdateAsync(set => set.SetProperty(x => x.Email, UniqueEmail("moved")));
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.Email, Seeds.UniqueEmail("moved")));
         }
 
         // When
@@ -435,7 +433,7 @@ public class AuthControllerPasswordResetTests(PostgresFixture db) : WebApiTest<P
     public async Task GivenThePersonUnchangedSinceTheyWereRead_WhenThePasswordIsWritten_ThenThePasswordColumnsAndTheStampChange()
     {
         // Given the control for the test above
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail("unraced") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail("unraced") });
 
         await using var reading = db.CreateContext();
         var read = await reading.Persons.SingleAsync(x => x.Id == person.Id);
@@ -462,7 +460,7 @@ public class AuthControllerPasswordResetTests(PostgresFixture db) : WebApiTest<P
     {
         // Given one request holding the person as it was — an administrator's edit, say — while the
         // person completes a reset
-        var email = UniqueEmail("whole-row");
+        var email = Seeds.UniqueEmail("whole-row");
         var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = email });
 
         await using var stale = db.CreateContext();
@@ -492,7 +490,7 @@ public class AuthControllerPasswordResetTests(PostgresFixture db) : WebApiTest<P
         string state)
     {
         // Given a person read, as UC-13 reads them with the token, and then restricted or deleted
-        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = UniqueEmail($"raced-{state}") });
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Email = Seeds.UniqueEmail($"raced-{state}") });
 
         await using var reading = db.CreateContext();
         var read = await reading.Persons.SingleAsync(x => x.Id == person.Id);

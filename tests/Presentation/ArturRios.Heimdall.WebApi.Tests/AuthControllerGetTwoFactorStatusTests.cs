@@ -17,8 +17,6 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 [Collection(nameof(FunctionalCollection))]
 public class AuthControllerGetTwoFactorStatusTests(PostgresFixture db) : WebApiTest<Program>(EnvironmentType.Local)
 {
-    private static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@test.local";
-
     private async Task<GoogleUser> SeedGoogleUserAsync()
     {
         await using var context = db.CreateContext();
@@ -31,7 +29,7 @@ public class AuthControllerGetTwoFactorStatusTests(PostgresFixture db) : WebApiT
             PublicId = Guid.NewGuid(),
             GoogleId = $"google-{Guid.NewGuid():N}",
             Name = "Google User",
-            Email = UniqueEmail("google"),
+            Email = Seeds.UniqueEmail("google"),
             EmailVerified = true,
             ScopeId = scope.Id,
             Scope = scope
