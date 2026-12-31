@@ -28,6 +28,13 @@ namespace ArturRios.Heimdall.Data.Persistence;
 ///         between such an insert, a writer holding the scope and a writer waiting on the inserted row.
 ///     </para>
 ///     <para>
+///         That is also why the key-share lock is not enough to keep a new <c>User</c> and the scope's deletion
+///         apart (#384): the insert of the membership passes a deletion that holds this lock and has already
+///         read the scope's members. The requests that create a <c>User</c> therefore take this lock themselves,
+///         first in their transaction and before they hold any row, so they wait here holding nothing another
+///         holder of the scope asks for.
+///     </para>
+///     <para>
 ///         The runtime login (NFR-29) holds <c>UPDATE</c> on <c>heimdall.scope</c>, which is what
 ///         <c>FOR NO KEY UPDATE</c> needs, and may call <c>pg_advisory_xact_lock</c>: PUBLIC keeps the
 ///         <c>EXECUTE</c> it has on <c>pg_catalog</c>'s functions, which <c>runtime-grants.sql</c> never

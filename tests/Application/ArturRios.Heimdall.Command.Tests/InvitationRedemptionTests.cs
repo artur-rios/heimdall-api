@@ -35,7 +35,8 @@ public class InvitationRedemptionTests
     private static RegistrationInvitationKinds KindFor(long? scopeId) =>
         scopeId is null ? RegistrationInvitationKinds.SystemAdmin : RegistrationInvitationKinds.ScopeUser;
 
-    private InvitationRedemption Redemption() => new(new InMemoryRegistrationInvitations(_store), _transactions);
+    private InvitationRedemption Redemption() =>
+        new(new InMemoryRegistrationInvitations(_store), _transactions, InMemoryInvariantLocks.Instance);
 
     private async Task<(RegistrationInvitation Invitation, string Code)> SeedAsync(
         long? scopeId = ScopeId, string email = Email, DateTime? expiresAt = null, DateTime? usedAt = null,
@@ -269,7 +270,7 @@ public class InvitationRedemptionTests
         var lockedAtCreation = new List<RegistrationInvitation>();
 
         // When
-        var failure = await new InvitationRedemption(invitations, _transactions).RedeemAsync(invitation, Email, _ =>
+        var failure = await new InvitationRedemption(invitations, _transactions, InMemoryInvariantLocks.Instance).RedeemAsync(invitation, Email, _ =>
         {
             lockedAtCreation.AddRange(invitations.Locked);
             return Task.FromResult<(bool, Guid?, Guid?)>((true, Guid.NewGuid(), null));
@@ -278,6 +279,57 @@ public class InvitationRedemptionTests
         // Then the invitation's row was taken first: the write order puts it before an insert into its scope (#260)
         Assert.Null(failure);
         Assert.Equal([invitation], lockedAtCreation);
+    }
+
+    [UnitFact]
+    public async Task GivenAScopesCode_WhenRedeemed_ThenTheScopeIsLockedBeforeTheInvitation()
+    {
+        // Given
+        var (invitation, _) = await SeedAsync();
+        var invitations = new InMemoryRegistrationInvitations(_store);
+        var invitationsLockedAtScopeLock = -1;
+        var scopesLockedAtCreation = 0;
+        InMemoryInvariantLocks? locks = null;
+        locks = new InMemoryInvariantLocks
+        {
+            OnLock = () =>
+            {
+                invitationsLockedAtScopeLock = invitations.Locked.Count;
+                return Task.CompletedTask;
+            }
+        };
+
+        // When
+        var failure = await new InvitationRedemption(invitations, _transactions, locks).RedeemAsync(invitation, Email, _ =>
+        {
+            scopesLockedAtCreation = locks.ScopeLocks.Count;
+            return Task.FromResult<(bool, Guid?, Guid?)>((true, Guid.NewGuid(), null));
+        }, s_now);
+
+        // Then the scope's lock was taken first, alone, and is held when the identity is created (#384): the
+        // scope's deletion reads its members under that lock, and takes the scope's lock before any of its rows
+        Assert.Null(failure);
+        Assert.Equal([ScopeId], Assert.Single(locks.ScopeLocks));
+        Assert.Equal(0, locks.SystemAdminLocks);
+        Assert.Equal(0, invitationsLockedAtScopeLock);
+        Assert.Equal(1, scopesLockedAtCreation);
+        Assert.Equal([invitation], invitations.Locked);
+    }
+
+    [UnitFact]
+    public async Task GivenAHeimdallCode_WhenRedeemed_ThenNoScopeIsLocked()
+    {
+        // Given a code for Heimdall itself (UC-69), which names no scope
+        var (invitation, _) = await SeedAsync(scopeId: null);
+        var locks = new InMemoryInvariantLocks();
+
+        // When
+        var failure = await new InvitationRedemption(new InMemoryRegistrationInvitations(_store), _transactions, locks)
+            .RedeemAsync(invitation, Email, _ => Task.FromResult<(bool, Guid?, Guid?)>((true, Guid.NewGuid(), null)), s_now);
+
+        // Then
+        Assert.Null(failure);
+        Assert.Empty(locks.ScopeLocks);
     }
 
     [UnitFact]

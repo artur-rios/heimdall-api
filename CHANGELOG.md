@@ -9,6 +9,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A user created in a scope while that scope is being deleted is no longer left behind (#384). Deleting a scope
+  acts on the members it finds, and a `User` created at that moment — by an owner or a System Admin (UC-06), by
+  following a registration's confirmation link (UC-47) or by registering with an invitation code (UC-68) — was not
+  among them: a hard delete (UC-05) left the person in the database, naming a scope that no longer existed, and
+  a logical delete (UC-04) left them live in a deleted scope. The three requests now take the scope's lock before
+  they write, the lock both deletions hold, so the two run one after the other: a user created first is deleted
+  with the scope's other members, and a creation that follows the deletion is refused as for a scope that does
+  not exist — `404` "Scope not found.", `400` "Invalid token." or `403` "This instance is not accepting new
+  accounts.", the invitation code unspent. No request or response changes. **Operators:** a person already left
+  that way is not removed by this change; none is expected unless a user was created in the instant their scope
+  was hard-deleted. One is a row of `heimdall.person` whose `scope_id` no row of `heimdall.scope` has, and is
+  removed by hard-deleting the person (UC-10).
 - A holderless customer account is deleted with its last scope also when its last scopes leave it at the same
   moment (#385). Hard-deleting a scope (UC-05) asked whether a scope was still billed to the account without
   holding the account's row lock, so two requests that each removed one of its last two scopes — two hard deletes,

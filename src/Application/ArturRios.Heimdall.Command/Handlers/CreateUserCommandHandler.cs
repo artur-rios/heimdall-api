@@ -5,6 +5,7 @@ using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Mediator.Command.Interfaces;
@@ -21,6 +22,14 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///     <c>SCOPE_USER</c> row and issues a verification token. A System Admin actor bypasses the
 ///     ownership check.
 /// </summary>
+/// <remarks>
+///     <b>Under the scope's lock</b> (#384). The person is inserted in a transaction that first locks the scope's
+///     row and reads the scope again under it (<see cref="LockedScope" />), so the creation and a deletion of the
+///     scope (UC-04, UC-05) run one after the other: a deletion that follows finds the new user among the scope's
+///     members, and a creation that follows a deletion answers AF-06b. The transaction is opened after the
+///     password is hashed, so the lock never waits on Argon2, and the verification email is issued once it has
+///     committed.
+/// </remarks>
 public class CreateUserCommandHandler(
     IValidator<CreateUserCommand> validator,
     IAsyncReadOnlyRepository<Scope, long> scopeReader,
@@ -29,7 +38,9 @@ public class CreateUserCommandHandler(
     IAsyncRepository<Person, long> personWriter,
     IScopeOwnershipChecker scopeOwnership,
     IEmailVerificationService emailVerification,
-    ICustomerLimits limits)
+    ICustomerLimits limits,
+    IWriteTransactions transactions,
+    IInvariantLocks locks)
     : ICommandHandlerAsync<CreateUserCommand, CreatePersonCommandOutput>
 {
     public async Task<DataOutput<CreatePersonCommandOutput?>> HandleAsync(CreateUserCommand command, CancellationToken cancellationToken = default)
@@ -121,21 +132,35 @@ public class CreateUserCommandHandler(
         // NFR-23: the basis the tenant declares for its own users, or contract performance.
         LegalBasisRecorder.Record(newPerson, scope, DateTime.UtcNow);
 
-        var creation = await personWriter.CreateAsync(newPerson, cancellationToken);
-
-        if (!creation.Success)
+        // Every return before the commit rolls back. Opened after the hash, so no lock waits on Argon2.
+        await using (var transaction = await transactions.BeginAsync())
         {
-            // The per-scope uniqueness index refusing the insert means another request took the
-            // address between this handler's check above and this write — the race the index exists
-            // to catch. It is the same conflict AF-06a describes, so it is reported as AF-06a rather
-            // than as a persistence failure: a caller who lost the race should not be able to tell
-            // they lost a race, only that the address is taken.
-            if (creation.Errors.Contains(RelationalErrors.UniqueViolationMessage))
+            // AF-06b, as the scope stands under its lock (#384): a deletion of the scope (UC-04, UC-05) holds
+            // that lock while it marks or removes the members it found, and a person inserted beside it would
+            // be missed. Deleted or gone since the read above, the scope takes no user.
+            if (!await LockedScope.LockLiveAsync(locks, scopeReader, scope.Id, cancellationToken))
             {
-                return output.WithError(PersonMessages.EmailAlreadyExists);
+                return output.WithError(PersonMessages.ScopeNotFound);
             }
 
-            return output.WithErrors(creation.Errors);
+            var creation = await personWriter.CreateAsync(newPerson, cancellationToken);
+
+            if (!creation.Success)
+            {
+                // The per-scope uniqueness index refusing the insert means another request took the
+                // address between this handler's check above and this write — the race the index exists
+                // to catch. It is the same conflict AF-06a describes, so it is reported as AF-06a rather
+                // than as a persistence failure: a caller who lost the race should not be able to tell
+                // they lost a race, only that the address is taken.
+                if (creation.Errors.Contains(RelationalErrors.UniqueViolationMessage))
+                {
+                    return output.WithError(PersonMessages.EmailAlreadyExists);
+                }
+
+                return output.WithErrors(creation.Errors);
+            }
+
+            await transaction.CommitAsync();
         }
 
         // FR-EV-01/02: issue and send the verification token.

@@ -14,16 +14,21 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 
 /// <summary>
 ///     Two confirmations of one pending registration (UC-47) whose claims meet, against the real database and
-///     as the runtime login (#209): the second waits on the first's claim and, once that commits, answers
+///     as the runtime login (#209): the second waits for the first's claim and, once that commits, answers
 ///     "already used" — one account, never two.
 /// </summary>
 /// <remarks>
 ///     <para>
-///         Both requests are made to reach the claim. The second is held just before its claim
-///         (<see cref="PauseBefore" />), past its guess charge and password check; the first then claims the
-///         row, creates the person and is held at its commit (<see cref="PauseBeforeCommit" />), its claim still
-///         uncommitted. The second is let go, and the test waits until PostgreSQL reports it blocked on the
-///         claimed row before letting the first commit.
+///         Both requests are made to reach the claim. The second is held just before its transaction's first
+///         statement, the scope's lock (<see cref="PauseBefore" />), past its guess charge and password check;
+///         the first then locks the scope, claims the row, creates the person and is held at its commit
+///         (<see cref="PauseBeforeCommit" />), its claim still uncommitted. The second is let go, and the test
+///         waits until PostgreSQL reports it blocked before letting the first commit.
+///     </para>
+///     <para>
+///         Where it waits. A confirmation takes its scope's lock before it claims (#384), and two confirmations
+///         of one registration share the scope, so the second waits there, holding nothing, rather than on the
+///         claimed row as it did before; it then claims, and finds the row gone.
 ///     </para>
 ///     <para>
 ///         The order matters: started after the first claim, the second would block at its guess charge, an
@@ -38,9 +43,10 @@ public class PendingRegistrationClaimRaceTests(PostgresFixture db)
     [FunctionalFact]
     public async Task GivenAClaimHeldUncommitted_WhenTheSameRegistrationIsConfirmedAgain_ThenItWaitsAndIsAlreadyClaimed()
     {
-        // Given a pending registration, and a second confirmation of it held just before its claim
+        // Given a pending registration, and a second confirmation of it held just before its transaction's
+        // first statement: past its guess charge and password check, with the claim still ahead
         var (scope, email, tokenHash) = await SeedPendingAsync();
-        var beforeClaim = new PauseBefore("DELETE FROM heimdall.pending_registration");
+        var beforeClaim = new PauseBefore("SELECT 1 FROM heimdall.scope");
         var beforeCommit = new PauseBeforeCommit();
         await using var second = Runtime(beforeClaim);
         await using var first = Runtime(beforeCommit);
@@ -56,8 +62,8 @@ public class PendingRegistrationClaimRaceTests(PostgresFixture db)
         var blocked = await LockWaits.WaitUntilBlockedOrDoneAsync(db, secondPid, secondConfirmation);
         beforeCommit.Resume();
 
-        // Then the second waited on the claim, the first created the account, and the second was told the
-        // link is already used
+        // Then the second waited for the first, which created the account, and was told the link is already
+        // used
         Assert.True(blocked);
         Assert.Equal(PendingRegistrationOutcome.Confirmed, (await firstConfirmation).Outcome);
         Assert.Equal(PendingRegistrationOutcome.AlreadyClaimed, (await secondConfirmation).Outcome);
@@ -77,7 +83,8 @@ public class PendingRegistrationClaimRaceTests(PostgresFixture db)
 
         return new PendingRegistrationConfirmer(pending, pending, persons,
             new EfRepository<GoogleUser, long>(context), persons, new AtomicWrites(context),
-            new WriteTransactions(context), NullLogger<PendingRegistrationConfirmer>.Instance, TestCustomerLimits.For(context));
+            new WriteTransactions(context), NullLogger<PendingRegistrationConfirmer>.Instance, TestCustomerLimits.For(context),
+            new EfRepository<Scope, long>(context), new InvariantLocks(context));
     }
 
     private async Task<(Scope Scope, string Email, string TokenHash)> SeedPendingAsync()

@@ -39,6 +39,13 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///         has shown they hold the code mailed to that address, and every failure of the code answers alike
 ///         (AF-68b), a wrong address charged first (FR-RI-11).
 ///     </para>
+///     <para>
+///         <b>Under the scope's lock</b> (#384). The redemption's transaction first locks the scope's row
+///         (<see cref="IInvitationRedemption.RedeemAsync" />), and the scope is read again under it before the
+///         person is inserted (<see cref="LockedScope" />). So a registration with a code and a deletion of the
+///         scope (UC-04, UC-05) run one after the other: a deletion that follows finds the new user among the
+///         scope's members, and a registration that follows a deletion answers AF-68a, the code unspent.
+///     </para>
 /// </remarks>
 public class RegisterCommandHandler(
     IValidator<RegisterCommand> validator,
@@ -152,9 +159,19 @@ public class RegisterCommandHandler(
         // answer theirs; the transaction is rolled back all the same.
         DataOutput<long>? failedCreation = null;
         var limitReached = false;
+        var scopeGone = false;
 
         var failure = await redemption.RedeemAsync(invitation, address, async _ =>
         {
+            // AF-68a, as the scope stands under its lock, which the redemption holds by now (#384): deleted or
+            // gone since the read above, it takes no user. Nothing is created and the code is not spent.
+            if (!await LockedScope.IsLiveAsync(scopeReader, scope.Id, cancellationToken))
+            {
+                scopeGone = true;
+
+                return (false, null, null);
+            }
+
             // AF-68c, checked inside the transaction; the per-scope unique index is the guard under concurrency.
             if (await AddressTakenAsync(address.ToLowerInvariant(), scope.Id, cancellationToken))
             {
@@ -187,6 +204,11 @@ public class RegisterCommandHandler(
         if (failedCreation is not null)
         {
             return output.WithErrors(failedCreation.Errors);
+        }
+
+        if (scopeGone)
+        {
+            return output.WithError(AuthMessages.RegistrationUnavailable);
         }
 
         if (limitReached)

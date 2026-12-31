@@ -761,7 +761,8 @@ public class InterleavedWriteTests(PostgresFixture db)
             new EfRepository<Person, long>(context),
             new AtomicWrites(context),
             new WriteTransactions(context),
-            NullLogger<PendingRegistrationConfirmer>.Instance, TestCustomerLimits.For(context)),
+            NullLogger<PendingRegistrationConfirmer>.Instance, TestCustomerLimits.For(context),
+            new EfRepository<Scope, long>(context), new InvariantLocks(context)),
         new WriteTransactions(context),
         NullLogger<VerifyEmailCommandHandler>.Instance);
 

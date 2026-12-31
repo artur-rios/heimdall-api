@@ -79,7 +79,7 @@ public class CreateUserCommandHandlerTests
 
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(),
-            email.Object, NoCustomerLimits.Instance);
+            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
 
         // When
         var output = await handler.HandleAsync(command);
@@ -115,7 +115,7 @@ public class CreateUserCommandHandlerTests
 
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(),
-            email.Object, NoCustomerLimits.Instance);
+            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
 
         // When
         var output = await handler.HandleAsync(command);
@@ -135,7 +135,7 @@ public class CreateUserCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(),
-            email.Object, NoCustomerLimits.Instance);
+            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
         var command = Command(scope.PublicId, (int)Roles.SystemAdmin, actingPersonId: Guid.NewGuid());
 
         // When
@@ -156,6 +156,80 @@ public class CreateUserCommandHandlerTests
     }
 
     [UnitFact]
+    public async Task GivenAValidRequest_WhenHandlingCreateUser_ThenTheScopeIsLockedAndTheCreationCommitted()
+    {
+        // Given
+        var (scopes, scope) = await ScopeStoreAsync();
+        var persons = new AsyncFakeRepository<Person, long>();
+        var transactions = new InMemoryWriteTransactions();
+        var storedAtLock = -1;
+        var locks = new InMemoryInvariantLocks
+        {
+            OnLock = () =>
+            {
+                storedAtLock = persons.Query().Count();
+                return Task.CompletedTask;
+            }
+        };
+        var handler = new CreateUserCommandHandler(
+            ValidValidator().Object, scopes, persons, new AsyncFakeRepository<GoogleUser, long>(), persons,
+            OwnershipChecker(), new Mock<IEmailVerificationService>().Object, NoCustomerLimits.Instance, transactions, locks);
+
+        // When
+        var output = await handler.HandleAsync(Command(scope.PublicId, (int)Roles.SystemAdmin, Guid.NewGuid()));
+
+        // Then the scope's lock was taken, alone and before the person was written, in one committed transaction
+        // (#384): a deletion of the scope runs wholly before the creation or wholly after it
+        Assert.True(output.Success);
+        Assert.Equal([scope.Id], Assert.Single(locks.ScopeLocks));
+        Assert.Equal(0, locks.SystemAdminLocks);
+        Assert.Equal(0, storedAtLock);
+        Assert.Equal(1, transactions.Begun);
+        Assert.Equal(1, transactions.Committed);
+    }
+
+    [UnitTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GivenTheScopeDeletedWhileWaitingForItsLock_WhenHandlingCreateUser_ThenScopeNotFoundAndNobodyIsCreated(
+        bool hardDeleted)
+    {
+        // Given a scope found live, and deleted by the request that held its lock: logically (UC-04) or for good (UC-05)
+        var (scopes, scope) = await ScopeStoreAsync();
+        var persons = new AsyncFakeRepository<Person, long>();
+        var email = new Mock<IEmailVerificationService>();
+        var transactions = new InMemoryWriteTransactions();
+        var locks = new InMemoryInvariantLocks
+        {
+            OnLock = async () =>
+            {
+                if (hardDeleted)
+                {
+                    await scopes.DeleteAsync(scope);
+                }
+                else
+                {
+                    scope.IsDeleted = true;
+                }
+            }
+        };
+        var handler = new CreateUserCommandHandler(
+            ValidValidator().Object, scopes, persons, new AsyncFakeRepository<GoogleUser, long>(), persons,
+            OwnershipChecker(), email.Object, NoCustomerLimits.Instance, transactions, locks);
+
+        // When
+        var output = await handler.HandleAsync(Command(scope.PublicId, (int)Roles.SystemAdmin, Guid.NewGuid()));
+
+        // Then AF-06b, decided on the scope as it stands under the lock: no person, no email, nothing committed
+        Assert.False(output.Success);
+        Assert.Equal([PersonMessages.ScopeNotFound], output.Errors);
+        Assert.Empty(persons.Query().ToList());
+        Assert.Equal(0, transactions.Committed);
+        Assert.Equal(1, transactions.RolledBack);
+        email.Verify(service => service.IssueAndSendAsync(It.IsAny<Person>()), Times.Never);
+    }
+
+    [UnitFact]
     public async Task GivenActorAllowedForScope_WhenHandlingCreateUser_ThenUserIsCreated()
     {
         // Given the ownership checker allows the actor (e.g. a ScopeAdmin who owns the scope)
@@ -165,7 +239,7 @@ public class CreateUserCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(allowed: true),
-            email.Object, NoCustomerLimits.Instance);
+            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId, (int)Roles.ScopeAdmin, actingPersonId: Guid.NewGuid()));
@@ -185,7 +259,7 @@ public class CreateUserCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(allowed: false),
-            email.Object, NoCustomerLimits.Instance);
+            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId, (int)Roles.ScopeAdmin, actingPersonId: Guid.NewGuid()));
@@ -206,7 +280,7 @@ public class CreateUserCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(),
-            email.Object, NoCustomerLimits.Instance);
+            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(Guid.NewGuid(), (int)Roles.SystemAdmin, Guid.NewGuid()));
@@ -235,7 +309,7 @@ public class CreateUserCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(),
-            email.Object, NoCustomerLimits.Instance);
+            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
 
         // When
         var output = await handler.HandleAsync(command);
@@ -265,7 +339,7 @@ public class CreateUserCommandHandlerTests
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(),
-            email.Object, NoCustomerLimits.Instance);
+            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
 
         // When
         var output = await handler.HandleAsync(command);
@@ -284,7 +358,7 @@ public class CreateUserCommandHandlerTests
         var email = new Mock<IEmailVerificationService>();
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, new AsyncFakeRepository<GoogleUser, long>(), persons,
-            OwnershipChecker(), email.Object, NoCustomerLimits.Instance);
+            OwnershipChecker(), email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
         var command = Command(scope.PublicId, (int)Roles.SystemAdmin, actingPersonId: Guid.NewGuid());
         var address = command.Email;
         command.Email = $"  {address} ";

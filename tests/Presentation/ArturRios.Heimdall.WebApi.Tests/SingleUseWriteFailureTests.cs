@@ -243,7 +243,9 @@ public class SingleUseWriteFailureTests(PostgresFixture db)
         new AtomicWrites(context),
         new WriteTransactions(context),
         NullLogger<PendingRegistrationConfirmer>.Instance,
-        TestCustomerLimits.For(context));
+        TestCustomerLimits.For(context),
+        new EfRepository<Scope, long>(context),
+        new InvariantLocks(context));
 
     private async Task SeedResetTokenAsync(Person person, string token)
     {
