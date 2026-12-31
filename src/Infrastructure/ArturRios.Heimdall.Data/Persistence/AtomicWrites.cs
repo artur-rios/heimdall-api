@@ -284,6 +284,25 @@ public sealed class AtomicWrites(AppDbContext context) : IAtomicWrites
         Accept(person, x => x.ReauthenticationPausedUntil, null);
     }
 
+    public async Task LockTwoFactorAuthAsync(TwoFactorAuth configuration)
+    {
+        if (context.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException(
+                "A configuration's lock is taken inside the confirmation's transaction; outside one it ends with its statement.");
+        }
+
+        // The table and column names come from the model, never from input; the id stays a parameter. FOR NO KEY
+        // UPDATE is the lock the activation's UPDATE takes: it waits for a delete of the row and makes one wait,
+        // and leaves the insert of a code, which takes a key-share lock, alone.
+        var configurationType = context.Model.FindEntityType(typeof(TwoFactorAuth))!;
+        var table = configurationType.GetSchemaQualifiedTableName();
+        var id = configurationType.FindProperty(nameof(TwoFactorAuth.Id))!.GetColumnName();
+
+        var sql = $"SELECT 1 FROM {table} WHERE {id} = {{0}} FOR NO KEY UPDATE";
+        await context.Database.ExecuteSqlRawAsync(sql, configuration.Id);
+    }
+
     public async Task StartChallengeAsync(TwoFactorAuth configuration, Guid challengeId)
     {
         await context.TwoFactorAuths

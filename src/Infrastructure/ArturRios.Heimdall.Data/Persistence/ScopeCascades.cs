@@ -23,9 +23,16 @@ namespace ArturRios.Heimdall.Data.Persistence;
 ///     <para>
 ///         A hard delete goes by the ids its caller tombstoned, not by the scope, so exactly the rows
 ///         with a tombstone are removed. Each statement carries at most <see cref="BatchSize" /> of
-///         them, so neither a parameter nor a statement grows with the tenant; the rows referencing them
-///         (<c>SCOPE_USER</c>, tokens, two-factor rows, credentials) go by their foreign keys'
-///         <c>ON DELETE CASCADE</c>.
+///         them, so neither a parameter nor a statement grows with the tenant.
+///     </para>
+///     <para>
+///         <b>The write order</b> (<see cref="IScopeCascades" />, #260). Every method here writes its rows
+///         top to bottom of that list, and a hard delete removes what references a person before the person:
+///         the tokens, two-factor configuration and owner invitations their foreign keys' <c>ON DELETE
+///         CASCADE</c> would otherwise reach after the person's row is locked, the opposite way round from the
+///         request that redeems one of them. The join rows (<c>SCOPE_USER</c>, <c>SCOPE_OWNER</c>), an
+///         application's credentials and a configuration's codes, which nothing locks before their parent,
+///         still go by their foreign keys.
 ///     </para>
 /// </remarks>
 public sealed class ScopeCascades(AppDbContext context) : IScopeCascades
@@ -37,12 +44,12 @@ public sealed class ScopeCascades(AppDbContext context) : IScopeCascades
     {
         const int administrative = (int)DeletionKinds.Administrative;
 
-        await context.Persons
-            .Where(x => !x.IsDeleted && context.ScopeUsers.Any(member => member.PersonId == x.Id && member.ScopeId == scopeId))
+        // The write order (IScopeCascades): applications, then Google Users, then persons. A hard delete of
+        // one of the persons takes their applications first too, so neither waits holding what the other needs.
+        await context.Applications
+            .Where(x => x.ScopeId == scopeId && !x.IsDeleted)
             .ExecuteUpdateAsync(set => set
                 .SetProperty(x => x.IsDeleted, true)
-                .SetProperty(x => x.DeletedAt, at)
-                .SetProperty(x => x.DeletionKind, administrative)
                 .SetProperty(x => x.UpdatedAt, at));
 
         await context.GoogleUsers
@@ -53,18 +60,94 @@ public sealed class ScopeCascades(AppDbContext context) : IScopeCascades
                 .SetProperty(x => x.DeletionKind, administrative)
                 .SetProperty(x => x.UpdatedAt, at));
 
-        await context.Applications
-            .Where(x => x.ScopeId == scopeId && !x.IsDeleted)
+        await context.Persons
+            .Where(x => !x.IsDeleted && context.ScopeUsers.Any(member => member.PersonId == x.Id && member.ScopeId == scopeId))
             .ExecuteUpdateAsync(set => set
                 .SetProperty(x => x.IsDeleted, true)
+                .SetProperty(x => x.DeletedAt, at)
+                .SetProperty(x => x.DeletionKind, administrative)
                 .SetProperty(x => x.UpdatedAt, at));
     }
 
     public async Task DeleteMembersAsync(ScopeMemberIds members)
     {
+        var scopeId = members.ScopeId;
+
+        // The write order (IScopeCascades), top to bottom. What a confirmation, a redemption or the issue of a new
+        // code holds before it inserts into the scope goes first, ahead of the applications whose delete clears
+        // their name from the invitations they sent.
+        await context.PendingRegistrations.Where(x => x.ScopeId == scopeId).ExecuteDeleteAsync();
+        await context.RegistrationInvitations.Where(x => x.ScopeId == scopeId).ExecuteDeleteAsync();
+        await ForgetSentInvitationsAsync(members.PersonIds, members.ApplicationIds);
+
         await DeleteInBatchesAsync(context.Applications, members.ApplicationIds);
+        await DeletePersonDependentsAsync(members.PersonIds);
+        await context.ScopeOwnerInvitations.Where(x => x.ScopeId == scopeId).ExecuteDeleteAsync();
         await DeleteInBatchesAsync(context.GoogleUsers, members.GoogleUserIds);
         await DeleteInBatchesAsync(context.Persons, members.PersonIds);
+    }
+
+    public async Task ForgetSentInvitationsAsync(
+        IReadOnlyCollection<long> personIds, IReadOnlyCollection<long> applicationIds)
+    {
+        var batches = personIds.Chunk(BatchSize).ToList();
+
+        foreach (var batch in batches)
+        {
+            await context.RegistrationInvitations
+                .Where(x => x.InvitedByPersonId != null && batch.Contains(x.InvitedByPersonId.Value))
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.InvitedByPersonId, (long?)null));
+        }
+
+        foreach (var batch in batches)
+        {
+            await context.RegistrationInvitations
+                .Where(x => x.InvitedByApplicationId != null && context.Applications.Any(application =>
+                    application.Id == x.InvitedByApplicationId && batch.Contains(application.OwnerId)))
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.InvitedByApplicationId, (long?)null));
+        }
+
+        foreach (var batch in applicationIds.Chunk(BatchSize))
+        {
+            await context.RegistrationInvitations
+                .Where(x => x.InvitedByApplicationId != null && batch.Contains(x.InvitedByApplicationId.Value))
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.InvitedByApplicationId, (long?)null));
+        }
+    }
+
+    public async Task DeletePersonDependentsAsync(IReadOnlyCollection<long> personIds)
+    {
+        // A kind of row at a time across every batch, not a batch at a time across every kind, so the whole
+        // call takes its rows in the write order (IScopeCascades) however many persons it is given.
+        var batches = personIds.Chunk(BatchSize).ToList();
+
+        foreach (var batch in batches)
+        {
+            await context.Applications.Where(x => batch.Contains(x.OwnerId)).ExecuteDeleteAsync();
+        }
+
+        foreach (var batch in batches)
+        {
+            await context.PasswordResetTokens.Where(x => batch.Contains(x.PersonId)).ExecuteDeleteAsync();
+        }
+
+        foreach (var batch in batches)
+        {
+            await context.EmailVerificationTokens.Where(x => batch.Contains(x.PersonId)).ExecuteDeleteAsync();
+        }
+
+        // The configuration alone: its email and recovery codes go with it, by their foreign keys, as they do
+        // when two-factor is disabled (UC-39). A confirmation takes the configuration's row before it spends a
+        // code (UC-37), so the two meet at the configuration.
+        foreach (var batch in batches)
+        {
+            await context.TwoFactorAuths.Where(x => batch.Contains(x.PersonId)).ExecuteDeleteAsync();
+        }
+
+        foreach (var batch in batches)
+        {
+            await context.ScopeOwnerInvitations.Where(x => batch.Contains(x.InviteePersonId)).ExecuteDeleteAsync();
+        }
     }
 
     private static async Task DeleteInBatchesAsync<T>(DbSet<T> set, IReadOnlyCollection<long> ids)

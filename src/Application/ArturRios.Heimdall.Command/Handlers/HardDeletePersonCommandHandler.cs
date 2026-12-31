@@ -17,11 +17,12 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///     Handles <see cref="HardDeletePersonCommand" /> (UC-10): locates the person in any deletion state
 ///     (AF-10a), refuses a self-deletion (AF-10c), refuses to strip a scope of its last owner (AF-10b,
 ///     NFR-12) or the system of its last active System Admin (AF-10d, NFR-32), then permanently deletes
-///     the applications the person owns (NFR-11) and their password reset and email verification
-///     tokens, and finally the person — whose <c>ON DELETE CASCADE</c>
-///     foreign keys remove the <c>SCOPE_USER</c>/<c>SCOPE_OWNER</c> join rows. The response reports the
-///     totals of the removed dependents, counted regardless of their individual deletion state. All
-///     failures are returned as errors on the <see cref="DataOutput{T}" /> rather than thrown.
+///     the applications the person owns (NFR-11), their password reset and email verification
+///     tokens, their second factor and the owner invitations naming them, and finally the person — whose
+///     <c>ON DELETE CASCADE</c> foreign keys remove the <c>SCOPE_USER</c>/<c>SCOPE_OWNER</c> join rows. The
+///     response reports the totals of the removed applications and tokens, counted regardless of their
+///     individual deletion state. A failure is returned as errors on the <see cref="DataOutput{T}" /> or, from a
+///     set-based statement, thrown; either way nothing is kept.
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -44,6 +45,14 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///         (<see cref="LockedPerson" />), as every writer that can take an owner or a System Admin out does,
 ///         so the guards' answers still hold when the person is deleted.
 ///     </para>
+///     <para>
+///         <b>Dependents before the person</b> (#260). Everything that references the person is written before
+///         their row, in the order <see cref="IScopeCascades" /> states, the two-factor configuration, the owner
+///         invitations naming them and the sender's name on the invitations they sent included: left to the
+///         person's foreign keys, those would be reached after the person's row is locked, while the request
+///         confirming that second factor, accepting that invitation or sending a new code holds its own row and
+///         waits for the person's — each waiting on the other until PostgreSQL ends one.
+///     </para>
 /// </remarks>
 public class HardDeletePersonCommandHandler(
     IAsyncReadOnlyRepository<Person, long> personReader,
@@ -55,6 +64,7 @@ public class HardDeletePersonCommandHandler(
     IAsyncReadOnlyRepository<EmailVerificationToken, long> emailVerificationTokenReader,
     IAsyncRepository<EmailVerificationToken, long> emailVerificationTokenWriter,
     IErasedSubjects erasedSubjects,
+    IScopeCascades scopeCascades,
     IWriteTransactions transactions,
     IInvariantLocks locks,
     ICustomerScopeCascade customerCascade)
@@ -146,8 +156,13 @@ public class HardDeletePersonCommandHandler(
             .Where(t => t.PersonId == person.Id)
             .ToListAsync(cancellationToken);
 
-        // Applications and tokens reference the person, so they go first and no foreign key is ever
-        // violated.
+        // What references the person goes before the person, in the one order every write takes these rows in
+        // (IScopeCascades, #260). First the registration invitations they or their applications sent stop
+        // naming them, which the foreign keys would otherwise do only once the application's or person's row
+        // is locked.
+        await scopeCascades.ForgetSentInvitationsAsync([person.Id], []);
+
+        // Then the applications and the tokens.
         var deleteErrors = (await DeleteAllAsync(applications, applicationWriter))
             .Concat(await DeleteAllAsync(passwordResetTokens, passwordResetTokenWriter))
             .Concat(await DeleteAllAsync(emailVerificationTokens, emailVerificationTokenWriter))
@@ -157,6 +172,11 @@ public class HardDeletePersonCommandHandler(
         {
             return output.WithErrors(deleteErrors);
         }
+
+        // Then the rest: their two-factor configuration and the owner invitations naming them, which the person's
+        // foreign keys would otherwise remove only once the person's row is locked. It finds the applications and
+        // tokens above already gone.
+        await scopeCascades.DeletePersonDependentsAsync([person.Id]);
 
         // UC-10 steps 7-8: delete the person; its ON DELETE CASCADE foreign keys clear the SCOPE_USER
         // or SCOPE_OWNER join rows.

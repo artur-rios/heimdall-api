@@ -19,6 +19,11 @@ namespace ArturRios.Heimdall.Domain.Persistence;
 ///         the same transaction. So no two transactions can each hold a lock the other is waiting for: there
 ///         is no cycle, and so no deadlock.
 ///     </para>
+///     <para>
+///         <b>After these locks, the rows.</b> The row locks a command's own writes take have one order too,
+///         dependents before the row they reference, ending with a scope's own row when it is deleted. It is
+///         written down at <see cref="IScopeCascades" /> (#260).
+///     </para>
 /// </remarks>
 public interface IInvariantLocks
 {

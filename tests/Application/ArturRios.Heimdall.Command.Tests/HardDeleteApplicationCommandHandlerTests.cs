@@ -1,5 +1,6 @@
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
+using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
@@ -66,8 +67,14 @@ public class HardDeleteApplicationCommandHandlerTests
         Id = id
     };
 
-    private static HardDeleteApplicationCommandHandler Handler(AsyncFakeRepository<Application, long> applications) =>
-        new(applications, applications);
+    private static HardDeleteApplicationCommandHandler Handler(
+        AsyncFakeRepository<Application, long> applications,
+        InMemoryScopeCascades? cascades = null,
+        InMemoryWriteTransactions? transactions = null) =>
+        new(applications, applications, cascades ?? Cascades(applications), transactions ?? new InMemoryWriteTransactions());
+
+    private static InMemoryScopeCascades Cascades(AsyncFakeRepository<Application, long> applications) =>
+        new(new AsyncFakeRepository<Person, long>(), new AsyncFakeRepository<GoogleUser, long>(), applications);
 
     private static async Task<IEnumerable<Application>> StoredAsync(AsyncFakeRepository<Application, long> applications) =>
         (await applications.GetAllAsync()).Data!;
@@ -91,6 +98,32 @@ public class HardDeleteApplicationCommandHandlerTests
         Assert.Equal(application.PublicId, output.Data!.Id);
         Assert.Contains(ApplicationMessages.ApplicationHardDeletedSuccessfully, output.Messages);
         Assert.Empty(await StoredAsync(applications));
+    }
+
+    [UnitFact]
+    public async Task GivenAnApplication_WhenHandlingHardDeleteApplication_ThenItIsForgottenAsASenderBeforeItIsRemoved()
+    {
+        // Given an application that may have sent registration invitations
+        var scopes = new AsyncFakeRepository<Scope, long>();
+        var persons = new AsyncFakeRepository<Person, long>();
+        var applications = new AsyncFakeRepository<Application, long>();
+        var scope = await SeedScopeAsync(scopes);
+        var owner = await SeedScopeAdminAsync(persons, ownedScope: scope);
+        var application = await SeedApplicationAsync(applications, scope, owner);
+        var cascades = Cascades(applications);
+        var transactions = new InMemoryWriteTransactions();
+
+        // When
+        var output = await Handler(applications, cascades, transactions)
+            .HandleAsync(Command(scope.PublicId, application.PublicId));
+
+        // Then its invitations stopped naming it while its row was still there, the order every write takes the
+        // two in (#260), and both writes were committed together
+        Assert.True(output.Success);
+        Assert.Equal([(application.Id, true)], cascades.ForgottenSenders);
+        Assert.Empty(await StoredAsync(applications));
+        Assert.Equal(1, transactions.Begun);
+        Assert.Equal(1, transactions.Committed);
     }
 
     [UnitFact]

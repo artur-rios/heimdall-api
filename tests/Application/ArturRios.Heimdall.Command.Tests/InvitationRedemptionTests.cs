@@ -261,6 +261,26 @@ public class InvitationRedemptionTests
     }
 
     [UnitFact]
+    public async Task GivenAnOpenCode_WhenRedeemed_ThenTheInvitationIsLockedBeforeTheIdentityIsCreated()
+    {
+        // Given
+        var (invitation, _) = await SeedAsync();
+        var invitations = new InMemoryRegistrationInvitations(_store);
+        var lockedAtCreation = new List<RegistrationInvitation>();
+
+        // When
+        var failure = await new InvitationRedemption(invitations, _transactions).RedeemAsync(invitation, Email, _ =>
+        {
+            lockedAtCreation.AddRange(invitations.Locked);
+            return Task.FromResult<(bool, Guid?, Guid?)>((true, Guid.NewGuid(), null));
+        }, s_now);
+
+        // Then the invitation's row was taken first: the write order puts it before an insert into its scope (#260)
+        Assert.Null(failure);
+        Assert.Equal([invitation], lockedAtCreation);
+    }
+
+    [UnitFact]
     public async Task GivenAGoogleUserCreated_WhenRedeemed_ThenTheInvitationRecordsTheGoogleUser()
     {
         // Given

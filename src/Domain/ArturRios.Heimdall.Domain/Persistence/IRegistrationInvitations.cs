@@ -58,13 +58,27 @@ public interface IRegistrationInvitations
     Task<bool> TryChargeWrongAddressAsync(RegistrationInvitation invitation, DateTime now);
 
     /// <summary>
+    ///     Takes the invitation's row lock (<c>SELECT … FOR NO KEY UPDATE</c>) for the caller's
+    ///     <see cref="IWriteTransaction" />, before the identity its code registers is inserted. The write order
+    ///     (<see cref="IScopeCascades" />, #260) puts an invitation before any insert into its scope, and
+    ///     <see cref="TrySpendAsync" /> comes after that insert: without this, a redemption holding the scope's
+    ///     key-share lock and a hard delete of the scope holding the invitation wait on each other. With it, one of
+    ///     them waits here, holding nothing the other asks for next.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    ///     No transaction is open: the lock would end with the statement.
+    /// </exception>
+    Task LockAsync(RegistrationInvitation invitation);
+
+    /// <summary>
     ///     Spends the code (FR-RI-10): marks the invitation used, recording the identity it created, only while
     ///     it is open at <paramref name="now" /> and <paramref name="email" /> is the address it was sent to,
     ///     compared case-insensitively. <c>false</c> means nothing was written.
     /// </summary>
     /// <remarks>
     ///     Call it inside the caller's <see cref="IWriteTransaction" />, beside the write that creates the
-    ///     identity, so a refused spend rolls that write back.
+    ///     identity, so a refused spend rolls that write back, and after <see cref="LockAsync" />, taken before
+    ///     that write.
     /// </remarks>
     Task<bool> TrySpendAsync(
         RegistrationInvitation invitation, string email, DateTime now, Guid? personPublicId, Guid? googleUserPublicId);

@@ -10,8 +10,9 @@ namespace ArturRios.Heimdall.Command.Services;
 public sealed record ScopePurgeResult(int UserCount, int GoogleUserCount, int ApplicationCount, IReadOnlyList<string> Errors);
 
 /// <summary>
-///     UC-05 steps 3-6 for one scope: its members tombstoned (NFR-21) and deleted, then the scope itself, whose
-///     ON DELETE CASCADE foreign keys clear the owner and permission rows. Shared by UC-05 and by the cascade of a
+///     UC-05 steps 3-6 for one scope: its members tombstoned (NFR-21) and deleted with what references them and
+///     the scope (<see cref="IScopeCascades.DeleteMembersAsync" />), then the scope itself, whose ON DELETE CASCADE
+///     foreign keys clear the owner, membership and permission rows. Shared by UC-05 and by the cascade of a
 ///     customer's deletion to the scopes they alone own. Runs inside the caller's transaction, under its lock.
 /// </summary>
 public static class ScopePurge
@@ -62,9 +63,11 @@ public static class ScopePurge
             await erasedSubjects.RecordAsync(erased);
         }
 
-        // Step 4: the members, in an order that never violates a foreign key (applications reference their
-        // owning person, so they go first), in batches.
+        // Step 4: everything that goes before the scope's own row, in the one order every write takes these rows
+        // in (IScopeCascades, #260): what references a row is deleted before it, in batches, so the foreign keys
+        // find nothing left to cascade to and no request holding one of those rows waits on this one in a circle.
         await scopeCascades.DeleteMembersAsync(new ScopeMemberIds(
+            scope.Id,
             applicationIds,
             [.. googleUsers.Select(googleUser => googleUser.Id)],
             [.. users.Select(user => user.Id)]));

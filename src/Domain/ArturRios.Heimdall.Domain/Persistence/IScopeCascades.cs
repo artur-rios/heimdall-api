@@ -1,35 +1,119 @@
 namespace ArturRios.Heimdall.Domain.Persistence;
 
-/// <summary>The rows a hard-deleted scope takes with it, by internal id (UC-05 step 4).</summary>
+/// <summary>The scope a hard delete removes and the members it takes with it, by internal id (UC-05 step 4).</summary>
 public sealed record ScopeMemberIds(
+    long ScopeId,
     IReadOnlyCollection<long> ApplicationIds,
     IReadOnlyCollection<long> GoogleUserIds,
     IReadOnlyCollection<long> PersonIds);
 
 /// <summary>
-///     The writes a scope's deletion cascades to its members (UC-04, UC-05), as set-based statements
-///     that never load a member, run inside the caller's <see cref="IWriteTransaction" /> (#204).
+///     The writes a scope's deletion cascades to its members (UC-04, UC-05) and a person's hard deletion to what
+///     hangs off them (UC-10), as set-based statements that never load a member, run inside the caller's
+///     <see cref="IWriteTransaction" /> (#204), in the one order every such write takes its rows in (#260).
 /// </summary>
 /// <remarks>
-///     Loading every member to change a flag on each meant a tenant's whole membership — password hashes
-///     included — tracked in memory inside one request, growing with the tenant. A statement per kind
-///     of member keeps the request's memory flat, whatever the scope's size. The statements bypass the
-///     change tracker and so write every column the tracked saves used to — the deletion's time and
-///     kind, and <c>UpdatedAt</c> — themselves.
+///     <para>
+///         Loading every member to change a flag on each meant a tenant's whole membership — password hashes
+///         included — tracked in memory inside one request, growing with the tenant. A statement per kind
+///         of member keeps the request's memory flat, whatever the scope's size. The statements bypass the
+///         change tracker and so write every column the tracked saves used to — the deletion's time and
+///         kind, and <c>UpdatedAt</c> — themselves.
+///     </para>
+///     <para>
+///         <b>The write order, for every transaction that writes more than one of these rows</b> (#260). A row
+///         lock is taken when a statement writes the row and held until the transaction ends, so two
+///         transactions that write the same two rows in opposite orders can each hold one and wait for the
+///         other: PostgreSQL ends one of them with <c>40P01</c>. After the locks of
+///         <see cref="IInvariantLocks" /> — scope rows, the System Admin set, customer accounts — a transaction
+///         therefore writes dependents first, each row before the row it references:
+///     </para>
+///     <list type="number">
+///         <item>
+///             a scope's pending registrations, then registration invitations, the sender's name on an
+///             invitation included;
+///         </item>
+///         <item>applications (their credentials go with them, by their foreign key);</item>
+///         <item>password reset tokens, then email verification tokens;</item>
+///         <item>
+///             the two-factor configuration (its email and recovery codes go with it, by their foreign keys);
+///         </item>
+///         <item>scope owner invitations;</item>
+///         <item>Google Users;</item>
+///         <item>persons (their <c>SCOPE_USER</c> and <c>SCOPE_OWNER</c> rows go with or after them);</item>
+///         <item>the scope's own row, when it is deleted.</item>
+///     </list>
+///     <para>
+///         <b>An insert counts as a write of the row it references.</b> Its foreign key check takes a key-share
+///         lock on the person, application or scope named, which a delete of that row waits for. So a
+///         transaction writes the existing rows it needs first and inserts after: a confirmation claims its
+///         pending registration, an acceptance ends its invitation and a redemption locks its invitation
+///         (<see cref="IRegistrationInvitations.LockAsync" />) before any of them inserts a row into the scope.
+///     </para>
+///     <para>
+///         <b>Why dependents first.</b> A single-use code is all its caller presents, so its redemption starts
+///         at the code's own row and then writes the person (UC-13, UC-14). <c>ON DELETE CASCADE</c> and
+///         <c>SET NULL</c> run the other way, from the person to the row that names them, after the person's
+///         row is locked. So a hard delete writes every such row itself, in this order, before the row it
+///         references, and leaves the foreign keys nothing to do: <see cref="DeleteMembersAsync" />,
+///         <see cref="ForgetSentInvitationsAsync" /> and <see cref="DeletePersonDependentsAsync" /> are where
+///         that is done, and a new table that references a person or a scope gets its statement there, at its
+///         place in the list. The foreign keys still act on a row inserted between the two statements — a
+///         code issued in that instant — which is what they are left for.
+///     </para>
+///     <para>
+///         <b>Where a parent goes first.</b> A row that only ever follows its parent is not in the list: an
+///         application's credentials, a person's join rows, a two-factor configuration's codes. The request
+///         that writes such a row with its parent takes the parent's row first, as the parent's delete does:
+///         a new credential locks its application, and the confirmation of a second factor locks the
+///         configuration (<see cref="IAtomicWrites.LockTwoFactorAuthAsync" />) before it spends the email
+///         code (UC-37).
+///     </para>
+///     <para>
+///         <b>Where the order starts again.</b> A deletion that takes the scopes a person alone owns with it
+///         runs the list once for each scope and once for the person: the scopes and then the person in a
+///         hard delete (UC-10) and the erasure's completion, the person's own row and then the scopes in a
+///         logical one (UC-09, UC-42). Nothing crosses those runs: the transaction has held the lock of each of
+///         those scopes since its start, and no other transaction writes a row of such a scope and then its
+///         owner's row without holding that lock or the System Admin set.
+///     </para>
 /// </remarks>
 public interface IScopeCascades
 {
     /// <summary>
-    ///     UC-04 step 4: marks every User (via <c>SCOPE_USER</c>), Google User and application of the scope
-    ///     that is not yet deleted as deleted at <paramref name="at" />, a deletion of kind
-    ///     <c>Administrative</c> for the identities (NFR-20). Members already deleted keep the time and kind
-    ///     of their own deletion. Scope owners are not touched.
+    ///     UC-04 step 4: marks every application, Google User and User (via <c>SCOPE_USER</c>) of the scope
+    ///     that is not yet deleted as deleted at <paramref name="at" />, in that order (the write order above), a
+    ///     deletion of kind <c>Administrative</c> for the identities (NFR-20). Members already deleted keep the
+    ///     time and kind of their own deletion. Scope owners are not touched.
     /// </summary>
     Task MarkMembersDeletedAsync(long scopeId, DateTime at);
 
     /// <summary>
-    ///     UC-05 step 4: permanently deletes <paramref name="members" /> — applications, then Google Users,
-    ///     then persons, so no foreign key is violated — a bounded batch of ids per statement.
+    ///     UC-05 step 4: permanently deletes everything of the scope that goes before its own row, in the write
+    ///     order above — its pending registrations and registration invitations, the applications in
+    ///     <paramref name="members" />, what hangs off its persons (<see cref="ForgetSentInvitationsAsync" />,
+    ///     <see cref="DeletePersonDependentsAsync" />), its owner invitations, then its Google Users and persons —
+    ///     a bounded batch of ids per statement. The caller deletes the scope's row next.
     /// </summary>
     Task DeleteMembersAsync(ScopeMemberIds members);
+
+    /// <summary>
+    ///     Before a person or an application is hard-deleted (UC-05, UC-10, UC-20): clears the persons
+    ///     <paramref name="personIds" />, the applications they own and the applications
+    ///     <paramref name="applicationIds" /> as the sender of every registration invitation — what the
+    ///     invitations' foreign keys (<c>ON DELETE SET NULL</c>) would do once the person's or application's row
+    ///     is locked, while the issue of a new code to the same address holds the earlier invitation and waits
+    ///     to name its sender.
+    /// </summary>
+    Task ForgetSentInvitationsAsync(IReadOnlyCollection<long> personIds, IReadOnlyCollection<long> applicationIds);
+
+    /// <summary>
+    ///     UC-10 step 6, and UC-05 step 4 for each member: permanently deletes what hangs off the persons
+    ///     <paramref name="personIds" />, in the write order above — the applications they own, their password
+    ///     reset and email verification tokens, their two-factor configuration and the owner invitations naming
+    ///     them as invitee — so the delete of the persons themselves, which the caller makes next, finds no
+    ///     foreign key left to cascade to a row another request may hold. A row the caller has already removed
+    ///     costs a statement that finds nothing.
+    /// </summary>
+    Task DeletePersonDependentsAsync(IReadOnlyCollection<long> personIds);
 }
