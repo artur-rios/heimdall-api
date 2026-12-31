@@ -36,7 +36,8 @@ public class RegisterCustomerCommandHandlerTests
 
         return new RegisterCustomerCommandHandler(
             new RegisterCustomerCommandValidator(), _settings, _persons, _persons, _accounts, _waitingList.Object,
-            new InvitationRedemption(new InMemoryRegistrationInvitations(_invitations), _transactions));
+            new InvitationRedemption(
+                new InMemoryRegistrationInvitations(_invitations), _transactions, InMemoryInvariantLocks.Instance));
     }
 
     private async Task<(RegistrationInvitation Invitation, string Code)> InvitationAsync(

@@ -42,9 +42,17 @@ public interface IPendingRegistrationConfirmer
 ///         insert share one <see cref="IWriteTransactions" /> transaction, committed only once the person
 ///         exists, so a refusal — the scope closed, the address taken, the unique index — or a failed
 ///         insert puts the row back as it was, and the registrant can follow the link again before it
-///         expires. A second request carrying the token waits on the first's claim and, once that
-///         commits, finds the row gone. Removing the address's other pending registrations runs after
-///         the commit and is best effort.
+///         expires. A second request carrying the token waits for the first, on the scope's lock, and
+///         once that commits, finds the row gone. Removing the address's other pending registrations runs
+///         after the commit and is best effort.
+///     </para>
+///     <para>
+///         <b>Under the scope's lock</b> (#384). That transaction first locks the scope's row and reads the
+///         scope again under it (<see cref="LockedScope" />), before the claim: the scope's lock comes before
+///         any of its rows, as a hard delete takes them (<see cref="IScopeCascades" />). So the confirmation
+///         and a deletion of the scope (UC-04, UC-05) run one after the other: a deletion that follows finds
+///         the new user among the scope's members, and a confirmation that follows a deletion is refused
+///         (AF-47f) and creates nobody.
 ///     </para>
 ///     <para>
 ///         The link alone does not confirm: the password chosen at sign-up must accompany it, so a
@@ -81,7 +89,9 @@ public class PendingRegistrationConfirmer(
     IAtomicWrites atomicWrites,
     IWriteTransactions transactions,
     ILogger<PendingRegistrationConfirmer> logger,
-    ICustomerLimits limits)
+    ICustomerLimits limits,
+    IAsyncReadOnlyRepository<Scope, long> scopeReader,
+    IInvariantLocks locks)
     : IPendingRegistrationConfirmer
 {
     public async Task<PendingRegistrationConfirmation> ConfirmAsync(
@@ -153,12 +163,20 @@ public class PendingRegistrationConfirmer(
     }
 
     /// <summary>
-    ///     Claims the row, re-checks the scope and the address, and creates the person, inside the
-    ///     caller's transaction: anything but <see cref="PendingRegistrationOutcome.Confirmed" /> is for the
+    ///     Locks the scope, claims the row, re-checks the scope and the address, and creates the person, inside
+    ///     the caller's transaction: anything but <see cref="PendingRegistrationOutcome.Confirmed" /> is for the
     ///     caller to roll back.
     /// </summary>
     private async Task<PendingRegistrationConfirmation> ClaimAndCreateAsync(PendingRegistration pending, DateTime now)
     {
+        // AF-47f, as the scope stands under its lock (#384), taken before the claim: a deletion of the scope
+        // (UC-04, UC-05) holds that lock while it marks or removes the members it found, and a person inserted
+        // beside it would be missed. Deleted or gone, the scope takes no user, and nothing was claimed.
+        if (!await LockedScope.LockLiveAsync(locks, scopeReader, pending.ScopeId))
+        {
+            return PendingRegistrationConfirmation.Of(PendingRegistrationOutcome.Refused);
+        }
+
         var claim = await pendingWriter.DeleteRangeAsync([pending.Id]);
 
         if (!claim.Success)
@@ -183,7 +201,7 @@ public class PendingRegistrationConfirmer(
         var scope = pending.Scope;
 
         // FR-BI-05: a limit reached since the request was accepted refuses it like any other change of the scope's.
-        if (scope.IsDeleted || !scope.RegistrationMode.OpensSelfRegistration() || await AddressTakenAsync(pending) ||
+        if (!scope.RegistrationMode.OpensSelfRegistration() || await AddressTakenAsync(pending) ||
             await limits.CheckNewUserAsync(scope.Id) != LimitRefusal.None)
         {
             return PendingRegistrationConfirmation.Of(PendingRegistrationOutcome.Refused);

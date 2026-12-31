@@ -63,7 +63,7 @@ public class GoogleSignInCommandHandlerTests
     /// </summary>
     private static readonly IInvitationRedemption s_noInvitations = new InvitationRedemption(
         new InMemoryRegistrationInvitations(new AsyncFakeRepository<RegistrationInvitation, long>()),
-        InMemoryWriteTransactions.Instance);
+        InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
 
     /// <summary>
     ///     A scope with Google sign-in on, in an open mode unless the test names one: the tests written before
@@ -1002,7 +1002,8 @@ public class GoogleSignInCommandHandlerTests
         var handler = new GoogleSignInCommandHandler(
             Verifier(payload ?? Payload()), scopes, persons, googleUsers, googleUsers, issuer,
             InMemoryAtomicWrites.Instance,
-            new InvitationRedemption(new InMemoryRegistrationInvitations(invitations), transactions),
+            new InvitationRedemption(
+                new InMemoryRegistrationInvitations(invitations), transactions, InMemoryInvariantLocks.Instance),
             limits ?? NoCustomerLimits.Instance);
 
         return new ModeWorld(scope, googleUsers, persons, invitations, transactions, issuerMock, handler);

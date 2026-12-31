@@ -295,7 +295,8 @@ public class LockOrderTests(PostgresFixture db)
         // When the scope is hard-deleted while the redemption is about to spend the invitation
         var (failure, deletion, blocked) = await OverlapAsync(
             hold,
-            () => new InvitationRedemption(new RegistrationInvitations(held), new WriteTransactions(held)).RedeemAsync(
+            () => new InvitationRedemption(
+                new RegistrationInvitations(held), new WriteTransactions(held), new InvariantLocks(held)).RedeemAsync(
                 invitation, email,
                 async _ => (await persons.CreateAsync(person)).Success ? (true, person.PublicId, null) : (false, null, null),
                 DateTime.UtcNow),
@@ -441,29 +442,10 @@ public class LockOrderTests(PostgresFixture db)
             "UPDATE heimdall.person");
     }
 
-    /// <summary>
-    ///     Runs <paramref name="first" /> until <paramref name="hold" /> holds it, starts <paramref name="second" />
-    ///     and waits until the database reports it blocked on a lock (or it finished), then lets the first go and
-    ///     waits for both. A deadlock surfaces here: as the exception of whichever PostgreSQL ended.
-    /// </summary>
-    private async Task<(TFirst First, TSecond Second, bool Blocked)> OverlapAsync<TFirst, TSecond>(
-        PauseAfter hold, Func<Task<TFirst>> first, AppDbContext secondContext, Func<Task<TSecond>> second)
-    {
-        var secondPid = await LockWaits.OpenAndGetPidAsync(secondContext);
-        var firstRun = first();
-
-        // Either the hold is reached, or the first request ended early, which the awaits below report.
-        await Task.WhenAny(hold.Reached, firstRun).WaitAsync(TimeSpan.FromSeconds(30));
-
-        var secondRun = second();
-        var blocked = await LockWaits.WaitUntilBlockedOrDoneAsync(db, secondPid, secondRun);
-        hold.Resume();
-
-        // Both are awaited before either result is read, so neither is left running on a context being disposed.
-        await Task.WhenAll(firstRun, secondRun);
-
-        return (await firstRun, await secondRun, blocked);
-    }
+    /// <summary>The overlap every test here makes (<see cref="LockWaits.OverlapAsync" />).</summary>
+    private Task<(TFirst First, TSecond Second, bool Blocked)> OverlapAsync<TFirst, TSecond>(
+        PauseAfter hold, Func<Task<TFirst>> first, AppDbContext secondContext, Func<Task<TSecond>> second) =>
+        LockWaits.OverlapAsync(db, hold, first, secondContext, second);
 
     /// <summary>
     ///     Asserts each statement — a verb and its table — starts some command of the log, each first one after
@@ -529,7 +511,8 @@ public class LockOrderTests(PostgresFixture db)
 
         return new PendingRegistrationConfirmer(pending, pending, persons,
             new EfRepository<GoogleUser, long>(context), persons, new AtomicWrites(context),
-            new WriteTransactions(context), NullLogger<PendingRegistrationConfirmer>.Instance, TestCustomerLimits.For(context));
+            new WriteTransactions(context), NullLogger<PendingRegistrationConfirmer>.Instance, TestCustomerLimits.For(context),
+            new EfRepository<Scope, long>(context), new InvariantLocks(context));
     }
 
     private static ConfirmTwoFactorAuthCommandHandler ConfirmTwoFactor(AppDbContext context) => new(

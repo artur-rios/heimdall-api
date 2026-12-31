@@ -39,18 +39,22 @@ public interface IInvitationRedemption
         string? code, long? scopeId, string email, DateTime now, RegistrationInvitationKinds kind);
 
     /// <summary>
-    ///     In one transaction: locks <paramref name="invitation" />, runs <paramref name="createIdentity" />, then
-    ///     spends the invitation for the identity it reports, committing only when both took. <c>null</c> when
-    ///     they did; otherwise nothing is kept. The invitation's row is locked before the identity is inserted
-    ///     because that is the order every write takes them in (<see cref="IScopeCascades" />, #260): a hard
-    ///     delete of the scope removes its invitations before its own row, which the insert's foreign key holds.
+    ///     In one transaction: locks the scope <paramref name="invitation" /> is for, if it is for one, then the
+    ///     invitation, runs <paramref name="createIdentity" />, then spends the invitation for the identity it
+    ///     reports, committing only when both took. <c>null</c> when they did; otherwise nothing is kept. The
+    ///     invitation's row is locked before the identity is inserted because that is the order every write takes
+    ///     them in (<see cref="IScopeCascades" />, #260): a hard delete of the scope removes its invitations before
+    ///     its own row, which the insert's foreign key holds. The scope's lock (<see cref="IInvariantLocks" />)
+    ///     comes before both, as that delete takes it (#384): the identity is then created wholly before a
+    ///     deletion of the scope, which finds it among the scope's members, or wholly after it.
     /// </summary>
     /// <param name="invitation">An invitation <see cref="ClaimAsync" /> returned.</param>
     /// <param name="email">The address registered; the spend takes only if it is the invitation's.</param>
     /// <param name="createIdentity">
     ///     Writes the identity inside the transaction it is handed, unless the address is held in the target:
     ///     <c>created</c> is <c>false</c> then, or the write may fail on a unique index. The identity's public id
-    ///     is recorded on the invitation.
+    ///     is recorded on the invitation. It runs under the scope's lock, so it is where a caller reads the scope
+    ///     again (<see cref="LockedScope.IsLiveAsync" />) and refuses one deleted since the request read it.
     /// </param>
     /// <param name="now">The moment the code must still be open at.</param>
     Task<RedemptionFailures?> RedeemAsync(
@@ -81,7 +85,8 @@ public interface IInvitationRedemption
 ///         one that exhausted the invitation.
 ///     </para>
 /// </remarks>
-public class InvitationRedemption(IRegistrationInvitations invitations, IWriteTransactions transactions)
+public class InvitationRedemption(
+    IRegistrationInvitations invitations, IWriteTransactions transactions, IInvariantLocks locks)
     : IInvitationRedemption
 {
     public async Task<(RegistrationInvitation? invitation, RedemptionFailures? failure)> ClaimAsync(
@@ -139,7 +144,16 @@ public class InvitationRedemption(IRegistrationInvitations invitations, IWriteTr
         // Every return before the commit rolls back, and so does an exception, which is left to the caller.
         await using var transaction = await transactions.BeginAsync();
 
-        // The invitation's row first (#260): the identity's insert takes a key-share lock on the scope, and the write
+        // The scope's lock before any row (#384), the place IInvariantLocks gives it: a deletion of the scope
+        // (UC-04, UC-05) holds it while it marks or removes the members it found, so the identity is created
+        // before the deletion looks or after it has committed, never beside it. Heimdall's own invitations
+        // (UC-69, UC-74) name no scope.
+        if (invitation.ScopeId is { } scopeId)
+        {
+            await locks.LockAsync([scopeId]);
+        }
+
+        // Then the invitation's row (#260): the identity's insert takes a key-share lock on the scope, and the write
         // order (IScopeCascades) puts the invitation before it, as a hard delete of the scope takes them.
         await invitations.LockAsync(invitation);
 

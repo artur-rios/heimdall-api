@@ -32,6 +32,7 @@ public class RegisterCommandHandlerTests
     private readonly AsyncFakeRepository<GoogleUser, long> _googleUsers = new();
     private readonly AsyncFakeRepository<RegistrationInvitation, long> _invitations = new();
     private readonly InMemoryWriteTransactions _transactions = new();
+    private InMemoryInvariantLocks _locks = new();
 
     private sealed class RecordingQueue(bool accepts = true) : IRegistrationQueue
     {
@@ -84,7 +85,7 @@ public class RegisterCommandHandlerTests
     private RegisterCommandHandler Handler(
         AsyncFakeRepository<Scope, long> scopes, IRegistrationQueue queue, IAsyncRepository<Person, long>? writer = null) =>
         new(new RegisterCommandValidator(), scopes, queue, _persons, _googleUsers, writer ?? _persons,
-            new InvitationRedemption(new InMemoryRegistrationInvitations(_invitations), _transactions),
+            new InvitationRedemption(new InMemoryRegistrationInvitations(_invitations), _transactions, _locks),
             NoCustomerLimits.Instance);
 
     private async Task<(RegistrationInvitation Invitation, string Code)> InvitationAsync(
@@ -230,7 +231,8 @@ public class RegisterCommandHandlerTests
         var googleUsers = new Mock<IAsyncReadOnlyRepository<GoogleUser, long>>(MockBehavior.Strict);
         var handler = new RegisterCommandHandler(
             new RegisterCommandValidator(), scopes, queue, persons.Object, googleUsers.Object, persons.Object,
-            new InvitationRedemption(new InMemoryRegistrationInvitations(_invitations), _transactions), NoCustomerLimits.Instance);
+            new InvitationRedemption(new InMemoryRegistrationInvitations(_invitations), _transactions, _locks),
+            NoCustomerLimits.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId));
@@ -410,6 +412,42 @@ public class RegisterCommandHandlerTests
         Assert.Single(_persons.Query());
         Assert.Equal(0, invitation.FailedAttempts);
         Assert.NotNull(invitation.UsedAt);
+    }
+
+    [UnitTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GivenTheScopeDeletedWhileWaitingForItsLock_WhenRegisteringWithACode_ThenRegistrationUnavailableAndCodeNotSpent(
+        bool hardDeleted)
+    {
+        // Given a scope found live and its code claimed, and the scope deleted by the request that held its lock:
+        // logically (UC-04) or for good (UC-05)
+        var (scopes, scope) = await ScopeStoreAsync(mode: RegistrationModes.InviteOnly);
+        var (invitation, code) = await InvitationAsync(scope);
+        _locks = new InMemoryInvariantLocks
+        {
+            OnLock = async () =>
+            {
+                if (hardDeleted)
+                {
+                    await scopes.DeleteAsync(scope);
+                }
+                else
+                {
+                    scope.IsDeleted = true;
+                }
+            }
+        };
+
+        // When
+        var output = await Handler(scopes, new RecordingQueue()).HandleAsync(Command(scope.PublicId, InvitedEmail, code));
+
+        // Then AF-68a, decided on the scope as it stands under the lock (#384): nobody is created, nothing is spent
+        Assert.Equal([AuthMessages.RegistrationUnavailable], output.Errors);
+        Assert.Equal([scope.Id], Assert.Single(_locks.ScopeLocks));
+        Assert.Empty(_persons.Query());
+        AssertNothingSpentOrCharged(invitation);
+        Assert.Equal(0, _transactions.Committed);
     }
 
     [UnitFact]

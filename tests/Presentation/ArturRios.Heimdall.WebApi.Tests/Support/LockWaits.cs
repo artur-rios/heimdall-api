@@ -62,6 +62,32 @@ public static class LockWaits
     }
 
     /// <summary>
+    ///     Runs <paramref name="first" /> until <paramref name="hold" /> holds it, starts <paramref name="second" />
+    ///     and waits until the database reports it blocked on a lock (or it finished), then lets the first go and
+    ///     waits for both. A deadlock surfaces here: as the exception of whichever PostgreSQL ended.
+    /// </summary>
+    /// <returns>Both results, and whether the second was seen blocked on a lock.</returns>
+    public static async Task<(TFirst First, TSecond Second, bool Blocked)> OverlapAsync<TFirst, TSecond>(
+        PostgresFixture db, PauseAfter hold, Func<Task<TFirst>> first, AppDbContext secondContext,
+        Func<Task<TSecond>> second)
+    {
+        var secondPid = await OpenAndGetPidAsync(secondContext);
+        var firstRun = first();
+
+        // Either the hold is reached, or the first request ended early, which the awaits below report.
+        await Task.WhenAny(hold.Reached, firstRun).WaitAsync(s_bound);
+
+        var secondRun = second();
+        var blocked = await WaitUntilBlockedOrDoneAsync(db, secondPid, secondRun);
+        hold.Resume();
+
+        // Both are awaited before either result is read, so neither is left running on a context being disposed.
+        await Task.WhenAll(firstRun, secondRun);
+
+        return (await firstRun, await secondRun, blocked);
+    }
+
+    /// <summary>
     ///     Holds the customer account's row lock, as the provider's webhook, the billing pass or a grant would, in a
     ///     transaction of the test's own, so a request that reaches its own lock of the row waits there. Answers the
     ///     holding session's process id too, so a wait can be told apart from another class's.

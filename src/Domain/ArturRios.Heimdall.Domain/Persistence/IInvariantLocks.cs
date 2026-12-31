@@ -13,6 +13,14 @@ namespace ArturRios.Heimdall.Domain.Persistence;
 ///         the first has committed, and then read what the first wrote.
 ///     </para>
 ///     <para>
+///         <b>A scope's deletion and a new member</b> (#384). The same lock makes a scope's deletion and the
+///         creation of a <c>User</c> in it one after the other. A deletion acts on the members it finds (UC-04,
+///         UC-05), and <c>PERSON.scope_id</c> is no foreign key, so a person inserted beside it was left naming a
+///         scope that no longer exists, or live in a deleted one. The requests that create a <c>User</c> — UC-06
+///         path a, UC-47's confirmation, UC-68 — take the scope's lock first in their transaction and read the
+///         scope again under it.
+///     </para>
+///     <para>
 ///         <b>The lock order, for every command.</b> Scope rows first — in ascending id order, in one
 ///         statement — and then the System Admin set. A command takes its locks once, before its guards
 ///         read, through one <see cref="LockAsync" /> call that takes them in that order, and never again in

@@ -90,6 +90,9 @@ public class PendingRegistrationConfirmerTests
         // One per fixture too, so a test can count what was committed.
         public InMemoryWriteTransactions Transactions { get; } = new();
 
+        // What was locked, and what another request does while the confirmation waits for the lock.
+        public InMemoryInvariantLocks Locks { get; init; } = new();
+
         public PendingRegistrationConfirmer Confirmer(
             IAsyncRepository<Person, long>? personWriter = null,
             IAsyncReadOnlyRepository<PendingRegistration, long>? pendingReader = null,
@@ -97,7 +100,7 @@ public class PendingRegistrationConfirmerTests
             ILogger<PendingRegistrationConfirmer>? logger = null) =>
             new(pendingReader ?? Pending, pendingWriter ?? Pending, Persons, GoogleUsers,
                 personWriter ?? Persons, AtomicWrites, Transactions,
-                logger ?? NullLogger<PendingRegistrationConfirmer>.Instance, NoCustomerLimits.Instance);
+                logger ?? NullLogger<PendingRegistrationConfirmer>.Instance, NoCustomerLimits.Instance, Scopes, Locks);
 
         public async Task<Scope> ScopeAsync(bool open = true, bool isDeleted = false)
         {
@@ -291,6 +294,77 @@ public class PendingRegistrationConfirmerTests
         Assert.Empty(fixture.People());
         // The claim is not committed, so the database puts the row back (#209); the fake cannot
         // undo it, which the functional suite shows against PostgreSQL.
+        Assert.Equal(0, fixture.Transactions.Committed);
+    }
+
+    [UnitFact]
+    public async Task GivenAValidPendingToken_WhenConfirming_ThenTheScopeIsLockedBeforeTheClaim()
+    {
+        // Given
+        var waitingAtLock = -1;
+        Fixture? fixture = null;
+        fixture = new Fixture
+        {
+            Locks = new InMemoryInvariantLocks
+            {
+                OnLock = () =>
+                {
+                    waitingAtLock = fixture!.Waiting().Count;
+                    return Task.CompletedTask;
+                }
+            }
+        };
+        var scope = await fixture.ScopeAsync();
+        var token = await fixture.PendingAsync(scope);
+
+        // When
+        var result = await ConfirmAsync(fixture.Confirmer(), token);
+
+        // Then the scope's lock was taken, alone and while the row was still unclaimed (#384): the scope's lock
+        // comes before any of its rows, as a hard delete of the scope takes them
+        Assert.Equal(PendingRegistrationOutcome.Confirmed, result.Outcome);
+        Assert.Equal([scope.Id], Assert.Single(fixture.Locks.ScopeLocks));
+        Assert.Equal(0, fixture.Locks.SystemAdminLocks);
+        Assert.Equal(1, waitingAtLock);
+    }
+
+    [UnitTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GivenTheScopeDeletedWhileWaitingForItsLock_WhenConfirming_ThenRefusedAndNothingIsClaimed(bool hardDeleted)
+    {
+        // Given a scope read live with the registration, and deleted by the request that held its lock: logically
+        // (UC-04), or for good (UC-05), which takes the registration with it
+        Fixture? fixture = null;
+        Scope? scope = null;
+        fixture = new Fixture
+        {
+            Locks = new InMemoryInvariantLocks
+            {
+                OnLock = async () =>
+                {
+                    if (hardDeleted)
+                    {
+                        await fixture!.Scopes.DeleteAsync(scope!);
+                    }
+                    else
+                    {
+                        scope!.IsDeleted = true;
+                    }
+                }
+            }
+        };
+        scope = await fixture.ScopeAsync();
+        var token = await fixture.PendingAsync(scope);
+
+        // When
+        var result = await ConfirmAsync(fixture.Confirmer(), token);
+
+        // Then AF-47f, decided on the scope as it stands under the lock, before the claim: nobody is created
+        // and the row is not touched
+        Assert.Equal(PendingRegistrationOutcome.Refused, result.Outcome);
+        Assert.Empty(fixture.People());
+        Assert.Single(fixture.Waiting());
         Assert.Equal(0, fixture.Transactions.Committed);
     }
 

@@ -374,6 +374,8 @@ sequenceDiagram
 
 Steps 3 and 4 are one transaction (#204): if either fails, the scope and every member are left as they were. Step 4 is one statement per kind of member, so no member is loaded, however large the scope.
 
+The transaction holds the scope's lock, which the requests that create a `User` in the scope take too, first in their own transaction: UC-06 path a, the confirmation of a pending registration (UC-47, through UC-14) and a registration by invitation (UC-68). So the deletion and such a creation run one after the other (#384): a `User` created first is marked in step 4 with the other members, and a creation that follows the deletion finds the scope deleted and is refused as its use case says (AF-06b, AF-47f, AF-68a). No live `User` is left in a deleted scope.
+
 **Alternative Flows:**
 
 | ID | Condition | Outcome |
@@ -415,6 +417,13 @@ removed: the lock the provider's events (UC-79), a grant (UC-80), a move (UC-82)
 the billing pass take. Once the scope is gone, in the same transaction, a holderless account left with no scope is
 deleted with it (FR-BI-07), which is decided under that lock: two requests that each remove one of an account's last
 scopes decide one after the other, and the second, finding it empty, deletes it (#385).
+
+The scope's lock also orders the deletion and the creation of a `User` in the scope (#384). The requests that create
+one — UC-06 path a, the confirmation of a pending registration (UC-47, through UC-14) and a registration by invitation
+(UC-68) — take the same lock, first in their own transaction and before any row, and read the scope again under it. A
+`User` created before the deletion took the lock is among the members step 3 reads, and is tombstoned and removed
+with them; a creation that follows the deletion finds no scope and is refused as its use case says (AF-06b, AF-47f,
+AF-68a). No `User` is left naming a scope that no longer exists.
 
 **Alternative Flows:**
 

@@ -43,7 +43,8 @@ public class RegisterAdminCommandHandlerTests
 
         return new RegisterAdminCommandHandler(
             new RegisterAdminCommandValidator(), _settings, _persons, writer ?? _persons,
-            new InvitationRedemption(new InMemoryRegistrationInvitations(_invitations), _transactions));
+            new InvitationRedemption(
+                new InMemoryRegistrationInvitations(_invitations), _transactions, InMemoryInvariantLocks.Instance));
     }
 
     private async Task<(RegistrationInvitation Invitation, string Code)> InvitationAsync(
