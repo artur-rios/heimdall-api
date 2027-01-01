@@ -7,6 +7,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The Operations & Infrastructure Document gains §0.4, "A sign-up's audit entry that keeps its target", and the Data
+  Retention Schedule, §7, names the case (#404). Since 7.0.0 the audit entry of a first sign-in through Google names
+  the Google User it created as its target. A Google User removed with its scope by the foreign key's cascade, without
+  a tombstone (the overlap #391 closes, under Fixed), left that entry naming an id the audit pass never selects and
+  the database refuses to clear (NFR-21). Shown against PostgreSQL as the API's login, on that state built beside the
+  real hard delete. Nothing in the API or the database changes, and there is no migration. **Operators:** §0.4 holds a
+  read-only query that counts such entries. Run it on the Application Server, in production and in homologation, now
+  and once more after this release is deployed; after that none can appear. No rows are expected. Only if it returns
+  rows, the same section gives a one-time repair that the database's owner runs by hand (the API's login is refused):
+  it writes the missing tombstones, the ordinary audit pass then clears those targets on its next run, and removes
+  the tombstones a day later. The query, the repair and the check that follows it are the statements the tests run,
+  word for word.
+
 ### Fixed
 
 - A verification link sent again that cannot be stored no longer costs the person the links they hold (#405). A
@@ -192,11 +207,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   above.
 - A first sign-in through Google into a scope while that scope is being deleted no longer slips past the deletion
   (#391). Deleting a scope acts on the members it finds, and a Google User created at that moment (UC-25) was not
-  among them. Beside a hard delete (UC-05), a sign-up without an invitation code was answered `200` with a token
-  and its new Google User was then removed with the scope, without the erased-subject tombstone the deletion
-  writes for the members it read (NFR-21) and without which the audit entries naming it can never be cleared; a
-  sign-up with a code was answered `409` "Conflict: the operation violates a data-integrity rule.". Beside a
-  logical delete (UC-04), either sign-up left a live Google User in the deleted scope, holding a token, its
+  among them. Beside a hard delete of the scope (UC-05), or of the person who alone owns it when it is billed
+  (UC-10), which removes the scope the same way, a sign-up without an invitation code was answered `200` with a
+  token and its new Google User was then removed with the scope, without the erased-subject tombstone the deletion
+  writes for the members it read (NFR-21), and without which the target of the audit entry its sign-up wrote is
+  never cleared: the audit pass passes it over, and the database refuses the clearing; a sign-up with a code was
+  answered `409` "Conflict: the operation violates a data-integrity rule.".
+  Beside a logical delete (UC-04), either sign-up left a live Google User in the deleted scope, holding a token, its
   invitation code spent. The sign-up now takes the scope's lock before it writes, the lock both deletions hold, as
   the requests that create a `User` do (#384), so the two run one after the other: a Google User created first is
   tombstoned and removed, or marked deleted, with the scope's other members, and a sign-up that follows the
@@ -207,7 +224,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   A Google User left live in a logically deleted scope cannot sign in, since the scope refuses every sign-in, and
   is marked deleted by deleting the scope again (`DELETE /api/scopes/{id}` runs its cascade again for a scope
   already deleted). An audit entry naming a Google User that a hard delete removed without a tombstone keeps
-  naming that id.
+  naming that id: the Operations & Infrastructure Document, §0.4, counts such entries and says what to do about
+  one (#404, under Changed).
 - A database failure while a customer's billed scopes and account are written is answered as any other failed
   write is, no longer `500` "Internal server error, please try again later". Deleting a person (UC-09), hard-deleting
   one (UC-10) and a person's erasure request (UC-42) soft-delete or delete the billed scopes the person alone owns

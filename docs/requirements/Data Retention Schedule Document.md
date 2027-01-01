@@ -347,6 +347,12 @@ approximates. A tombstone whose row is still there (a delete that failed after w
 ground at all. An id that resolves to nobody and was never tombstoned — a hard-deleted scope's, or a
 person's removed before tombstones existed — is still kept, because nothing says it was ever a
 person's; the ids of persons hard-deleted before #195 were never recorded and cannot be cleared.
+Nor was the id of a Google User removed with its scope by the foreign key's cascade before #391: a
+first sign-in through Google written in the instant its scope was being hard-deleted was not among
+the members the deletion tombstoned, so the audit entry of that sign-up keeps its target (#404). The
+sign-up has waited for the deletion since #391, so none is added;
+[§0.4 of the Operations & Infrastructure Document](Operations%20%26%20Infrastructure%20Document.md)
+gives the query that counts such entries and the one-time repair for a deployment that has any.
 
 **Erasure does not wait for the clock.** When a data subject is erased under §4, the entries they
 produced lose their attribution, and the entries about them lose their target, on the pass's next
