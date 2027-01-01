@@ -415,37 +415,10 @@ public class UniformResendAnswerTests(PostgresFixture db)
         }
     }
 
-    /// <summary>
-    ///     Waits until <paramref name="request" />'s session waits for <paramref name="first" /> or
-    ///     <paramref name="second" />, watching <c>pg_blocking_pids</c> rather than sleeping a guess, and says
-    ///     which: a session that asks for a row two others share waits for them one after the other, and which
-    ///     comes first is the database's to choose.
-    /// </summary>
-    /// <returns>The session waited for, and the other one.</returns>
-    private async Task<(OtherWriter WaitedFor, OtherWriter Other)> WaitedForAsync(
-        Task request, OtherWriter first, OtherWriter second)
-    {
-        await using var connection = new NpgsqlConnection(db.ConnectionString);
-        await connection.OpenAsync();
-        int? blocker = null;
-
-        await Poll.UntilAsync(async () =>
-        {
-            Assert.False(request.IsCompleted, "The request ended without waiting for the configuration's lock.");
-
-            await using var command = new NpgsqlCommand(
-                """
-                SELECT blocker FROM pg_stat_activity, unnest(pg_blocking_pids(pid)) AS blocker
-                WHERE blocker = ANY(@holders) LIMIT 1
-                """, connection);
-            command.Parameters.AddWithValue("holders", new[] { first.Pid, second.Pid });
-            blocker = await command.ExecuteScalarAsync() as int?;
-
-            return blocker is not null;
-        }, "The request never waited for a session that shares the configuration's row.");
-
-        return blocker == first.Pid ? (first, second) : (second, first);
-    }
+    /// <summary>Which of the two sharers the request waits for first (<see cref="LockWaits.WaitedForAsync" />).</summary>
+    private Task<(OtherWriter WaitedFor, OtherWriter Other)> WaitedForAsync(
+        Task request, OtherWriter first, OtherWriter second) =>
+        LockWaits.WaitedForAsync(db, request, first, second);
 
     /// <summary>
     ///     Ends the server process <paramref name="pid" />, as the database ends every session when it restarts

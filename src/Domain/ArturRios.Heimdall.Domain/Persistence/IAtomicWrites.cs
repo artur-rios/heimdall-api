@@ -164,6 +164,30 @@ public interface IAtomicWrites
         Person person, int maxPerWindow, DateTime now, DateTime lastSentBefore, DateTime windowEndsAt);
 
     /// <summary>
+    ///     FR-PE-16: gives back one account email that was reserved and then not sent (#414) — puts the
+    ///     person's budget back as <paramref name="replaced" />, only while it still is exactly as that
+    ///     reservation left it.
+    /// </summary>
+    /// <param name="person">The account the email was charged to.</param>
+    /// <param name="reserved">The budget as the reservation being given back left it.</param>
+    /// <param name="replaced">The budget as that reservation found it.</param>
+    /// <returns>
+    ///     Whether the send was given back. <see langword="false" /> when the budget is no longer as the
+    ///     reservation left it — a later reservation stands on it, it was given back already, or it was
+    ///     cleared — and then nothing is written.
+    /// </returns>
+    /// <remarks>
+    ///     One statement, whose condition is the whole of <paramref name="reserved" />: the count, the window
+    ///     and the stamp. A reservation made since changed at least the count, so it is never given back
+    ///     with this one, and the count never falls below the sends that were made (NFR-27); the cost of
+    ///     giving nothing back is the one slot a reserved send always cost. Where it applies, nothing has
+    ///     touched the budget since the reservation, so <paramref name="replaced" /> is what it would hold
+    ///     had the request never been made. On success the instance's three columns are set to it.
+    /// </remarks>
+    Task<bool> TryReturnAccountEmailAsync(
+        Person person, AccountEmailBudgetState reserved, AccountEmailBudgetState replaced);
+
+    /// <summary>
     ///     Takes the configuration's row lock (<c>SELECT … FOR NO KEY UPDATE</c>) for the caller's
     ///     <see cref="IWriteTransaction" />, before the caller spends one of its codes and then writes the
     ///     configuration (UC-37), or retires its email codes and inserts a new one (the reissue of UC-11, UC-36

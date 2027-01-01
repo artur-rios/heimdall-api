@@ -48,6 +48,25 @@ public interface ITwoFactorEmailCodeIssuer
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    ///     <see cref="ReissueAsync(TwoFactorAuth, string, CancellationToken)" />, for a caller that must know,
+    ///     when the reissue fails, whether its code was stored by then: UC-36 gives the send it reserved back
+    ///     only when it was not (FR-PE-16, #414).
+    /// </summary>
+    /// <param name="twoFactorAuth">The configuration the code belongs to.</param>
+    /// <param name="email">The address to mail it to — the person's own, never one a caller supplied.</param>
+    /// <param name="stored">
+    ///     Called once, when the transaction that retires the outstanding codes and stores the new one has
+    ///     committed, and before anything else is done with the code. Errors returned, or an exception thrown,
+    ///     without it having been called mean no code was stored as far as the request can tell (a commit that
+    ///     fails for a temporary reason may have been applied, #413) and none was mailed. One thrown after it
+    ///     comes from the read of the scope's sender or from the sender.
+    /// </param>
+    /// <param name="cancellationToken">The request's, for the lookup of the scope's sender.</param>
+    /// <returns>As the other overload.</returns>
+    Task<IEnumerable<string>?> ReissueAsync(TwoFactorAuth twoFactorAuth, string email, Action stored,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     ///     Marks every not-yet-used, not-yet-expired code for the configuration as used, without
     ///     issuing a replacement — what UC-36 does when the Email method is deselected and the
     ///     outstanding code should simply stop working.

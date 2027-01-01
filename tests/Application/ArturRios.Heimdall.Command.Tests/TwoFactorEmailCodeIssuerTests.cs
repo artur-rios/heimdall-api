@@ -290,6 +290,62 @@ public class TwoFactorEmailCodeIssuerTests
     }
 
     [UnitFact]
+    public async Task GivenACallerAsksWhenTheCodeIsStored_WhenReissuing_ThenItIsToldOnceAfterTheCommitAndBeforeTheMail()
+    {
+        // Given a caller that notes what had happened by the time it was told (UC-36, FR-PE-16)
+        var fixture = NewFixture();
+        var told = new List<(int Committed, int Sent)>();
+
+        // When
+        var errors = await fixture.Issuer().ReissueAsync(
+            fixture.TwoFactorAuth, Email, () => told.Add((fixture.Transactions.Committed, fixture.Sent.Count)));
+
+        // Then
+        Assert.Null(errors);
+        Assert.Equal([(1, 0)], told);
+        Assert.Single(fixture.Sent);
+    }
+
+    [UnitTheory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task GivenAWriteOfTheReissueIsRefused_WhenACallerAsksWhenTheCodeIsStored_ThenItIsNeverTold(
+        bool refuseCreate, bool refuseUpdate)
+    {
+        // Given a store that refuses the new code, or the retirement of the one outstanding
+        var fixture = NewFixture(new RefusingCodes(refuseCreate, refuseUpdate));
+        await SeedCodeAsync(fixture);
+        var told = 0;
+
+        // When
+        var errors = await fixture.Issuer().ReissueAsync(fixture.TwoFactorAuth, Email, () => told++);
+
+        // Then
+        Assert.NotNull(errors);
+        Assert.Equal(0, told);
+        Assert.Equal(0, fixture.Transactions.Committed);
+    }
+
+    [UnitFact]
+    public async Task GivenTheSenderThrows_WhenACallerAsksWhenTheCodeIsStored_ThenItWasToldBeforeTheFailure()
+    {
+        // Given a sender that throws: the code is stored by then, which is what the caller must be able to tell
+        var fixture = NewFixture();
+        fixture.Sender
+            .Setup(sender => sender.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EmailSender?>()))
+            .ThrowsAsync(new InvalidOperationException("The sender failed."));
+        var told = 0;
+
+        // When
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => fixture.Issuer().ReissueAsync(fixture.TwoFactorAuth, Email, () => told++));
+
+        // Then
+        Assert.Equal(1, told);
+        Assert.Single(fixture.Codes());
+    }
+
+    [UnitFact]
     public async Task GivenAnOutstandingCodeCannotBeRetired_WhenReissuing_ThenTheErrorIsReturnedAndNoCodeIsIssued()
     {
         // Given — a live code the store will not mark used. Issuing beside it would leave two redeemable codes,

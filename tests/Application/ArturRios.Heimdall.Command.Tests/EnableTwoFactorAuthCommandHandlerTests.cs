@@ -1,3 +1,4 @@
+using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Input.Validation;
@@ -6,10 +7,12 @@ using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Util.Hashing;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
+using Microsoft.Extensions.Logging;
 using Moq;
 
 namespace ArturRios.Heimdall.Command.Tests;
@@ -19,7 +22,8 @@ namespace ArturRios.Heimdall.Command.Tests;
 // stand-in for "caller is a Google User", since a Google-issued token never names a Person to begin
 // with), AF-36c (no method selected, via the real validator), and AF-36d (re-initiating over a
 // pending setup overwrites it rather than creating a second row). Also the current password the
-// request has to carry (FR-2F-18).
+// request has to carry (FR-2F-18), and the send an Email selection reserves (FR-2F-19), which a setup that
+// fails before its code is stored gives back (AF-36h, FR-PE-16).
 public class EnableTwoFactorAuthCommandHandlerTests
 {
     private const string Password = "Str0ng-Enable-Pass!";
@@ -45,21 +49,35 @@ public class EnableTwoFactorAuthCommandHandlerTests
         /// <summary>The waits the handler advised, as the <c>Retry-After</c> of its refusals.</summary>
         public RecordingRetryAfterAdvisor RetryAfter { get; } = new();
 
-        public EnableTwoFactorAuthCommandHandler Handler() =>
+        /// <summary>What the handler logged: the return of a send that did not go through (AF-36h).</summary>
+        public RecordingLogger<EnableTwoFactorAuthCommandHandler> Log { get; } = new();
+
+        /// <summary>
+        ///     The handler over the fakes, or over what a test puts in their place: a store of configurations or
+        ///     an issuer that fails, conditional writes that do.
+        /// </summary>
+        public EnableTwoFactorAuthCommandHandler Handler(
+            IAsyncRepository<TwoFactorAuth, long>? configurations = null,
+            ITwoFactorEmailCodeIssuer? issuer = null,
+            IAtomicWrites? atomicWrites = null) =>
             new(
                 new EnableTwoFactorAuthCommandValidator(),
                 Persons,
                 TwoFactorAuths,
-                TwoFactorAuths,
-                // The real issuer over the fake repositories and the recording sender, so the
-                // assertions about what lands in EmailCodes — and about the address the code went
-                // to — keep testing the behaviour rather than the call.
-                new TwoFactorEmailCodeIssuer(EmailCodes, EmailCodes, EmailSender.Object, StubScopeEmailSenders.None,
-                InMemoryAtomicWrites.Instance, InMemoryWriteTransactions.Instance),
+                configurations ?? TwoFactorAuths,
+                issuer ?? Issuer(EmailCodes),
                 Protector.Object,
-                InMemoryAtomicWrites.Instance,
+                atomicWrites ?? InMemoryAtomicWrites.Instance,
                 new AdminEmailOptions { Cooldown = TimeSpan.FromMinutes(5) },
-                RetryAfter);
+                RetryAfter,
+                Log);
+
+        // The real issuer over the fake repositories and the recording sender, so the
+        // assertions about what lands in EmailCodes — and about the address the code went
+        // to — keep testing the behaviour rather than the call.
+        public TwoFactorEmailCodeIssuer Issuer(IAsyncRepository<TwoFactorEmailCode, long> codes) =>
+            new(EmailCodes, codes, EmailSender.Object, StubScopeEmailSenders.None,
+                InMemoryAtomicWrites.Instance, InMemoryWriteTransactions.Instance);
 
         public EnableTwoFactorAuthCommand Command(params string[] methods) => new()
         {
@@ -618,5 +636,239 @@ public class EnableTwoFactorAuthCommandHandlerTests
         // Then
         var wait = Assert.Single(fixture.RetryAfter.Advised);
         Assert.InRange(wait, TimeSpan.FromHours(10) - TimeSpan.FromMinutes(1), TimeSpan.FromHours(10));
+    }
+
+    // AF-36h (FR-PE-16, #414): the send a setup reserved is given back when it fails before its code is stored.
+
+    private const string WriteRefused = "The write was refused.";
+
+    /// <summary>Two sends in a window that ends in ten hours, the last two hours ago: out of the cooldown.</summary>
+    private static AccountEmailBudgetState SpendSome(Person person)
+    {
+        person.AccountEmailsSent = 2;
+        person.AccountEmailWindowEndsAt = DateTime.UtcNow.AddHours(10);
+        person.AccountEmailLastSentAt = DateTime.UtcNow.AddHours(-2);
+
+        return AccountEmailBudgetState.Of(person);
+    }
+
+    /// <summary>The issuer, doing what a test tells it to in place of issuing a code.</summary>
+    private sealed class ScriptedIssuer(Func<Action, IEnumerable<string>?> reissue) : ITwoFactorEmailCodeIssuer
+    {
+        public Task<IEnumerable<string>?> ReissueAsync(TwoFactorAuth twoFactorAuth, string email,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("A setup asks to be told when its code is stored.");
+
+        public Task<IEnumerable<string>?> ReissueAsync(TwoFactorAuth twoFactorAuth, string email, Action stored,
+            CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                return Task.FromResult(reissue(stored));
+            }
+            catch (Exception exception)
+            {
+                return Task.FromException<IEnumerable<string>?>(exception);
+            }
+        }
+
+        public Task<IEnumerable<string>?> RetireOutstandingAsync(long twoFactorAuthId) =>
+            Task.FromResult<IEnumerable<string>?>(null);
+    }
+
+    private static void VerifyNothingWasMailed(Fixture fixture) =>
+        fixture.EmailSender.Verify(
+            sender => sender.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EmailSender?>()), Times.Never);
+
+    [UnitFact]
+    public async Task GivenThePendingConfigurationCannotBeCreated_WhenSelectingEmail_ThenTheFailureIsAnsweredAndTheSendIsGivenBack()
+    {
+        // Given a budget in use, and a store that refuses the pending configuration
+        var fixture = await FixtureAsync();
+        var before = SpendSome(fixture.Person);
+        var configurations = new ScriptedRepository<TwoFactorAuth, long>(fixture.TwoFactorAuths) { CreateError = WriteRefused };
+
+        // When
+        var output = await fixture.Handler(configurations).HandleAsync(fixture.Command("Email"));
+
+        // Then — the budget is what it was, to the stamp
+        Assert.Equal([WriteRefused], output.Errors);
+        Assert.Equal(before, AccountEmailBudgetState.Of(fixture.Person));
+        Assert.Empty(fixture.Log.Entries);
+        VerifyNothingWasMailed(fixture);
+    }
+
+    [UnitFact]
+    public async Task GivenTheCodeCannotBeStored_WhenSelectingEmail_ThenTheFailureIsAnsweredAndTheSendIsGivenBack()
+    {
+        // Given a budget in use, and a store that refuses the new code
+        var fixture = await FixtureAsync();
+        var before = SpendSome(fixture.Person);
+        var codes = new ScriptedRepository<TwoFactorEmailCode, long>(fixture.EmailCodes) { CreateError = WriteRefused };
+
+        // When
+        var output = await fixture.Handler(issuer: fixture.Issuer(codes)).HandleAsync(fixture.Command("App", "Email"));
+
+        // Then
+        Assert.Equal([WriteRefused], output.Errors);
+        Assert.Equal(before, AccountEmailBudgetState.Of(fixture.Person));
+        Assert.Empty(fixture.Log.Entries);
+        VerifyNothingWasMailed(fixture);
+    }
+
+    [UnitFact]
+    public async Task GivenTheNeverUsedBudget_WhenTheCodeCannotBeStored_ThenTheBudgetIsAsIfNothingWasEverSent()
+    {
+        // Given a person whose requests never had an account email sent: the reservation opens their first window
+        var fixture = await FixtureAsync();
+        var codes = new ScriptedRepository<TwoFactorEmailCode, long>(fixture.EmailCodes) { CreateError = WriteRefused };
+
+        // When
+        var output = await fixture.Handler(issuer: fixture.Issuer(codes)).HandleAsync(fixture.Command("Email"));
+
+        // Then — no window is left open by a send that was never made
+        Assert.False(output.Success);
+        Assert.Equal(new AccountEmailBudgetState(0, null, null), AccountEmailBudgetState.Of(fixture.Person));
+    }
+
+    [UnitFact]
+    public async Task GivenTheIssuerThrowsBeforeItsCodeIsStored_WhenSelectingEmail_ThenTheSendIsGivenBackAndTheFailureGoesOn()
+    {
+        // Given an issuer that throws with no code stored, as the victim of a deadlock does, or a commit that fails
+        var fixture = await FixtureAsync();
+        var before = SpendSome(fixture.Person);
+        var failure = new InvalidOperationException("The transaction was ended.");
+        var issuer = new ScriptedIssuer(_ => throw failure);
+
+        // When
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => fixture.Handler(issuer: issuer).HandleAsync(fixture.Command("Email")));
+
+        // Then — the request fails as it did, and the send is given back
+        Assert.Same(failure, thrown);
+        Assert.Equal(before, AccountEmailBudgetState.Of(fixture.Person));
+        Assert.Empty(fixture.Log.Entries);
+    }
+
+    [UnitFact]
+    public async Task GivenTheIssuerThrowsOnceItsCodeIsStored_WhenSelectingEmail_ThenTheSendStaysCharged()
+    {
+        // Given an issuer that stores its code and then throws: the read of the scope's sender, or the sender
+        var fixture = await FixtureAsync();
+        var before = SpendSome(fixture.Person);
+        var issuer = new ScriptedIssuer(stored =>
+        {
+            stored();
+
+            throw new InvalidOperationException("The sender could not be read.");
+        });
+
+        // When
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => fixture.Handler(issuer: issuer).HandleAsync(fixture.Command("Email")));
+
+        // Then
+        Assert.Equal(before.Sent + 1, fixture.Person.AccountEmailsSent);
+        Assert.True(fixture.Person.AccountEmailLastSentAt > before.LastSentAt);
+        Assert.Empty(fixture.Log.Entries);
+    }
+
+    [UnitFact]
+    public async Task GivenTheSenderThrows_WhenSelectingEmail_ThenTheSendStaysCharged()
+    {
+        // Given a sender that throws once it is handed the code: whatever it did with it, the send was made
+        var fixture = await FixtureAsync();
+        var before = SpendSome(fixture.Person);
+        fixture.EmailSender
+            .Setup(sender => sender.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EmailSender?>()))
+            .ThrowsAsync(new InvalidOperationException("The sender failed."));
+
+        // When
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => fixture.Handler().HandleAsync(fixture.Command("Email")));
+
+        // Then
+        Assert.Single(fixture.EmailCodes.Query().ToList());
+        Assert.Equal(before.Sent + 1, fixture.Person.AccountEmailsSent);
+        Assert.True(fixture.Person.AccountEmailLastSentAt > before.LastSentAt);
+    }
+
+    [UnitFact]
+    public async Task GivenTheConfigurationsLastSaveFails_WhenSelectingEmail_ThenTheSendStaysCharged()
+    {
+        // Given a store that refuses the save that follows the mail
+        var fixture = await FixtureAsync();
+        var before = SpendSome(fixture.Person);
+        var configurations = new ScriptedRepository<TwoFactorAuth, long>(fixture.TwoFactorAuths) { UpdateError = WriteRefused };
+
+        // When
+        var output = await fixture.Handler(configurations).HandleAsync(fixture.Command("Email"));
+
+        // Then — the code was mailed, so the send is not given back
+        Assert.Equal([WriteRefused], output.Errors);
+        fixture.EmailSender.Verify(
+            sender => sender.SendAsync(fixture.Person.Email, It.IsAny<string>(), It.IsAny<EmailSender?>()), Times.Once);
+        Assert.Equal(before.Sent + 1, fixture.Person.AccountEmailsSent);
+        Assert.Empty(fixture.Log.Entries);
+    }
+
+    [UnitFact]
+    public async Task GivenAnotherSendWasReservedSince_WhenTheCodeCannotBeStored_ThenNothingIsGivenBackAndItIsLogged()
+    {
+        // Given an issuer that fails once another of the person's requests has reserved a send of its own
+        var fixture = await FixtureAsync();
+        var before = SpendSome(fixture.Person);
+        var later = DateTime.UtcNow.AddMinutes(6);
+        var issuer = new ScriptedIssuer(_ =>
+        {
+            fixture.Person.AccountEmailsSent++;
+            fixture.Person.AccountEmailLastSentAt = later;
+
+            return [WriteRefused];
+        });
+
+        // When
+        var output = await fixture.Handler(issuer: issuer).HandleAsync(fixture.Command("Email"));
+
+        // Then — the later send stands, and so does this request's slot under it
+        Assert.Equal([WriteRefused], output.Errors);
+        Assert.Equal(
+            new AccountEmailBudgetState(before.Sent + 2, before.WindowEndsAt, later),
+            AccountEmailBudgetState.Of(fixture.Person));
+        var (level, text) = Assert.Single(fixture.Log.Entries);
+        Assert.Equal(LogLevel.Warning, level);
+        Assert.StartsWith("The send reserved for a two-factor setup code was not given back", text);
+    }
+
+    [UnitFact]
+    public async Task GivenTheReturnOfTheSendThrows_WhenTheCodeCannotBeStored_ThenTheCodesFailureIsAnsweredAndTheReturnsIsLogged()
+    {
+        // Given conditional writes whose return of a send throws, and a store that refuses the new code
+        var fixture = await FixtureAsync();
+        var codes = new ScriptedRepository<TwoFactorEmailCode, long>(fixture.EmailCodes) { CreateError = WriteRefused };
+        var atomicWrites = new Mock<IAtomicWrites>();
+        atomicWrites
+            .Setup(writes => writes.TryReserveReauthenticationAsync(
+                fixture.Person, It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .ReturnsAsync(true);
+        atomicWrites
+            .Setup(writes => writes.TryReserveAccountEmailAsync(
+                fixture.Person, It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .ReturnsAsync(AccountEmailReservation.Reserved);
+        atomicWrites
+            .Setup(writes => writes.TryReturnAccountEmailAsync(
+                fixture.Person, It.IsAny<AccountEmailBudgetState>(), It.IsAny<AccountEmailBudgetState>()))
+            .ThrowsAsync(new InvalidOperationException("The connection was lost."));
+
+        // When
+        var output = await fixture.Handler(issuer: fixture.Issuer(codes), atomicWrites: atomicWrites.Object)
+            .HandleAsync(fixture.Command("Email"));
+
+        // Then — the answer is the code's failure, and the return's is logged, once, without the address (NFR-22)
+        Assert.Equal([WriteRefused], output.Errors);
+        var (level, text) = Assert.Single(fixture.Log.Entries);
+        Assert.Equal(LogLevel.Error, level);
+        Assert.StartsWith("The send reserved for a two-factor setup code could not be given back", text);
+        Assert.DoesNotContain(fixture.Person.Email, text);
     }
 }

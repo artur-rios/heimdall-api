@@ -24,6 +24,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- An email two-factor setup that fails before its code is stored no longer keeps its send counted (#414). Starting
+  a setup with the email method (UC-36, `POST /api/auth/2fa/enable`) reserves one send from the person's
+  account-email budget (FR-PE-16: one per cooldown, five minutes by default, and five a day) before it writes
+  anything. When a write after that failed (the pending configuration could not be created, the code of an earlier
+  setup could not be retired, the new code could not be stored or its transaction committed, or PostgreSQL ended
+  the request to break a deadlock), the request answered its failure and mailed nothing, which was right, but the
+  send stayed counted: the same request sent again was refused `429` "An email of this kind was sent to you
+  recently. Try again in a few minutes." until the cooldown ended, and at a first setup the person held no earlier
+  code to use meanwhile. Reproduced through HTTP against PostgreSQL with each of those writes and the commit failed
+  in turn, and with the request ended as the victim of a real deadlock (`40P01`). The send is now given back: the
+  budget's three columns are put back as they were before the reservation, so the retry goes through at once and
+  is charged as the send it is. The request still answers the failure it had, `503` "The data store is temporarily
+  unavailable. Please retry." when the database may accept the write later. The return is one conditional write
+  that applies only while the budget still is exactly as this request's reservation left it, so it can only give
+  back that reservation: when another of the person's requests has reserved a send since (possible only with a
+  cooldown shorter than the request, such as 0), nothing is given back and the count stays at or above what was
+  sent (NFR-27), shown with one request held and the other run beside it, and with ten racing. A commit that fails for a temporary reason may
+  have been applied (#413): its send is given back too, since the code it stored was never mailed, and the retry
+  replaces that code. Once the code is stored the send stays counted, whatever follows: the read of the scope's
+  sender, the sender, the save of the configuration. If the return itself fails, the answer is unchanged, the send
+  stays counted as before, and the handler logs at Error "The send reserved for a two-factor setup code could not
+  be given back: its return failed", with the exception and without the address (NFR-22); when it finds the budget
+  changed it logs at Warning "The send reserved for a two-factor setup code was not given back: the account-email
+  budget has changed since it was reserved". This is for a setup's code only: a verification link asked for again
+  (UC-15, #405) and the notice of a changed address (UC-08) keep their reserved send counted, as before. FR-PE-16,
+  FR-2F-19 and UC-36 (AF-36h) say so. No request or response changes shape, and there is no migration.
+
 - The two-factor code resend answers a genuine challenge whose reissue fails as it answers every other request
   (#412). `POST /api/auth/2fa/challenge/resend` (UC-46) answers `200` "If the challenge is still valid, a new code
   has been sent." whether the challenge is valid, unknown, forged, expired or exhausted, so that the answer says

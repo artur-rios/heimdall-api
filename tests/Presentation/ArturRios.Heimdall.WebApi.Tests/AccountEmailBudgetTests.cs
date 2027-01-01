@@ -3,6 +3,7 @@ using ArturRios.Configuration.Enums;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Data.Persistence;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
@@ -14,6 +15,7 @@ using ArturRios.Util.Http;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Functional;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
@@ -21,7 +23,9 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 // emails a person's own requests can have sent — a resent verification link, a two-factor setup code,
 // the notice an own email change sends to the address it leaves — at most one per cooldown and five a
 // day. The reservation is one conditional UPDATE on the person row, so what matters is what a burst
-// gets, what the daily cap answers, and that switching an address back and forth is bounded.
+// gets, what the daily cap answers, and that switching an address back and forth is bounded. And the write
+// that gives back a send that mailed nothing (#414): it puts the budget back exactly, and only ever gives back
+// the reservation it is told, whatever runs beside it.
 [Collection(nameof(FunctionalCollection))]
 public class AccountEmailBudgetTests(PostgresFixture db) : WebApiTest<Program>(EnvironmentType.Local)
 {
@@ -207,5 +211,235 @@ public class AccountEmailBudgetTests(PostgresFixture db) : WebApiTest<Program>(E
 
         // Then — a refusal, never a send, and no exception for the caller to turn into a 500
         Assert.NotEqual(AccountEmailReservation.Reserved, outcome);
+    }
+
+    // The return of a reserved send (FR-PE-16, #414).
+
+    private static readonly TimeSpan s_cooldown = TimeSpan.FromSeconds(AdminEmailOptions.DefaultCooldownSeconds);
+
+    private async Task<AccountEmailBudgetState> BudgetAsync(Person person) =>
+        AccountEmailBudgetState.Of(await ReloadAsync(person));
+
+    /// <summary>
+    ///     The budget as the database keeps what an instance holds: to the microsecond, where the stamp a
+    ///     reservation sets on its instance has the clock's hundred nanoseconds.
+    /// </summary>
+    private static AccountEmailBudgetState AsStored(AccountEmailBudgetState budget) =>
+        new(budget.Sent, AsStored(budget.WindowEndsAt), AsStored(budget.LastSentAt));
+
+    private static DateTime? AsStored(DateTime? value) =>
+        value is { } at ? new DateTime(at.Ticks - (at.Ticks % TimeSpan.TicksPerMicrosecond), DateTimeKind.Utc) : null;
+
+    /// <summary>A context of its own as the runtime login, as each request of the API has.</summary>
+    private AppDbContext Runtime(params IInterceptor[] interceptors) =>
+        PostgresFixture.CreateContext(db.RuntimeConnectionString, interceptors);
+
+    /// <summary>
+    ///     One reservation, made as a request makes it: on a copy of the row read just before, with the budget
+    ///     the copy held before and after, which is what giving it back takes.
+    /// </summary>
+    private static async Task<(AccountEmailReservation Outcome, Person Copy, AccountEmailBudgetState Reserved, AccountEmailBudgetState Replaced)>
+        ReserveAsync(AppDbContext context, Person person, TimeSpan cooldown)
+    {
+        var copy = await context.Persons.SingleAsync(x => x.Id == person.Id);
+        var replaced = AccountEmailBudgetState.Of(copy);
+        var now = DateTime.UtcNow;
+        var outcome = await new AtomicWrites(context).TryReserveAccountEmailAsync(
+            copy, AccountEmailBudget.MaxPerDay, now, now - cooldown, now + AccountEmailBudget.Window);
+
+        return (outcome, copy, AccountEmailBudgetState.Of(copy), replaced);
+    }
+
+    [FunctionalTheory]
+    [InlineData(0, null, null)]
+    [InlineData(2, 10, -2)]
+    [InlineData(5, -1, -3)]
+    public async Task GivenAReservationNothingWasMailedFor_WhenItIsReturned_ThenTheBudgetIsExactlyWhatItWasAndTheNextIsAdmittedAtOnce(
+        int sent, int? windowEndsInHours, int? lastSentHoursAgo)
+    {
+        // Given a budget never used, in use, or spent in a window that has ended; and one send reserved on it
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "return-exact" });
+        await SetBudgetAsync(
+            person, sent,
+            windowEndsInHours is { } ends ? DateTime.UtcNow.AddHours(ends) : null,
+            lastSentHoursAgo is { } ago ? DateTime.UtcNow.AddHours(ago) : null);
+        var before = await BudgetAsync(person);
+        await using var context = Runtime();
+        var (outcome, copy, reserved, replaced) = await ReserveAsync(context, person, s_cooldown);
+        Assert.Equal(AccountEmailReservation.Reserved, outcome);
+        Assert.Equal(AsStored(reserved), await BudgetAsync(person));
+        Assert.NotEqual(before, AsStored(reserved));
+
+        // When
+        var returned = await new AtomicWrites(context).TryReturnAccountEmailAsync(copy, reserved, replaced);
+
+        // Then the row, and the instance, hold what they held before the reservation
+        Assert.True(returned);
+        Assert.Equal(before, await BudgetAsync(person));
+        Assert.Equal(before, AccountEmailBudgetState.Of(copy));
+
+        // And the same person's next request is admitted at once, inside what was the cooldown of the send
+        // given back
+        await using var next = Runtime();
+        Assert.Equal(AccountEmailReservation.Reserved, (await ReserveAsync(next, person, s_cooldown)).Outcome);
+    }
+
+    [FunctionalFact]
+    public async Task GivenALaterReservationStandsOnIt_WhenAReservationIsReturned_ThenNothingIsGivenBackUntilTheLaterOneIs()
+    {
+        // Given two reservations of one person, the second made with the cooldown off
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "return-later" });
+        await SetBudgetAsync(person, 2, DateTime.UtcNow.AddHours(10), DateTime.UtcNow.AddHours(-2));
+        var before = await BudgetAsync(person);
+        await using var firstContext = Runtime();
+        await using var secondContext = Runtime();
+        var first = await ReserveAsync(firstContext, person, s_cooldown);
+        var second = await ReserveAsync(secondContext, person, TimeSpan.Zero);
+        Assert.Equal(AccountEmailReservation.Reserved, first.Outcome);
+        Assert.Equal(AccountEmailReservation.Reserved, second.Outcome);
+        Assert.Equal(before.Sent + 2, second.Reserved.Sent);
+
+        // When the first is returned: the row is no longer as it left it
+        var early = await new AtomicWrites(firstContext).TryReturnAccountEmailAsync(first.Copy, first.Reserved, first.Replaced);
+
+        // Then nothing is given back, and the second's send stands
+        Assert.False(early);
+        Assert.Equal(AsStored(second.Reserved), await BudgetAsync(person));
+
+        // And once the second is returned, the row is as the first left it, and the first can be returned: once
+        Assert.True(await new AtomicWrites(secondContext).TryReturnAccountEmailAsync(second.Copy, second.Reserved, second.Replaced));
+        Assert.Equal(AsStored(first.Reserved), await BudgetAsync(person));
+        Assert.True(await new AtomicWrites(firstContext).TryReturnAccountEmailAsync(first.Copy, first.Reserved, first.Replaced));
+        Assert.Equal(before, await BudgetAsync(person));
+        Assert.False(await new AtomicWrites(firstContext).TryReturnAccountEmailAsync(first.Copy, first.Reserved, first.Replaced));
+        Assert.Equal(before, await BudgetAsync(person));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAReservationHeldInItsTransaction_WhenAnEarlierReservationIsReturned_ThenTheReturnWaitsAndGivesNothingBack()
+    {
+        // Given one send reserved and committed, and a second reservation of the same person, made with the
+        // cooldown off, held in its transaction once it has written the row: it holds the row's lock
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "return-waits" });
+        await SetBudgetAsync(person, 2, DateTime.UtcNow.AddHours(10), DateTime.UtcNow.AddHours(-2));
+        var before = await BudgetAsync(person);
+        await using var firstContext = Runtime();
+        var first = await ReserveAsync(firstContext, person, s_cooldown);
+        Assert.Equal(AccountEmailReservation.Reserved, first.Outcome);
+        var hold = new PauseAfter("UPDATE heimdall.person", "account_email_last_sent_at");
+        await using var held = Runtime(hold);
+
+        // When the first is returned while the second is about to commit
+        var (later, returned, blocked) = await LockWaits.OverlapAsync(
+            db, hold,
+            async () =>
+            {
+                await using var transaction = await new WriteTransactions(held).BeginAsync();
+                var reservation = await ReserveAsync(held, person, TimeSpan.Zero);
+                await transaction.CommitAsync();
+
+                return reservation;
+            },
+            firstContext,
+            () => new AtomicWrites(firstContext).TryReturnAccountEmailAsync(first.Copy, first.Reserved, first.Replaced));
+
+        // Then the return waited for the row, read it again as the second left it, and gave nothing back
+        Assert.True(blocked);
+        Assert.Equal(AccountEmailReservation.Reserved, later.Outcome);
+        Assert.False(returned);
+        var kept = await BudgetAsync(person);
+        Assert.Equal(AsStored(later.Reserved), kept);
+        Assert.Equal(before.Sent + 2, kept.Sent);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAReturnHeldInItsTransaction_WhenTheSamePersonReservesInsideTheCooldown_ThenItIsRefusedWithoutWaitingAndAdmittedOnceTheReturnIsKept()
+    {
+        // Given one send reserved and committed, and its return held in a transaction once it has written the
+        // row: until it commits, every other session reads the send as reserved a moment ago
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "return-held" });
+        await SetBudgetAsync(person, 2, DateTime.UtcNow.AddHours(10), DateTime.UtcNow.AddHours(-2));
+        var before = await BudgetAsync(person);
+        var hold = new PauseAfter("UPDATE heimdall.person", "account_emails_sent = @");
+        await using var held = Runtime(hold);
+        var first = await ReserveAsync(held, person, s_cooldown);
+        Assert.Equal(AccountEmailReservation.Reserved, first.Outcome);
+        Assert.False(hold.Reached.IsCompleted, "The hold took the reservation for the return.");
+        await using var other = Runtime();
+
+        // When the same person's next request reserves, with the cooldown on, while the return is about to commit
+        var (returned, early, blocked) = await LockWaits.OverlapAsync(
+            db, hold,
+            async () =>
+            {
+                await using var transaction = await new WriteTransactions(held).BeginAsync();
+                var given = await new AtomicWrites(held).TryReturnAccountEmailAsync(first.Copy, first.Reserved, first.Replaced);
+                await transaction.CommitAsync();
+
+                return given;
+            },
+            other,
+            async () => (await ReserveAsync(other, person, s_cooldown)).Outcome);
+
+        // Then it did not wait for the return: the send was still reserved as far as it could read, so it was
+        // refused, as it would have been a moment earlier. A send is never admitted on a return not yet kept
+        Assert.False(blocked);
+        Assert.Equal(AccountEmailReservation.CoolingDown, early);
+        Assert.True(returned);
+        Assert.Equal(before, await BudgetAsync(person));
+
+        // And once the return is kept, the next request is admitted, and the one send counted is its own
+        Assert.Equal(AccountEmailReservation.Reserved, (await ReserveAsync(other, person, s_cooldown)).Outcome);
+        var kept = await BudgetAsync(person);
+        Assert.Equal(before.Sent + 1, kept.Sent);
+        Assert.Equal(before.WindowEndsAt, kept.WindowEndsAt);
+    }
+
+    [FunctionalFact]
+    public async Task GivenTenSimultaneousReservationsEachReturnedAtOnce_WhenTheyRace_ThenTheCountIsExactlyTheSendsNotGivenBack()
+    {
+        // Given ten requests released together, each on its own connection and its own copy of the row, with
+        // the cooldown off: each reserves a send and, if it got one, gives it back
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailPrefix = "return-burst" });
+        var now = DateTime.UtcNow;
+        using var start = new ManualResetEventSlim(false);
+
+        var requests = Enumerable.Range(0, 10)
+            .Select(_ => Task.Run(async () =>
+            {
+                await using var context = Runtime();
+                var copy = await context.Persons.SingleAsync(x => x.Id == person.Id);
+                var replaced = AccountEmailBudgetState.Of(copy);
+                var writes = new AtomicWrites(context);
+                start.Wait();
+
+                var reserved = await writes.TryReserveAccountEmailAsync(
+                    copy, AccountEmailBudget.MaxPerDay, now, now, now + AccountEmailBudget.Window) == AccountEmailReservation.Reserved;
+
+                return (Reserved: reserved,
+                    Returned: reserved && await writes.TryReturnAccountEmailAsync(copy, AccountEmailBudgetState.Of(copy), replaced));
+            }))
+            .ToList();
+
+        // When
+        start.Set();
+        var outcomes = await Task.WhenAll(requests);
+
+        // Then every send reserved and not given back is counted, and no other: a return took back its own
+        // reservation or nothing, so the count is neither below what stands nor above it
+        var standing = outcomes.Count(x => x.Reserved && !x.Returned);
+        Assert.Contains(outcomes, x => x.Reserved);
+        Assert.InRange(standing, 0, AccountEmailBudget.MaxPerDay);
+        var budget = await BudgetAsync(person);
+
+        if (standing == 0)
+        {
+            // Every one was given back, the last of them to a row nothing had ever been sent on
+            Assert.Equal(new AccountEmailBudgetState(0, null, null), budget);
+        }
+        else
+        {
+            Assert.Equal(standing, budget.Sent);
+        }
     }
 }
