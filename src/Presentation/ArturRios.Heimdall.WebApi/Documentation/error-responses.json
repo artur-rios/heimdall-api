@@ -481,13 +481,19 @@
     "404": [
       "AuthMessages.PersonNotFound"
     ],
+    "409": [
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage"
+    ],
     "429": [
       "AuthMessages.AccountEmailLimitReached",
       "AuthMessages.EmailSentRecently",
       "IRetryAfterAdvisor"
     ],
     "503": [
-      "Deadlock"
+      "Deadlock",
+      "RelationalErrors.TransientMessage"
     ]
   },
   "Auth_ResetPassword": {
@@ -1060,10 +1066,16 @@
     "409": [
       "PersonMessages.PersonCannotSignIn",
       "PersonMessages.PersonIsDeleted",
-      "PersonMessages.PersonProcessingRestricted"
+      "PersonMessages.PersonProcessingRestricted",
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage"
     ],
     "429": [
       "PersonMessages.AccountEmailSentRecently"
+    ],
+    "503": [
+      "RelationalErrors.TransientMessage"
     ]
   },
   "Person_SendVerificationEmail": {
@@ -1081,10 +1093,16 @@
     ],
     "409": [
       "PersonMessages.PersonIsDeleted",
-      "PersonMessages.PersonProcessingRestricted"
+      "PersonMessages.PersonProcessingRestricted",
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage"
     ],
     "429": [
       "PersonMessages.AccountEmailSentRecently"
+    ],
+    "503": [
+      "RelationalErrors.TransientMessage"
     ]
   },
   "Person_Update": {

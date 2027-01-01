@@ -543,7 +543,8 @@ public class OrphanedScopeMemberTests(PostgresFixture db)
         new NoVerificationEmail(),
         TestCustomerLimits.For(context),
         new WriteTransactions(context),
-        new InvariantLocks(context));
+        new InvariantLocks(context),
+        NullLogger<CreateUserCommandHandler>.Instance);
 
     private static VerifyEmailCommandHandler VerifyEmail(AppDbContext context)
     {
@@ -602,7 +603,7 @@ public class OrphanedScopeMemberTests(PostgresFixture db)
     /// <summary>The verification email of a created user (UC-06 step 6), which these tests are not about.</summary>
     private sealed class NoVerificationEmail : IEmailVerificationService
     {
-        public Task IssueAndSendAsync(Person person) => Task.CompletedTask;
+        public Task<LinkIssueResult> IssueAndSendAsync(Person person) => Task.FromResult(LinkIssueResult.Sent);
     }
 
     /// <summary>UC-47's queue, which a registration with a code never reaches.</summary>

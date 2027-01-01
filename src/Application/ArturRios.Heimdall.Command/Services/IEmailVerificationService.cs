@@ -8,5 +8,12 @@ namespace ArturRios.Heimdall.Command.Services;
 /// </summary>
 public interface IEmailVerificationService
 {
-    Task IssueAndSendAsync(Person person);
+    /// <summary>
+    ///     Issues a token for <paramref name="person" />, stores it, and mails its link.
+    /// </summary>
+    /// <returns>
+    ///     <see cref="LinkIssueResult.Sent" />, or the errors of the write that could not store the token: nothing
+    ///     is mailed then (#394), and the caller answers the errors or, answering nobody, logs them.
+    /// </returns>
+    Task<LinkIssueResult> IssueAndSendAsync(Person person);
 }

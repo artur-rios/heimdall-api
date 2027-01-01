@@ -1,6 +1,7 @@
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
@@ -8,6 +9,7 @@ using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
 using FluentValidation;
 using FluentValidation.Results;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace ArturRios.Heimdall.Command.Tests;
@@ -39,8 +41,9 @@ public class CreateAdminCommandHandlerTests
     {
         // Given
         var persons = new AsyncFakeRepository<Person, long>();
-        var email = new Mock<IEmailVerificationService>();
-        var handler = new CreateAdminCommandHandler(ValidValidator().Object, persons, persons, email.Object);
+        var email = SentLinks.Verification();
+        var handler = new CreateAdminCommandHandler(
+            ValidValidator().Object, persons, persons, email.Object, NullLogger<CreateAdminCommandHandler>.Instance);
         var command = Command((int)Roles.ScopeAdmin);
 
         // When
@@ -69,8 +72,9 @@ public class CreateAdminCommandHandlerTests
     public async Task GivenSystemAdminRole_WhenHandlingCreateAdmin_ThenSystemAdminIsCreated()
     {
         var persons = new AsyncFakeRepository<Person, long>();
-        var email = new Mock<IEmailVerificationService>();
-        var handler = new CreateAdminCommandHandler(ValidValidator().Object, persons, persons, email.Object);
+        var email = SentLinks.Verification();
+        var handler = new CreateAdminCommandHandler(
+            ValidValidator().Object, persons, persons, email.Object, NullLogger<CreateAdminCommandHandler>.Instance);
 
         var output = await handler.HandleAsync(Command((int)Roles.SystemAdmin));
 
@@ -91,8 +95,9 @@ public class CreateAdminCommandHandlerTests
             RoleId = (long)Roles.ScopeAdmin,
             IsDeleted = false
         });
-        var email = new Mock<IEmailVerificationService>();
-        var handler = new CreateAdminCommandHandler(ValidValidator().Object, persons, persons, email.Object);
+        var email = SentLinks.Verification();
+        var handler = new CreateAdminCommandHandler(
+            ValidValidator().Object, persons, persons, email.Object, NullLogger<CreateAdminCommandHandler>.Instance);
 
         // When
         var output = await handler.HandleAsync(command);
@@ -116,8 +121,9 @@ public class CreateAdminCommandHandlerTests
             RoleId = (long)Roles.ScopeAdmin,
             IsDeleted = false
         });
-        var email = new Mock<IEmailVerificationService>();
-        var handler = new CreateAdminCommandHandler(ValidValidator().Object, persons, persons, email.Object);
+        var email = SentLinks.Verification();
+        var handler = new CreateAdminCommandHandler(
+            ValidValidator().Object, persons, persons, email.Object, NullLogger<CreateAdminCommandHandler>.Instance);
 
         // When
         var output = await handler.HandleAsync(command);
@@ -133,8 +139,9 @@ public class CreateAdminCommandHandlerTests
     {
         // Given — sign-in and recovery match the stored address exactly (case aside)
         var persons = new AsyncFakeRepository<Person, long>();
-        var email = new Mock<IEmailVerificationService>();
-        var handler = new CreateAdminCommandHandler(ValidValidator().Object, persons, persons, email.Object);
+        var email = SentLinks.Verification();
+        var handler = new CreateAdminCommandHandler(
+            ValidValidator().Object, persons, persons, email.Object, NullLogger<CreateAdminCommandHandler>.Instance);
         var command = Command((int)Roles.ScopeAdmin);
         var address = command.Email;
         command.Email = $"  {address} ";

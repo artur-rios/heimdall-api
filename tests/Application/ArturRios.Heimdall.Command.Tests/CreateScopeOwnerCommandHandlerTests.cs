@@ -1,6 +1,7 @@
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
@@ -9,6 +10,7 @@ using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
 using FluentValidation;
 using FluentValidation.Results;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace ArturRios.Heimdall.Command.Tests;
@@ -61,9 +63,10 @@ public class CreateScopeOwnerCommandHandlerTests
         // Given a SystemAdmin actor (ownership allowed) and an empty scope
         var (scopes, scope) = await ScopeStoreAsync();
         var persons = new AsyncFakeRepository<Person, long>();
-        var email = new Mock<IEmailVerificationService>();
+        var email = SentLinks.Verification();
         var handler = new CreateScopeOwnerCommandHandler(
-            ValidValidator().Object, scopes, persons, persons, OwnershipChecker(), email.Object);
+            ValidValidator().Object, scopes, persons, persons, OwnershipChecker(), email.Object,
+            NullLogger<CreateScopeOwnerCommandHandler>.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId, (int)Roles.SystemAdmin, Guid.NewGuid()));
@@ -87,9 +90,10 @@ public class CreateScopeOwnerCommandHandlerTests
         // Given the ownership checker rejects the actor (AF-06e)
         var (scopes, scope) = await ScopeStoreAsync();
         var persons = new AsyncFakeRepository<Person, long>();
-        var email = new Mock<IEmailVerificationService>();
+        var email = SentLinks.Verification();
         var handler = new CreateScopeOwnerCommandHandler(
-            ValidValidator().Object, scopes, persons, persons, OwnershipChecker(allowed: false), email.Object);
+            ValidValidator().Object, scopes, persons, persons, OwnershipChecker(allowed: false), email.Object,
+            NullLogger<CreateScopeOwnerCommandHandler>.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId, (int)Roles.ScopeAdmin, actingPersonId: Guid.NewGuid()));
@@ -104,9 +108,10 @@ public class CreateScopeOwnerCommandHandlerTests
     {
         var scopes = new AsyncFakeRepository<Scope, long>();
         var persons = new AsyncFakeRepository<Person, long>();
-        var email = new Mock<IEmailVerificationService>();
+        var email = SentLinks.Verification();
         var handler = new CreateScopeOwnerCommandHandler(
-            ValidValidator().Object, scopes, persons, persons, OwnershipChecker(), email.Object);
+            ValidValidator().Object, scopes, persons, persons, OwnershipChecker(), email.Object,
+            NullLogger<CreateScopeOwnerCommandHandler>.Instance);
 
         var output = await handler.HandleAsync(Command(Guid.NewGuid(), (int)Roles.SystemAdmin, Guid.NewGuid()));
 
@@ -127,9 +132,10 @@ public class CreateScopeOwnerCommandHandlerTests
             RoleId = (long)Roles.ScopeAdmin,
             IsDeleted = false
         });
-        var email = new Mock<IEmailVerificationService>();
+        var email = SentLinks.Verification();
         var handler = new CreateScopeOwnerCommandHandler(
-            ValidValidator().Object, scopes, persons, persons, OwnershipChecker(), email.Object);
+            ValidValidator().Object, scopes, persons, persons, OwnershipChecker(), email.Object,
+            NullLogger<CreateScopeOwnerCommandHandler>.Instance);
 
         // When
         var output = await handler.HandleAsync(command);
@@ -153,9 +159,10 @@ public class CreateScopeOwnerCommandHandlerTests
             RoleId = (long)Roles.ScopeAdmin,
             IsDeleted = false
         });
-        var email = new Mock<IEmailVerificationService>();
+        var email = SentLinks.Verification();
         var handler = new CreateScopeOwnerCommandHandler(
-            ValidValidator().Object, scopes, persons, persons, OwnershipChecker(), email.Object);
+            ValidValidator().Object, scopes, persons, persons, OwnershipChecker(), email.Object,
+            NullLogger<CreateScopeOwnerCommandHandler>.Instance);
 
         // When
         var output = await handler.HandleAsync(command);
@@ -171,9 +178,10 @@ public class CreateScopeOwnerCommandHandlerTests
         // Given — sign-in and recovery match the stored address exactly (case aside)
         var (scopes, scope) = await ScopeStoreAsync();
         var persons = new AsyncFakeRepository<Person, long>();
-        var email = new Mock<IEmailVerificationService>();
+        var email = SentLinks.Verification();
         var handler = new CreateScopeOwnerCommandHandler(
-            ValidValidator().Object, scopes, persons, persons, OwnershipChecker(), email.Object);
+            ValidValidator().Object, scopes, persons, persons, OwnershipChecker(), email.Object,
+            NullLogger<CreateScopeOwnerCommandHandler>.Instance);
         var command = Command(scope.PublicId, (int)Roles.SystemAdmin, Guid.NewGuid());
         var address = command.Email;
         command.Email = $"  {address} ";

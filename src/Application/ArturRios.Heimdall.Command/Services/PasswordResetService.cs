@@ -9,7 +9,8 @@ namespace ArturRios.Heimdall.Command.Services;
 /// <summary>
 ///     Default <see cref="IPasswordResetService" /> (UC-12 steps 3 and 4, FR-PR-02): builds a
 ///     random, time-limited <see cref="PasswordResetToken" />, persists it, then delegates delivery
-///     to the configured <see cref="IPasswordResetSender" />.
+///     to the configured <see cref="IPasswordResetSender" />. A token the database did not store is not
+///     delivered: the write's errors are handed back instead (<see cref="LinkIssueResult" />, #394).
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -31,9 +32,14 @@ public class PasswordResetService(
     PasswordResetOptions options)
     : IPasswordResetService
 {
-    public async Task IssueAndSendAsync(Person person)
+    public async Task<LinkIssueResult> IssueAndSendAsync(Person person)
     {
-        var token = await IssueAsync(person);
+        var (token, errors) = await IssueAsync(person);
+
+        if (token is null)
+        {
+            return new LinkIssueResult(errors);
+        }
 
         // The person's scope may point the link at its own client application. An administrator has
         // no scope, and a scope with no link set leaves this null: both take the global setting.
@@ -53,6 +59,8 @@ public class PasswordResetService(
         }
 
         await sender.SendAsync(person.Email, token, linkBase, from);
+
+        return LinkIssueResult.Sent;
     }
 
     /// <remarks>
@@ -62,9 +70,14 @@ public class PasswordResetService(
     ///     admin owns (TH-72). So the scope's link is used only while the admin is its one live owner, read
     ///     in the same query as the settings; otherwise the global one, and the recovery still works.
     /// </remarks>
-    public async Task IssueAndSendForOwnedScopeAsync(Person admin, long scopeId)
+    public async Task<LinkIssueResult> IssueAndSendForOwnedScopeAsync(Person admin, long scopeId)
     {
-        var token = await IssueAsync(admin);
+        var (token, errors) = await IssueAsync(admin);
+
+        if (token is null)
+        {
+            return new LinkIssueResult(errors);
+        }
 
         var settings = await scopeReader.Query()
             .Where(scope => scope.Id == scopeId)
@@ -86,9 +99,15 @@ public class PasswordResetService(
             token,
             soleOwner ? settings!.PasswordResetUrl : null,
             SenderOf(settings?.EmailSenderAddress, settings?.EmailSenderName, settings?.PublicId));
+
+        return LinkIssueResult.Sent;
     }
 
-    private async Task<string> IssueAsync(Person person)
+    /// <summary>
+    ///     Stores a new token for <paramref name="person" />: the token to mail, or no token and the errors of
+    ///     the write that did not store it.
+    /// </summary>
+    private async Task<(string? Token, IReadOnlyList<string> Errors)> IssueAsync(Person person)
     {
         var token = CustomRandom.Text(new RandomStringOptions
         {
@@ -99,7 +118,7 @@ public class PasswordResetService(
             IncludeSpecialCharacters = false
         });
 
-        await tokenWriter.CreateAsync(new PasswordResetToken
+        var creation = await tokenWriter.CreateAsync(new PasswordResetToken
         {
             PersonId = person.Id,
             TokenHash = SingleUseTokenHash.Of(token),
@@ -107,7 +126,7 @@ public class PasswordResetService(
             Used = false
         });
 
-        return token;
+        return creation.Success ? (token, []) : (null, [.. creation.Errors]);
     }
 
     private static EmailSender? SenderOf(string? address, string? name, Guid? scopePublicId) =>

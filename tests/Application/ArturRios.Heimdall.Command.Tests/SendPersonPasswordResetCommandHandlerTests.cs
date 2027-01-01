@@ -1,6 +1,8 @@
+using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
@@ -61,7 +63,7 @@ public class SendPersonPasswordResetCommandHandlerTests
             repository,
             new AsyncFakeRepository<PasswordResetToken, long>(),
             ownership,
-            new Mock<IPasswordResetService>());
+            SentLinks.PasswordReset());
     }
 
     private static Scope Scope(long id, bool isDeleted = false) =>
@@ -319,5 +321,25 @@ public class SendPersonPasswordResetCommandHandlerTests
 
         // Then
         Assert.True(output.Success);
+    }
+
+    [UnitFact]
+    public async Task GivenTheLinksTokenCouldNotBeStored_WhenSending_ThenTheWritesErrorsAreTheAnswer()
+    {
+        // Given the service mailed nothing and handed the failed write's errors back (#394)
+        var target = User(10, Scope(OwnedScopeId));
+        var fixture = await FixtureWith(target);
+        fixture.PasswordReset
+            .Setup(x => x.IssueAndSendAsync(target))
+            .ReturnsAsync(new LinkIssueResult([RelationalErrors.TransientMessage]));
+
+        // When
+        var output = await fixture.Handler().HandleAsync(Command(target.PublicId));
+
+        // Then the administrator is answered the failure, not "sent"
+        Assert.False(output.Success);
+        Assert.Equal([RelationalErrors.TransientMessage], output.Errors);
+        Assert.Null(output.Data);
+        Assert.DoesNotContain(PersonMessages.PasswordResetSentToPerson, output.Messages);
     }
 }

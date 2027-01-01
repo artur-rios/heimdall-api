@@ -21,7 +21,7 @@ public class PasswordRecoveryDispatcherTests
     {
         public List<string> Recipients { get; } = [];
 
-        public Task IssueAndSendAsync(Person person)
+        public Task<LinkIssueResult> IssueAndSendAsync(Person person)
         {
             if (failFor.Contains(person.Email))
             {
@@ -33,10 +33,10 @@ public class PasswordRecoveryDispatcherTests
                 Recipients.Add(person.Email);
             }
 
-            return Task.CompletedTask;
+            return Task.FromResult(LinkIssueResult.Sent);
         }
 
-        public Task IssueAndSendForOwnedScopeAsync(Person admin, long scopeId) => IssueAndSendAsync(admin);
+        public Task<LinkIssueResult> IssueAndSendForOwnedScopeAsync(Person admin, long scopeId) => IssueAndSendAsync(admin);
     }
 
     private static async Task<AsyncFakeRepository<Person, long>> AdminsAsync(params string[] emails)

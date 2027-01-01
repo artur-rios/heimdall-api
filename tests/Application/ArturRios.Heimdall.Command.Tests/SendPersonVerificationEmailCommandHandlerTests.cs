@@ -1,7 +1,9 @@
 using ArturRios.Data.Relational.Core.Interfaces;
+using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
@@ -65,7 +67,7 @@ public class SendPersonVerificationEmailCommandHandlerTests
             repository,
             new AsyncFakeRepository<EmailVerificationToken, long>(),
             ownership,
-            new Mock<IEmailVerificationService>());
+            SentLinks.Verification());
     }
 
     private static Person User(
@@ -367,5 +369,25 @@ public class SendPersonVerificationEmailCommandHandlerTests
 
         // Then
         Assert.True(output.Success);
+    }
+
+    [UnitFact]
+    public async Task GivenTheLinksTokenCouldNotBeStored_WhenSending_ThenTheWritesErrorsAreTheAnswer()
+    {
+        // Given the service mailed nothing and handed the failed write's errors back (#394)
+        var target = User(10);
+        var fixture = await FixtureWith(target);
+        fixture.EmailVerification
+            .Setup(x => x.IssueAndSendAsync(target))
+            .ReturnsAsync(new LinkIssueResult([RelationalErrors.TransientMessage]));
+
+        // When
+        var output = await fixture.Handler().HandleAsync(Command(target.PublicId));
+
+        // Then the administrator is answered the failure, not "sent"
+        Assert.False(output.Success);
+        Assert.Equal([RelationalErrors.TransientMessage], output.Errors);
+        Assert.Null(output.Data);
+        Assert.DoesNotContain(PersonMessages.VerificationEmailSentToPerson, output.Messages);
     }
 }

@@ -1,4 +1,6 @@
+using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Util.Test.Attributes;
@@ -147,5 +149,44 @@ public class EmailVerificationServiceTests
 
         // Then
         sender.Verify(s => s.SendAsync("admin@test.local", It.IsAny<string>(), null, null), Times.Once);
+    }
+
+    // #394: a token the database did not store is never mailed, and the write's errors are the caller's to answer.
+
+    [UnitFact]
+    public async Task GivenTheTokensInsertFails_WhenIssuingAndSending_ThenNothingIsSentAndTheErrorsAreReturned()
+    {
+        // Given
+        var tokens = new ScriptedRepository<EmailVerificationToken, long>(new AsyncFakeRepository<EmailVerificationToken, long>())
+        {
+            CreateError = RelationalErrors.TransientMessage
+        };
+        var sender = new Mock<IEmailVerificationSender>();
+        var service = new EmailVerificationService(
+            tokens, new AsyncFakeRepository<Scope, long>(), sender.Object, new EmailVerificationOptions());
+
+        // When
+        var link = await service.IssueAndSendAsync(new Person { Email = "user@test.local" });
+
+        // Then
+        Assert.True(link.Failed);
+        Assert.Equal([RelationalErrors.TransientMessage], link.Errors);
+        sender.VerifyNoOtherCalls();
+    }
+
+    [UnitFact]
+    public async Task GivenAPerson_WhenIssuingAndSending_ThenTheLinkIsReportedSent()
+    {
+        // Given
+        var service = new EmailVerificationService(
+            new AsyncFakeRepository<EmailVerificationToken, long>(), new AsyncFakeRepository<Scope, long>(),
+            new Mock<IEmailVerificationSender>().Object, new EmailVerificationOptions());
+
+        // When
+        var link = await service.IssueAndSendAsync(new Person { Email = "user@test.local" });
+
+        // Then
+        Assert.False(link.Failed);
+        Assert.Empty(link.Errors);
     }
 }
