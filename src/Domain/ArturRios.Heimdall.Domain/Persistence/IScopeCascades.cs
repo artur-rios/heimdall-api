@@ -134,6 +134,10 @@ public sealed record ScopeMemberIds(
 ///         transaction writes the existing rows it needs first and inserts after: a confirmation claims its
 ///         pending registration, an acceptance ends its invitation and a redemption locks its invitation
 ///         (<see cref="IRegistrationInvitations.LockAsync" />) before any of them inserts a row into the scope.
+///         The replacement of a person's verification links retires the live ones, by id, before it inserts the
+///         new one (UC-15, UC-51, #405): the links and then the person, as the person's hard delete takes them.
+///         It takes no lock of the person's row first: a link is in the list, deleted before its person, so
+///         the parent's row is not where the two meet, as it is for a row that only follows its parent (below).
 ///         One that creates a <c>User</c> or a Google User takes the scope's lock before all of that
 ///         (<see cref="IInvariantLocks" />, #384, #391), where this order puts it: the scope's deletion reads its
 ///         members under that lock, and must find the new one or run before it. A customer's new scope takes

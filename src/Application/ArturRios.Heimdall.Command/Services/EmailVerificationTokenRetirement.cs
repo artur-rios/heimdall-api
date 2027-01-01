@@ -19,7 +19,10 @@ namespace ArturRios.Heimdall.Command.Services;
 ///     <para>
 ///         <b>In ascending id order</b> (#383), for the reason given at
 ///         <see cref="PasswordResetTokenRetirement" />: inside UC-14's transaction the rows are locked one
-///         after another, and the hard delete of the person removes the same rows by id.
+///         after another, and the hard delete of the person removes the same rows by id. So they are inside
+///         the transaction that replaces them with a new link (UC-15, UC-51, #405:
+///         <see cref="IEmailVerificationService.ReissueAndSendAsync" />), which holds them until the new
+///         token is stored.
 ///     </para>
 /// </remarks>
 public static class EmailVerificationTokenRetirement

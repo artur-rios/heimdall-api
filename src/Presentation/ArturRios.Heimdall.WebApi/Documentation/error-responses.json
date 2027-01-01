@@ -838,6 +838,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "Deadlock",
       "PasswordHashGate",
       "RelationalErrors.TransientMessage"
     ]
@@ -867,6 +868,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "Deadlock",
       "PasswordHashGate",
       "RelationalErrors.TransientMessage"
     ]
@@ -1102,6 +1104,7 @@
       "PersonMessages.AccountEmailSentRecently"
     ],
     "503": [
+      "Deadlock",
       "RelationalErrors.TransientMessage"
     ]
   },

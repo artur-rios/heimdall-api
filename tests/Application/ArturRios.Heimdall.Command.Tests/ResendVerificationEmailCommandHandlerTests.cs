@@ -13,26 +13,24 @@ using Moq;
 namespace ArturRios.Heimdall.Command.Tests;
 
 // Unit tests for ResendVerificationEmailCommandHandler (UC-15). Cover the main flow, AF-15a, AF-15b and
-// AF-15c (the person's account-email budget, FR-PE-16) and the three decisions the use case leaves
-// open: every
-// outstanding live token is retired before a new one is issued, a bearer token naming no existing
-// person answers "person not found", and a logically deleted person is still served.
+// AF-15c (the person's account-email budget, FR-PE-16) and the decisions the use case leaves open: a
+// bearer token naming no existing person answers "person not found", and a logically deleted person is
+// still served.
 //
 // The send is the point of this use case, so IEmailVerificationService is a Moq mock that is verified
-// rather than ignored: issuing the token is that service's job (UC-06 built it), and this handler's
-// job is deciding whether and when to call it.
+// rather than ignored: replacing the person's links is that service's job, and this handler's job is
+// deciding whether and when to call it. Since #405 the retirement of the earlier links is the service's
+// too, one transaction with the new token (ReissueAndSendAsync): which links it retires and which it
+// leaves alone is shown in EmailVerificationServiceTests, and against PostgreSQL in
+// AuthControllerResendVerificationTests and UnstoredResentLinkTests.
 public class ResendVerificationEmailCommandHandlerTests
 {
     private static readonly DateTime s_now = DateTime.UtcNow;
-
-    private static readonly EmailVerificationOptions s_verificationOptions =
-        new() { TokenLifetime = TimeSpan.FromHours(24) };
 
     private static readonly TimeSpan s_cooldown = TimeSpan.FromMinutes(5);
 
     private sealed record Fixture(
         AsyncFakeRepository<Person, long> Persons,
-        AsyncFakeRepository<EmailVerificationToken, long> Tokens,
         Mock<IEmailVerificationService> EmailVerification,
         Person Person)
     {
@@ -40,7 +38,7 @@ public class ResendVerificationEmailCommandHandlerTests
         public RecordingRetryAfterAdvisor RetryAfter { get; } = new();
 
         public ResendVerificationEmailCommandHandler Handler(TimeSpan? cooldown = null) =>
-            new(Persons, Tokens, Tokens, EmailVerification.Object,
+            new(Persons, EmailVerification.Object,
                 new AdminEmailOptions { Cooldown = cooldown ?? s_cooldown }, InMemoryAtomicWrites.Instance, RetryAfter);
 
         /// <summary>The command the controller would build for this fixture's person.</summary>
@@ -51,10 +49,7 @@ public class ResendVerificationEmailCommandHandlerTests
         };
     }
 
-    /// <summary>
-    ///     Seeds one person and returns the repositories the handler is built from. Tokens are added
-    ///     per test, since which ones exist is the subject.
-    /// </summary>
+    /// <summary>Seeds one person and returns what the handler is built from.</summary>
     private static async Task<Fixture> FixtureAsync(bool isDeleted = false, bool emailVerified = false)
     {
         var persons = new AsyncFakeRepository<Person, long>();
@@ -70,45 +65,14 @@ public class ResendVerificationEmailCommandHandlerTests
 
         await persons.CreateAsync(person); // assigns person.Id
 
-        return new Fixture(
-            persons,
-            new AsyncFakeRepository<EmailVerificationToken, long>(),
-            SentLinks.Verification(),
-            person);
-    }
-
-    /// <summary>
-    ///     Adds a verification token for a person. The <c>Person</c> navigation is set explicitly
-    ///     because <see cref="AsyncFakeRepository{T, TKey}" /> is an in-memory list and resolves no
-    ///     <c>Include</c>.
-    /// </summary>
-    private static async Task<EmailVerificationToken> TokenForAsync(
-        AsyncFakeRepository<EmailVerificationToken, long> tokens,
-        Person person,
-        string value,
-        DateTime? expiresAt = null,
-        bool used = false)
-    {
-        var token = new EmailVerificationToken
-        {
-            PersonId = person.Id,
-            Person = person,
-            TokenHash = SingleUseTokenHash.Of(value),
-            ExpiresAt = expiresAt ?? s_now.AddHours(1),
-            Used = used
-        };
-
-        await tokens.CreateAsync(token);
-
-        return token;
+        return new Fixture(persons, SentLinks.Verification(), person);
     }
 
     [UnitFact]
     public async Task GivenUnverifiedPerson_WhenHandlingResendVerificationEmail_ThenVerificationEmailIsIssuedAndSent()
     {
-        // Given a person whose address is not yet verified, holding the token UC-06 issued
+        // Given a person whose address is not yet verified
         var fixture = await FixtureAsync();
-        await TokenForAsync(fixture.Tokens, fixture.Person, "original-token");
 
         // When
         var output = await fixture.Handler().HandleAsync(fixture.Command());
@@ -118,92 +82,11 @@ public class ResendVerificationEmailCommandHandlerTests
         Assert.Empty(output.Errors);
         Assert.Contains(AuthMessages.VerificationEmailSent, output.Messages);
 
-        // Then — UC-15 steps 4 and 5 (FR-EV-04), delegated to the service UC-06 built
+        // Then — UC-15 steps 3 to 5 (FR-EV-04), delegated to the service UC-06 built: the replacement, which
+        // retires the links held with the new one (#405), and not the plain issue, which retires none
         fixture.EmailVerification.Verify(
-            service => service.IssueAndSendAsync(fixture.Person), Times.Once);
-    }
-
-    [UnitFact]
-    public async Task GivenUnverifiedPersonWithNoTokens_WhenHandlingResendVerificationEmail_ThenEmailIsStillSent()
-    {
-        // Given nothing to retire — the boundary of UC-15 step 3. A person can reach this state by
-        // letting every link expire, and asking for a new one is exactly what they should then do.
-        var fixture = await FixtureAsync();
-
-        // When
-        var output = await fixture.Handler().HandleAsync(fixture.Command());
-
-        // Then
-        Assert.True(output.Success);
-        fixture.EmailVerification.Verify(
-            service => service.IssueAndSendAsync(fixture.Person), Times.Once);
-    }
-
-    [UnitFact]
-    public async Task GivenOutstandingLiveToken_WhenHandlingResendVerificationEmail_ThenItIsRetired()
-    {
-        // Given — UC-15 step 3. After a resend only the newest link works; otherwise "resend" would
-        // mean "add another way in" rather than "replace the one you have".
-        var fixture = await FixtureAsync();
-        var outstanding = await TokenForAsync(fixture.Tokens, fixture.Person, "original-token");
-
-        // When
-        await fixture.Handler().HandleAsync(fixture.Command());
-
-        // Then
-        Assert.True(outstanding.Used);
-    }
-
-    [UnitFact]
-    public async Task GivenTwoOutstandingLiveTokens_WhenHandlingResendVerificationEmail_ThenBothAreRetired()
-    {
-        // Given a person who has already resent once, so two links are live
-        var fixture = await FixtureAsync();
-        var first = await TokenForAsync(fixture.Tokens, fixture.Person, "first-token");
-        var second = await TokenForAsync(fixture.Tokens, fixture.Person, "second-token");
-
-        // When
-        var output = await fixture.Handler().HandleAsync(fixture.Command());
-
-        // Then
-        Assert.True(output.Success);
-        Assert.True(first.Used);
-        Assert.True(second.Used);
-    }
-
-    [UnitFact]
-    public async Task GivenAnExpiredToken_WhenHandlingResendVerificationEmail_ThenItIsLeftAlone()
-    {
-        // Given a token already dead by AF-14a. UC-14 draws the same boundary for the same reason:
-        // rewriting it would only make a dead token report a different reason for being dead.
-        var fixture = await FixtureAsync();
-        var expired = await TokenForAsync(
-            fixture.Tokens, fixture.Person, "stale-token", s_now.AddHours(-1));
-
-        // When
-        await fixture.Handler().HandleAsync(fixture.Command());
-
-        // Then
-        Assert.False(expired.Used);
-    }
-
-    [UnitFact]
-    public async Task GivenAnotherPersonHoldsALiveToken_WhenHandlingResendVerificationEmail_ThenTheirTokenSurvives()
-    {
-        // Given the boundary of the retirement rule: it must reach the caller's own tokens and stop
-        var fixture = await FixtureAsync();
-        var other = new Person { Email = "other@test.local", RoleId = (long)Roles.SystemAdmin };
-        await fixture.Persons.CreateAsync(other);
-        var theirToken = await TokenForAsync(fixture.Tokens, other, "their-token");
-        await TokenForAsync(fixture.Tokens, fixture.Person, "original-token");
-
-        // When
-        await fixture.Handler().HandleAsync(fixture.Command());
-
-        // Then
-        Assert.False(theirToken.Used);
-        fixture.EmailVerification.Verify(
-            service => service.IssueAndSendAsync(other), Times.Never);
+            service => service.ReissueAndSendAsync(fixture.Person), Times.Once);
+        fixture.EmailVerification.VerifyNoOtherCalls();
     }
 
     [UnitFact]
@@ -225,15 +108,12 @@ public class ResendVerificationEmailCommandHandlerTests
     {
         // Given — AF-15a is checked before UC-15 step 3, so a refused request writes nothing
         var fixture = await FixtureAsync(emailVerified: true);
-        var outstanding = await TokenForAsync(fixture.Tokens, fixture.Person, "original-token");
 
         // When
         await fixture.Handler().HandleAsync(fixture.Command());
 
-        // Then
-        Assert.False(outstanding.Used);
-        fixture.EmailVerification.Verify(
-            service => service.IssueAndSendAsync(It.IsAny<Person>()), Times.Never);
+        // Then the service, which retires and sends, is never asked
+        fixture.EmailVerification.VerifyNoOtherCalls();
     }
 
     [UnitFact]
@@ -254,8 +134,7 @@ public class ResendVerificationEmailCommandHandlerTests
         // Then
         Assert.False(output.Success);
         Assert.Contains(AuthMessages.PersonNotFound, output.Errors);
-        fixture.EmailVerification.Verify(
-            service => service.IssueAndSendAsync(It.IsAny<Person>()), Times.Never);
+        fixture.EmailVerification.VerifyNoOtherCalls();
     }
 
     [UnitFact]
@@ -272,7 +151,7 @@ public class ResendVerificationEmailCommandHandlerTests
         // Then
         Assert.True(output.Success);
         fixture.EmailVerification.Verify(
-            service => service.IssueAndSendAsync(fixture.Person), Times.Once);
+            service => service.ReissueAndSendAsync(fixture.Person), Times.Once);
     }
 
     // AF-15b and AF-15c (FR-PE-16): the resend is charged to the person's account-email budget — one
@@ -284,17 +163,15 @@ public class ResendVerificationEmailCommandHandlerTests
         // Given the person's own requests had an account email sent a minute ago
         var fixture = await FixtureAsync();
         fixture.Person.AccountEmailLastSentAt = s_now.AddMinutes(-1);
-        var live = await TokenForAsync(fixture.Tokens, fixture.Person, "live-token");
 
         // When
         var output = await fixture.Handler().HandleAsync(fixture.Command());
 
-        // Then — refused, and the link the person already has still works
+        // Then — refused, and the link the person already has still works: the service, which retires and
+        // sends, is never asked
         Assert.False(output.Success);
         Assert.Contains(AuthMessages.EmailSentRecently, output.Errors);
-        Assert.False(live.Used);
-        fixture.EmailVerification.Verify(
-            service => service.IssueAndSendAsync(It.IsAny<Person>()), Times.Never);
+        fixture.EmailVerification.VerifyNoOtherCalls();
     }
 
     [UnitFact]
@@ -311,8 +188,7 @@ public class ResendVerificationEmailCommandHandlerTests
 
         // Then
         Assert.Contains(AuthMessages.AccountEmailLimitReached, output.Errors);
-        fixture.EmailVerification.Verify(
-            service => service.IssueAndSendAsync(It.IsAny<Person>()), Times.Never);
+        fixture.EmailVerification.VerifyNoOtherCalls();
     }
 
     [UnitFact]
@@ -345,21 +221,6 @@ public class ResendVerificationEmailCommandHandlerTests
         // Then
         Assert.Equal(1, fixture.Person.AccountEmailsSent);
         Assert.NotNull(fixture.Person.AccountEmailLastSentAt);
-    }
-
-    [UnitFact]
-    public async Task GivenALinkAnAdministratorJustMailed_WhenHandlingResendVerificationEmail_ThenThePersonMayStillAskOnce()
-    {
-        // Given a link issued a minute ago by UC-06 or UC-51 — administrator mail is not charged to the
-        // person's own budget, and the person's first resend is
-        var fixture = await FixtureAsync();
-        await TokenForAsync(fixture.Tokens, fixture.Person, "admin-token", s_now + s_verificationOptions.TokenLifetime - TimeSpan.FromMinutes(1));
-
-        // When
-        var output = await fixture.Handler().HandleAsync(fixture.Command());
-
-        // Then
-        Assert.True(output.Success);
     }
 
     [UnitFact]
@@ -440,12 +301,12 @@ public class ResendVerificationEmailCommandHandlerTests
     }
 
     [UnitFact]
-    public async Task GivenTheLinksTokenCouldNotBeStored_WhenHandlingResendVerificationEmail_ThenTheWritesErrorsAreTheAnswer()
+    public async Task GivenTheReplacementCouldNotBeStored_WhenHandlingResendVerificationEmail_ThenTheWritesErrorsAreTheAnswer()
     {
-        // Given the service mailed nothing and handed the failed write's errors back (#394)
+        // Given the service retired and mailed nothing and handed the failed write's errors back (#394, #405)
         var fixture = await FixtureAsync();
         fixture.EmailVerification
-            .Setup(service => service.IssueAndSendAsync(fixture.Person))
+            .Setup(service => service.ReissueAndSendAsync(fixture.Person))
             .ReturnsAsync(new LinkIssueResult([RelationalErrors.TransientMessage]));
 
         // When

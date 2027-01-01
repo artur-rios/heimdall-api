@@ -367,6 +367,88 @@ public class LockOrderTests(PostgresFixture db)
     }
 
     [FunctionalFact]
+    public async Task GivenAResendHoldingTheLinkItRetired_WhenThePersonIsHardDeleted_ThenBothFinish()
+    {
+        // Given a person holding a verification link, and the replacement of it (UC-15, UC-51) held once it has
+        // retired that link, in the transaction it shares with the insert of the new one (#405)
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailVerified = false });
+        await SeedVerificationTokenAsync(person);
+        var hold = new PauseAfter("UPDATE heimdall.email_verification_token");
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When the person is hard-deleted while the replacement is about to insert the new link, whose foreign
+        // key asks for the person's row, the last row the deletion takes
+        var (link, deletion, blocked) = await OverlapAsync(
+            hold,
+            () => LinkService(held).ReissueAndSendAsync(person),
+            other,
+            () => HardDeletePerson(other).HandleAsync(
+                new HardDeletePersonCommand { Id = person.PublicId, ActingPersonId = Guid.NewGuid() }));
+
+        // Then the deletion waited at the link, holding nothing the replacement asked for next, and both went
+        // through
+        Assert.True(blocked);
+        Assert.False(link.Failed, string.Join(" | ", link.Errors));
+        Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
+        await AssertGoneAsync(person);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAResendHoldingTheLinkItRetired_WhenTheMembersScopeIsHardDeleted_ThenBothFinish()
+    {
+        // Given a member holding a verification link, and the replacement of it held once it has retired that
+        // link (#405)
+        var scope = await Seeds.ScopeAsync(db);
+        var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope, EmailVerified = false });
+        await SeedVerificationTokenAsync(member);
+        var hold = new PauseAfter("UPDATE heimdall.email_verification_token");
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When the scope is hard-deleted while the replacement is about to insert the new link
+        var (link, deletion, blocked) = await OverlapAsync(
+            hold,
+            () => LinkService(held).ReissueAndSendAsync(member),
+            other,
+            () => HardDeleteScope(other).HandleAsync(new HardDeleteScopeCommand { Id = scope.PublicId }));
+
+        // Then
+        Assert.True(blocked);
+        Assert.False(link.Failed, string.Join(" | ", link.Errors));
+        Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
+        await AssertGoneAsync(scope, member);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPersonHardDeleteHoldingTheirLinks_WhenALinkOfTheirsIsSentAgain_ThenBothFinish()
+    {
+        // Given a person holding a verification link, and their hard delete held once it has removed that link,
+        // before it removes the person
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailVerified = false });
+        await SeedVerificationTokenAsync(person);
+        var hold = new PauseAfter("DELETE FROM heimdall.email_verification_token");
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When the link is sent again (UC-15, UC-51), and its transaction asks for the link first (#405)
+        var (deletion, link, blocked) = await OverlapAsync(
+            hold,
+            () => HardDeletePerson(held).HandleAsync(
+                new HardDeletePersonCommand { Id = person.PublicId, ActingPersonId = Guid.NewGuid() }),
+            other,
+            () => LinkService(other).ReissueAndSendAsync(person));
+
+        // Then the replacement waited at the link holding nothing, least of all the person's row, and the
+        // deletion went through. The replacement then found the link gone and is answered so (409), its
+        // transaction rolled back
+        Assert.True(blocked);
+        Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
+        Assert.Equal([RelationalErrors.ConcurrencyMessage], link.Errors);
+        await AssertGoneAsync(person);
+    }
+
+    [FunctionalFact]
     public async Task GivenAnAppOnlyTwoFactorConfirmationHoldingItsFirstLock_WhenThePersonIsHardDeleted_ThenBothFinish()
     {
         // Given a person with a pending authenticator-app second factor, and a confirmation held after the
@@ -1586,6 +1668,22 @@ public class LockOrderTests(PostgresFixture db)
 
         public Task<EmailSender?> ForPersonIdAsync(long personId, CancellationToken cancellationToken = default) =>
             Task.FromResult<EmailSender?>(null);
+    }
+
+    /// <summary>
+    ///     The service that replaces a person's verification links (UC-15, UC-51), mailing nothing: the test is
+    ///     about what its transaction holds.
+    /// </summary>
+    private static EmailVerificationService LinkService(AppDbContext context) => new(
+        new EfRepository<EmailVerificationToken, long>(context),
+        new EfRepository<Scope, long>(context),
+        new NoLinkSender(),
+        new EmailVerificationOptions(),
+        new WriteTransactions(context));
+
+    private sealed class NoLinkSender : IEmailVerificationSender
+    {
+        public Task SendAsync(string email, string token, string? linkBase, EmailSender? sender) => Task.CompletedTask;
     }
 
     private static ConfirmTwoFactorAuthCommandHandler ConfirmTwoFactor(AppDbContext context) => new(

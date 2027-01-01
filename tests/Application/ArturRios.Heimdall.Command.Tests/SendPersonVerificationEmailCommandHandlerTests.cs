@@ -1,4 +1,3 @@
-using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
@@ -8,7 +7,6 @@ using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.Shared.Services;
-using ArturRios.Output;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
 using Moq;
@@ -16,14 +14,18 @@ using Moq;
 namespace ArturRios.Heimdall.Command.Tests;
 
 // Unit tests for SendPersonVerificationEmailCommandHandler (UC-51, FR-EV-06/07): the main flow for a
-// System Admin and an owning Scope Admin (live links retired, a fresh one issued through the same
-// service UC-15 uses), AF-51a (not found), AF-51b (a non-owning Scope Admin, or a Scope Admin aiming at
+// System Admin and an owning Scope Admin (the person's links replaced through the same service UC-15
+// uses), AF-51a (not found), AF-51b (a non-owning Scope Admin, or a Scope Admin aiming at
 // anyone but a User), AF-51c (deleted, restricted — restricted first), AF-51d (already verified), and
 // AF-51e at both edges of the cooldown window, counting used tokens too.
+//
+// Since #405 the retirement of the live links is the service's, one transaction with the new token
+// (ReissueAndSendAsync), so the handler is shown to ask for the replacement; what that retires and leaves
+// alone is shown in EmailVerificationServiceTests, and against PostgreSQL in
+// PersonControllerSendVerificationEmailTests and UnstoredResentLinkTests.
 public class SendPersonVerificationEmailCommandHandlerTests
 {
     private static readonly TimeSpan s_lifetime = TimeSpan.FromHours(24);
-    private const string RetireFailure = "the token could not be retired";
     private static readonly TimeSpan s_cooldown = TimeSpan.FromMinutes(5);
 
     /// <summary>The one scope the acting Scope Admin owns in these tests.</summary>
@@ -37,7 +39,6 @@ public class SendPersonVerificationEmailCommandHandlerTests
     {
         public SendPersonVerificationEmailCommandHandler Handler() => new(
             Persons,
-            Tokens,
             Tokens,
             Ownership.Object,
             EmailVerification.Object,
@@ -118,8 +119,8 @@ public class SendPersonVerificationEmailCommandHandlerTests
         return token;
     }
 
-    private static void NothingSent(Fixture fixture) =>
-        fixture.EmailVerification.Verify(x => x.IssueAndSendAsync(It.IsAny<Person>()), Times.Never);
+    /// <summary>The service, which retires the live links and sends the new one, was never asked.</summary>
+    private static void NothingSent(Fixture fixture) => fixture.EmailVerification.VerifyNoOtherCalls();
 
     [UnitFact]
     public async Task GivenASystemAdmin_WhenSending_ThenTheEmailIsIssuedForThePerson()
@@ -135,7 +136,7 @@ public class SendPersonVerificationEmailCommandHandlerTests
         Assert.True(output.Success);
         Assert.Contains(PersonMessages.VerificationEmailSentToPerson, output.Messages);
         Assert.Equal(target.PublicId, output.Data!.Id);
-        fixture.EmailVerification.Verify(x => x.IssueAndSendAsync(target), Times.Once);
+        fixture.EmailVerification.Verify(x => x.ReissueAndSendAsync(target), Times.Once);
     }
 
     [UnitFact]
@@ -150,7 +151,7 @@ public class SendPersonVerificationEmailCommandHandlerTests
 
         // Then
         Assert.True(output.Success);
-        fixture.EmailVerification.Verify(x => x.IssueAndSendAsync(target), Times.Once);
+        fixture.EmailVerification.Verify(x => x.ReissueAndSendAsync(target), Times.Once);
     }
 
     [UnitFact]
@@ -294,49 +295,21 @@ public class SendPersonVerificationEmailCommandHandlerTests
     }
 
     [UnitFact]
-    public async Task GivenALinkIssuedJustOutsideTheWindow_WhenSending_ThenItIsRetiredAndAFreshOneSent()
+    public async Task GivenALinkIssuedJustOutsideTheWindow_WhenSending_ThenTheReplacementIsAskedFor()
     {
         // Given a live link issued 5m10s ago
         var target = User(10);
         var fixture = await FixtureWith(target);
-        var older = await TokenIssuedAsync(fixture, target, TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(10));
+        await TokenIssuedAsync(fixture, target, TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(10));
 
         // When
         var output = await fixture.Handler().HandleAsync(Command(target.PublicId));
 
-        // Then — as UC-15 does, only the new link will work
+        // Then — as UC-15 does, the service replaces the links held, so only the new one will work (#405): the
+        // replacement, and not the plain issue, which retires none
         Assert.True(output.Success);
-        Assert.True(older.Used);
-        fixture.EmailVerification.Verify(x => x.IssueAndSendAsync(target), Times.Once);
-    }
-
-    [UnitFact]
-    public async Task GivenALiveLinkThatCannotBeRetired_WhenSending_ThenReturnsTheWriteErrorsAndSendsNothing()
-    {
-        // Given a live link outside the cooldown window, and a token store whose writes fail
-        var target = User(10);
-        var fixture = await FixtureWith(target);
-        await TokenIssuedAsync(fixture, target, TimeSpan.FromMinutes(10));
-        var writer = new Mock<IAsyncRepository<EmailVerificationToken, long>>();
-        writer
-            .Setup(x => x.UpdateAsync(It.IsAny<EmailVerificationToken>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(DataOutput<EmailVerificationToken>.New.WithError(RetireFailure));
-        var handler = new SendPersonVerificationEmailCommandHandler(
-            fixture.Persons,
-            fixture.Tokens,
-            writer.Object,
-            fixture.Ownership.Object,
-            fixture.EmailVerification.Object,
-            new EmailVerificationOptions { TokenLifetime = s_lifetime },
-            new AdminEmailOptions { Cooldown = s_cooldown });
-
-        // When
-        var output = await handler.HandleAsync(Command(target.PublicId));
-
-        // Then — the retirement errors are the answer, and no new link goes out
-        Assert.False(output.Success);
-        Assert.Contains(RetireFailure, output.Errors);
-        NothingSent(fixture);
+        fixture.EmailVerification.Verify(x => x.ReissueAndSendAsync(target), Times.Once);
+        fixture.EmailVerification.VerifyNoOtherCalls();
     }
 
     [UnitFact]
@@ -372,13 +345,14 @@ public class SendPersonVerificationEmailCommandHandlerTests
     }
 
     [UnitFact]
-    public async Task GivenTheLinksTokenCouldNotBeStored_WhenSending_ThenTheWritesErrorsAreTheAnswer()
+    public async Task GivenTheReplacementCouldNotBeStored_WhenSending_ThenTheWritesErrorsAreTheAnswer()
     {
-        // Given the service mailed nothing and handed the failed write's errors back (#394)
+        // Given the service retired and mailed nothing and handed the failed write's errors back (#394, #405):
+        // a link it could not retire, or a token it could not store
         var target = User(10);
         var fixture = await FixtureWith(target);
         fixture.EmailVerification
-            .Setup(x => x.IssueAndSendAsync(target))
+            .Setup(x => x.ReissueAndSendAsync(target))
             .ReturnsAsync(new LinkIssueResult([RelationalErrors.TransientMessage]));
 
         // When

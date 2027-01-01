@@ -1,3 +1,4 @@
+using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Command.Tests.Support;
@@ -10,13 +11,17 @@ using Moq;
 namespace ArturRios.Heimdall.Command.Tests;
 
 // Unit tests for EmailVerificationService (UC-06, FR-EV-01/02): a token is persisted for the person
-// with a future expiry and Used=false, then handed to the sender.
+// with a future expiry and Used=false, then handed to the sender. And for the replacement of a person's
+// links (UC-15, UC-51; FR-EV-04, FR-EV-06): the live ones retired and the new token stored in one
+// transaction, the link mailed once it is committed (#405).
 //
 // As in PasswordResetServiceTests, the token's own properties are asserted against what the sender
 // was handed rather than against the stored row: since TH-14 the row keeps only a SHA-256, and the
 // plaintext exists nowhere else once the method returns.
 public class EmailVerificationServiceTests
 {
+    private static readonly DateTime s_now = DateTime.UtcNow;
+
     [UnitFact]
     public async Task GivenAPerson_WhenIssuingAndSending_ThenTokenIsPersistedAndSent()
     {
@@ -30,7 +35,8 @@ public class EmailVerificationServiceTests
             .Returns(Task.CompletedTask);
 
         var options = new EmailVerificationOptions { TokenLifetime = TimeSpan.FromHours(1) };
-        var service = new EmailVerificationService(tokens, new AsyncFakeRepository<Scope, long>(), sender.Object, options);
+        var service = new EmailVerificationService(
+            tokens, new AsyncFakeRepository<Scope, long>(), sender.Object, options, InMemoryWriteTransactions.Instance);
         var person = new Person { Email = "user@test.local" };
         await new AsyncFakeRepository<Person, long>().CreateAsync(person); // assigns person.Id
 
@@ -71,7 +77,7 @@ public class EmailVerificationServiceTests
         var sender = new Mock<IEmailVerificationSender>();
         var service = new EmailVerificationService(
             new AsyncFakeRepository<EmailVerificationToken, long>(), scopes, sender.Object,
-            new EmailVerificationOptions());
+            new EmailVerificationOptions(), InMemoryWriteTransactions.Instance);
 
         return (service, sender);
     }
@@ -163,7 +169,8 @@ public class EmailVerificationServiceTests
         };
         var sender = new Mock<IEmailVerificationSender>();
         var service = new EmailVerificationService(
-            tokens, new AsyncFakeRepository<Scope, long>(), sender.Object, new EmailVerificationOptions());
+            tokens, new AsyncFakeRepository<Scope, long>(), sender.Object, new EmailVerificationOptions(),
+            InMemoryWriteTransactions.Instance);
 
         // When
         var link = await service.IssueAndSendAsync(new Person { Email = "user@test.local" });
@@ -180,7 +187,8 @@ public class EmailVerificationServiceTests
         // Given
         var service = new EmailVerificationService(
             new AsyncFakeRepository<EmailVerificationToken, long>(), new AsyncFakeRepository<Scope, long>(),
-            new Mock<IEmailVerificationSender>().Object, new EmailVerificationOptions());
+            new Mock<IEmailVerificationSender>().Object, new EmailVerificationOptions(),
+            InMemoryWriteTransactions.Instance);
 
         // When
         var link = await service.IssueAndSendAsync(new Person { Email = "user@test.local" });
@@ -188,5 +196,261 @@ public class EmailVerificationServiceTests
         // Then
         Assert.False(link.Failed);
         Assert.Empty(link.Errors);
+    }
+
+    // The replacement of a person's links (UC-15 steps 3 to 5, UC-51 step 5): which links it retires and which
+    // it leaves alone.
+
+    private sealed record Replacement(
+        AsyncFakeRepository<EmailVerificationToken, long> Stored,
+        InMemoryWriteTransactions Transactions,
+        Mock<IEmailVerificationSender> Sender,
+        List<string> Delivered,
+        Person Person)
+    {
+        /// <summary>The service over the stored links, or over <paramref name="tokens" /> when a test scripts their writes.</summary>
+        public EmailVerificationService Service(
+            IAsyncRepository<EmailVerificationToken, long>? tokens = null) => new(
+            tokens ?? Stored, new AsyncFakeRepository<Scope, long>(), Sender.Object, new EmailVerificationOptions(),
+            Transactions);
+
+        public List<EmailVerificationToken> Links() => [.. Stored.Query().OrderBy(link => link.Id)];
+
+        public async Task<EmailVerificationToken> LinkAsync(Person? person = null, DateTime? expiresAt = null)
+        {
+            var link = new EmailVerificationToken
+            {
+                PersonId = (person ?? Person).Id,
+                TokenHash = SingleUseTokenHash.Of(Guid.NewGuid().ToString("N")),
+                ExpiresAt = expiresAt ?? s_now.AddHours(1)
+            };
+
+            await Stored.CreateAsync(link);
+
+            return link;
+        }
+    }
+
+    private static async Task<Replacement> ReplacementAsync()
+    {
+        var person = new Person { Email = "user@test.local" };
+        await new AsyncFakeRepository<Person, long>().CreateAsync(person); // assigns person.Id
+        var delivered = new List<string>();
+        var sender = new Mock<IEmailVerificationSender>();
+
+        sender.Setup(s => s.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<EmailSender?>()))
+            .Callback<string, string, string?, EmailSender?>((_, token, _, _) => delivered.Add(token))
+            .Returns(Task.CompletedTask);
+
+        return new Replacement(
+            new AsyncFakeRepository<EmailVerificationToken, long>(), new InMemoryWriteTransactions(), sender, delivered,
+            person);
+    }
+
+    [UnitFact]
+    public async Task GivenALiveLink_WhenReissuingAndSending_ThenItIsRetiredAndTheNewOneIsStoredAndSent()
+    {
+        // Given — UC-15 step 3. After a resend only the newest link works; otherwise "resend" would mean "add
+        // another way in" rather than "replace the one you have".
+        var fixture = await ReplacementAsync();
+        var held = await fixture.LinkAsync();
+
+        // When
+        var link = await fixture.Service().ReissueAndSendAsync(fixture.Person);
+
+        // Then the link held is retired, and the one live link is the one mailed, to the person's address
+        Assert.False(link.Failed);
+        Assert.True(held.Used);
+        var sent = Assert.Single(fixture.Delivered);
+        var live = Assert.Single(fixture.Links(), stored => !stored.Used);
+        Assert.Equal(SingleUseTokenHash.Of(sent), live.TokenHash);
+        Assert.Equal(fixture.Person.Id, live.PersonId);
+        Assert.True(live.ExpiresAt > DateTime.UtcNow);
+        fixture.Sender.Verify(s => s.SendAsync(fixture.Person.Email, sent, null, null), Times.Once);
+    }
+
+    [UnitFact]
+    public async Task GivenTwoLiveLinks_WhenReissuingAndSending_ThenBothAreRetired()
+    {
+        // Given a person who holds two live links
+        var fixture = await ReplacementAsync();
+        var first = await fixture.LinkAsync();
+        var second = await fixture.LinkAsync();
+
+        // When
+        var link = await fixture.Service().ReissueAndSendAsync(fixture.Person);
+
+        // Then
+        Assert.False(link.Failed);
+        Assert.True(first.Used);
+        Assert.True(second.Used);
+        Assert.Single(fixture.Links(), stored => !stored.Used);
+    }
+
+    [UnitFact]
+    public async Task GivenNoLinks_WhenReissuingAndSending_ThenALinkIsStillStoredAndSent()
+    {
+        // Given nothing to retire — the boundary of UC-15 step 3. A person can reach this state by letting
+        // every link expire, and asking for a new one is exactly what they should then do.
+        var fixture = await ReplacementAsync();
+
+        // When
+        var link = await fixture.Service().ReissueAndSendAsync(fixture.Person);
+
+        // Then
+        Assert.False(link.Failed);
+        Assert.Equal(SingleUseTokenHash.Of(Assert.Single(fixture.Delivered)), Assert.Single(fixture.Links()).TokenHash);
+    }
+
+    [UnitFact]
+    public async Task GivenAnExpiredLink_WhenReissuingAndSending_ThenItIsLeftAlone()
+    {
+        // Given a token already dead by AF-14a. UC-14 draws the same boundary for the same reason: rewriting
+        // it would only make a dead token report a different reason for being dead.
+        var fixture = await ReplacementAsync();
+        var expired = await fixture.LinkAsync(expiresAt: s_now.AddHours(-1));
+
+        // When
+        await fixture.Service().ReissueAndSendAsync(fixture.Person);
+
+        // Then
+        Assert.False(expired.Used);
+    }
+
+    [UnitFact]
+    public async Task GivenAnotherPersonHoldsALiveLink_WhenReissuingAndSending_ThenTheirLinkSurvives()
+    {
+        // Given the boundary of the retirement rule: it must reach the person's own links and stop
+        var fixture = await ReplacementAsync();
+        var other = new Person { Id = fixture.Person.Id + 1, Email = "other@test.local" };
+        var theirs = await fixture.LinkAsync(other);
+        await fixture.LinkAsync();
+
+        // When
+        await fixture.Service().ReissueAndSendAsync(fixture.Person);
+
+        // Then
+        Assert.False(theirs.Used);
+        fixture.Sender.Verify(
+            s => s.SendAsync(other.Email, It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<EmailSender?>()), Times.Never);
+    }
+
+    [UnitFact]
+    public async Task GivenAPersonInAScopeWithALinkAndASender_WhenReissuingAndSending_ThenTheEmailCarriesThem()
+    {
+        // Given — the replacement is mailed as the first link was: the scope's page, the scope's sender
+        var scope = new Scope
+        {
+            PublicId = Guid.NewGuid(),
+            Name = "Fortuna",
+            EmailVerificationUrl = "https://fortuna.test/verify-email",
+            EmailSenderAddress = "fortuna@mg.example.com",
+            EmailSenderName = "Fortuna"
+        };
+        var (service, sender) = await ServiceAsync(scope);
+
+        // When
+        await service.ReissueAndSendAsync(new Person { Email = "user@test.local", ScopeId = scope.Id });
+
+        // Then
+        sender.Verify(s => s.SendAsync("user@test.local", It.IsAny<string>(), "https://fortuna.test/verify-email",
+            new EmailSender("fortuna@mg.example.com", "Fortuna", scope.PublicId)), Times.Once);
+    }
+
+    // The retirement and the new token are one transaction (#405): a link that cannot be stored leaves the ones
+    // the person holds as they were. The fakes cannot undo a write, so these show what the service asks of the
+    // transaction; UnstoredResentLinkTests shows the rollback against PostgreSQL.
+
+    [UnitFact]
+    public async Task GivenALiveLink_WhenReissuingAndSending_ThenTheRetirementAndTheNewTokenAreOneCommittedTransaction()
+    {
+        // Given
+        var fixture = await ReplacementAsync();
+        await fixture.LinkAsync();
+
+        // When
+        var link = await fixture.Service().ReissueAndSendAsync(fixture.Person);
+
+        // Then
+        Assert.False(link.Failed);
+        Assert.Equal(1, fixture.Transactions.Begun);
+        Assert.Equal(1, fixture.Transactions.Committed);
+        Assert.Equal(0, fixture.Transactions.RolledBack);
+    }
+
+    [UnitFact]
+    public async Task GivenALiveLink_WhenReissuingAndSending_ThenItIsRetiredInsideTheTransactionAndTheLinkIsMailedOnlyAfterTheCommit()
+    {
+        // Given — a link mailed before the commit could be one the database then dropped, beside links it had
+        // not retired after all
+        var fixture = await ReplacementAsync();
+        await fixture.LinkAsync();
+        var atTheRetirement = new List<(int Begun, int Committed, int Stored)>();
+        var atTheSend = new List<(int Committed, int Live)>();
+        var tokens = new ScriptedRepository<EmailVerificationToken, long>(fixture.Stored)
+        {
+            AfterUpdate = _ =>
+            {
+                atTheRetirement.Add((fixture.Transactions.Begun, fixture.Transactions.Committed, fixture.Links().Count));
+
+                return Task.CompletedTask;
+            }
+        };
+
+        fixture.Sender
+            .Setup(s => s.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<EmailSender?>()))
+            .Callback(() => atTheSend.Add((fixture.Transactions.Committed, fixture.Links().Count(link => !link.Used))))
+            .Returns(Task.CompletedTask);
+
+        // When
+        await fixture.Service(tokens).ReissueAndSendAsync(fixture.Person);
+
+        // Then the link held was retired with the transaction open and the new token not yet stored, the links
+        // before the insert (the order a hard delete takes them and then the person in); and the mail went out
+        // once, with the transaction committed and the new link the one live link
+        Assert.Equal([(1, 0, 1)], atTheRetirement);
+        Assert.Equal([(1, 1)], atTheSend);
+    }
+
+    [UnitTheory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task GivenAWriteOfTheReplacementIsRefused_WhenReissuingAndSending_ThenTheErrorsAreReturnedTheTransactionIsNotCommittedAndNothingIsSent(
+        bool refuseCreate, bool refuseUpdate)
+    {
+        // Given a live link, and a store that refuses its retirement or the new token
+        var fixture = await ReplacementAsync();
+        await fixture.LinkAsync();
+        var tokens = new ScriptedRepository<EmailVerificationToken, long>(fixture.Stored)
+        {
+            CreateError = refuseCreate ? RelationalErrors.TransientMessage : null,
+            UpdateError = refuseUpdate ? RelationalErrors.ConcurrencyMessage : null
+        };
+
+        // When
+        var link = await fixture.Service(tokens).ReissueAndSendAsync(fixture.Person);
+
+        // Then — the write's errors are the caller's to answer, and the transaction is left to roll back
+        Assert.True(link.Failed);
+        Assert.Equal([refuseCreate ? RelationalErrors.TransientMessage : RelationalErrors.ConcurrencyMessage], link.Errors);
+        Assert.Equal(1, fixture.Transactions.Begun);
+        Assert.Equal(0, fixture.Transactions.Committed);
+        Assert.Equal(1, fixture.Transactions.RolledBack);
+        Assert.Single(fixture.Links());
+        fixture.Sender.VerifyNoOtherCalls();
+    }
+
+    [UnitFact]
+    public async Task GivenAPersonJustCreated_WhenIssuingAndSending_ThenNoTransactionIsOpened()
+    {
+        // Given — UC-06 issues the first link with nothing to retire: one write, which needs no transaction
+        var fixture = await ReplacementAsync();
+
+        // When
+        await fixture.Service().IssueAndSendAsync(fixture.Person);
+
+        // Then
+        Assert.Equal(0, fixture.Transactions.Begun);
+        Assert.Single(fixture.Delivered);
     }
 }
