@@ -8,7 +8,10 @@ namespace ArturRios.Heimdall.WebApi.Tests.Support;
 ///     Fails one command of a context, as a database fault would: the <paramref name="occurrence" />th
 ///     command that <paramref name="verb" /> (<c>UPDATE</c>, <c>INSERT</c>, <c>DELETE</c>) writes to the
 ///     table <c>heimdall.<paramref name="table" /></c> throws <see cref="InjectedDatabaseFault" />
-///     instead of reaching the database. Every command before and after it runs as usual. With
+///     instead of reaching the database. With <c>SELECT</c> it is the <paramref name="occurrence" />th query
+///     in whose text the first <c>FROM</c> names that table, a row lock taken by a <c>SELECT … FOR …</c>
+///     included, and <paramref name="containing" /> tells the query meant from another of the same table,
+///     such as the seeder's at start-up (#412). Every command before and after it runs as usual. With
 ///     <paramref name="transient" /> the fault is one the provider reports as transient, as a connection lost
 ///     or a server out of resources is: a repository answers it "temporarily unavailable", where it answers the
 ///     plain fault with its unclassified error.
@@ -18,13 +21,18 @@ namespace ArturRios.Heimdall.WebApi.Tests.Support;
 ///     #204). The fault is raised before the command is sent, so the database never sees it: what the
 ///     test observes afterwards is only what the code under test committed or rolled back.
 /// </remarks>
-public sealed class FailingCommand(string verb, string table, int occurrence = 1, bool transient = false)
+public sealed class FailingCommand(
+    string verb, string table, int occurrence = 1, bool transient = false, string? containing = null)
     : DbCommandInterceptor
 {
     // The table the command writes: the one right after UPDATE, INSERT INTO or DELETE FROM, not one it
-    // only reads in a subquery.
+    // only reads in a subquery. For a SELECT, the table of the first FROM in its text: not one it joins, but
+    // a subquery's when the query has no FROM of its own before it (SELECT EXISTS (SELECT 1 FROM …)).
     private readonly Regex _target = new(
-        $@"^{Regex.Escape(verb)}\s+(INTO\s+|FROM\s+)?heimdall\.{Regex.Escape(table)}\b", RegexOptions.IgnoreCase);
+        verb.Equals("SELECT", StringComparison.OrdinalIgnoreCase)
+            ? $@"^SELECT\b(?:(?!\bFROM\b).)*\bFROM\s+heimdall\.{Regex.Escape(table)}\b"
+            : $@"^{Regex.Escape(verb)}\s+(INTO\s+|FROM\s+)?heimdall\.{Regex.Escape(table)}\b",
+        RegexOptions.IgnoreCase | RegexOptions.Singleline);
     private int _seen;
 
     /// <summary>Whether the fault was raised: a test asserts it, so it cannot pass by missing its target.</summary>
@@ -46,7 +54,8 @@ public sealed class FailingCommand(string verb, string table, int occurrence = 1
 
     private void FailIfTargeted(DbCommand command)
     {
-        if (Fired || !_target.IsMatch(command.CommandText.TrimStart()))
+        if (Fired || !_target.IsMatch(command.CommandText.TrimStart()) ||
+            (containing is not null && !command.CommandText.Contains(containing, StringComparison.OrdinalIgnoreCase)))
         {
             return;
         }
