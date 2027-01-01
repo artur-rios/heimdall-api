@@ -77,6 +77,10 @@ public sealed class ScopeCascades(AppDbContext context) : IScopeCascades
         // The write order (IScopeCascades), top to bottom. What a confirmation, a redemption or the issue of a new
         // code holds before it inserts into the scope goes first, ahead of the applications whose delete clears
         // their name from the invitations they sent.
+        // The pending registrations are locked in ascending id order first (#392): the delete follows the table,
+        // while the purge and a confirmation, which removes its address's other registrations, delete several in
+        // one save, by id.
+        await LockInIdOrderAsync<PendingRegistration>(nameof(PendingRegistration.ScopeId), [scopeId]);
         await context.PendingRegistrations.Where(x => x.ScopeId == scopeId).ExecuteDeleteAsync();
         await context.RegistrationInvitations.Where(x => x.ScopeId == scopeId).ExecuteDeleteAsync();
         await ForgetSentInvitationsAsync(members.PersonIds, members.ApplicationIds);
@@ -156,22 +160,23 @@ public sealed class ScopeCascades(AppDbContext context) : IScopeCascades
     }
 
     /// <summary>
-    ///     Locks the rows of <typeparamref name="T" /> whose <paramref name="personProperty" /> is one of
-    ///     <paramref name="personIds" />, in ascending id order and in one statement (<c>SELECT … ORDER BY id FOR
-    ///     UPDATE</c>, the lock a delete takes): the order every transaction takes several of a person's links in
-    ///     (<see cref="IScopeCascades" />, #383). The statement that then deletes them finds them all held, in
-    ///     whatever order it scans.
+    ///     Locks the rows of <typeparamref name="T" /> whose <paramref name="ownerProperty" /> — the person or the
+    ///     scope they belong to — is one of <paramref name="ownerIds" />, in ascending id order and in one
+    ///     statement (<c>SELECT … ORDER BY id FOR UPDATE</c>, the lock a delete takes): the order every
+    ///     transaction takes several of a person's links, or of a scope's pending registrations, in
+    ///     (<see cref="IScopeCascades" />, #383, #392). The statement that then deletes them finds them all held,
+    ///     in whatever order it scans.
     /// </summary>
-    private async Task LockInIdOrderAsync<T>(string personProperty, long[] personIds) where T : Entity<long>
+    private async Task LockInIdOrderAsync<T>(string ownerProperty, long[] ownerIds) where T : Entity<long>
     {
         // The table and column names come from the model, never from input; the ids stay a parameter.
         var type = context.Model.FindEntityType(typeof(T))!;
         var table = type.GetSchemaQualifiedTableName();
         var id = type.FindProperty(nameof(Entity<long>.Id))!.GetColumnName();
-        var person = type.FindProperty(personProperty)!.GetColumnName();
+        var owner = type.FindProperty(ownerProperty)!.GetColumnName();
 
-        var sql = $"SELECT 1 FROM {table} WHERE {person} = ANY({{0}}) ORDER BY {id} FOR UPDATE";
-        await context.Database.ExecuteSqlRawAsync(sql, personIds);
+        var sql = $"SELECT 1 FROM {table} WHERE {owner} = ANY({{0}}) ORDER BY {id} FOR UPDATE";
+        await context.Database.ExecuteSqlRawAsync(sql, ownerIds);
     }
 
     private static async Task DeleteInBatchesAsync<T>(DbSet<T> set, IReadOnlyCollection<long> ids)

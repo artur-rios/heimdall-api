@@ -88,6 +88,40 @@ public static class LockWaits
     }
 
     /// <summary>
+    ///     The overlap of two requests of which the first takes several rows in one command — a save of several
+    ///     rows, which no interceptor can hold between two of them (#392). <paramref name="holder" /> holds a row
+    ///     the first reaches after another: the first runs until the database reports it waiting there, holding
+    ///     what it took before; the second is started and waited for until it is blocked too, or done; then the
+    ///     row is let go, and both are waited for. Both requests are real: the test only times them. A deadlock
+    ///     surfaces here, as the exception of whichever PostgreSQL ended, or in that request's result.
+    /// </summary>
+    /// <returns>Both results, and whether the second was seen blocked on a lock.</returns>
+    public static async Task<(TFirst First, TSecond Second, bool Blocked)> OverlapAtHeldRowAsync<TFirst, TSecond>(
+        PostgresFixture db, OtherWriter holder, AppDbContext firstContext, Func<Task<TFirst>> first,
+        AppDbContext secondContext, Func<Task<TSecond>> second)
+    {
+        var firstPid = await OpenAndGetPidAsync(firstContext);
+        var secondPid = await OpenAndGetPidAsync(secondContext);
+        var firstRun = first();
+
+        if (!await WaitUntilBlockedOrDoneAsync(db, firstPid, firstRun))
+        {
+            await firstRun;
+
+            throw new InvalidOperationException("The first request finished without waiting for the row held.");
+        }
+
+        var secondRun = second();
+        var blocked = await WaitUntilBlockedOrDoneAsync(db, secondPid, secondRun);
+        await holder.RollbackAsync();
+
+        // Both are awaited before either result is read, so neither is left running on a context being disposed.
+        await Task.WhenAll(firstRun, secondRun);
+
+        return (await firstRun, await secondRun, blocked);
+    }
+
+    /// <summary>
     ///     Holds the customer account's row lock, as the provider's webhook, the billing pass or a grant would, in a
     ///     transaction of the test's own, so a request that reaches its own lock of the row waits there. Answers the
     ///     holding session's process id too, so a wait can be told apart from another class's.

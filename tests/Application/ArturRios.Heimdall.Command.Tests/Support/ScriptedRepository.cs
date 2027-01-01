@@ -19,6 +19,9 @@ public sealed class ScriptedRepository<T, TKey>(AsyncFakeRepository<T, TKey> inn
     /// <summary>When set, every delete of one entity fails with this error and changes nothing.</summary>
     public string? DeleteError { get; init; }
 
+    /// <summary>When set, every delete of several entities by id fails with this error and changes nothing.</summary>
+    public string? DeleteRangeError { get; init; }
+
     /// <summary>Runs after a successful update.</summary>
     public Func<T, Task>? AfterUpdate { get; init; }
 
@@ -58,5 +61,7 @@ public sealed class ScriptedRepository<T, TKey>(AsyncFakeRepository<T, TKey> inn
         : Task.FromResult(DataOutput<TKey>.New.WithError(DeleteError));
 
     public Task<DataOutput<IEnumerable<TKey>>> DeleteRangeAsync(IEnumerable<TKey> ids, CancellationToken ct = default) =>
-        inner.DeleteRangeAsync(ids, ct);
+        DeleteRangeError is null
+            ? inner.DeleteRangeAsync(ids, ct)
+            : Task.FromResult(DataOutput<IEnumerable<TKey>>.New.WithError(DeleteRangeError));
 }

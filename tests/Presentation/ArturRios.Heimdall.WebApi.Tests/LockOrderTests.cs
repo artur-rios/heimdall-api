@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using ArturRios.Data.Relational.Core.Entities;
 using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
@@ -7,6 +9,7 @@ using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Data.Persistence;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Shared.Retention;
 using ArturRios.Heimdall.Shared.Security;
 using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Heimdall.WebApi.Tests.Support;
@@ -43,6 +46,9 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 public class LockOrderTests(PostgresFixture db)
 {
     private const string EmailCode = "135790";
+
+    /// <summary>The purge's defaults, with a batch no table of the shared database fills: one save a table.</summary>
+    private static readonly DataRetentionOptions s_everyRowDue = new() { PurgeBatchSize = 10_000 };
 
     [FunctionalFact]
     public async Task GivenAResetHoldingItsToken_WhenTheMembersScopeIsHardDeleted_ThenBothFinish()
@@ -559,6 +565,187 @@ public class LockOrderTests(PostgresFixture db)
         Assert.False(await context.Applications.IgnoreQueryFilters().AnyAsync(x => x.Id == application.Id));
     }
 
+    // Several rows of one kind taken inside one command (#392): a save that deletes them by id, beside a statement
+    // that takes them as the table stores them. No interceptor stops a command between two rows, so a session of
+    // the test's own holds the middle one of three, stored the last one first: the save has taken the first and
+    // waits there, the other request is started, and the row is then let go.
+
+    [FunctionalFact]
+    public async Task GivenARegenerationRemovingTheOldRecoveryCodes_WhenTwoFactorIsDisabled_ThenBothFinish()
+    {
+        // Given a person with an active second factor and three recovery codes, the last of them stored first and
+        // the middle one held
+        var scope = await Seeds.ScopeAsync(db);
+        var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope });
+        var codes = await SeedRecoveryCodesStoredLastFirstAsync(member);
+        await using var holder = await OtherWriter.HoldingAsync(db, "two_factor_recovery_code", codes.Middle);
+        await using var held = Runtime();
+        await using var other = Runtime();
+
+        // When two-factor is disabled, whose delete of the configuration takes its codes as the table stores them
+        // (UC-39), while the regeneration has removed the first of the old codes and waits for the next
+        var (regeneration, disabling, blocked) = await OverlapAtHeldRowAsync(
+            holder,
+            held,
+            () => RegenerateRecoveryCodes(held).HandleAsync(new RegenerateRecoveryCodesCommand
+            {
+                Code = "000000",
+                ActingPersonId = member.PublicId,
+                ActingRole = (int)Roles.User
+            }),
+            other,
+            () => DisableTwoFactor(other).HandleAsync(new DisableTwoFactorAuthCommand
+            {
+                Password = Seeds.Password,
+                Code = "000000",
+                ActingPersonId = member.PublicId,
+                ActingRole = (int)Roles.User
+            }));
+
+        // Then the disabling waited at the configuration, holding no code the regeneration had still to remove,
+        // both went through, and nothing of the second factor is left
+        Assert.True(blocked);
+        Assert.True(regeneration.Success, string.Join(" | ", regeneration.Errors));
+        Assert.True(disabling.Success, string.Join(" | ", disabling.Errors));
+        await using var check = db.CreateContext();
+        Assert.False(await check.TwoFactorAuths.AnyAsync(x => x.PersonId == member.Id));
+        Assert.False(await check.TwoFactorRecoveryCodes.AnyAsync(x => x.TwoFactorAuthId == codes.ConfigurationId));
+    }
+
+    [FunctionalFact]
+    public async Task GivenARegenerationRemovingTheOldRecoveryCodes_WhenThePersonIsHardDeleted_ThenBothFinish()
+    {
+        // Given a person with an active second factor and three recovery codes, the last of them stored first and
+        // the middle one held
+        var scope = await Seeds.ScopeAsync(db);
+        var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope });
+        var codes = await SeedRecoveryCodesStoredLastFirstAsync(member);
+        await using var holder = await OtherWriter.HoldingAsync(db, "two_factor_recovery_code", codes.Middle);
+        await using var held = Runtime();
+        await using var other = Runtime();
+
+        // When the person is hard-deleted, whose delete of the configuration takes its codes as the table stores
+        // them (UC-10), while the regeneration has removed the first of the old codes and waits for the next
+        var (regeneration, deletion, blocked) = await OverlapAtHeldRowAsync(
+            holder,
+            held,
+            () => RegenerateRecoveryCodes(held).HandleAsync(new RegenerateRecoveryCodesCommand
+            {
+                Code = "000000",
+                ActingPersonId = member.PublicId,
+                ActingRole = (int)Roles.User
+            }),
+            other,
+            () => HardDeletePerson(other).HandleAsync(
+                new HardDeletePersonCommand { Id = member.PublicId, ActingPersonId = Guid.NewGuid() }));
+
+        // Then
+        Assert.True(blocked);
+        Assert.True(regeneration.Success, string.Join(" | ", regeneration.Errors));
+        Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
+        await AssertGoneAsync(member);
+    }
+
+    [FunctionalFact]
+    public async Task GivenARegenerationThatHasReadTheOldRecoveryCodes_WhenAnotherRegenerates_ThenOnlyTheLastSetIsLeft()
+    {
+        // Given a person with an active second factor and three recovery codes, and a regeneration held once it
+        // has read the codes it replaces
+        var scope = await Seeds.ScopeAsync(db);
+        var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope });
+        var codes = await SeedRecoveryCodesStoredLastFirstAsync(member);
+        var hold = new PauseAfter("SELECT", "heimdall.two_factor_recovery_code");
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+        var command = new RegenerateRecoveryCodesCommand
+        {
+            Code = "000000",
+            ActingPersonId = member.PublicId,
+            ActingRole = (int)Roles.User
+        };
+
+        // When the person regenerates again at the same moment
+        var (first, second, blocked) = await OverlapAsync(
+            hold,
+            () => RegenerateRecoveryCodes(held).HandleAsync(command),
+            other,
+            () => RegenerateRecoveryCodes(other).HandleAsync(command));
+
+        // Then the second waited at the configuration, which the first read the codes under, and replaced the
+        // first's set too: the ten codes left are the ten it answered with
+        Assert.True(blocked);
+        Assert.True(first.Success, string.Join(" | ", first.Errors));
+        Assert.True(second.Success, string.Join(" | ", second.Errors));
+        await using var check = db.CreateContext();
+        var left = await check.TwoFactorRecoveryCodes
+            .Where(x => x.TwoFactorAuthId == codes.ConfigurationId)
+            .Select(x => x.CodeHash)
+            .ToListAsync();
+        Assert.Equal(
+            second.Data!.RecoveryCodes.Select(code => Convert.ToHexString(RecoveryCodes.DigestOf(code)!)).Order(),
+            left.Select(Convert.ToHexString).Order());
+    }
+
+    [FunctionalFact]
+    public async Task GivenAConfirmationRemovingTheAddressesOtherRegistrations_WhenTheScopeIsHardDeleted_ThenBothFinish()
+    {
+        // Given four pending registrations of one address in a scope: the one confirmed, and three others, the
+        // last of them stored first and the middle one held
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites });
+        var email = Seeds.UniqueEmail("pending");
+        var tokenHash = await SeedPendingRegistrationAsync(scope, email);
+        var others = await SeedStoredLastFirstAsync(id => NewPendingRegistration(scope, email, DateTime.UtcNow.AddHours(1), id));
+        await using var holder = await OtherWriter.HoldingAsync(db, "pending_registration", others.Middle);
+        var log = new RecordingLogger<PendingRegistrationConfirmer>();
+        await using var held = Runtime();
+        await using var other = Runtime();
+
+        // When the scope is hard-deleted, which deletes its pending registrations in one statement (UC-05), while
+        // the confirmation, its person created, has removed the first of the others and waits for the next
+        var (confirmation, deletion, blocked) = await OverlapAtHeldRowAsync(
+            holder,
+            held,
+            () => Confirmer(held, log).ConfirmAsync(tokenHash, Seeds.Password, DateTime.UtcNow),
+            other,
+            () => HardDeleteScope(other).HandleAsync(new HardDeleteScopeCommand { Id = scope.PublicId }));
+
+        // Then the deletion waited at the registration the confirmation held, holding none it had still to
+        // remove, and both went through
+        Assert.True(blocked);
+        Assert.Equal(PendingRegistrationOutcome.Confirmed, confirmation.Outcome);
+        Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
+        Assert.Empty(log.Entries);
+        await AssertGoneAsync(scope);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPurgeRemovingAScopesExpiredRegistrations_WhenTheScopeIsHardDeleted_ThenBothFinish()
+    {
+        // Given a scope with three pending registrations a month past expiry, the last of them stored first and
+        // the middle one held
+        var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites });
+        var expired = await SeedStoredLastFirstAsync(id =>
+            NewPendingRegistration(scope, Seeds.UniqueEmail("pending"), DateTime.UtcNow.AddDays(-30), id));
+        await using var holder = await OtherWriter.HoldingAsync(db, "pending_registration", expired.Middle);
+        await using var held = Runtime();
+        await using var other = Runtime();
+
+        // When the scope is hard-deleted while the purge (NFR-19) has removed the first of the three and waits
+        // for the next
+        var (purge, deletion, blocked) = await OverlapAtHeldRowAsync(
+            holder,
+            held,
+            () => TokenRetentionPurgeTests.Handler(held, s_everyRowDue).HandleAsync(new PurgeExpiredTokensCommand()),
+            other,
+            () => HardDeleteScope(other).HandleAsync(new HardDeleteScopeCommand { Id = scope.PublicId }));
+
+        // Then
+        Assert.True(blocked);
+        Assert.True(purge.Success, string.Join(" | ", purge.Errors));
+        Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
+        await AssertGoneAsync(scope);
+    }
+
     [FunctionalFact]
     public async Task GivenAScopeWithEveryKindOfRow_WhenHardDeletingIt_ThenDependentsGoBeforeWhatTheyDependOn()
     {
@@ -632,6 +819,12 @@ public class LockOrderTests(PostgresFixture db)
         PauseAfter hold, Func<Task<TFirst>> first, AppDbContext secondContext, Func<Task<TSecond>> second) =>
         LockWaits.OverlapAsync(db, hold, first, secondContext, second);
 
+    /// <summary>The overlap inside one command (<see cref="LockWaits.OverlapAtHeldRowAsync" />, #392).</summary>
+    private Task<(TFirst First, TSecond Second, bool Blocked)> OverlapAtHeldRowAsync<TFirst, TSecond>(
+        OtherWriter holder, AppDbContext firstContext, Func<Task<TFirst>> first, AppDbContext secondContext,
+        Func<Task<TSecond>> second) =>
+        LockWaits.OverlapAtHeldRowAsync(db, holder, firstContext, first, secondContext, second);
+
     /// <summary>
     ///     Asserts each statement — a verb and its table — starts some command of the log, each first one after
     ///     the one before it.
@@ -691,16 +884,44 @@ public class LockOrderTests(PostgresFixture db)
         new WriteTransactions(context),
         logger ?? NullLogger<VerifyEmailCommandHandler>.Instance);
 
-    private static PendingRegistrationConfirmer Confirmer(AppDbContext context)
+    private static PendingRegistrationConfirmer Confirmer(
+        AppDbContext context, ILogger<PendingRegistrationConfirmer>? logger = null)
     {
         var pending = new EfRepository<PendingRegistration, long>(context);
         var persons = new EfRepository<Person, long>(context);
 
         return new PendingRegistrationConfirmer(pending, pending, persons,
             new EfRepository<GoogleUser, long>(context), persons, new AtomicWrites(context),
-            new WriteTransactions(context), NullLogger<PendingRegistrationConfirmer>.Instance, TestCustomerLimits.For(context),
-            new EfRepository<Scope, long>(context), new InvariantLocks(context));
+            new WriteTransactions(context), logger ?? NullLogger<PendingRegistrationConfirmer>.Instance,
+            TestCustomerLimits.For(context), new EfRepository<Scope, long>(context), new InvariantLocks(context));
     }
+
+    private static RegenerateRecoveryCodesCommandHandler RegenerateRecoveryCodes(AppDbContext context)
+    {
+        var recoveryCodes = new EfRepository<TwoFactorRecoveryCode, long>(context);
+
+        return new RegenerateRecoveryCodesCommandHandler(
+            new EfRepository<Person, long>(context),
+            new EfRepository<TwoFactorAuth, long>(context),
+            recoveryCodes,
+            recoveryCodes,
+            new AtomicWrites(context),
+            FactorVerifier(context),
+            new WriteTransactions(context));
+    }
+
+    private static DisableTwoFactorAuthCommandHandler DisableTwoFactor(AppDbContext context) => new(
+        new EfRepository<Person, long>(context),
+        new EfRepository<TwoFactorAuth, long>(context),
+        new EfRepository<TwoFactorAuth, long>(context),
+        FactorVerifier(context),
+        new AtomicWrites(context));
+
+    private static TwoFactorFactorVerifier FactorVerifier(AppDbContext context) => new(
+        new EfRepository<TwoFactorEmailCode, long>(context),
+        new AtomicWrites(context),
+        new EfRepository<TwoFactorRecoveryCode, long>(context),
+        new EveryAppCode());
 
     private static ConfirmTwoFactorAuthCommandHandler ConfirmTwoFactor(AppDbContext context) => new(
         new EfRepository<Person, long>(context),
@@ -935,26 +1156,120 @@ public class LockOrderTests(PostgresFixture db)
         await context.SaveChangesAsync();
     }
 
-    private async Task<string> SeedPendingRegistrationAsync(Scope scope)
+    private async Task<string> SeedPendingRegistrationAsync(Scope scope, string? email = null)
     {
-        var tokenHash = SingleUseTokenHash.Of(SingleUseToken.New());
-        var credentials = Seeds.Credentials();
+        var pending = NewPendingRegistration(scope, email ?? Seeds.UniqueEmail("pending"), DateTime.UtcNow.AddHours(1));
 
         await using var context = db.CreateContext();
-        context.PendingRegistrations.Add(new PendingRegistration
-        {
-            ScopeId = scope.Id,
-            Name = "Pending Person",
-            Email = Seeds.UniqueEmail("pending"),
-            PasswordHash = credentials.Hash,
-            Salt = credentials.Salt,
-            TokenHash = tokenHash,
-            ExpiresAt = DateTime.UtcNow.AddHours(1),
-            CreatedAt = DateTime.UtcNow
-        });
+        context.PendingRegistrations.Add(pending);
         await context.SaveChangesAsync();
 
-        return tokenHash;
+        return pending.TokenHash;
+    }
+
+    private static PendingRegistration NewPendingRegistration(Scope scope, string email, DateTime expiresAt, long id = 0)
+    {
+        var credentials = Seeds.Credentials();
+
+        return new PendingRegistration
+        {
+            Id = id,
+            ScopeId = scope.Id,
+            Name = "Pending Person",
+            Email = email,
+            PasswordHash = credentials.Hash,
+            Salt = credentials.Salt,
+            TokenHash = SingleUseTokenHash.Of(SingleUseToken.New()),
+            ExpiresAt = expiresAt,
+            CreatedAt = expiresAt.AddHours(-24)
+        };
+    }
+
+    /// <summary>
+    ///     An active second factor of the person's, by authenticator app, and three recovery codes stored the last
+    ///     one first (<see cref="SeedStoredLastFirstAsync" />).
+    /// </summary>
+    private async Task<(long ConfigurationId, long First, long Middle, long Last)> SeedRecoveryCodesStoredLastFirstAsync(
+        Person person)
+    {
+        var configuration = new TwoFactorAuth
+        {
+            PersonId = person.Id,
+            IsActive = true,
+            AppEnabled = true,
+            TotpSecretEncrypted = [1, 2, 3, 4]
+        };
+
+        await using (var context = db.CreateContext())
+        {
+            context.TwoFactorAuths.Add(configuration);
+            await context.SaveChangesAsync();
+        }
+
+        var codes = await SeedStoredLastFirstAsync(id => new TwoFactorRecoveryCode
+        {
+            Id = id,
+            TwoFactorAuthId = configuration.Id,
+            CodeHash = RandomNumberGenerator.GetBytes(32)
+        });
+
+        return (configuration.Id, codes.First, codes.Middle, codes.Last);
+    }
+
+    /// <summary>
+    ///     Three rows of one kind with ascending ids — first, middle, last — stored the last one first, then the
+    ///     first, then the middle: how rows can lie in a table that reuses the room its deleted rows left. A save
+    ///     that deletes them goes by id, and a set-based statement or a foreign key's cascade follows the table, so
+    ///     the two take such rows opposite ways (#392). The middle one is for the test to hold
+    ///     (<see cref="LockWaits.OverlapAtHeldRowAsync" />): the save then holds the first and has not reached the
+    ///     last, which the other side takes first.
+    /// </summary>
+    private async Task<(long First, long Middle, long Last)> SeedStoredLastFirstAsync<T>(Func<long, T> row)
+        where T : Entity<long>
+    {
+        await using var context = db.CreateContext();
+        var table = context.Model.FindEntityType(typeof(T))!.GetSchemaQualifiedTableName();
+        await using var connection = new NpgsqlConnection(db.ConnectionString);
+        await connection.OpenAsync();
+
+        // Where a row goes is the table's choice, so the arrangement is read back, and made again if a row
+        // landed elsewhere.
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var first = await NextIdAsync();
+            var middle = await NextIdAsync();
+            var last = await NextIdAsync();
+            long[] storage = [last, first, middle];
+
+            foreach (var id in storage)
+            {
+                context.Add(row(id));
+                await context.SaveChangesAsync();
+            }
+
+            await using var stored = new NpgsqlCommand(
+                $"SELECT array_agg(id ORDER BY ctid) FROM {table} WHERE id = ANY(@ids)", connection);
+            stored.Parameters.AddWithValue("ids", storage);
+
+            if (((long[])(await stored.ExecuteScalarAsync())!).SequenceEqual(storage))
+            {
+                return (first, middle, last);
+            }
+
+            await using var removal = new NpgsqlCommand($"DELETE FROM {table} WHERE id = ANY(@ids)", connection);
+            removal.Parameters.AddWithValue("ids", storage);
+            await removal.ExecuteNonQueryAsync();
+            context.ChangeTracker.Clear();
+        }
+
+        throw new InvalidOperationException($"No three rows of {table} were stored the last one first.");
+
+        async Task<long> NextIdAsync()
+        {
+            await using var next = new NpgsqlCommand($"SELECT nextval(pg_get_serial_sequence('{table}', 'id'))", connection);
+
+            return (long)(await next.ExecuteScalarAsync())!;
+        }
     }
 
     private async Task<ScopeOwnerInvitation> SeedOwnerInvitationAsync(Scope scope, Person invitee)

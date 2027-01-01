@@ -56,6 +56,22 @@ public sealed record ScopeMemberIds(
 ///         anonymisation pass's, the purge's — go by id as EF Core sends them.
 ///     </para>
 ///     <para>
+///         A scope's pending registrations go the same way (#392). Two saves delete several of them by id: the
+///         purge (NFR-19), and the confirmation of one (UC-47), which removes its address's others once its
+///         person is created and its transaction, with the scope's lock, has ended. So
+///         <see cref="DeleteMembersAsync" /> locks the scope's by id before the statement that deletes them.
+///         It is the only statement that takes several of them as the table stores them.
+///     </para>
+///     <para>
+///         The invitations are <b>not</b> in this order. The statements here that write several registration
+///         invitations or scope owner invitations, and those of an anonymisation
+///         (<see cref="IRegistrationInvitations" />, <see cref="IScopeOwnerInvitations" />), follow the table,
+///         and the purge deletes the ended ones by id. Nor are the rows a foreign key removes with their
+///         parent while the purge deletes them by id: a configuration's expired email codes, an application's
+///         spent credentials. A request PostgreSQL ends over two of those is answered as NFR-33 says, and
+///         the purge leaves its rows to its next run.
+///     </para>
+///     <para>
 ///         <b>An insert counts as a write of the row it references.</b> Its foreign key check takes a key-share
 ///         lock on the person, application or scope named, which a delete of that row waits for. So a
 ///         transaction writes the existing rows it needs first and inserts after: a confirmation claims its
@@ -82,7 +98,10 @@ public sealed record ScopeMemberIds(
 ///         that writes such a row with its parent takes the parent's row first, as the parent's delete does:
 ///         a new credential locks its application, and the confirmation of a second factor locks the
 ///         configuration (<see cref="IAtomicWrites.LockTwoFactorAuthAsync" />) before it spends the email
-///         code (UC-37).
+///         code (UC-37). So does the regeneration of the recovery codes before it deletes the old set
+///         (UC-40, #392): its save takes those codes by id, and the configuration's delete takes them through
+///         the foreign key, as the table stores them, so only the configuration's row keeps the two from
+///         holding one code each.
 ///     </para>
 ///     <para>
 ///         <b>Where the order starts again.</b> A deletion that takes the scopes a person alone owns with it
@@ -108,7 +127,8 @@ public interface IScopeCascades
     ///     order above — its pending registrations and registration invitations, the applications in
     ///     <paramref name="members" />, what hangs off its persons (<see cref="ForgetSentInvitationsAsync" />,
     ///     <see cref="DeletePersonDependentsAsync" />), its owner invitations, then its Google Users and persons —
-    ///     a bounded batch of ids per statement. The caller deletes the scope's row next.
+    ///     a bounded batch of ids per statement. The pending registrations are locked in ascending id order
+    ///     before they are deleted (#392). The caller deletes the scope's row next.
     /// </summary>
     Task DeleteMembersAsync(ScopeMemberIds members);
 
