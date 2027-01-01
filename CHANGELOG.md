@@ -9,6 +9,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A password-reset or verification link whose token the database could not store is no longer mailed (#394).
+  The two services that issue a link inserted its token and went on to the email whatever the insert returned,
+  so a failed insert (the database unreachable for a moment, a statement ended) left the request answering as if
+  the link existed and the person holding a link that `400` "Invalid token" refused when followed (AF-13c,
+  AF-14c). A link is now mailed only once its token is stored, and the failure goes where each caller's does:
+  - An administrator's password reset for a person (UC-52, `POST /api/persons/{id}/password-reset`) and
+    verification email for a person (UC-51, `POST /api/persons/{id}/verification-email`), and a person's own
+    request for their link again (UC-15, `POST /api/auth/resend-verification`), were answered `200` and are now
+    answered as any failed write is: `503` "The data store is temporarily unavailable. Please retry." for a
+    transient failure, `409` for a conflict with what is stored, `400` "A data-access error occurred." for one
+    the data layer cannot classify. Nothing was stored, so the administrator's cooldown is not started and the
+    same request sent again goes through. A person's own resend stays charged to their account-email budget
+    (FR-PE-16), as it already was when retiring their earlier links failed, so theirs is answered `429` until
+    the cooldown ends.
+  - Creating a person (UC-06: `POST /api/persons`, `POST /api/scopes/{scopeId}/persons`,
+    `POST /api/scopes/{scopeId}/owners`) has stored the person by then and still answers `201`: the person
+    stands without a verification email, as when the email cannot be delivered, and asks for the link again
+    (UC-15) or has an administrator send it (UC-51).
+  - The anonymous password recovery (UC-12, `POST /api/auth/password-recovery`) is answered before anybody is
+    looked up, so its `200` is unchanged and still says nothing about the address; the worker sends nothing.
+
+  The OpenAPI document gains the `503` of `POST /api/persons/{id}/password-reset`, and now lists two answers
+  that retiring a person's earlier links could already give: the `503` of
+  `POST /api/persons/{id}/verification-email` and the `409` of `POST /api/auth/resend-verification`.
+  **Operators:** where nobody is answered the failure it is logged once, at Error, with the data layer's
+  error and neither the address nor the token (NFR-22): `A new person's verification link was not sent: its
+  token could not be stored: <error>` for a creation, and `A password reset link was not sent: its token
+  could not be stored: <error>` for a recovery. An answered `503` is logged as every `503` is.
 - A scope a customer creates while their account is being written is no longer created on what the account was
   before (#393). The creation (UC-01) read the account, its holder and the plan's scope count and then inserted,
   holding no lock: beside a request that held the account's row lock, the insert only waited at its foreign key

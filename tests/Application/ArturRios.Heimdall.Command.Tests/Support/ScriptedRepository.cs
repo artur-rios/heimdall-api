@@ -6,13 +6,16 @@ using ArturRios.Util.Test.Mock;
 namespace ArturRios.Heimdall.Command.Tests.Support;
 
 /// <summary>
-///     A fake repository whose update or delete a test scripts: it fails, or something happens right after an
+///     A fake repository whose insert, update or delete a test scripts: it fails, or something happens right after an
 ///     update, such as another request deleting the entity once this one committed. Everything else is the
 ///     <see cref="AsyncFakeRepository{T,TKey}" /> it wraps.
 /// </summary>
 public sealed class ScriptedRepository<T, TKey>(AsyncFakeRepository<T, TKey> inner) : IAsyncRepository<T, TKey>
     where T : Entity<TKey> where TKey : IEquatable<TKey>
 {
+    /// <summary>When set, every insert of one entity fails with this error and stores nothing.</summary>
+    public string? CreateError { get; init; }
+
     /// <summary>When set, every update fails with this error and changes nothing.</summary>
     public string? UpdateError { get; init; }
 
@@ -31,7 +34,9 @@ public sealed class ScriptedRepository<T, TKey>(AsyncFakeRepository<T, TKey> inn
 
     public Task<DataOutput<T?>> GetByIdAsync(TKey id, CancellationToken ct = default) => inner.GetByIdAsync(id, ct);
 
-    public Task<DataOutput<TKey>> CreateAsync(T entity, CancellationToken ct = default) => inner.CreateAsync(entity, ct);
+    public Task<DataOutput<TKey>> CreateAsync(T entity, CancellationToken ct = default) => CreateError is null
+        ? inner.CreateAsync(entity, ct)
+        : Task.FromResult(DataOutput<TKey>.New.WithError(CreateError));
 
     public Task<DataOutput<IEnumerable<TKey>>> CreateRangeAsync(IEnumerable<T> entities, CancellationToken ct = default) =>
         inner.CreateRangeAsync(entities, ct);

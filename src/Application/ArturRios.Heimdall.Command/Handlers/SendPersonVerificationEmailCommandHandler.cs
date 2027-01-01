@@ -104,7 +104,14 @@ public class SendPersonVerificationEmailCommandHandler(
             return output.WithErrors(retirement);
         }
 
-        await emailVerification.IssueAndSendAsync(person);
+        // A token the database did not store is not mailed, and the administrator is answered the failure as for
+        // the retirement above (#394).
+        var link = await emailVerification.IssueAndSendAsync(person);
+
+        if (link.Failed)
+        {
+            return output.WithErrors(link.Errors);
+        }
 
         return output
             .WithData(new SendPersonVerificationEmailCommandOutput { Id = person.PublicId })

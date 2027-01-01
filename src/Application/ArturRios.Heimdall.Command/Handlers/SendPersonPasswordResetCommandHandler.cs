@@ -89,7 +89,14 @@ public class SendPersonPasswordResetCommandHandler(
             return output.WithError(PersonMessages.AccountEmailSentRecently);
         }
 
-        await passwordReset.IssueAndSendAsync(person);
+        // A token the database did not store is not mailed, and the administrator is answered the failure as for
+        // any failed write (#394): nothing was stored, so no cooldown runs and the request can be sent again.
+        var link = await passwordReset.IssueAndSendAsync(person);
+
+        if (link.Failed)
+        {
+            return output.WithErrors(link.Errors);
+        }
 
         return output
             .WithData(new SendPersonPasswordResetCommandOutput { Id = person.PublicId })

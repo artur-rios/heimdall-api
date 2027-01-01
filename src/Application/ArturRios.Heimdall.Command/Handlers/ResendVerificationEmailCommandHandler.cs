@@ -105,8 +105,15 @@ public class ResendVerificationEmailCommandHandler(
         // UC-15 steps 4 and 5 (FR-EV-04). A delivery failure never reaches here: HermesSender logs
         // and swallows it so UC-12's AF-12a cannot become an enumeration oracle. The token is
         // persisted before delivery is attempted, so a caller who receives nothing calls this endpoint
-        // again — which is the whole point of the use case.
-        await emailVerification.IssueAndSendAsync(person);
+        // again — which is the whole point of the use case. A token the database did not store is another
+        // matter (#394): nothing is mailed, and the caller, who acts on themselves alone, is answered the failure
+        // as for the retirement above. The send stays charged to their budget, as it does there.
+        var link = await emailVerification.IssueAndSendAsync(person);
+
+        if (link.Failed)
+        {
+            return output.WithErrors(link.Errors);
+        }
 
         // UC-15 step 6.
         return output

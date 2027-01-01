@@ -1,8 +1,10 @@
+using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ArturRios.Heimdall.Command.Tests;
@@ -75,19 +77,22 @@ public class PasswordRecoveryProcessorTests
         /// <summary>The scope a Scope Admin's link was issued through (FR-PR-09); <c>null</c> for any other.</summary>
         public long? OwnedScopeId { get; private set; }
 
-        public Task IssueAndSendAsync(Person person)
+        /// <summary>When set, the token is not stored: the errors of the write, and nothing mailed.</summary>
+        public LinkIssueResult Result { get; init; } = LinkIssueResult.Sent;
+
+        public Task<LinkIssueResult> IssueAndSendAsync(Person person)
         {
             Recipient = person;
 
-            return Task.CompletedTask;
+            return Task.FromResult(Result);
         }
 
-        public Task IssueAndSendForOwnedScopeAsync(Person admin, long scopeId)
+        public Task<LinkIssueResult> IssueAndSendForOwnedScopeAsync(Person admin, long scopeId)
         {
             Recipient = admin;
             OwnedScopeId = scopeId;
 
-            return Task.CompletedTask;
+            return Task.FromResult(Result);
         }
     }
 
@@ -556,5 +561,56 @@ public class PasswordRecoveryProcessorTests
 
         // Then
         Assert.Null(passwordReset.Recipient);
+    }
+
+    // #394: a link whose token was not stored is not mailed by the service. The caller was answered before the
+    // lookup, so the worker's log line is the only trace, and it names no address (NFR-22).
+
+    [UnitTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GivenTheLinksTokenCouldNotBeStored_WhenProcessingRecovery_ThenTheFailureIsLoggedWithoutTheAddress(
+        bool scopeAdmin)
+    {
+        // Given
+        var scope = Scope(1);
+        var person = scopeAdmin ? ScopeAdmin(10, "owner@test.local", scope) : User(10, "owner@test.local", scope);
+        var persons = await PersonsWith(person);
+        var passwordReset = new RecordingResetService { Result = new LinkIssueResult([RelationalErrors.TransientMessage]) };
+        var logger = new RecordingLogger<PasswordRecoveryProcessor>();
+        var processor = new PasswordRecoveryProcessor(
+            persons, new AsyncFakeRepository<PasswordResetToken, long>(), passwordReset, s_resetOptions,
+            new AdminEmailOptions { Cooldown = TimeSpan.FromMinutes(5) }, logger);
+
+        // When
+        await processor.ProcessAsync(scopeAdmin
+            ? ScopeAdminRequest("owner@test.local", scope.PublicId)
+            : Request("owner@test.local", scope.PublicId));
+
+        // Then
+        Assert.Same(person, passwordReset.Recipient);
+        var (level, text) = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Error, level);
+        Assert.Contains("could not be stored", text);
+        Assert.Contains(RelationalErrors.TransientMessage, text);
+        Assert.DoesNotContain("owner@test.local", text);
+    }
+
+    [UnitFact]
+    public async Task GivenTheLinkWasSent_WhenProcessingRecovery_ThenNoFailureIsLogged()
+    {
+        // Given
+        var scope = Scope(1);
+        var persons = await PersonsWith(User(10, "user@test.local", scope));
+        var logger = new RecordingLogger<PasswordRecoveryProcessor>();
+        var processor = new PasswordRecoveryProcessor(
+            persons, new AsyncFakeRepository<PasswordResetToken, long>(), new RecordingResetService(), s_resetOptions,
+            new AdminEmailOptions { Cooldown = TimeSpan.FromMinutes(5) }, logger);
+
+        // When
+        await processor.ProcessAsync(Request("user@test.local", scope.PublicId));
+
+        // Then
+        Assert.DoesNotContain(logger.Entries, entry => entry.Level >= LogLevel.Warning);
     }
 }

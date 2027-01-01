@@ -1,4 +1,6 @@
+using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Heimdall.Command.Services;
+using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Util.Test.Attributes;
@@ -369,5 +371,68 @@ public class PasswordResetServiceTests
         var stored = (await tokens.GetAllAsync()).Data!.Single();
         Assert.Equal(admin.Id, stored.PersonId);
         Assert.Equal(SingleUseTokenHash.Of(Assert.Single(delivered)), stored.TokenHash);
+    }
+
+    // #394: a token the database did not store is never mailed, and the write's errors are the caller's to answer.
+
+    [UnitFact]
+    public async Task GivenTheTokensInsertFails_WhenIssuingAndSending_ThenNothingIsSentAndTheErrorsAreReturned()
+    {
+        // Given
+        var delivered = new List<string>();
+        var tokens = new ScriptedRepository<PasswordResetToken, long>(new AsyncFakeRepository<PasswordResetToken, long>())
+        {
+            CreateError = RelationalErrors.TransientMessage
+        };
+        var service = new PasswordResetService(
+            tokens, new AsyncFakeRepository<Scope, long>(), RecordingSender(delivered).Object, new PasswordResetOptions());
+
+        // When
+        var link = await service.IssueAndSendAsync(await PersonAsync());
+
+        // Then
+        Assert.True(link.Failed);
+        Assert.Equal([RelationalErrors.TransientMessage], link.Errors);
+        Assert.Empty(delivered);
+    }
+
+    [UnitFact]
+    public async Task GivenTheTokensInsertFails_WhenIssuingForTheOwnedScope_ThenNothingIsSentAndTheErrorsAreReturned()
+    {
+        // Given
+        var admin = Admin(10);
+        var scope = OwnedScope(admin);
+        var scopes = new AsyncFakeRepository<Scope, long>();
+        await scopes.CreateAsync(scope);
+        var delivered = new List<string>();
+        var tokens = new ScriptedRepository<PasswordResetToken, long>(new AsyncFakeRepository<PasswordResetToken, long>())
+        {
+            CreateError = RelationalErrors.TransientMessage
+        };
+        var service = new PasswordResetService(tokens, scopes, RecordingSender(delivered).Object, new PasswordResetOptions());
+
+        // When
+        var link = await service.IssueAndSendForOwnedScopeAsync(admin, scope.Id);
+
+        // Then
+        Assert.True(link.Failed);
+        Assert.Equal([RelationalErrors.TransientMessage], link.Errors);
+        Assert.Empty(delivered);
+    }
+
+    [UnitFact]
+    public async Task GivenAPerson_WhenIssuingAndSending_ThenTheLinkIsReportedSent()
+    {
+        // Given
+        var service = new PasswordResetService(
+            new AsyncFakeRepository<PasswordResetToken, long>(), new AsyncFakeRepository<Scope, long>(),
+            RecordingSender([]).Object, new PasswordResetOptions());
+
+        // When
+        var link = await service.IssueAndSendAsync(await PersonAsync());
+
+        // Then
+        Assert.False(link.Failed);
+        Assert.Empty(link.Errors);
     }
 }

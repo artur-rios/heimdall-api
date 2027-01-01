@@ -4144,6 +4144,21 @@
           "408": {
             "description": "Request Timeout. Kestrel refused the request before the API saw it: its headers arrived too slowly. No body."
           },
+          "409": {
+            "description": "Conflict. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResendVerificationEmailCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResendVerificationEmailCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "414": {
             "description": "URI Too Long. Kestrel refused the request before the API saw it: its request line is longer than the limit (8 KB by default). No body."
           },
@@ -4210,7 +4225,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13563,6 +13578,21 @@
               }
             }
           },
+          "503": {
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendPersonVerificationEmailCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendPersonVerificationEmailCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "504": {
             "description": "Gateway Timeout. Traefik, in front of the API in production, timed out connecting to an instance: the `text/plain` status text.",
             "content": {
@@ -13742,6 +13772,21 @@
               "text/plain": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendPersonPasswordResetCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendPersonPasswordResetCommandOutputDataOutput"
                 }
               }
             }

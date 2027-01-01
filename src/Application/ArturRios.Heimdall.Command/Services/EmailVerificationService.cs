@@ -10,7 +10,8 @@ namespace ArturRios.Heimdall.Command.Services;
 ///     Default <see cref="IEmailVerificationService" />: builds a random, time-limited
 ///     <see cref="EmailVerificationToken" />, persists it, then delegates delivery to the configured
 ///     <see cref="IEmailVerificationSender" />. A send failure does not undo the created person — the
-///     persisted token can be re-sent later (UC-15).
+///     persisted token can be re-sent later (UC-15). A token the database did not store is not delivered:
+///     the write's errors are handed back instead (<see cref="LinkIssueResult" />, #394).
 /// </summary>
 /// <remarks>
 ///     The token matches <see cref="PasswordResetService" />: 48 letters and digits drawn from
@@ -25,7 +26,7 @@ public class EmailVerificationService(
     EmailVerificationOptions options)
     : IEmailVerificationService
 {
-    public async Task IssueAndSendAsync(Person person)
+    public async Task<LinkIssueResult> IssueAndSendAsync(Person person)
     {
         var token = CustomRandom.Text(new RandomStringOptions
         {
@@ -36,13 +37,19 @@ public class EmailVerificationService(
             IncludeSpecialCharacters = false
         });
 
-        await tokenWriter.CreateAsync(new EmailVerificationToken
+        var creation = await tokenWriter.CreateAsync(new EmailVerificationToken
         {
             PersonId = person.Id,
             TokenHash = SingleUseTokenHash.Of(token),
             ExpiresAt = DateTime.UtcNow.Add(options.TokenLifetime),
             Used = false
         });
+
+        // A link whose token is not stored would be refused when followed (AF-14c): it is not mailed.
+        if (!creation.Success)
+        {
+            return new LinkIssueResult([.. creation.Errors]);
+        }
 
         // The person's scope may point the link at its own client application. An administrator has
         // no scope, and a scope with no link set leaves this null: both take the global setting.
@@ -64,5 +71,7 @@ public class EmailVerificationService(
         }
 
         await sender.SendAsync(person.Email, token, linkBase, from);
+
+        return LinkIssueResult.Sent;
     }
 }

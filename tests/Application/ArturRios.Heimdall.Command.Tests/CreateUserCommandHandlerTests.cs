@@ -10,6 +10,7 @@ using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
 using FluentValidation;
 using FluentValidation.Results;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace ArturRios.Heimdall.Command.Tests;
@@ -64,7 +65,7 @@ public class CreateUserCommandHandlerTests
         // identities for one address, each with its own PublicId and its own way in.
         var (scopes, scope) = await ScopeStoreAsync();
         var persons = new AsyncFakeRepository<Person, long>();
-        var email = new Mock<IEmailVerificationService>();
+        var email = SentLinks.Verification();
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var command = Command(scope.PublicId, (int)Roles.SystemAdmin, actingPersonId: Guid.NewGuid());
 
@@ -79,7 +80,8 @@ public class CreateUserCommandHandlerTests
 
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(),
-            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
+            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance,
+            NullLogger<CreateUserCommandHandler>.Instance);
 
         // When
         var output = await handler.HandleAsync(command);
@@ -101,7 +103,7 @@ public class CreateUserCommandHandlerTests
         await scopes.CreateAsync(otherScope);
 
         var persons = new AsyncFakeRepository<Person, long>();
-        var email = new Mock<IEmailVerificationService>();
+        var email = SentLinks.Verification();
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var command = Command(scope.PublicId, (int)Roles.SystemAdmin, actingPersonId: Guid.NewGuid());
 
@@ -115,7 +117,8 @@ public class CreateUserCommandHandlerTests
 
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(),
-            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
+            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance,
+            NullLogger<CreateUserCommandHandler>.Instance);
 
         // When
         var output = await handler.HandleAsync(command);
@@ -131,11 +134,12 @@ public class CreateUserCommandHandlerTests
         // Given a SystemAdmin actor (ownership allowed) and an empty scope
         var (scopes, scope) = await ScopeStoreAsync();
         var persons = new AsyncFakeRepository<Person, long>();
-        var email = new Mock<IEmailVerificationService>();
+        var email = SentLinks.Verification();
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(),
-            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
+            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance,
+            NullLogger<CreateUserCommandHandler>.Instance);
         var command = Command(scope.PublicId, (int)Roles.SystemAdmin, actingPersonId: Guid.NewGuid());
 
         // When
@@ -173,7 +177,8 @@ public class CreateUserCommandHandlerTests
         };
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, new AsyncFakeRepository<GoogleUser, long>(), persons,
-            OwnershipChecker(), new Mock<IEmailVerificationService>().Object, NoCustomerLimits.Instance, transactions, locks);
+            OwnershipChecker(), SentLinks.Verification().Object, NoCustomerLimits.Instance, transactions, locks,
+            NullLogger<CreateUserCommandHandler>.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId, (int)Roles.SystemAdmin, Guid.NewGuid()));
@@ -197,7 +202,7 @@ public class CreateUserCommandHandlerTests
         // Given a scope found live, and deleted by the request that held its lock: logically (UC-04) or for good (UC-05)
         var (scopes, scope) = await ScopeStoreAsync();
         var persons = new AsyncFakeRepository<Person, long>();
-        var email = new Mock<IEmailVerificationService>();
+        var email = SentLinks.Verification();
         var transactions = new InMemoryWriteTransactions();
         var locks = new InMemoryInvariantLocks
         {
@@ -215,7 +220,8 @@ public class CreateUserCommandHandlerTests
         };
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, new AsyncFakeRepository<GoogleUser, long>(), persons,
-            OwnershipChecker(), email.Object, NoCustomerLimits.Instance, transactions, locks);
+            OwnershipChecker(), email.Object, NoCustomerLimits.Instance, transactions, locks,
+            NullLogger<CreateUserCommandHandler>.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId, (int)Roles.SystemAdmin, Guid.NewGuid()));
@@ -235,11 +241,12 @@ public class CreateUserCommandHandlerTests
         // Given the ownership checker allows the actor (e.g. a ScopeAdmin who owns the scope)
         var (scopes, scope) = await ScopeStoreAsync();
         var persons = new AsyncFakeRepository<Person, long>();
-        var email = new Mock<IEmailVerificationService>();
+        var email = SentLinks.Verification();
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(allowed: true),
-            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
+            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance,
+            NullLogger<CreateUserCommandHandler>.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId, (int)Roles.ScopeAdmin, actingPersonId: Guid.NewGuid()));
@@ -255,11 +262,12 @@ public class CreateUserCommandHandlerTests
         // Given the ownership checker rejects the actor (AF-06e)
         var (scopes, scope) = await ScopeStoreAsync();
         var persons = new AsyncFakeRepository<Person, long>();
-        var email = new Mock<IEmailVerificationService>();
+        var email = SentLinks.Verification();
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(allowed: false),
-            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
+            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance,
+            NullLogger<CreateUserCommandHandler>.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(scope.PublicId, (int)Roles.ScopeAdmin, actingPersonId: Guid.NewGuid()));
@@ -276,11 +284,12 @@ public class CreateUserCommandHandlerTests
         // Given an empty scope store (AF-06b)
         var scopes = new AsyncFakeRepository<Scope, long>();
         var persons = new AsyncFakeRepository<Person, long>();
-        var email = new Mock<IEmailVerificationService>();
+        var email = SentLinks.Verification();
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(),
-            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
+            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance,
+            NullLogger<CreateUserCommandHandler>.Instance);
 
         // When
         var output = await handler.HandleAsync(Command(Guid.NewGuid(), (int)Roles.SystemAdmin, Guid.NewGuid()));
@@ -305,11 +314,12 @@ public class CreateUserCommandHandlerTests
             ScopeId = scope.Id,
             ScopeMembership = new ScopeUser { ScopeId = scope.Id }
         });
-        var email = new Mock<IEmailVerificationService>();
+        var email = SentLinks.Verification();
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(),
-            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
+            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance,
+            NullLogger<CreateUserCommandHandler>.Instance);
 
         // When
         var output = await handler.HandleAsync(command);
@@ -335,11 +345,12 @@ public class CreateUserCommandHandlerTests
             ScopeId = scope.Id,
             ScopeMembership = new ScopeUser { ScopeId = scope.Id }
         });
-        var email = new Mock<IEmailVerificationService>();
+        var email = SentLinks.Verification();
         var googleUsers = new AsyncFakeRepository<GoogleUser, long>();
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, googleUsers, persons, OwnershipChecker(),
-            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
+            email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance,
+            NullLogger<CreateUserCommandHandler>.Instance);
 
         // When
         var output = await handler.HandleAsync(command);
@@ -355,10 +366,11 @@ public class CreateUserCommandHandlerTests
         // Given — sign-in and recovery match the stored address exactly (case aside)
         var (scopes, scope) = await ScopeStoreAsync();
         var persons = new AsyncFakeRepository<Person, long>();
-        var email = new Mock<IEmailVerificationService>();
+        var email = SentLinks.Verification();
         var handler = new CreateUserCommandHandler(
             ValidValidator().Object, scopes, persons, new AsyncFakeRepository<GoogleUser, long>(), persons,
-            OwnershipChecker(), email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
+            OwnershipChecker(), email.Object, NoCustomerLimits.Instance, InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance,
+            NullLogger<CreateUserCommandHandler>.Instance);
         var command = Command(scope.PublicId, (int)Roles.SystemAdmin, actingPersonId: Guid.NewGuid());
         var address = command.Email;
         command.Email = $"  {address} ";

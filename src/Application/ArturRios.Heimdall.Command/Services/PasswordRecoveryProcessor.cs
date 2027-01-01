@@ -65,17 +65,29 @@ public class PasswordRecoveryProcessor(
             return;
         }
 
+        var link = await IssueAndSendAsync(request, person);
+
+        if (link.Failed)
+        {
+            // The token was not stored, so nothing was mailed (#394). No address in the log (NFR-22). The caller
+            // has their 200, the same as for every address; this line is the only trace, and the person asks again.
+            logger.LogError(
+                "A password reset link was not sent: its token could not be stored: {Errors}",
+                string.Join(" | ", link.Errors));
+        }
+    }
+
+    private Task<LinkIssueResult> IssueAndSendAsync(PasswordRecoveryRequest request, Person person)
+    {
         // FR-PR-09: a Scope Admin who named a scope they own hears from that scope, not from Heimdall.
         if (request.ScopeAdmin)
         {
             var owned = person.ScopeOwnerships.First(ownership => ownership.Scope.PublicId == request.ScopeId);
 
-            await passwordReset.IssueAndSendForOwnedScopeAsync(person, owned.ScopeId);
-
-            return;
+            return passwordReset.IssueAndSendForOwnedScopeAsync(person, owned.ScopeId);
         }
 
-        await passwordReset.IssueAndSendAsync(person);
+        return passwordReset.IssueAndSendAsync(person);
     }
 
     /// <summary>

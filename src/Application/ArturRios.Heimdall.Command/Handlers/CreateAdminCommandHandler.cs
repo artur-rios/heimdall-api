@@ -9,6 +9,7 @@ using ArturRios.Mediator.Command.Interfaces;
 using ArturRios.Output;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace ArturRios.Heimdall.Command.Handlers;
 
@@ -22,7 +23,8 @@ public class CreateAdminCommandHandler(
     IValidator<CreateAdminCommand> validator,
     IAsyncReadOnlyRepository<Person, long> personReader,
     IAsyncRepository<Person, long> personWriter,
-    IEmailVerificationService emailVerification)
+    IEmailVerificationService emailVerification,
+    ILogger<CreateAdminCommandHandler> logger)
     : ICommandHandlerAsync<CreateAdminCommand, CreatePersonCommandOutput>
 {
     public async Task<DataOutput<CreatePersonCommandOutput?>> HandleAsync(CreateAdminCommand command, CancellationToken cancellationToken = default)
@@ -75,8 +77,9 @@ public class CreateAdminCommandHandler(
             return output.WithErrors(creation.Errors);
         }
 
-        // FR-EV-01/02: issue and send the verification token.
-        await emailVerification.IssueAndSendAsync(newPerson);
+        // FR-EV-01/02: issue and send the verification token. The person is stored by now and stands: a link that
+        // could not be stored is not mailed, and is logged there, not answered (#394).
+        await NewPersonVerificationLink.IssueAsync(emailVerification, newPerson, logger);
 
         return output
             .WithData(new CreatePersonCommandOutput
