@@ -180,11 +180,14 @@ public class UnstoredTwoFactorCodeTests(PostgresFixture db)
         Assert.False(Assert.Single(await CodesAsync(person)).Used);
         Assert.Empty(api.Unhandled.Entries);
 
-        // And the send stays charged to the person's budget, as any send reserved and then not made does
-        // (FR-PE-16): asked again inside the cooldown, it is refused and still nothing is mailed
-        using var retry = await EnableAsync(api);
-        Assert.Equal(HttpStatusCode.TooManyRequests, retry.StatusCode);
-        Assert.Empty(api.Mailed(person.Email));
+        // And the send reserved for the code is given back to the person's budget, since nothing was mailed
+        // (FR-PE-16, #414; SetupCodeSendReturnedTests has the retry, which goes through at once)
+        await using (var context = db.CreateContext())
+        {
+            var budget = await context.Persons.AsNoTracking().SingleAsync(x => x.Id == person.Id);
+            Assert.Equal(0, budget.AccountEmailsSent);
+            Assert.Null(budget.AccountEmailLastSentAt);
+        }
 
         // And the code held confirms the setup (UC-37)
         using var confirmation = await api.Host.Client.PostAsJsonAsync("/api/auth/2fa/confirm", new { emailCode = FirstCode });

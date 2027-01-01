@@ -38,7 +38,11 @@ public class TwoFactorEmailCodeIssuer(
 {
     private const int CodeLength = 6;
 
-    public async Task<IEnumerable<string>?> ReissueAsync(TwoFactorAuth twoFactorAuth, string email,
+    public Task<IEnumerable<string>?> ReissueAsync(TwoFactorAuth twoFactorAuth, string email,
+        CancellationToken cancellationToken = default) =>
+        ReissueAsync(twoFactorAuth, email, static () => { }, cancellationToken);
+
+    public async Task<IEnumerable<string>?> ReissueAsync(TwoFactorAuth twoFactorAuth, string email, Action stored,
         CancellationToken cancellationToken = default)
     {
         var code = CustomRandom.Text(new RandomStringOptions
@@ -85,6 +89,9 @@ public class TwoFactorEmailCodeIssuer(
             }
 
             await transaction.CommitAsync();
+
+            // The code is stored: from here on a failure is no longer one of a code that could not be (#414).
+            stored();
         }
 
         // Delivery is attempted only after the code is persisted, and its outcome is deliberately

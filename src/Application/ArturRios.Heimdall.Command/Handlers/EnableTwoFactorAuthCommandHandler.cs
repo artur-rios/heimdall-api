@@ -9,6 +9,7 @@ using ArturRios.Mediator.Command.Interfaces;
 using ArturRios.Output;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using OtpNet;
 
 namespace ArturRios.Heimdall.Command.Handlers;
@@ -54,6 +55,19 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///         token without the password cannot spend the owner's day. App alone mails nothing and is
 ///         never held back by it.
 ///     </para>
+///     <para>
+///         <b>A reserved send that mailed nothing is given back</b> (AF-36h, FR-PE-16, #414). Whatever fails
+///         between the reservation and the commit of the new code — the pending configuration's creation, the
+///         retirement of an earlier code, the code's insert, the commit, an exception thrown there — leaves
+///         nothing mailed, and the send used to stay charged: the retry was refused for the cooldown, and at
+///         a first setup the person held no earlier code to use meanwhile. The budget is now put back as the
+///         reservation found it, by one conditional write that applies only while the budget still is as
+///         this request's reservation left it (<see cref="AccountEmailBudget.TryReturnAsync" />), and the
+///         request answers the failure it had. Once the code is stored the send stands, whatever follows:
+///         the read of the scope's sender, the sender, the configuration's last save. A return that fails, or
+///         that finds the budget changed, changes nothing of the answer: it is logged, and the send stays
+///         charged as it did before.
+///     </para>
 /// </remarks>
 public class EnableTwoFactorAuthCommandHandler(
     IValidator<EnableTwoFactorAuthCommand> validator,
@@ -64,7 +78,8 @@ public class EnableTwoFactorAuthCommandHandler(
     ITotpSecretProtector totpSecretProtector,
     IAtomicWrites atomicWrites,
     AdminEmailOptions emailOptions,
-    IRetryAfterAdvisor retryAfter)
+    IRetryAfterAdvisor retryAfter,
+    ILogger<EnableTwoFactorAuthCommandHandler> logger)
     : ICommandHandlerAsync<EnableTwoFactorAuthCommand, EnableTwoFactorAuthCommandOutput>
 {
     private const string Issuer = "Heimdall";
@@ -132,15 +147,58 @@ public class EnableTwoFactorAuthCommandHandler(
 
         await ReauthenticationBudget.ClearAsync(atomicWrites, person);
 
+        if (!wantsEmail)
+        {
+            return await InitiateAsync(
+                output, person, existing, wantsApp, wantsEmail, static () => { }, cancellationToken);
+        }
+
         // FR-2F-19: the password checked out, so the send is reserved now, by one conditional write —
         // of a burst that all passed the read above, exactly what the budget has left goes through.
-        if (wantsEmail && AccountEmailBudget.RefusalOf(
+        var replaced = AccountEmailBudgetState.Of(person);
+
+        if (AccountEmailBudget.RefusalOf(
                 await AccountEmailBudget.TryReserveAsync(atomicWrites, person, emailOptions),
                 person, emailOptions, retryAfter) is { } refusal)
         {
             return output.WithError(refusal);
         }
 
+        // AF-36h (FR-PE-16, #414): until the new code is stored nothing can have been mailed, so a failure up
+        // to there gives the send back, whether it is answered or thrown. The request answers that failure
+        // either way.
+        var reserved = AccountEmailBudgetState.Of(person);
+        var codeStored = false;
+
+        try
+        {
+            var result = await InitiateAsync(
+                output, person, existing, wantsApp, wantsEmail, () => codeStored = true, cancellationToken);
+
+            if (!result.Success && !codeStored)
+            {
+                await GiveBackAsync(person, reserved, replaced);
+            }
+
+            return result;
+        }
+        catch when (!codeStored)
+        {
+            await GiveBackAsync(person, reserved, replaced);
+
+            throw;
+        }
+    }
+
+    /// <summary>
+    ///     UC-36 steps 2 to 5, once the request is admitted: the pending configuration, the secret and the
+    ///     code of the methods selected. <paramref name="codeStored" /> is called when the email code is
+    ///     committed (<see cref="ITwoFactorEmailCodeIssuer" />).
+    /// </summary>
+    private async Task<DataOutput<EnableTwoFactorAuthCommandOutput?>> InitiateAsync(
+        DataOutput<EnableTwoFactorAuthCommandOutput?> output, Person person, TwoFactorAuth? existing,
+        bool wantsApp, bool wantsEmail, Action codeStored, CancellationToken cancellationToken)
+    {
         // UC-36 step 2: create a pending row, or reuse the existing not-yet-confirmed one (AF-36d).
         var twoFactorAuth = existing;
 
@@ -197,7 +255,8 @@ public class EnableTwoFactorAuthCommandHandler(
         // only the code just mailed can ever be confirmed.
         if (wantsEmail)
         {
-            var reissue = await emailCodeIssuer.ReissueAsync(twoFactorAuth, person.Email, cancellationToken);
+            var reissue = await emailCodeIssuer.ReissueAsync(
+                twoFactorAuth, person.Email, codeStored, cancellationToken);
 
             if (reissue is not null)
             {
@@ -218,6 +277,33 @@ public class EnableTwoFactorAuthCommandHandler(
         return output
             .WithData(responseData)
             .WithMessage(TwoFactorMessages.SetupInitiated);
+    }
+
+    /// <summary>
+    ///     Gives back the send this request reserved and mailed nothing for (AF-36h). Never throws: the
+    ///     request is already failing, and answers that failure whatever becomes of the return.
+    /// </summary>
+    private async Task GiveBackAsync(
+        Person person, AccountEmailBudgetState reserved, AccountEmailBudgetState replaced)
+    {
+        try
+        {
+            if (!await AccountEmailBudget.TryReturnAsync(atomicWrites, person, reserved, replaced))
+            {
+                // Another of the person's requests reserved a send since, or the budget was cleared: that
+                // is not this request's to give back, and its own slot stays spent.
+                logger.LogWarning(
+                    "The send reserved for a two-factor setup code was not given back: " +
+                    "the account-email budget has changed since it was reserved");
+            }
+        }
+        catch (Exception exception)
+        {
+            // Neither the address nor the person in the log (NFR-22).
+            logger.LogError(
+                exception,
+                "The send reserved for a two-factor setup code could not be given back: its return failed");
+        }
     }
 
     /// <summary>

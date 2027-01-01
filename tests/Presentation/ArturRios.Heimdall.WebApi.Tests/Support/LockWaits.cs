@@ -219,6 +219,43 @@ public static class LockWaits
         return false;
     }
 
+    /// <summary>
+    ///     Waits until a session waits for <paramref name="first" /> or <paramref name="second" />, which share
+    ///     one row a held <paramref name="request" /> asks for next, watching <c>pg_blocking_pids</c> rather than
+    ///     sleeping a guess, and says which: a session that asks for a row two others share waits for them one
+    ///     after the other, and which comes first is the database's to choose. What the ring of
+    ///     <c>UniformResendAnswerTests</c> turns on (#412), and of any test that has PostgreSQL end a request
+    ///     whose first lock statement holds nothing.
+    /// </summary>
+    /// <returns>The session waited for, and the other one.</returns>
+    public static async Task<(OtherWriter WaitedFor, OtherWriter Other)> WaitedForAsync(
+        PostgresFixture db, Task request, OtherWriter first, OtherWriter second)
+    {
+        await using var connection = new NpgsqlConnection(db.ConnectionString);
+        await connection.OpenAsync();
+        int? blocker = null;
+
+        await Poll.UntilAsync(async () =>
+        {
+            if (request.IsCompleted)
+            {
+                throw new InvalidOperationException("The request ended without waiting for the row the two sessions share.");
+            }
+
+            await using var command = new NpgsqlCommand(
+                """
+                SELECT blocker FROM pg_stat_activity, unnest(pg_blocking_pids(pid)) AS blocker
+                WHERE blocker = ANY(@holders) LIMIT 1
+                """, connection);
+            command.Parameters.AddWithValue("holders", new[] { first.Pid, second.Pid });
+            blocker = await command.ExecuteScalarAsync() as int?;
+
+            return blocker is not null;
+        }, "The request never waited for a session that shares the row.");
+
+        return blocker == first.Pid ? (first, second) : (second, first);
+    }
+
     /// <summary>The sessions that wait on <paramref name="holderPid" />'s locks, directly or behind one that does.</summary>
     private static async Task<long> LockWaitersAsync(NpgsqlConnection connection, int holderPid)
     {

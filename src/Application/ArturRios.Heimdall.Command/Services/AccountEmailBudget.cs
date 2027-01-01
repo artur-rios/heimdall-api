@@ -32,6 +32,15 @@ namespace ArturRios.Heimdall.Command.Services;
 ///         closed.
 ///     </para>
 ///     <para>
+///         <b>The one send that is given back</b> (#414) is a two-factor setup's whose code could not be
+///         stored: nothing was mailed, and at a first setup the person holds no earlier code to use while
+///         the cooldown runs, where a verification link or a changed address leaves them what they had.
+///         <see cref="TryReturnAsync" /> puts the budget back as the reservation found it, by one
+///         conditional write that applies only while the budget still is as that reservation left it
+///         (<see cref="IAtomicWrites.TryReturnAccountEmailAsync" />), so it can only ever give back the
+///         caller's own reservation, and only when nothing was reserved after it.
+///     </para>
+///     <para>
 ///         Administrator-initiated mail (UC-51, UC-52) is not charged here: it keeps
 ///         <see cref="AdminEmailOptions" />' own per-kind cooldown, and an administrator's mail must
 ///         stay possible when a person has spent their own day.
@@ -56,6 +65,23 @@ public static class AccountEmailBudget
 
         return atomicWrites.TryReserveAccountEmailAsync(person, MaxPerDay, now, now - options.Cooldown, now + Window);
     }
+
+    /// <summary>
+    ///     Gives back the send a <see cref="TryReserveAsync" /> of this request reserved for
+    ///     <paramref name="person" /> and nothing was mailed for.
+    /// </summary>
+    /// <param name="atomicWrites">The conditional writes.</param>
+    /// <param name="person">The instance the send was reserved on.</param>
+    /// <param name="reserved">
+    ///     The budget as the instance held it just after the reservation
+    ///     (<see cref="AccountEmailBudgetState.Of" />).
+    /// </param>
+    /// <param name="replaced">The budget as the instance held it just before.</param>
+    /// <returns>Whether it was given back; when not, the budget had changed since and nothing was written.</returns>
+    public static Task<bool> TryReturnAsync(
+        IAtomicWrites atomicWrites, Person person, AccountEmailBudgetState reserved,
+        AccountEmailBudgetState replaced) =>
+        atomicWrites.TryReturnAccountEmailAsync(person, reserved, replaced);
 
     /// <summary>
     ///     What a reservation would answer, read from the instance the caller holds, without charging

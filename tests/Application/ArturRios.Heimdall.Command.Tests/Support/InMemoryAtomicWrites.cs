@@ -198,6 +198,21 @@ public sealed class InMemoryAtomicWrites : IAtomicWrites
         return Task.FromResult(AccountEmailReservation.Reserved);
     }
 
+    public Task<bool> TryReturnAccountEmailAsync(
+        Person person, AccountEmailBudgetState reserved, AccountEmailBudgetState replaced)
+    {
+        if (AccountEmailBudgetState.Of(person) != reserved)
+        {
+            return Task.FromResult(false);
+        }
+
+        person.AccountEmailsSent = replaced.Sent;
+        person.AccountEmailWindowEndsAt = replaced.WindowEndsAt;
+        person.AccountEmailLastSentAt = replaced.LastSentAt;
+
+        return Task.FromResult(true);
+    }
+
     /// <summary>Nothing: there is no row to lock, and the order of the writes is the functional suite's to show.</summary>
     public Task LockTwoFactorAuthAsync(TwoFactorAuth configuration) => Task.CompletedTask;
 

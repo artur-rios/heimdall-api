@@ -270,6 +270,34 @@ public sealed class AtomicWrites(AppDbContext context) : IAtomicWrites
             : AccountEmailReservation.CoolingDown;
     }
 
+    public async Task<bool> TryReturnAccountEmailAsync(
+        Person person, AccountEmailBudgetState reserved, AccountEmailBudgetState replaced)
+    {
+        // One statement: the budget is put back only while all three columns are still what the reservation
+        // wrote. A reservation made since raised the count or opened a window, and stamped the row, so this
+        // matches nothing and that send stands; behind one not yet committed, this waits for the row and reads
+        // it again. A reservation beside a return not yet committed reads the send as still reserved, and is
+        // refused without waiting: nothing is admitted on a return that may not be kept.
+        var returned = await context.Persons
+            .Where(x => x.Id == person.Id &&
+                        x.AccountEmailsSent == reserved.Sent &&
+                        x.AccountEmailWindowEndsAt == reserved.WindowEndsAt &&
+                        x.AccountEmailLastSentAt == reserved.LastSentAt)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.AccountEmailsSent, replaced.Sent)
+                .SetProperty(x => x.AccountEmailWindowEndsAt, replaced.WindowEndsAt)
+                .SetProperty(x => x.AccountEmailLastSentAt, replaced.LastSentAt)) == 1;
+
+        if (returned)
+        {
+            Accept(person, x => x.AccountEmailsSent, replaced.Sent);
+            Accept(person, x => x.AccountEmailWindowEndsAt, replaced.WindowEndsAt);
+            Accept(person, x => x.AccountEmailLastSentAt, replaced.LastSentAt);
+        }
+
+        return returned;
+    }
+
     public async Task ClearReauthenticationAttemptsAsync(Person person)
     {
         await context.Persons

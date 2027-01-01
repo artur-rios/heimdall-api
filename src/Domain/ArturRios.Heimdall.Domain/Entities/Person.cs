@@ -160,7 +160,8 @@ public class Person : Entity<long>
     ///     Account emails the person's own requests have had sent in the window ending at
     ///     <see cref="AccountEmailWindowEndsAt" /> (FR-PE-16): verification links they asked for again,
     ///     two-factor setup codes, and the notice an own email change sends to the previous address.
-    ///     Written only by the targeted write that reserves a send, like the factor budgets.
+    ///     Written only by the targeted write that reserves a send, like the factor budgets, and by the one
+    ///     that gives back a send that mailed nothing (#414).
     /// </summary>
     public int AccountEmailsSent { get; set; }
 
