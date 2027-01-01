@@ -147,6 +147,13 @@ public sealed class ScopeOwnerInvitations(AppDbContext context) : IScopeOwnerInv
         {
             await using var transaction = await context.Database.BeginTransactionAsync();
 
+            // Both statements' invitations, locked in ascending id order before either writes one (IScopeCascades):
+            // taken a statement at a time, this transaction held the ones it voided while it waited for the ones
+            // it clears, which a hard delete that follows the table was holding, waiting for the first.
+            var inviter = Column(nameof(ScopeOwnerInvitation.InvitedByPersonId));
+            await IdOrderedRowLocks.TakeAsync<ScopeOwnerInvitation>(
+                context, $"({invitee} = ANY({{0}}) AND {endedAt} IS NULL) OR {inviter} = ANY({{0}})", ids);
+
             // RETURNING answers with exactly the rows this UPDATE changed. A row a racing answer ended first
             // fails the guard, so it is neither voided nor reported: every id returned is a void that took
             // effect, and the caller audits each one (G-F7).

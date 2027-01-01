@@ -20,6 +20,8 @@ public sealed class NoCustomerScopeCascade : ICustomerScopeCascade
     public Task<CustomerCascadeResult> SuspendAsync(long personId, DateTime now) =>
         Task.FromResult(CustomerCascadeResult.Done);
 
+    public Task LockInvitationsAsync(long personId, bool deletingThePerson) => Task.CompletedTask;
+
     public Task<CustomerCascadeResult> FinishAsync(long personId, DateTime now) =>
         Task.FromResult(CustomerCascadeResult.Done);
 

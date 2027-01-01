@@ -13,10 +13,18 @@ namespace ArturRios.Heimdall.Data.Persistence;
 ///     racing write that waits on the row re-reads it and finds the condition false, so it writes nothing.
 /// </summary>
 /// <remarks>
-///     Opening spans two statements — revoke the address's earlier code, insert the new one — so it is a
-///     transaction, as <see cref="ScopeOwnerInvitations" />' acceptance is. Two simultaneous opens of one address
-///     both find nothing to revoke; the partial unique index then refuses the second insert, and that open is
-///     retried once, when it finds the first one committed and revokes it.
+///     <para>
+///         Opening spans two statements — revoke the address's earlier code, insert the new one — so it is a
+///         transaction, as <see cref="ScopeOwnerInvitations" />' acceptance is. Two simultaneous opens of one
+///         address both find nothing to revoke; the partial unique index then refuses the second insert, and that
+///         open is retried once, when it finds the first one committed and revokes it.
+///     </para>
+///     <para>
+///         Those writes take one invitation each. The anonymisation's take several, so each of its two methods
+///         is a transaction that first locks its invitations in ascending id order
+///         (<see cref="IdOrderedRowLocks" />), the one order every transaction takes several invitations in
+///         (<see cref="IScopeCascades" />).
+///     </para>
 /// </remarks>
 public sealed class RegistrationInvitations(AppDbContext context) : IRegistrationInvitations
 {
@@ -142,17 +150,32 @@ public sealed class RegistrationInvitations(AppDbContext context) : IRegistratio
 
         var ids = personIds.ToArray();
 
-        await context.RegistrationInvitations
-            .Where(x => x.InvitedByPersonId != null && ids.Contains(x.InvitedByPersonId.Value))
-            .ExecuteUpdateAsync(set => set.SetProperty(x => x.InvitedByPersonId, (long?)null));
+        // The table and column names come from the model, never from input; the ids stay a parameter.
+        var names = new IdOrderedRowLocks.Names(context);
+        var sender = names.Column<RegistrationInvitation>(nameof(RegistrationInvitation.InvitedByPersonId));
+        var registered = names.Column<RegistrationInvitation>(nameof(RegistrationInvitation.RegisteredPersonPublicId));
+        var registrantIds =
+            $"SELECT {names.Column<Person>(nameof(Person.PublicId))} FROM {names.Table<Person>()} " +
+            $"WHERE {names.Column<Person>(nameof(Person.Id))} = ANY({{0}})";
 
-        // The invitation names its registrant by public id, which anonymisation keeps; one statement, with the
-        // persons' public ids as a subquery.
-        var registrants = context.Persons.Where(person => ids.Contains(person.Id)).Select(person => person.PublicId);
+        await InOneTransactionAsync(async () =>
+        {
+            // Both statements' invitations, locked in ascending id order before either writes one (IScopeCascades).
+            await IdOrderedRowLocks.TakeAsync<RegistrationInvitation>(
+                context, $"{sender} = ANY({{0}}) OR {registered} IN ({registrantIds})", ids);
 
-        await context.RegistrationInvitations
-            .Where(x => x.RegisteredPersonPublicId != null && registrants.Contains(x.RegisteredPersonPublicId.Value))
-            .ExecuteDeleteAsync();
+            await context.RegistrationInvitations
+                .Where(x => x.InvitedByPersonId != null && ids.Contains(x.InvitedByPersonId.Value))
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.InvitedByPersonId, (long?)null));
+
+            // The invitation names its registrant by public id, which anonymisation keeps; one statement, with the
+            // persons' public ids as a subquery.
+            var registrants = context.Persons.Where(person => ids.Contains(person.Id)).Select(person => person.PublicId);
+
+            await context.RegistrationInvitations
+                .Where(x => x.RegisteredPersonPublicId != null && registrants.Contains(x.RegisteredPersonPublicId.Value))
+                .ExecuteDeleteAsync();
+        });
     }
 
     public async Task ForgetGoogleUsersAsync(IReadOnlyCollection<long> googleUserIds)
@@ -163,14 +186,49 @@ public sealed class RegistrationInvitations(AppDbContext context) : IRegistratio
         }
 
         var ids = googleUserIds.ToArray();
-        var registrants = context.GoogleUsers
-            .Where(googleUser => ids.Contains(googleUser.Id))
-            .Select(googleUser => googleUser.PublicId);
 
-        await context.RegistrationInvitations
-            .Where(x => x.RegisteredGoogleUserPublicId != null &&
-                        registrants.Contains(x.RegisteredGoogleUserPublicId.Value))
-            .ExecuteDeleteAsync();
+        // The table and column names come from the model, never from input; the ids stay a parameter.
+        var names = new IdOrderedRowLocks.Names(context);
+        var registered =
+            names.Column<RegistrationInvitation>(nameof(RegistrationInvitation.RegisteredGoogleUserPublicId));
+        var registrantIds =
+            $"SELECT {names.Column<GoogleUser>(nameof(GoogleUser.PublicId))} FROM {names.Table<GoogleUser>()} " +
+            $"WHERE {names.Column<GoogleUser>(nameof(GoogleUser.Id))} = ANY({{0}})";
+
+        await InOneTransactionAsync(async () =>
+        {
+            // The invitations the delete takes, locked in ascending id order first (IScopeCascades): one statement
+            // takes several rows too, as its plan reaches them.
+            await IdOrderedRowLocks.TakeAsync<RegistrationInvitation>(
+                context, $"{registered} IN ({registrantIds})", ids);
+
+            var registrants = context.GoogleUsers
+                .Where(googleUser => ids.Contains(googleUser.Id))
+                .Select(googleUser => googleUser.PublicId);
+
+            await context.RegistrationInvitations
+                .Where(x => x.RegisteredGoogleUserPublicId != null &&
+                            registrants.Contains(x.RegisteredGoogleUserPublicId.Value))
+                .ExecuteDeleteAsync();
+        });
+    }
+
+    /// <summary>
+    ///     Runs an anonymisation's statements in a transaction of their own, as
+    ///     <see cref="ScopeOwnerInvitations.ForgetPersonsAsync" /> runs its two: the id-ordered lock they start
+    ///     with is held until the last of them has written.
+    /// </summary>
+    private async Task InOneTransactionAsync(Func<Task> statements)
+    {
+        var strategy = context.Database.CreateExecutionStrategy();
+
+        await strategy.ExecuteAsync(async () =>
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync();
+
+            await statements();
+            await transaction.CommitAsync();
+        });
     }
 
     private async Task<RegistrationInvitation> OpenOnceAsync(RegistrationInvitation invitation, DateTime now)

@@ -62,6 +62,14 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///         no scope, and nothing left to delete it. Under the lock the second asks after the first has
 ///         committed.
 ///     </para>
+///     <para>
+///         <b>Then the invitations, all at once.</b> Before its first write the deletion locks, in ascending id
+///         order, every registration invitation and scope owner invitation it will write
+///         (<see cref="IScopeCascades.LockInvitationsAsync" />): the scope's, and those its members or
+///         applications sent or are named in. A person's hard delete (UC-10) and the anonymisation pass reach
+///         the same rows by the person, under no lock of this scope; taken a statement at a time, each side
+///         could hold one invitation and wait for the other's.
+///     </para>
 /// </remarks>
 public class HardDeleteScopeCommandHandler(
     IAsyncReadOnlyRepository<Scope, long> scopeReader,
@@ -114,6 +122,11 @@ public class HardDeleteScopeCommandHandler(
         {
             await locks.LockCustomerAccountAsync(accountId);
         }
+
+        // The invitations the deletion writes, all of them and in id order, before its first write (#260,
+        // IScopeCascades): a person's hard delete or anonymisation takes the same rows by the person, under no
+        // lock of this scope.
+        await scopeCascades.LockInvitationsAsync([scope.Id], [], []);
 
         var scopePermissionCount = await scopePermissionReader.Query()
             .CountAsync(p => p.ScopeId == scope.Id, cancellationToken);

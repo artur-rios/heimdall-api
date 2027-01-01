@@ -84,16 +84,19 @@ public interface IRegistrationInvitations
         RegistrationInvitation invitation, string email, DateTime now, Guid? personPublicId, Guid? googleUserPublicId);
 
     /// <summary>
-    ///     Anonymisation (NFR-20): clears <paramref name="personIds" /> as the sender of every invitation, and deletes
-    ///     the invitations that registered any of them. A sent invitation stands: it is the target's, not the
-    ///     sender's. A used one holds the registrant's address beside their public id, so keeping it would name
-    ///     the erased person again until the purge.
+    ///     Anonymisation (NFR-20), in one transaction: clears <paramref name="personIds" /> as the sender of every
+    ///     invitation, and deletes the invitations that registered any of them. A sent invitation stands: it is the
+    ///     target's, not the sender's. A used one holds the registrant's address beside their public id, so keeping
+    ///     it would name the erased person again until the purge. The invitations of both statements are locked
+    ///     first, in ascending id order (<see cref="IScopeCascades" />): a hard delete of a scope, a person or an
+    ///     application takes several of the same rows.
     /// </summary>
     Task ForgetPersonsAsync(IReadOnlyCollection<long> personIds);
 
     /// <summary>
     ///     Anonymisation (NFR-20): deletes the invitations that registered any of <paramref name="googleUserIds" />,
-    ///     for the reason <see cref="ForgetPersonsAsync" /> deletes a person's.
+    ///     for the reason <see cref="ForgetPersonsAsync" /> deletes a person's, and as it does: in a transaction of
+    ///     its own that first locks them in ascending id order.
     /// </summary>
     Task ForgetGoogleUsersAsync(IReadOnlyCollection<long> googleUserIds);
 }

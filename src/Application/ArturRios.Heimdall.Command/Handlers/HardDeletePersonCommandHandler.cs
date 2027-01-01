@@ -53,6 +53,14 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///         confirming that second factor, accepting that invitation or sending a new code holds its own row and
 ///         waits for the person's — each waiting on the other until PostgreSQL ends one.
 ///     </para>
+///     <para>
+///         <b>The invitations first, all at once.</b> The deletion reaches invitations by the person and, for
+///         each billed scope that goes with them, by the scope, in several statements and through the person's
+///         foreign keys. It locks every one of them in ascending id order before its first write
+///         (<see cref="ICustomerScopeCascade.LockInvitationsAsync" />, <see cref="IScopeCascades" />), so it
+///         holds none while it waits for another, which a scope's hard delete or an anonymisation that takes
+///         the same rows may be holding.
+///     </para>
 /// </remarks>
 public class HardDeletePersonCommandHandler(
     IAsyncReadOnlyRepository<Person, long> personReader,
@@ -127,6 +135,12 @@ public class HardDeletePersonCommandHandler(
         {
             return output.WithError(PersonMessages.WouldRemoveLastSystemAdmin);
         }
+
+        // The invitations the deletion writes — the person's, and those of the billed scopes that go with them —
+        // all of them and in id order, before its first write (#260, IScopeCascades). The deletion passes over
+        // them several times, by scope and then by person, and a scope's hard delete or an anonymisation that
+        // reached the same rows between two passes held one while this held another.
+        await customerCascade.LockInvitationsAsync(person.Id, deletingThePerson: true);
 
         // The billed scopes they alone own, live or soft-deleted, are deleted before the person, and their
         // account deleted with its last scope or left holderless. A write of it that fails is answered as the

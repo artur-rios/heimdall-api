@@ -35,6 +35,12 @@ namespace ArturRios.Heimdall.Data.Persistence;
 ///         application's credentials and a configuration's codes, which nothing locks before their parent,
 ///         still go by their foreign keys.
 ///     </para>
+///     <para>
+///         <b>The invitations</b> are locked ahead of all of that, by the caller and once for its whole
+///         transaction (<see cref="LockInvitationsAsync" />): one <c>SELECT … ORDER BY id FOR UPDATE</c> a table,
+///         over every invitation the deletes below and the foreign keys of the rows they remove will write.
+///         The statements here that delete or clear invitations then find them held.
+///     </para>
 /// </remarks>
 public sealed class ScopeCascades(AppDbContext context) : IScopeCascades
 {
@@ -159,24 +165,75 @@ public sealed class ScopeCascades(AppDbContext context) : IScopeCascades
         }
     }
 
+    public async Task LockInvitationsAsync(
+        IReadOnlyCollection<long> scopeIds, IReadOnlyCollection<long> personIds,
+        IReadOnlyCollection<long> applicationIds)
+    {
+        if (scopeIds.Count == 0 && personIds.Count == 0 && applicationIds.Count == 0)
+        {
+            return;
+        }
+
+        // The table and column names come from the model, never from input; the ids stay parameters.
+        var names = new IdOrderedRowLocks.Names(context);
+        object[] parameters = [scopeIds.ToArray(), personIds.ToArray(), applicationIds.ToArray()];
+
+        // The scopes' members: the persons DeleteMembersAsync is given, which the scopes' locks keep as they are.
+        var members =
+            $"SELECT {names.Column<ScopeUser>(nameof(ScopeUser.PersonId))} FROM {names.Table<ScopeUser>()} " +
+            $"WHERE {names.Column<ScopeUser>(nameof(ScopeUser.ScopeId))} = ANY({{0}})";
+
+        // The applications that go with the scopes or with the persons: their delete clears the sender's name.
+        var owner = names.Column<Application>(nameof(Application.OwnerId));
+        var applications =
+            $"SELECT {names.Column<Application>(nameof(Application.Id))} FROM {names.Table<Application>()} " +
+            $"WHERE {names.Column<Application>(nameof(Application.ScopeId))} = ANY({{0}}) " +
+            $"OR {owner} = ANY({{1}}) OR {owner} IN ({members})";
+
+        // Registration invitations, then scope owner invitations: every transaction takes the two tables in that
+        // order, as the write order lists them.
+        var target = names.Column<RegistrationInvitation>(nameof(RegistrationInvitation.ScopeId));
+        var sender = names.Column<RegistrationInvitation>(nameof(RegistrationInvitation.InvitedByPersonId));
+        var sendingApplication =
+            names.Column<RegistrationInvitation>(nameof(RegistrationInvitation.InvitedByApplicationId));
+
+        await IdOrderedRowLocks.TakeAsync<RegistrationInvitation>(
+            context,
+            $"{target} = ANY({{0}}) OR {sender} = ANY({{1}}) OR {sender} IN ({members}) " +
+            $"OR {sendingApplication} = ANY({{2}}) OR {sendingApplication} IN ({applications})",
+            parameters);
+
+        // An application sends no owner invitation and is sent none.
+        if (scopeIds.Count == 0 && personIds.Count == 0)
+        {
+            return;
+        }
+
+        var scope = names.Column<ScopeOwnerInvitation>(nameof(ScopeOwnerInvitation.ScopeId));
+        var invitee = names.Column<ScopeOwnerInvitation>(nameof(ScopeOwnerInvitation.InviteePersonId));
+        var inviter = names.Column<ScopeOwnerInvitation>(nameof(ScopeOwnerInvitation.InvitedByPersonId));
+
+        await IdOrderedRowLocks.TakeAsync<ScopeOwnerInvitation>(
+            context,
+            $"{scope} = ANY({{0}}) OR {invitee} = ANY({{1}}) OR {inviter} = ANY({{1}}) " +
+            $"OR {invitee} IN ({members}) OR {inviter} IN ({members})",
+            parameters[..2]);
+    }
+
     /// <summary>
     ///     Locks the rows of <typeparamref name="T" /> whose <paramref name="ownerProperty" /> — the person or the
     ///     scope they belong to — is one of <paramref name="ownerIds" />, in ascending id order and in one
-    ///     statement (<c>SELECT … ORDER BY id FOR UPDATE</c>, the lock a delete takes): the order every
+    ///     statement (<see cref="IdOrderedRowLocks" />, the lock a delete takes): the order every
     ///     transaction takes several of a person's links, or of a scope's pending registrations, in
     ///     (<see cref="IScopeCascades" />, #383, #392). The statement that then deletes them finds them all held,
     ///     in whatever order it scans.
     /// </summary>
-    private async Task LockInIdOrderAsync<T>(string ownerProperty, long[] ownerIds) where T : Entity<long>
+    private Task LockInIdOrderAsync<T>(string ownerProperty, long[] ownerIds) where T : Entity<long>
     {
-        // The table and column names come from the model, never from input; the ids stay a parameter.
-        var type = context.Model.FindEntityType(typeof(T))!;
-        var table = type.GetSchemaQualifiedTableName();
-        var id = type.FindProperty(nameof(Entity<long>.Id))!.GetColumnName();
-        var owner = type.FindProperty(ownerProperty)!.GetColumnName();
+        // The column name comes from the model, never from input; the ids stay a parameter.
+        var owner = new IdOrderedRowLocks.Names(context).Column<T>(ownerProperty);
 
-        var sql = $"SELECT 1 FROM {table} WHERE {owner} = ANY({{0}}) ORDER BY {id} FOR UPDATE";
-        await context.Database.ExecuteSqlRawAsync(sql, ownerIds);
+        return IdOrderedRowLocks.TakeAsync<T>(context, $"{owner} = ANY({{0}})", ownerIds);
     }
 
     private static async Task DeleteInBatchesAsync<T>(DbSet<T> set, IReadOnlyCollection<long> ids)

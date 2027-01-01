@@ -510,12 +510,14 @@ public class ScopeOwnerInvitationsTests(PostgresFixture db)
     [FunctionalFact]
     public async Task GivenAWithdrawalCommittedJustBeforeTheVoid_WhenForgotten_ThenItsIdIsNotReturned()
     {
-        // Given — two open invitations to the erased person; one is withdrawn just before the void is sent
+        // Given — two open invitations to the erased person; one is withdrawn just before the void's first
+        // command, which locks the invitations it will write (IScopeCascades). Once that lock is held no answer
+        // comes in between: the test below.
         var erased = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Name = "Admin", EmailPrefix = "admin" });
         var inviter = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Name = "Admin", EmailPrefix = "admin" });
         var voidable = await InsertAsync(New(await Seeds.ScopeAsync(db), erased, inviter));
         var withdrawn = await InsertAsync(New(await Seeds.ScopeAsync(db), erased, inviter));
-        await using var context = db.CreateContext(new BeforeFirstUpdate(() => WithdrawAsync(withdrawn)));
+        await using var context = db.CreateContext(new BeforeFirstCommand(InvitationLock, () => WithdrawAsync(withdrawn)));
 
         // When
         var voided = await new ScopeOwnerInvitations(context).ForgetPersonsAsync([erased.Id], DateTime.UtcNow);
@@ -524,6 +526,37 @@ public class ScopeOwnerInvitationsTests(PostgresFixture db)
         Assert.Equal([voidable.PublicId], voided);
         Assert.Equal(ScopeOwnerInvitationOutcomes.Voided, (await StoredAsync(voidable)).Outcome);
         Assert.Equal(ScopeOwnerInvitationOutcomes.Withdrawn, (await StoredAsync(withdrawn)).Outcome);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAVoidHoldingItsInvitations_WhenOneIsWithdrawn_ThenTheWithdrawalWaitsAndFindsItVoided()
+    {
+        // Given — two open invitations to the erased person, and the void held once it has locked them, before
+        // it has written either
+        var erased = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Name = "Admin", EmailPrefix = "admin" });
+        var inviter = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Name = "Admin", EmailPrefix = "admin" });
+        var first = await InsertAsync(New(await Seeds.ScopeAsync(db), erased, inviter));
+        var second = await InsertAsync(New(await Seeds.ScopeAsync(db), erased, inviter));
+        var hold = new PauseAfter(InvitationLock);
+        await using var held = db.CreateContext(hold);
+        await using var other = db.CreateContext();
+        var copy = await CopyAsync(second);
+
+        // When — an owner withdraws one of them meanwhile
+        var (voided, withdrawn, blocked) = await LockWaits.OverlapAsync(
+            db,
+            hold,
+            () => new ScopeOwnerInvitations(held).ForgetPersonsAsync([erased.Id], DateTime.UtcNow),
+            other,
+            () => new ScopeOwnerInvitations(other).TryEndAsync(copy, ScopeOwnerInvitationOutcomes.Withdrawn, DateTime.UtcNow));
+
+        // Then — the withdrawal waited for the void, which ended both, and wrote nothing (G-F7: both are audited
+        // as voided, and neither as withdrawn)
+        Assert.True(blocked);
+        Assert.False(withdrawn);
+        Assert.Equal(new[] { first.PublicId, second.PublicId }.Order(), voided.Order());
+        Assert.Equal(ScopeOwnerInvitationOutcomes.Voided, (await StoredAsync(first)).Outcome);
+        Assert.Equal(ScopeOwnerInvitationOutcomes.Voided, (await StoredAsync(second)).Outcome);
     }
 
     [FunctionalFact]
@@ -542,6 +575,9 @@ public class ScopeOwnerInvitationsTests(PostgresFixture db)
         Assert.Equal(competing.PublicId, opening.Invitation.PublicId);
         Assert.Equal(competing.PublicId, Assert.Single(await OfPairAsync(scope, invitee)).PublicId);
     }
+
+    /// <summary>The start of the statement that locks the invitations a void will write, in id order.</summary>
+    private const string InvitationLock = "SELECT 1 FROM heimdall.scope_owner_invitation";
 
     /// <summary>A time PostgreSQL stores exactly (whole seconds), distinct from any the port writes.</summary>
     private static DateTime OneMinuteAgo()

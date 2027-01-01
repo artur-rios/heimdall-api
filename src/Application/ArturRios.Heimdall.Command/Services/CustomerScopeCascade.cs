@@ -62,6 +62,16 @@ public interface ICustomerScopeCascade
     Task<CustomerCascadeResult> SuspendAsync(long personId, DateTime now);
 
     /// <summary>
+    ///     Before the first write of a transaction that calls <see cref="FinishAsync" />, after its locks: locks the
+    ///     invitations that call will write, those of the billed scopes the person alone owns, in ascending id order
+    ///     (<see cref="IScopeCascades.LockInvitationsAsync" />). With <paramref name="deletingThePerson" /> (UC-10)
+    ///     the invitations the person's own hard delete writes are locked in the same statements, so the
+    ///     transaction takes every invitation it writes at once. The erasure's completion leaves it unset: it
+    ///     forgets the person's invitations later, in a transaction of their own.
+    /// </summary>
+    Task LockInvitationsAsync(long personId, bool deletingThePerson);
+
+    /// <summary>
     ///     UC-10 and the erasure's completion: hard-deletes the billed scopes the person alone owns, live or
     ///     soft-deleted, through UC-05's purge; then the person's own account is deleted if no scope is billed to it,
     ///     or else left holderless, its scopes frozen until a System Admin moves them (UC-82).
@@ -196,6 +206,15 @@ public class CustomerScopeCascade(
         return CustomerCascadeResult.Done;
     }
 
+    public async Task LockInvitationsAsync(long personId, bool deletingThePerson)
+    {
+        // The scopes FinishAsync will purge. One the person comes to own alone after this is refused there, since
+        // its lock is not held either (RequireHeld); one they stop owning alone is locked here for nothing.
+        var scopeIds = await impacts.SoleBilledScopeIdsAsync(personId, includeDeleted: true);
+
+        await scopeCascades.LockInvitationsAsync(scopeIds, deletingThePerson ? [personId] : [], []);
+    }
+
     public async Task<CustomerCascadeResult> FinishAsync(long personId, DateTime now)
     {
         var scopes = await ScopesAsync(await impacts.SoleBilledScopeIdsAsync(personId, includeDeleted: true));
@@ -303,6 +322,10 @@ public class CustomerScopeCascade(
             throw new InvalidOperationException(
                 "A scope was billed to the account while its scopes were being locked for deletion.");
         }
+
+        // The invitations of every scope deleted below, all of them and in id order, before the first write
+        // (IScopeCascades): the scopes are purged one after another, and each purge passes over the invitations.
+        await scopeCascades.LockInvitationsAsync(billed, [], []);
 
         int users = 0, googleUsers = 0, applications = 0;
         var scopes = await ScopesAsync(billed);

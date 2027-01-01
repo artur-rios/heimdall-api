@@ -28,9 +28,11 @@ public class HardDeleteScopeCommandHandlerTests
     {
         public InMemoryInvariantLocks Locks { get; } = new();
 
+        public InMemoryScopeCascades Cascades { get; } = new(Persons, GoogleUsers, Applications);
+
         public HardDeleteScopeCommandHandler Handler(InMemoryInvariantLocks? locks = null) => new(
             Scopes, Scopes, Persons, GoogleUsers, Applications, ScopePermissions, ErasedSubjects,
-            new InMemoryScopeCascades(Persons, GoogleUsers, Applications), InMemoryWriteTransactions.Instance,
+            Cascades, InMemoryWriteTransactions.Instance,
             locks ?? Locks, NoCustomerScopeCascade.Instance);
     }
 
@@ -84,6 +86,28 @@ public class HardDeleteScopeCommandHandlerTests
     private static async Task SeedApplicationAsync(Fakes fakes, long scopeId, bool isDeleted = false)
     {
         await fakes.Applications.CreateAsync(new Application { PublicId = Guid.NewGuid(), ScopeId = scopeId, IsDeleted = isDeleted });
+    }
+
+    [UnitFact]
+    public async Task GivenScopeWithMembers_WhenHandlingHardDeleteScope_ThenItsInvitationsAreLockedBeforeAnythingIsRemoved()
+    {
+        // Given
+        var fakes = await EmptyFakes();
+        var scope = await SeedScopeAsync(fakes);
+        await SeedUserAsync(fakes, scope.Id);
+        await SeedApplicationAsync(fakes, scope.Id);
+
+        // When
+        var output = await fakes.Handler().HandleAsync(new HardDeleteScopeCommand { Id = scope.PublicId });
+
+        // Then the invitations were asked for once, by the scope, which covers its members and applications,
+        // ahead of the first write (IScopeCascades)
+        Assert.True(output.Success);
+        var locked = Assert.Single(fakes.Cascades.InvitationLocks);
+        Assert.Equal([scope.Id], locked.ScopeIds);
+        Assert.Empty(locked.PersonIds);
+        Assert.Empty(locked.ApplicationIds);
+        Assert.True(locked.BeforeAnyWrite);
     }
 
     [UnitFact]

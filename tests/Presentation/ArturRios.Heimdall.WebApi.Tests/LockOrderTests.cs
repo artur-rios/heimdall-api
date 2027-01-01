@@ -955,6 +955,373 @@ public class LockOrderTests(PostgresFixture db)
         Assert.False(await check.ApplicationCredentials.AnyAsync(x => x.ApplicationId == application.Id));
     }
 
+    // Two passes over the invitations in one transaction, keyed by a person, beside a scope's hard delete, which
+    // takes the scope's in one statement as the table stores them. The person's pass holds the invitation of its
+    // first statement while the scope's delete, stopped there, holds the one its second statement asks for. No
+    // scope's lock is common to the two: the person owns none of the scope.
+
+    [FunctionalFact]
+    public async Task GivenAnAnonymisationVoidingAPersonsOwnerInvitation_WhenAScopeTheyInvitedToIsHardDeleted_ThenBothFinish()
+    {
+        // Given nothing else due; then a Scope Admin deleted long ago, and a scope with two owner invitations: one
+        // they sent, long ended, stored first, and an open one naming them, stored second; and the anonymisation
+        // pass (NFR-20) held once it has voided the one naming them
+        await DrainAnonymisationAsync();
+        var scope = await Seeds.ScopeAsync(db);
+        var erased = await Seeds.PersonAsync(db, Roles.ScopeAdmin, DeletedLongAgo);
+        var third = await Seeds.PersonAsync(db, Roles.ScopeAdmin);
+        var (sent, received) = await SeedStoredInOrderAsync(
+            () => OwnerInvitation(scope, invitee: third, sentBy: erased, ended: true),
+            () => OwnerInvitation(scope, invitee: erased, sentBy: null, ended: false));
+        var hold = new PauseAfter("UPDATE heimdall.scope_owner_invitation");
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When the scope is hard-deleted (UC-05) while the pass is about to clear their name from the one they sent
+        var (anonymisation, deletion, blocked) = await OverlapAsync(
+            hold,
+            () => IdentityAnonymisationTests.Handler(held).HandleAsync(new AnonymiseExpiredDeletionsCommand()),
+            other,
+            () => HardDeleteScope(other).HandleAsync(new HardDeleteScopeCommand { Id = scope.PublicId }));
+
+        // Then the deletion waited for the pass, holding no invitation the pass had still to write, and both went
+        // through
+        Assert.True(blocked);
+        Assert.True(anonymisation.Success, string.Join(" | ", anonymisation.Errors));
+        Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
+        Assert.Equal(1, anonymisation.Data!.ScopeOwnerInvitationsVoided);
+        await AssertGoneAsync(scope);
+        await using var check = db.CreateContext();
+        Assert.NotNull((await check.Persons.IgnoreQueryFilters().SingleAsync(x => x.Id == erased.Id)).AnonymisedAt);
+        Assert.False(await check.ScopeOwnerInvitations.AnyAsync(x => x.Id == sent || x.Id == received));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPersonHardDeleteRemovingTheOwnerInvitationsNamingThem_WhenAScopeTheyInvitedToIsHardDeleted_ThenBothFinish()
+    {
+        // Given a Scope Admin who owns nothing, and a scope with two owner invitations, both long ended: one they
+        // sent, stored first, and one naming them, stored second; and their hard delete (UC-10) held once it has
+        // removed the one naming them
+        var scope = await Seeds.ScopeAsync(db);
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin);
+        var third = await Seeds.PersonAsync(db, Roles.ScopeAdmin);
+        await SeedStoredInOrderAsync(
+            () => OwnerInvitation(scope, invitee: third, sentBy: person, ended: true),
+            () => OwnerInvitation(scope, invitee: person, sentBy: null, ended: true));
+        var hold = new PauseAfter("DELETE FROM heimdall.scope_owner_invitation");
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When the scope is hard-deleted (UC-05) while the person's delete is about to remove their row, whose
+        // foreign key clears their name from the one they sent
+        var (personDeletion, scopeDeletion, blocked) = await OverlapAsync(
+            hold,
+            () => HardDeletePerson(held).HandleAsync(
+                new HardDeletePersonCommand { Id = person.PublicId, ActingPersonId = Guid.NewGuid() }),
+            other,
+            () => HardDeleteScope(other).HandleAsync(new HardDeleteScopeCommand { Id = scope.PublicId }));
+
+        // Then the scope's deletion waited for the person's, holding no invitation it had still to write, and both
+        // went through
+        Assert.True(blocked);
+        Assert.True(personDeletion.Success, string.Join(" | ", personDeletion.Errors));
+        Assert.True(scopeDeletion.Success, string.Join(" | ", scopeDeletion.Errors));
+        await AssertGoneAsync(scope);
+        await AssertGoneAsync(person);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPersonHardDeleteClearingTheInvitationsTheySent_WhenAScopeTheirApplicationInvitedToIsHardDeleted_ThenBothFinish()
+    {
+        // Given a Scope Admin who no longer owns a scope (UC-22) and still owns an application in it, and two
+        // registration invitations to the scope: one the application sent, stored first, and one they sent
+        // themselves, stored second; and their hard delete (UC-10) held once it has cleared their own name
+        var scope = await Seeds.ScopeAsync(db);
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin);
+        var application = await SeedApplicationAsync(scope, person);
+        await SeedStoredInOrderAsync(
+            () => EndedInvitation(scope, id: 0, sentByApplication: application),
+            () => EndedInvitation(scope, id: 0, sentBy: person));
+        var hold = new PauseAfter("UPDATE heimdall.registration_invitation");
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When the scope is hard-deleted (UC-05) while the person's delete is about to clear their application's
+        // name from the other
+        var (personDeletion, scopeDeletion, blocked) = await OverlapAsync(
+            hold,
+            () => HardDeletePerson(held).HandleAsync(
+                new HardDeletePersonCommand { Id = person.PublicId, ActingPersonId = Guid.NewGuid() }),
+            other,
+            () => HardDeleteScope(other).HandleAsync(new HardDeleteScopeCommand { Id = scope.PublicId }));
+
+        // Then
+        Assert.True(blocked);
+        Assert.True(personDeletion.Success, string.Join(" | ", personDeletion.Errors));
+        Assert.True(scopeDeletion.Success, string.Join(" | ", scopeDeletion.Errors));
+        await AssertGoneAsync(scope);
+        await AssertGoneAsync(person);
+    }
+
+    [FunctionalFact]
+    public async Task GivenACustomersHardDeleteRemovingTheirScopesOwnerInvitations_WhenAnAnonymisationVoidsOneTheySent_ThenBothFinish()
+    {
+        // Given nothing else due; then a customer who alone owns a billed scope, and a Scope Admin deleted long
+        // ago: an ended owner invitation to the customer's scope that the Scope Admin sent, and an open one to
+        // another scope that the customer sent, naming the Scope Admin; and the customer's hard delete (UC-10),
+        // which takes their scope with them, held once it has removed that scope's owner invitations
+        await DrainAnonymisationAsync();
+        var account = await CustomerSeeds.AccountAsync(db, planId: null, status: CustomerAccountStatuses.NoPlan);
+        var customer = await CustomerSeeds.HolderAsync(db, account);
+        var billed = await CustomerSeeds.BilledScopeAsync(db, account);
+        var another = await Seeds.ScopeAsync(db);
+        var erased = await Seeds.PersonAsync(db, Roles.ScopeAdmin, DeletedLongAgo);
+        var third = await Seeds.PersonAsync(db, Roles.ScopeAdmin);
+        long open;
+
+        await using (var seed = db.CreateContext())
+        {
+            var naming = OwnerInvitation(another, invitee: erased, sentBy: customer, ended: false);
+            seed.ScopeOwnerInvitations.AddRange(
+                OwnerInvitation(billed, invitee: third, sentBy: erased, ended: true), naming);
+            await seed.SaveChangesAsync();
+            open = naming.Id;
+        }
+
+        var hold = new PauseAfter("DELETE FROM heimdall.scope_owner_invitation");
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When the anonymisation pass (NFR-20) voids the invitation naming the Scope Admin, and goes on to clear
+        // their name from the one in the customer's scope, while the customer's delete is about to remove the
+        // customer's row, whose foreign key clears their name from the one the pass voided
+        var (deletion, anonymisation, blocked) = await OverlapAsync(
+            hold,
+            () => HardDeletePerson(held).HandleAsync(
+                new HardDeletePersonCommand { Id = customer.PublicId, ActingPersonId = Guid.NewGuid() }),
+            other,
+            () => IdentityAnonymisationTests.Handler(other).HandleAsync(new AnonymiseExpiredDeletionsCommand()));
+
+        // Then the pass waited for the deletion, holding no invitation the deletion had still to write, and both
+        // went through: the customer and their scope are gone, and the invitation they sent is voided and no
+        // longer names them
+        Assert.True(blocked);
+        Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
+        Assert.True(anonymisation.Success, string.Join(" | ", anonymisation.Errors));
+        await AssertGoneAsync(billed);
+        await AssertGoneAsync(customer);
+        await using var check = db.CreateContext();
+        var voided = await check.ScopeOwnerInvitations.SingleAsync(x => x.Id == open);
+        Assert.Equal(ScopeOwnerInvitationOutcomes.Voided, voided.Outcome);
+        Assert.Null(voided.InvitedByPersonId);
+    }
+
+    // The invitations are locked before anything is written (IScopeCascades, "The invitations, first and all at
+    // once"): what keeps the hard deletes and the anonymisation above from holding one invitation while they
+    // wait for another. Each transaction is read from its own commands.
+
+    [FunctionalFact]
+    public async Task GivenAnApplicationThatSentInvitations_WhenHardDeletingIt_ThenTheyAreLockedBeforeTheyAreWritten()
+    {
+        // Given
+        var scope = await Seeds.ScopeAsync(db);
+        var owner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Owns = [scope] });
+        var application = await SeedApplicationAsync(scope, owner);
+        var invitationId = await SeedRegistrationInvitationAsync(scope, Seeds.UniqueEmail("invited"), application);
+        var log = new CommandLog();
+
+        // When
+        await using (var context = Runtime(log))
+        {
+            var output = await HardDeleteApplication(context).HandleAsync(
+                new HardDeleteApplicationCommand { ScopeId = scope.PublicId, Id = application.PublicId });
+
+            Assert.True(output.Success, string.Join(" | ", output.Errors));
+        }
+
+        // Then (UC-20): an application is sent no owner invitation, so none is locked
+        AssertInOrder(log.Commands,
+            "SELECT 1 FROM heimdall.registration_invitation",
+            "UPDATE heimdall.registration_invitation",
+            "DELETE FROM heimdall.application");
+        Assert.Equal(0, log.CountStartingWith("SELECT 1 FROM heimdall.scope_owner_invitation"));
+        await using var check = db.CreateContext();
+        Assert.Null((await check.RegistrationInvitations.SingleAsync(x => x.Id == invitationId)).InvitedByApplicationId);
+    }
+
+    [FunctionalFact]
+    public async Task GivenACustomerWhoAloneOwnsBilledScopes_WhenHardDeletingThem_ThenEveryInvitationIsLockedOnceBeforeAnythingIsWritten()
+    {
+        // Given a customer who alone owns two billed scopes, with a pending registration and both kinds of
+        // invitation in each, and who sent an invitation to a third scope
+        var account = await CustomerSeeds.AccountAsync(db, planId: null, status: CustomerAccountStatuses.NoPlan);
+        var customer = await CustomerSeeds.HolderAsync(db, account);
+        var open = new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites };
+        Scope[] billed = [await CustomerSeeds.BilledScopeAsync(db, account, open), await CustomerSeeds.BilledScopeAsync(db, account, open)];
+        var invitee = await Seeds.PersonAsync(db, Roles.ScopeAdmin);
+
+        foreach (var scope in billed)
+        {
+            await SeedPendingRegistrationAsync(scope);
+            await SeedRegistrationInvitationAsync(scope, Seeds.UniqueEmail("invited"), sentBy: customer);
+            await SeedOwnerInvitationAsync(scope, invitee);
+        }
+
+        var elsewhere = await Seeds.ScopeAsync(db);
+        var sentElsewhere = await SeedRegistrationInvitationAsync(elsewhere, Seeds.UniqueEmail("invited"), sentBy: customer);
+        var log = new CommandLog();
+
+        // When (UC-10): the two scopes go with the customer, one after the other, and then the customer
+        await using (var context = Runtime(log))
+        {
+            var output = await HardDeletePerson(context).HandleAsync(
+                new HardDeletePersonCommand { Id = customer.PublicId, ActingPersonId = Guid.NewGuid() });
+
+            Assert.True(output.Success, string.Join(" | ", output.Errors));
+        }
+
+        // Then each table's invitations were locked by one statement, for both scopes and the customer, ahead of
+        // the first row any of the three deletions writes
+        AssertInOrder(log.Commands,
+            "SELECT 1 FROM heimdall.registration_invitation",
+            "SELECT 1 FROM heimdall.scope_owner_invitation",
+            "DELETE FROM heimdall.pending_registration",
+            "DELETE FROM heimdall.registration_invitation",
+            "DELETE FROM heimdall.scope_owner_invitation",
+            "DELETE FROM heimdall.scope",
+            "DELETE FROM heimdall.person");
+        Assert.Equal(1, log.CountStartingWith("SELECT 1 FROM heimdall.registration_invitation"));
+        Assert.Equal(1, log.CountStartingWith("SELECT 1 FROM heimdall.scope_owner_invitation"));
+        Assert.Equal(2, log.CountStartingWith("DELETE FROM heimdall.pending_registration"));
+        await AssertGoneAsync(billed[0]);
+        await AssertGoneAsync(billed[1]);
+        await AssertGoneAsync(customer);
+        await using var check = db.CreateContext();
+        Assert.Null((await check.RegistrationInvitations.SingleAsync(x => x.Id == sentElsewhere)).InvitedByPersonId);
+    }
+
+    [FunctionalFact]
+    public async Task GivenADeletedCustomerWhoAloneOwnsABilledScope_WhenAnonymisingThem_ThenTheScopesInvitationsAreLockedBeforeTheirRowIsWritten()
+    {
+        // Given nothing else due; then a customer deleted long ago who alone owns a billed scope with both kinds
+        // of invitation
+        await DrainAnonymisationAsync();
+        var customer = await Seeds.PersonAsync(db, Roles.ScopeAdmin, DeletedLongAgo);
+        var account = await CustomerSeeds.AccountAsync(
+            db, planId: null, status: CustomerAccountStatuses.NoPlan, holder: customer);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        await SeedRegistrationInvitationAsync(scope, Seeds.UniqueEmail("invited"));
+        await SeedOwnerInvitationAsync(scope, await Seeds.PersonAsync(db, Roles.ScopeAdmin));
+        var log = new CommandLog();
+
+        // When the anonymisation pass (NFR-20) anonymises them, and their scope goes with them
+        await using (var context = Runtime(log))
+        {
+            var output = await IdentityAnonymisationTests.Handler(context).HandleAsync(new AnonymiseExpiredDeletionsCommand());
+
+            Assert.True(output.Success, string.Join(" | ", output.Errors));
+            Assert.Equal(1, output.Data!.PersonsAnonymised);
+        }
+
+        // Then, from the lock of their scope that starts their transaction: the invitations, then their own row,
+        // then the scope's rows
+        var commands = log.Commands.ToList();
+        var locked = commands.FindIndex(command => StartsWithTable(command, "SELECT 1 FROM heimdall.registration_invitation"));
+        Assert.True(locked >= 0, "No registration invitation was locked.");
+        var began = commands.FindLastIndex(locked, command => StartsWithTable(command, "SELECT 1 FROM heimdall.scope"));
+        Assert.True(began >= 0, "The invitations were locked before the scope's lock.");
+        AssertInOrder(commands.Skip(began),
+            "SELECT 1 FROM heimdall.scope",
+            "SELECT 1 FROM heimdall.registration_invitation",
+            "SELECT 1 FROM heimdall.scope_owner_invitation",
+            "UPDATE heimdall.person",
+            "DELETE FROM heimdall.registration_invitation",
+            "DELETE FROM heimdall.scope_owner_invitation",
+            "DELETE FROM heimdall.scope");
+        await AssertGoneAsync(scope);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnAccountWithTwoBilledScopes_WhenTheBillingPassPurgesThem_ThenEveryInvitationIsLockedOnceBeforeAnythingIsWritten()
+    {
+        // Given an account with two billed scopes, each with both kinds of invitation
+        var account = await CustomerSeeds.AccountAsync(db, planId: null, status: CustomerAccountStatuses.NoPlan);
+        Scope[] billed = [await CustomerSeeds.BilledScopeAsync(db, account), await CustomerSeeds.BilledScopeAsync(db, account)];
+        var invitee = await Seeds.PersonAsync(db, Roles.ScopeAdmin);
+
+        foreach (var scope in billed)
+        {
+            await SeedRegistrationInvitationAsync(scope, Seeds.UniqueEmail("invited"));
+            await SeedOwnerInvitationAsync(scope, invitee);
+        }
+
+        var log = new CommandLog();
+
+        // When the billing pass's deletion purges the account's scopes (FR-BI-23), in its transaction
+        await using (var context = Runtime(log))
+        {
+            await using var transaction = await new WriteTransactions(context).BeginAsync();
+            var purge = await TestCustomerScopeCascade.For(context).PurgeBilledScopesAsync(account.Id);
+
+            Assert.Empty(purge.Errors);
+            Assert.Equal(2, purge.Scopes);
+            await transaction.CommitAsync();
+        }
+
+        // Then
+        AssertInOrder(log.Commands,
+            "SELECT 1 FROM heimdall.scope",
+            "SELECT 1 FROM heimdall.registration_invitation",
+            "SELECT 1 FROM heimdall.scope_owner_invitation",
+            "DELETE FROM heimdall.pending_registration",
+            "DELETE FROM heimdall.registration_invitation",
+            "DELETE FROM heimdall.scope_owner_invitation",
+            "DELETE FROM heimdall.scope");
+        Assert.Equal(1, log.CountStartingWith("SELECT 1 FROM heimdall.registration_invitation"));
+        Assert.Equal(1, log.CountStartingWith("SELECT 1 FROM heimdall.scope_owner_invitation"));
+        await AssertGoneAsync(billed[0]);
+        await AssertGoneAsync(billed[1]);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnErasedPersonAndGoogleUser_WhenTheirInvitationsAreForgotten_ThenEachTablesAreLockedBeforeTheyAreWritten()
+    {
+        // Given nothing else due; then a Scope Admin and a Google User deleted long ago
+        await DrainAnonymisationAsync();
+        var scope = await Seeds.ScopeAsync(db);
+        var erased = await Seeds.PersonAsync(db, Roles.ScopeAdmin, DeletedLongAgo);
+        await SeedOwnerInvitationAsync(scope, erased);
+        await SeedRegistrationInvitationAsync(scope, Seeds.UniqueEmail("invited"), sentBy: erased);
+        await SeedGoogleUserAsync(scope, deletedLongAgo: true);
+        var log = new CommandLog();
+
+        // When the anonymisation pass (NFR-20) anonymises them and forgets them in the invitations
+        await using (var context = Runtime(log))
+        {
+            var output = await IdentityAnonymisationTests.Handler(context).HandleAsync(new AnonymiseExpiredDeletionsCommand());
+
+            Assert.True(output.Success, string.Join(" | ", output.Errors));
+            Assert.Equal(2, output.Data!.TotalAnonymised);
+            Assert.Equal(1, output.Data.ScopeOwnerInvitationsVoided);
+        }
+
+        // Then the person's owner invitations, then the registration invitations, each locked and then written;
+        // and the Google User's registration invitations, locked and then deleted
+        AssertInOrder(log.Commands,
+            "SELECT 1 FROM heimdall.scope_owner_invitation",
+            "UPDATE heimdall.scope_owner_invitation",
+            "SELECT 1 FROM heimdall.registration_invitation",
+            "UPDATE heimdall.registration_invitation",
+            "DELETE FROM heimdall.registration_invitation");
+        var commands = log.Commands.ToList();
+        var lastLock = commands.FindLastIndex(command => StartsWithTable(command, "SELECT 1 FROM heimdall.registration_invitation"));
+        var lastDelete = commands.FindLastIndex(command => StartsWithTable(command, "DELETE FROM heimdall.registration_invitation"));
+        Assert.Equal(2, log.CountStartingWith("SELECT 1 FROM heimdall.registration_invitation"));
+        Assert.Equal(2, log.CountStartingWith("DELETE FROM heimdall.registration_invitation"));
+        Assert.True(lastLock < lastDelete);
+        Assert.True(commands.FindIndex(command => StartsWithTable(command, "DELETE FROM heimdall.registration_invitation")) < lastLock);
+    }
+
     [FunctionalFact]
     public async Task GivenAScopeWithEveryKindOfRow_WhenHardDeletingIt_ThenDependentsGoBeforeWhatTheyDependOn()
     {
@@ -981,8 +1348,11 @@ public class LockOrderTests(PostgresFixture db)
             Assert.True(output.Success, string.Join(" | ", output.Errors));
         }
 
-        // Then each kind of row is written by a statement of its own, in the order IScopeCascades states
-        AssertInOrder(log,
+        // Then both kinds of invitation are locked first, and each kind of row is written by a statement of its
+        // own, in the order IScopeCascades states
+        AssertInOrder(log.Commands,
+            "SELECT 1 FROM heimdall.registration_invitation",
+            "SELECT 1 FROM heimdall.scope_owner_invitation",
             "DELETE FROM heimdall.pending_registration",
             "DELETE FROM heimdall.registration_invitation",
             "UPDATE heimdall.registration_invitation",
@@ -1017,7 +1387,7 @@ public class LockOrderTests(PostgresFixture db)
         }
 
         // Then
-        AssertInOrder(log,
+        AssertInOrder(log.Commands,
             "UPDATE heimdall.application",
             "UPDATE heimdall.google_user",
             "UPDATE heimdall.person");
@@ -1072,9 +1442,9 @@ public class LockOrderTests(PostgresFixture db)
     ///     Asserts each statement — a verb and its table — starts some command of the log, each first one after
     ///     the one before it.
     /// </summary>
-    private static void AssertInOrder(CommandLog log, params string[] statements)
+    private static void AssertInOrder(IEnumerable<string> log, params string[] statements)
     {
-        var commands = log.Commands.ToList();
+        var commands = log.ToList();
         var positions = statements
             .Select(statement => commands.FindIndex(command => StartsWithTable(command, statement)))
             .ToList();
@@ -1385,7 +1755,7 @@ public class LockOrderTests(PostgresFixture db)
         return application;
     }
 
-    private async Task SeedGoogleUserAsync(Scope scope)
+    private async Task SeedGoogleUserAsync(Scope scope, bool deletedLongAgo = false)
     {
         await using var context = db.CreateContext();
         context.GoogleUsers.Add(new GoogleUser
@@ -1394,7 +1764,10 @@ public class LockOrderTests(PostgresFixture db)
             GoogleId = Guid.NewGuid().ToString("N"),
             Name = "Google User",
             Email = Seeds.UniqueEmail("google"),
-            ScopeId = scope.Id
+            ScopeId = scope.Id,
+            IsDeleted = deletedLongAgo,
+            DeletedAt = deletedLongAgo ? DateTime.UtcNow.AddDays(-365) : null,
+            DeletionKind = deletedLongAgo ? (int)DeletionKinds.Administrative : null
         });
         await context.SaveChangesAsync();
     }
@@ -1504,6 +1877,11 @@ public class LockOrderTests(PostgresFixture db)
         await using var connection = new NpgsqlConnection(db.ConnectionString);
         await connection.OpenAsync();
 
+        // One session stores the rows. A context that opens its connection for each save is handed whichever the
+        // pool has idle, and each session keeps its own page of the table to insert into: once the table has
+        // room on several pages, rows saved one after another land on them in no order, attempt after attempt.
+        await context.Database.OpenConnectionAsync();
+
         // Where a row goes is the table's choice, so the arrangement is read back, and made again if a row
         // landed elsewhere.
         for (var attempt = 0; attempt < 5; attempt++)
@@ -1542,6 +1920,101 @@ public class LockOrderTests(PostgresFixture db)
 
             return (long)(await next.ExecuteScalarAsync())!;
         }
+    }
+
+    /// <summary>
+    ///     Two rows of one kind, stored in the order given, which is also the order of their ids: the first is the
+    ///     one a statement that follows the table takes first. Where a row goes is the table's choice, so the
+    ///     arrangement is read back, and made again if a row landed elsewhere.
+    /// </summary>
+    /// <returns>The ids of the two.</returns>
+    private async Task<(long First, long Second)> SeedStoredInOrderAsync<T>(Func<T> first, Func<T> second)
+        where T : Entity<long>
+    {
+        await using var context = db.CreateContext();
+        var table = context.Model.FindEntityType(typeof(T))!.GetSchemaQualifiedTableName();
+        await using var connection = new NpgsqlConnection(db.ConnectionString);
+        await connection.OpenAsync();
+
+        // One session stores the rows, as in SeedStoredLastFirstAsync.
+        await context.Database.OpenConnectionAsync();
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var rows = new[] { first(), second() };
+
+            foreach (var row in rows)
+            {
+                context.Add(row);
+                await context.SaveChangesAsync();
+            }
+
+            long[] storage = [rows[0].Id, rows[1].Id];
+
+            await using var stored = new NpgsqlCommand(
+                $"SELECT array_agg(id ORDER BY ctid) FROM {table} WHERE id = ANY(@ids)", connection);
+            stored.Parameters.AddWithValue("ids", storage);
+
+            if (((long[])(await stored.ExecuteScalarAsync())!).SequenceEqual(storage))
+            {
+                return (storage[0], storage[1]);
+            }
+
+            await using var removal = new NpgsqlCommand($"DELETE FROM {table} WHERE id = ANY(@ids)", connection);
+            removal.Parameters.AddWithValue("ids", storage);
+            await removal.ExecuteNonQueryAsync();
+            context.ChangeTracker.Clear();
+        }
+
+        throw new InvalidOperationException($"No two rows of {table} were stored in the order given.");
+    }
+
+    /// <summary>
+    ///     A scope owner invitation: open for a week more, or ended — declined — a day ago, which the purge keeps
+    ///     for ninety.
+    /// </summary>
+    private static ScopeOwnerInvitation OwnerInvitation(Scope scope, Person invitee, Person? sentBy, bool ended) => new()
+    {
+        PublicId = Guid.NewGuid(),
+        ScopeId = scope.Id,
+        InviteePersonId = invitee.Id,
+        InvitedByPersonId = sentBy?.Id,
+        CreatedAt = DateTime.UtcNow.AddDays(-2),
+        ExpiresAt = DateTime.UtcNow.AddDays(7),
+        EndedAt = ended ? DateTime.UtcNow.AddDays(-1) : null,
+        Outcome = ended ? ScopeOwnerInvitationOutcomes.Declined : null
+    };
+
+    /// <summary>A person logically deleted by an administrator a year ago: past every retention window (NFR-20).</summary>
+    private static PersonOptions DeletedLongAgo => new()
+    {
+        IsDeleted = true,
+        Configure = person =>
+        {
+            person.DeletedAt = DateTime.UtcNow.AddDays(-365);
+            person.DeletionKind = (int)DeletionKinds.Administrative;
+        }
+    };
+
+    /// <summary>
+    ///     Runs the anonymisation pass until it finds nobody due, so the run a test then times meets only the
+    ///     persons that test seeded: the database is shared, and the pass takes whoever is due.
+    /// </summary>
+    private async Task DrainAnonymisationAsync()
+    {
+        await using var drain = db.CreateContext();
+
+        for (var run = 0; run < 20; run++)
+        {
+            var output = await IdentityAnonymisationTests.Handler(drain).HandleAsync(new AnonymiseExpiredDeletionsCommand());
+
+            if (output.Data!.TotalAnonymised == 0 && output.Data.ScopeOwnerInvitationsVoided == 0)
+            {
+                return;
+            }
+        }
+
+        throw new InvalidOperationException("The anonymisation pass still found identities due after twenty runs.");
     }
 
     private async Task<ScopeOwnerInvitation> SeedOwnerInvitationAsync(Scope scope, Person invitee)

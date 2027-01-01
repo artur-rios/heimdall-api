@@ -39,7 +39,9 @@ public interface IScopeOwnerInvitations
     ///     Anonymisation (NFR-20), in one transaction: voids every unended invitation whose invitee is among
     ///     <paramref name="personIds" />, and clears those persons as inviter on every invitation. Answers
     ///     with the public ids of exactly the invitations this call voided, never one a racing answer ended
-    ///     first, so each can be audited as voided.
+    ///     first, so each can be audited as voided. The invitations of both statements are locked first, in
+    ///     ascending id order (<see cref="IScopeCascades" />): a hard delete of a scope or a person takes several
+    ///     of the same rows.
     /// </summary>
     Task<IReadOnlyList<Guid>> ForgetPersonsAsync(IReadOnlyCollection<long> personIds, DateTime now);
 }
