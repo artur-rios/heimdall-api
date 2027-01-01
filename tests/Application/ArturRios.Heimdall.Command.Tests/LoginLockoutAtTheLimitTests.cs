@@ -56,7 +56,8 @@ public class LoginLockoutAtTheLimitTests
             persons,
             new AsyncFakeRepository<TwoFactorAuth, long>(),
             InMemoryAtomicWrites.Instance,
-            new TwoFactorEmailCodeIssuer(emailCodes, emailCodes, Mock.Of<ITwoFactorEmailSender>(), StubScopeEmailSenders.None),
+            new TwoFactorEmailCodeIssuer(emailCodes, emailCodes, Mock.Of<ITwoFactorEmailSender>(), StubScopeEmailSenders.None,
+                InMemoryAtomicWrites.Instance, InMemoryWriteTransactions.Instance),
             Mock.Of<ITwoFactorChallengeTokenIssuer>(),
             new PersonAuthTokenService(new StubIssuer()));
     }

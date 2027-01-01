@@ -8,6 +8,7 @@ using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Data.Persistence;
+using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Retention;
@@ -333,6 +334,34 @@ public class LockOrderTests(PostgresFixture db)
         // Then
         Assert.True(blocked);
         Assert.True(confirmation.Success, string.Join(" | ", confirmation.Errors));
+        Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
+        await AssertGoneAsync(person);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAReissueHoldingTheCodeItRetired_WhenThePersonIsHardDeleted_ThenBothFinish()
+    {
+        // Given a person holding an email code, and a reissue of it held once it has retired that code, in the
+        // transaction it shares with the insert of the new one (#403)
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin);
+        await SeedPendingTwoFactorAsync(person, emailEnabled: true);
+        var hold = new PauseAfter("UPDATE heimdall.two_factor_email_code");
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+        var configuration = await held.TwoFactorAuths.SingleAsync(x => x.PersonId == person.Id);
+
+        // When the person is hard-deleted while the reissue is about to insert the new code, whose foreign key
+        // asks for the configuration the deletion removes
+        var (reissue, deletion, blocked) = await OverlapAsync(
+            hold,
+            () => CodeIssuer(held).ReissueAsync(configuration, person.Email),
+            other,
+            () => HardDeletePerson(other).HandleAsync(
+                new HardDeletePersonCommand { Id = person.PublicId, ActingPersonId = Guid.NewGuid() }));
+
+        // Then
+        Assert.True(blocked);
+        Assert.True(reissue is null, string.Join(" | ", reissue ?? []));
         Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
         await AssertGoneAsync(person);
     }
@@ -1535,6 +1564,29 @@ public class LockOrderTests(PostgresFixture db)
         new AtomicWrites(context),
         new EfRepository<TwoFactorRecoveryCode, long>(context),
         new EveryAppCode());
+
+    /// <summary>The issuer of the email code, mailing nothing: the lookup of a sender would read the person deleted.</summary>
+    private static TwoFactorEmailCodeIssuer CodeIssuer(AppDbContext context) => new(
+        new EfRepository<TwoFactorEmailCode, long>(context),
+        new EfRepository<TwoFactorEmailCode, long>(context),
+        new NoCodeSender(),
+        new NoCodeSender(),
+        new AtomicWrites(context),
+        new WriteTransactions(context));
+
+    private sealed class NoCodeSender : ITwoFactorEmailSender, IScopeEmailSenders
+    {
+        public Task SendAsync(string email, string code, EmailSender? sender) => Task.CompletedTask;
+
+        public Task<EmailSender?> ForScopeAsync(long scopeId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<EmailSender?>(null);
+
+        public Task<EmailSender?> ForPersonAsync(Person person, CancellationToken cancellationToken = default) =>
+            Task.FromResult<EmailSender?>(null);
+
+        public Task<EmailSender?> ForPersonIdAsync(long personId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<EmailSender?>(null);
+    }
 
     private static ConfirmTwoFactorAuthCommandHandler ConfirmTwoFactor(AppDbContext context) => new(
         new EfRepository<Person, long>(context),

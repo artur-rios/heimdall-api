@@ -166,7 +166,8 @@ public interface IAtomicWrites
     /// <summary>
     ///     Takes the configuration's row lock (<c>SELECT … FOR NO KEY UPDATE</c>) for the caller's
     ///     <see cref="IWriteTransaction" />, before the caller spends one of its codes and then writes the
-    ///     configuration (UC-37). A delete of the configuration — a person's or a scope's hard delete, UC-39 —
+    ///     configuration (UC-37), or retires its email codes and inserts a new one (the reissue of UC-11, UC-36
+    ///     and UC-46, #403). A delete of the configuration — a person's or a scope's hard delete, UC-39 —
     ///     takes the configuration's row and then its codes, through their foreign keys; taken in the same order
     ///     here (<see cref="IScopeCascades" />, #260), the two wait at the configuration, neither holding what the
     ///     other asks for next.
