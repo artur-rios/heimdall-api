@@ -462,6 +462,11 @@ public class AnonymiseExpiredDeletionsCommandHandler(
             return false;
         }
 
+        // The invitations of the billed scopes that go with the person, all of them and in id order, before the
+        // transaction's first write (#260, IScopeCascades). The person's own are not written here: they are
+        // forgotten once the batch is anonymised, in a transaction of their own.
+        await customerCascade.LockInvitationsAsync(person.Id, deletingThePerson: false);
+
         if (!await IdentityAnonymiser.AnonymiseAsync(atomicWrites, person, now))
         {
             return false;

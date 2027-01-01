@@ -31,7 +31,7 @@ public sealed record ScopeMemberIds(
 ///     <list type="number">
 ///         <item>
 ///             a scope's pending registrations, then registration invitations, the sender's name on an
-///             invitation included;
+///             invitation included (locked before the list starts, as the owner invitations are: below);
 ///         </item>
 ///         <item>applications (their credentials go with them, by their foreign key);</item>
 ///         <item>password reset tokens, then email verification tokens;</item>
@@ -72,15 +72,61 @@ public sealed record ScopeMemberIds(
 ///         be either of them, whichever way the other takes its rows.
 ///     </para>
 ///     <para>
-///         The invitations are <b>not</b> in the order of ids. The statements here that write several
-///         registration invitations or scope owner invitations, and those of an anonymisation
-///         (<see cref="IRegistrationInvitations" />, <see cref="IScopeOwnerInvitations" />), follow the table,
-///         and a transaction that runs two of them takes its rows in two passes: a person's hard delete
-///         removes the owner invitations sent to them and then, through the foreign key of the person's row,
-///         clears their name from the ones they sent; an anonymisation voids and then clears in the same way.
-///         A scope's hard delete that reaches the same invitations between the two passes, in the table's
-///         order, can be left waiting for the other while the other waits for it, where no scope's lock is
-///         common to both. A request PostgreSQL ends there is answered as NFR-33 says.
+///         <b>The invitations, first and all at once.</b> A transaction that writes more than one
+///         registration invitation, or more than one scope owner invitation, locks every one it will write
+///         before it writes any row of the list: after the locks of <see cref="IInvariantLocks" />, a table in
+///         one statement, in ascending id order (<c>SELECT … ORDER BY id FOR UPDATE</c>), the registration
+///         invitations and then the scope owner invitations. <see cref="LockInvitationsAsync" /> is that lock
+///         for every hard delete: of a scope (UC-05), of a person and the billed scopes they alone own
+///         (UC-10), of an application (UC-20), the anonymisation's of such a person's scopes and the billing
+///         pass's of an account's scopes. An anonymisation's own statements take it in
+///         <see cref="IScopeOwnerInvitations.ForgetPersonsAsync" />,
+///         <see cref="IRegistrationInvitations.ForgetPersonsAsync" /> and
+///         <see cref="IRegistrationInvitations.ForgetGoogleUsersAsync" />, each a transaction of its own that
+///         writes nothing else. The statements of the list then find their invitations held, in whatever
+///         order they scan. A request that writes one invitation — an answer, a withdrawal, a revocation, a
+///         redemption, the issue of a code, which revokes at most the address's one earlier invitation —
+///         takes that row alone and has no order to keep among them.
+///     </para>
+///     <para>
+///         <b>Why one lock over all of them.</b> An invitation is reached by its scope, by the person it names
+///         or who sent it, and by the application that sent it, so a hard delete passes over a table more than
+///         once: a scope's invitations and then those its members sent; the owner invitations naming a person
+///         and then those they sent, which the foreign key of the person's row clears (<c>ON DELETE SET
+///         NULL</c> follows the table and cannot be given an order); and all of that again for each scope
+///         that goes with the person. An anonymisation voids and then clears in the same way. A transaction
+///         that takes its rows in two passes holds the first pass's while it waits for the second's, each
+///         pass in id order or not: a scope's hard delete that reached the same two invitations in between
+///         held the second and waited for the first, and no scope's lock is common to the two, since the
+///         person's pass spans the scopes of others. So the lock is one statement over the union of the
+///         passes, the rows the foreign keys will write included.
+///     </para>
+///     <para>
+///         <b>Why first.</b> The union reaches past what the transaction is deleting at that moment: the
+///         invitations of the second scope and of the person are in it while the first scope is deleted.
+///         Taken at the invitations' place in the list, it would be asked for by a transaction that already
+///         holds the first scope's other rows and has yet to take the applications, links and second factors
+///         of the second scope's members or of the person, rows their own hard delete takes before it asks
+///         for the same invitations. Taken first, every transaction that writes several invitations waits
+///         for one holding nothing but its locks of <see cref="IInvariantLocks" /> and, for the second
+///         table, its invitations of the first, which all of them take in that order. None of them can then
+///         be waiting for a row another of them holds. A request that holds one invitation asks for no other:
+///         it goes on to insert (below), which waits only for a hard delete that is deleting the scope, person
+///         or application the new row names, and that hard delete took every invitation it writes before it
+///         deleted anything.
+///     </para>
+///     <para>
+///         One of them takes a lock of <see cref="IInvariantLocks" /> after its rows, as it did before the
+///         invitations were locked: the billing pass's deletion locks the account's row once it has purged the
+///         account's scopes. A transaction that holds that row and not the locks of those scopes, and then
+///         asks for one of their invitations, meets it there as it would at any other row of those scopes. The
+///         rule above does not reach that.
+///     </para>
+///     <para>
+///         The lock takes the invitations stored when it is taken. One that comes to match later in the
+///         transaction — a code issued to the scope or by the person in that instant, an application handed
+///         to them — is still written by the statement or the foreign key that reaches it, as the table
+///         stores it. A request PostgreSQL ends there is answered as NFR-33 says.
 ///     </para>
 ///     <para>
 ///         <b>An insert counts as a write of the row it references.</b> Its foreign key check takes a key-share
@@ -119,14 +165,39 @@ public sealed record ScopeMemberIds(
 ///     <para>
 ///         <b>Where the order starts again.</b> A deletion that takes the scopes a person alone owns with it
 ///         runs the list once for each scope and once for the person: the scopes and then the person in a
-///         hard delete (UC-10) and the erasure's completion, the person's own row and then the scopes in a
-///         logical one (UC-09, UC-42). Nothing crosses those runs: the transaction has held the lock of each of
-///         those scopes since its start, and no other transaction writes a row of such a scope and then its
-///         owner's row without holding that lock or the System Admin set.
+///         hard delete (UC-10), the person's own row and then the scopes in a logical one (UC-09, UC-42) and
+///         in the erasure's completion, which anonymises the person and hard-deletes the scopes. Nothing
+///         crosses those runs: the transaction has held the lock of each of those scopes since its start, and
+///         no other transaction writes a row of such a scope and then its owner's row without holding that
+///         lock or the System Admin set. The invitations are not left to the runs: a person who owns none of
+///         those scopes reaches them, so they are locked once for every run, before the first (above).
 ///     </para>
 /// </remarks>
 public interface IScopeCascades
 {
+    /// <summary>
+    ///     Before the first write of a transaction that hard-deletes the scopes <paramref name="scopeIds" />, the
+    ///     persons <paramref name="personIds" /> or the applications <paramref name="applicationIds" /> (UC-05,
+    ///     UC-10, UC-20, and the passes that do the same): locks every registration invitation and then every
+    ///     scope owner invitation those deletions write, each table in one statement, in ascending id order
+    ///     (the write order above, "The invitations, first and all at once").
+    /// </summary>
+    /// <remarks>
+    ///     The rows are the union of what <see cref="DeleteMembersAsync" />,
+    ///     <see cref="ForgetSentInvitationsAsync" />, <see cref="DeletePersonDependentsAsync" /> and the foreign
+    ///     keys of the deleted rows reach: the invitations to the scopes; those the persons, a scope's members,
+    ///     the applications, or an application of the scopes or owned by one of those persons sent; and the
+    ///     owner invitations naming one of the persons or members as invitee. A transaction that deletes several
+    ///     of these — a person and the billed scopes they alone own, every scope billed to an account — asks
+    ///     once, for all of them.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    ///     No transaction is open: the locks would end with the statement.
+    /// </exception>
+    Task LockInvitationsAsync(
+        IReadOnlyCollection<long> scopeIds, IReadOnlyCollection<long> personIds,
+        IReadOnlyCollection<long> applicationIds);
+
     /// <summary>
     ///     UC-04 step 4: marks every application, Google User and User (via <c>SCOPE_USER</c>) of the scope
     ///     that is not yet deleted as deleted at <paramref name="at" />, in that order (the write order above), a
@@ -141,7 +212,8 @@ public interface IScopeCascades
     ///     <paramref name="members" />, what hangs off its persons (<see cref="ForgetSentInvitationsAsync" />,
     ///     <see cref="DeletePersonDependentsAsync" />), its owner invitations, then its Google Users and persons —
     ///     a bounded batch of ids per statement. The pending registrations are locked in ascending id order
-    ///     before they are deleted (#392). The caller deletes the scope's row next.
+    ///     before they are deleted (#392). The caller has locked the invitations
+    ///     (<see cref="LockInvitationsAsync" />), and deletes the scope's row next.
     /// </summary>
     Task DeleteMembersAsync(ScopeMemberIds members);
 
@@ -151,7 +223,7 @@ public interface IScopeCascades
     ///     <paramref name="applicationIds" /> as the sender of every registration invitation — what the
     ///     invitations' foreign keys (<c>ON DELETE SET NULL</c>) would do once the person's or application's row
     ///     is locked, while the issue of a new code to the same address holds the earlier invitation and waits
-    ///     to name its sender.
+    ///     to name its sender. The caller has locked those invitations (<see cref="LockInvitationsAsync" />).
     /// </summary>
     Task ForgetSentInvitationsAsync(IReadOnlyCollection<long> personIds, IReadOnlyCollection<long> applicationIds);
 
@@ -161,8 +233,9 @@ public interface IScopeCascades
     ///     reset and email verification tokens, their two-factor configuration and the owner invitations naming
     ///     them as invitee — so the delete of the persons themselves, which the caller makes next, finds no
     ///     foreign key left to cascade to a row another request may hold. The tokens of each kind are locked in
-    ///     ascending id order before they are deleted (#383). A row the caller has already removed costs a
-    ///     statement that finds nothing.
+    ///     ascending id order before they are deleted (#383), and the caller has locked the owner invitations
+    ///     (<see cref="LockInvitationsAsync" />). A row the caller has already removed costs a statement that
+    ///     finds nothing.
     /// </summary>
     Task DeletePersonDependentsAsync(IReadOnlyCollection<long> personIds);
 }

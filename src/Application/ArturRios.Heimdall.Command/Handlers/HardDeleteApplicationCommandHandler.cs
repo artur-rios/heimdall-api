@@ -24,7 +24,9 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///     the two in (<see cref="IScopeCascades" />). Left to the invitations' foreign key (<c>ON DELETE SET
 ///     NULL</c>), they would be reached after the application's row is locked, while the application's own
 ///     request for a new code to an address that has one holds the earlier invitation and waits to name the
-///     application — each waiting on the other until PostgreSQL ends one.
+///     application — each waiting on the other until PostgreSQL ends one. The invitations are locked in
+///     ascending id order before they are cleared (<see cref="IScopeCascades.LockInvitationsAsync" />), the
+///     order every transaction takes several invitations in.
 /// </remarks>
 public class HardDeleteApplicationCommandHandler(
     IAsyncReadOnlyRepository<Application, long> applicationReader,
@@ -60,6 +62,8 @@ public class HardDeleteApplicationCommandHandler(
         // leaving it by a return or an exception before the commit rolls it back.
         await using var transaction = await transactions.BeginAsync();
 
+        // Locked in id order first: the statement that clears them follows the table (IScopeCascades).
+        await scopeCascades.LockInvitationsAsync([], [], [application.Id]);
         await scopeCascades.ForgetSentInvitationsAsync([], [application.Id]);
 
         var delete = await applicationWriter.DeleteAsync(application, cancellationToken);

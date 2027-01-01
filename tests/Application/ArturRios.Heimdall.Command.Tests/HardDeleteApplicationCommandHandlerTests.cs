@@ -117,9 +117,15 @@ public class HardDeleteApplicationCommandHandlerTests
         var output = await Handler(applications, cascades, transactions)
             .HandleAsync(Command(scope.PublicId, application.PublicId));
 
-        // Then its invitations stopped naming it while its row was still there, the order every write takes the
-        // two in (#260), and both writes were committed together
+        // Then its invitations were locked first, all at once (IScopeCascades), and stopped naming it while its
+        // row was still there, the order every write takes the two in (#260), and both writes were committed
+        // together
         Assert.True(output.Success);
+        var locked = Assert.Single(cascades.InvitationLocks);
+        Assert.Empty(locked.ScopeIds);
+        Assert.Empty(locked.PersonIds);
+        Assert.Equal([application.Id], locked.ApplicationIds);
+        Assert.True(locked.BeforeAnyWrite);
         Assert.Equal([(application.Id, true)], cascades.ForgottenSenders);
         Assert.Empty(await StoredAsync(applications));
         Assert.Equal(1, transactions.Begun);

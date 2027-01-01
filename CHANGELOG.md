@@ -9,6 +9,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A hard delete that reaches invitations no longer ends in a deadlock with another hard delete, or with the
+  anonymisation pass, that reaches the same ones. An invitation is reached by its scope, by the person it names or
+  who sent it, and by the application that sent it, so a deletion passed over `heimdall.scope_owner_invitation` and
+  `heimdall.registration_invitation` more than once: the hard delete of a person (UC-10) removed the owner
+  invitations naming them and then, through the foreign key of their row, cleared their name from the ones they
+  sent, and cleared it from the registration invitations they sent and then from the ones their applications sent;
+  the anonymisation pass (NFR-20) voided the open owner invitations naming a person and then cleared the ones they
+  sent. Each held the rows of its first pass while it asked for the second's. The hard delete of a scope (UC-05)
+  takes a scope's invitations in one statement, under the lock of that scope alone, which neither of the others
+  holds for a scope the person does not own: with one invitation of each pass in that scope it took the second,
+  waited for the first, and PostgreSQL ended one of the two. Four cases were reproduced, each with two rows: on the
+  owner invitations, the pass beside a scope's hard delete, a person's hard delete beside a scope's, and the hard
+  delete of a customer, whose billed scope goes with them, beside the pass; on the registration invitations, the
+  hard delete of a person who owns an application in a scope they no longer own (UC-22 leaves an ex-owner their
+  applications) beside that scope's. The request that lost was answered `503` "The data store is temporarily
+  unavailable. Please retry." (NFR-33); the pass that lost logged the step and did it again on its next run. Every
+  transaction that writes several invitations now locks all of them before it writes anything, right after its
+  scope, System Admin and customer account locks: one statement a table, in ascending id order, the registration
+  invitations and then the scope owner invitations, over everything its statements and the foreign keys of the rows
+  it deletes will reach. That is the hard delete of a scope, of a person with the billed scopes they alone own, and
+  of an application (UC-20); the anonymisation of a customer whose scopes go with them; the billing pass's deletion
+  of an account's scopes; and the pass's three statements over the invitations of the identities it erased, where
+  clearing an erased person as a sender and deleting the invitations that registered them are now one transaction,
+  as the two writes of their owner invitations were. Holding none while it waits for another, none of them can be
+  one of two that wait for each other over invitations; the rule and the reasons are written down at
+  `IScopeCascades`. A request that writes a single invitation (an answer, a withdrawal, a revocation, a redemption,
+  the issue of a code) is unchanged. The scheduled purge (NFR-19) is unchanged too: it never waits for a row. **What
+  changes for an operator:** a hard delete, and each step of the pass, sends one or two more statements (`SELECT 1 …
+  ORDER BY id FOR UPDATE`), and waits there, before it has written anything, for another deletion that holds one of
+  its invitations, where it used to wait at the statement that reached the row. An invitation stored after that lock
+  and before the statement that reaches it (a code issued to the scope in that instant) is still taken as the table
+  stores it, so a `503` from there stays possible and is answered as before. No request, response or stored data
+  changes, and there is no migration.
 - A password-reset or verification link whose token the database could not store is no longer mailed (#394).
   The two services that issue a link inserted its token and went on to the email whatever the insert returned,
   so a failed insert (the database unreachable for a moment, a statement ended) left the request answering as if

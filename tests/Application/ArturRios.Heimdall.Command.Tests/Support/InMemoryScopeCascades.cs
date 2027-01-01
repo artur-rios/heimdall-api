@@ -26,6 +26,7 @@ public sealed class InMemoryScopeCascades(
     public Task MarkMembersDeletedAsync(long scopeId, DateTime at)
     {
         const int administrative = (int)DeletionKinds.Administrative;
+        _written = true;
 
         foreach (var application in applications.Query().Where(x => x.ScopeId == scopeId && !x.IsDeleted))
         {
@@ -52,8 +53,31 @@ public sealed class InMemoryScopeCascades(
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    ///     What each <see cref="LockInvitationsAsync" /> call was asked to lock the invitations of, and whether it
+    ///     was made before any write through this fake: the invitations are locked first. Nothing is locked: the
+    ///     fakes hold no invitation.
+    /// </summary>
+    public List<InvitationLock> InvitationLocks { get; } = [];
+
+    private bool _written;
+
+    public sealed record InvitationLock(
+        IReadOnlyCollection<long> ScopeIds, IReadOnlyCollection<long> PersonIds,
+        IReadOnlyCollection<long> ApplicationIds, bool BeforeAnyWrite);
+
+    public Task LockInvitationsAsync(
+        IReadOnlyCollection<long> scopeIds, IReadOnlyCollection<long> personIds,
+        IReadOnlyCollection<long> applicationIds)
+    {
+        InvitationLocks.Add(new InvitationLock(scopeIds, personIds, applicationIds, !_written));
+
+        return Task.CompletedTask;
+    }
+
     public async Task DeleteMembersAsync(ScopeMemberIds members)
     {
+        _written = true;
         await applications.DeleteRangeAsync(members.ApplicationIds);
         await DeletePersonDependentsAsync(members.PersonIds);
         await googleUsers.DeleteRangeAsync(members.GoogleUserIds);
@@ -69,6 +93,7 @@ public sealed class InMemoryScopeCascades(
     public async Task ForgetSentInvitationsAsync(
         IReadOnlyCollection<long> personIds, IReadOnlyCollection<long> applicationIds)
     {
+        _written = true;
         var stored = (await applications.GetAllAsync()).Data!.Select(application => application.Id).ToHashSet();
 
         ForgottenSenders.AddRange(applicationIds.Select(id => (id, stored.Contains(id))));
@@ -76,6 +101,7 @@ public sealed class InMemoryScopeCascades(
 
     public async Task DeletePersonDependentsAsync(IReadOnlyCollection<long> personIds)
     {
+        _written = true;
         var stored = persons.Query().Count(x => personIds.Contains(x.Id));
         DependentsDeletions.Add((personIds, stored == personIds.Count));
 
