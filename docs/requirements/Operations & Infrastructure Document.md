@@ -545,6 +545,95 @@ The provider is replaceable, and every place a second provider touches is listed
    [Threat Model Document](Threat%20Model%20Document.md) (TB-6). heimdall-ui's own terms and refund policy name
    them too; its Operations document lists them.
 
+## 0.4 A sign-up's audit entry that keeps its target
+
+NFR-21, #404. The audit pass clears the target of an entry once the person or Google User it names is anonymised, is
+hard-deleted with a tombstone, or the attribution period has passed
+([Data Retention Schedule, §7](Data%20Retention%20Schedule%20Document.md)). One kind of entry falls outside all three.
+This section is what an operator does about it: a count to run twice, and a repair to run only if the count finds
+something.
+
+**What it is.** Since 7.0.0 the audit entry of a first sign-in through Google (UC-25) names the Google User it created
+as its target. Until #391 was fixed, a sign-up without an invitation code could be written in the instant a deletion
+was removing its scope: after the hard delete of the scope (UC-05), or of the person who alone owned it when it was
+billed (UC-10), had read the members it tombstones, and before it deleted the scope. The new Google User then went
+with the scope by the foreign key's cascade, and no tombstone recorded its id. Nothing of that Google User is left but
+the sign-up's own entry, and that entry keeps its target: no row and no tombstone says the id was a person's, so the
+pass never selects it, and the database refuses to clear it, to write its tombstone late, and to give the id to a new
+Google User ([Threat Model, §6.1](Threat%20Model%20Document.md)). The entry holds the id, the action and the time, and
+nothing else about the person.
+
+**Which deployments.** One that ran a version from 7.0.0 up to the release that carries #391's fix, and only if
+somebody first signed in through Google in the instant their scope was deleted. None is expected. From that release
+on the sign-up waits for the deletion, so no new one can appear.
+
+**Count them.** Run this on the Application Server, in production's database and in homologation's: now, and once more
+after the release carrying #391's fix is deployed there. After that second run it never needs running again. It only
+reads (`audit_log`, `google_user`, `person` and `erased_subject`), and the API's own login may run it:
+
+```sql
+SELECT a.public_id, a.target_id, a.created_at
+FROM heimdall.audit_log a
+WHERE a.action = 'GoogleSignInCommand'
+  AND a.target_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM heimdall.google_user g WHERE g.public_id = a.target_id)
+  AND NOT EXISTS (SELECT 1 FROM heimdall.person p WHERE p.public_id = a.target_id)
+  AND NOT EXISTS (SELECT 1 FROM heimdall.erased_subject e WHERE e.public_id = a.target_id)
+ORDER BY a.created_at;
+```
+
+Expected: no rows. `action` has no index, so the query reads every entry that has a target, once. No rows both times
+means there is nothing to do.
+
+**If it returns rows: the one-time repair.** Only then, and only as the database's owner: the API's login is refused,
+because it does not own the table. Read the rows first. Each should be a sign-up whose `created_at` falls in the
+moment a scope was hard-deleted; the `HardDeleteScopeCommand` or `HardDeletePersonCommand` entry of the same instant
+says which. Then run this, as it stands, in one session as the schema owner:
+
+```sql
+BEGIN;
+ALTER TABLE heimdall.erased_subject DISABLE TRIGGER erased_subject_names_a_person;
+INSERT INTO heimdall.erased_subject (public_id, kind)
+SELECT DISTINCT a.target_id, 2
+FROM heimdall.audit_log a
+WHERE a.action = 'GoogleSignInCommand'
+  AND a.target_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM heimdall.google_user g WHERE g.public_id = a.target_id)
+  AND NOT EXISTS (SELECT 1 FROM heimdall.person p WHERE p.public_id = a.target_id)
+  AND NOT EXISTS (SELECT 1 FROM heimdall.erased_subject e WHERE e.public_id = a.target_id)
+  AND NOT EXISTS (SELECT 1 FROM heimdall.audit_log b
+                  WHERE b.target_id = a.target_id AND b.action <> 'GoogleSignInCommand')
+ON CONFLICT (public_id) DO NOTHING;
+ALTER TABLE heimdall.erased_subject ENABLE TRIGGER erased_subject_names_a_person;
+COMMIT;
+```
+
+It writes the tombstones the deletion did not write, as Google Users' (`kind` 2), with the tombstone table's guard,
+`erased_subject_names_a_person`, switched off for that transaction only. The guard refuses a tombstone for an id that
+nobody holds, which is exactly what these are. The audit trail and its triggers are not touched. If a statement fails,
+the transaction is aborted and `COMMIT` rolls all of it back, the guard's state included. The audit pass does the rest
+under the rule it always had: its next run (hourly unless `HEIMDALL_RETENTION_PURGE_INTERVAL_MINUTES` says otherwise)
+clears those targets, as for any hard-deleted Google User, and its first run after the tombstones are a day old
+removes them (Data Retention Schedule, §7.2).
+
+The last condition, `NOT EXISTS (… b.action <> 'GoogleSignInCommand')`, leaves out an id that an entry of any other
+action names too. A tombstone makes every target naming its id clearable, and the API's login may insert audit
+entries. Somebody holding its credentials could plant a sign-up entry naming a hard-deleted scope's id and wait for
+this repair to tombstone it: the pass would then forget which scope every entry about it was about. With the
+condition a planted entry earns a tombstone only for an id nothing else names, and so clears nothing but itself. An
+id the condition leaves out stays in the count: look at its entries before doing anything more about it.
+
+**Check afterwards.** The guard is on again when this read-only query answers one row, `erased_subject_names_a_person`
+with `O` (`D` would be off):
+
+```sql
+SELECT tgname, tgenabled
+FROM pg_trigger
+WHERE tgrelid = 'heimdall.erased_subject'::regclass AND NOT tgisinternal;
+```
+
+After the audit pass's next run the count query returns no rows, or only the rows the last condition left out.
+
 ## 1. Introduction
 
 ### 1.1 Purpose

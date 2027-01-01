@@ -33,8 +33,8 @@ public sealed class IsolatedDatabase : IAsyncDisposable
     /// <summary>A superuser's connection, for arranging and inspecting state.</summary>
     public string SuperuserConnectionString => _db.ConnectionStringFor("postgres", "postgres", Name);
 
-    /// <summary>The owner's connection: what the migrations run as.</summary>
-    private string OwnerConnectionString => On(_db.OwnerConnectionString);
+    /// <summary>The owner's connection: what the migrations run as, and what an operator's repair runs as.</summary>
+    public string OwnerConnectionString => On(_db.OwnerConnectionString);
 
     /// <summary>The runtime login's connection: what the API uses (NFR-29).</summary>
     public string RuntimeConnectionString => On(_db.RuntimeConnectionString);
