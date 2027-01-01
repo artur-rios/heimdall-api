@@ -53,9 +53,11 @@ namespace ArturRios.Heimdall.WebApi.Security;
 ///         save wraps it in a <c>DbUpdateException</c>. A serialization failure (<c>40001</c>) is not
 ///         included: PostgreSQL raises it at <c>REPEATABLE READ</c> and above, and every transaction
 ///         here runs at the default, <c>READ COMMITTED</c>. Every other failure goes on as before. So
-///         does a repository failure that code rethrows with the error's text alone
-///         (<c>CustomerScopeCascade</c>): the library has replaced the provider's exception with its
-///         message by then, which a timeout gets too.
+///         does an exception that carries a repository's error as its text alone: the library has
+///         replaced the provider's exception with its message by then, which a timeout gets too. No
+///         request raises one: a service that writes through a repository inside a handler's
+///         transaction hands the write's errors back to the handler (<c>ScopePurge</c>,
+///         <c>ICustomerScopeCascade</c>), which answers them.
 ///     </para>
 ///     <para>
 ///         <b>The log.</b> Handled here, the exception never reaches the exception middleware, which is

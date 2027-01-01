@@ -17,6 +17,18 @@ namespace ArturRios.Heimdall.Command.Services;
 ///     after the scope locks, the order the billing pass takes them, and read again under it, so the write keeps what
 ///     the provider's webhook, a grant or the pass committed while it waited.
 /// </summary>
+/// <remarks>
+///     <b>A write that fails is answered, not thrown.</b> The cascade saves through repositories, which return a
+///     failure as its caller-safe error (a deadlock's victim or a lost connection as "temporarily unavailable", a
+///     conflict as one). <see cref="SuspendAsync" />, <see cref="FinishAsync" /> and
+///     <see cref="DeleteIfOrphanedAsync" /> stop at the first such write and hand its errors back
+///     (<see cref="CustomerCascadeResult" />), as <see cref="ScopePurge" /> does: a request's handler returns them,
+///     so the request gets the status <c>DataAccessMessageMap</c> gives the failure, as for a write of its own, and
+///     a scheduled pass throws them (<see cref="CustomerCascadeResult.ThrowIfFailed" />). Either way the caller
+///     leaves its transaction uncommitted, and nothing is kept. Thrown as an exception of the error's text alone,
+///     as they were, a request was answered 500 for a failure it could simply send again. What is still thrown is
+///     a mistake in the code: a write whose lock the caller does not hold.
+/// </remarks>
 public interface ICustomerScopeCascade
 {
     /// <summary>
@@ -46,14 +58,16 @@ public interface ICustomerScopeCascade
     ///     cascade, then leaves the person's own account without a plan or grant, so the scopes others still own
     ///     take no new users.
     /// </summary>
-    Task SuspendAsync(long personId, DateTime now);
+    /// <returns>The errors of the write that stopped it, or none: the caller commits only then.</returns>
+    Task<CustomerCascadeResult> SuspendAsync(long personId, DateTime now);
 
     /// <summary>
     ///     UC-10 and the erasure's completion: hard-deletes the billed scopes the person alone owns, live or
     ///     soft-deleted, through UC-05's purge; then the person's own account is deleted if no scope is billed to it,
     ///     or else left holderless, its scopes frozen until a System Admin moves them (UC-82).
     /// </summary>
-    Task FinishAsync(long personId, DateTime now);
+    /// <returns>The errors of the write that stopped it, or none: the caller commits only then.</returns>
+    Task<CustomerCascadeResult> FinishAsync(long personId, DateTime now);
 
     /// <summary>
     ///     Deletes a holderless account no scope is billed to any more. The caller holds the account's row lock
@@ -62,10 +76,11 @@ public interface ICustomerScopeCascade
     ///     removes the last scope sees the others' committed and deletes the account (#385). Without the lock two
     ///     of them each see the other's scope still there, and the account is left with no holder and no scope.
     /// </summary>
+    /// <returns>The errors of the account's delete if it failed, or none: the caller commits only then.</returns>
     /// <exception cref="InvalidOperationException">
     ///     The open transaction doesn't hold the account's lock. The caller's transaction rolls back.
     /// </exception>
-    Task DeleteIfOrphanedAsync(long? customerAccountId);
+    Task<CustomerCascadeResult> DeleteIfOrphanedAsync(long? customerAccountId);
 
     /// <summary>
     ///     The billing pass's deletion (FR-BI-23, ruling 7): locks every scope billed to the account, live or logically
@@ -90,6 +105,30 @@ public sealed record ScopePurgeTotals(
 {
     /// <summary>The <c>PublicId</c> of each scope deleted.</summary>
     public IReadOnlyList<Guid> ScopeIds { get; init; } = [];
+}
+
+/// <summary>
+///     How a write of <see cref="ICustomerScopeCascade" /> ended: the errors of the repository write that stopped
+///     it, or none when everything was written. On errors the caller must not commit.
+/// </summary>
+public sealed record CustomerCascadeResult(IReadOnlyList<string> Errors)
+{
+    /// <summary>Everything was written.</summary>
+    public static CustomerCascadeResult Done { get; } = new([]);
+
+    public bool Failed => Errors.Count > 0;
+
+    /// <summary>
+    ///     For a caller that answers nobody, a scheduled pass: throws the errors, so the pass's transaction rolls
+    ///     back and the pass handles the step as it does any that throws.
+    /// </summary>
+    public void ThrowIfFailed()
+    {
+        if (Failed)
+        {
+            throw new InvalidOperationException(string.Join(" | ", Errors));
+        }
+    }
 }
 
 public class CustomerScopeCascade(
@@ -136,7 +175,7 @@ public class CustomerScopeCascade(
         return await impacts.SubscriptionBlocksAsync(personId, cancellationToken);
     }
 
-    public async Task SuspendAsync(long personId, DateTime now)
+    public async Task<CustomerCascadeResult> SuspendAsync(long personId, DateTime now)
     {
         var scopeIds = await impacts.SoleBilledScopeIdsAsync(personId, includeDeleted: false);
         var ownId = await AccountIdOfAsync(personId);
@@ -151,11 +190,13 @@ public class CustomerScopeCascade(
 
         if (ownId is not null && await LockedAccountAsync(ownId.Value, personId) is { } account)
         {
-            await WithoutPlanAsync(account, now, holderless: false);
+            return await WithoutPlanAsync(account, now, holderless: false);
         }
+
+        return CustomerCascadeResult.Done;
     }
 
-    public async Task FinishAsync(long personId, DateTime now)
+    public async Task<CustomerCascadeResult> FinishAsync(long personId, DateTime now)
     {
         var scopes = await ScopesAsync(await impacts.SoleBilledScopeIdsAsync(personId, includeDeleted: true));
 
@@ -172,28 +213,46 @@ public class CustomerScopeCascade(
 
             if (purge.Errors.Count > 0)
             {
-                throw new InvalidOperationException(string.Join(" | ", purge.Errors));
+                return new CustomerCascadeResult(purge.Errors);
             }
         }
 
         if (ownId is not null && await LockedAccountAsync(ownId.Value, personId) is { } account)
         {
-            await WithoutPlanAsync(account, now, holderless: true);
-            await DeleteIfOrphanedAsync(account.Id);
+            var ended = await WithoutPlanAsync(account, now, holderless: true);
+
+            if (ended.Failed)
+            {
+                return ended;
+            }
+
+            var deleted = await DeleteIfOrphanedAsync(account.Id);
+
+            if (deleted.Failed)
+            {
+                return deleted;
+            }
         }
 
         // An account of somebody else's, already holderless, whose last scope this person kept alive.
         foreach (var accountId in othersIds)
         {
-            await DeleteIfOrphanedAsync(accountId);
+            var deleted = await DeleteIfOrphanedAsync(accountId);
+
+            if (deleted.Failed)
+            {
+                return deleted;
+            }
         }
+
+        return CustomerCascadeResult.Done;
     }
 
-    public async Task DeleteIfOrphanedAsync(long? customerAccountId)
+    public async Task<CustomerCascadeResult> DeleteIfOrphanedAsync(long? customerAccountId)
     {
         if (customerAccountId is not { } id)
         {
-            return;
+            return CustomerCascadeResult.Done;
         }
 
         // Asked without the lock, "no scope left" can be answered wrongly by two transactions at once (#385).
@@ -205,7 +264,7 @@ public class CustomerScopeCascade(
 
         if (await scopeReader.Query().AnyAsync(scope => scope.CustomerAccountId == id))
         {
-            return;
+            return CustomerCascadeResult.Done;
         }
 
         if (await accountReader.Query().FirstOrDefaultAsync(x => x.Id == id && x.PersonId == null) is { } account)
@@ -214,9 +273,11 @@ public class CustomerScopeCascade(
 
             if (!deletion.Success)
             {
-                throw new InvalidOperationException(string.Join(" | ", deletion.Errors));
+                return new CustomerCascadeResult([.. deletion.Errors]);
             }
         }
+
+        return CustomerCascadeResult.Done;
     }
 
     public async Task<ScopePurgeTotals> PurgeBilledScopesAsync(long customerAccountId)
@@ -317,7 +378,7 @@ public class CustomerScopeCascade(
 
     // No plan and no grant: the scopes billed to it take no new users (FR-BI-05) until someone pays. No lapse either:
     // a NoPlan account has no grace or suspension, so it shows no deletion date (UC-81) and the pass leaves it alone.
-    private async Task WithoutPlanAsync(CustomerAccount account, DateTime now, bool holderless)
+    private async Task<CustomerCascadeResult> WithoutPlanAsync(CustomerAccount account, DateTime now, bool holderless)
     {
         account.Status = CustomerAccountStatuses.NoPlan;
         account.PlanId = null;
@@ -333,9 +394,6 @@ public class CustomerScopeCascade(
 
         var update = await accountWriter.UpdateAsync(account);
 
-        if (!update.Success)
-        {
-            throw new InvalidOperationException(string.Join(" | ", update.Errors));
-        }
+        return update.Success ? CustomerCascadeResult.Done : new CustomerCascadeResult([.. update.Errors]);
     }
 }

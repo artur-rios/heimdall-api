@@ -20,7 +20,8 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///     would be left without an owner (AF-09e, NFR-12) and the system not without an active System Admin
 ///     (AF-09f, NFR-32). Nothing cascades: the person's join rows,
 ///     tokens, and owned applications are untouched. All failures are returned as errors on the
-///     <see cref="DataOutput{T}" /> rather than thrown.
+///     <see cref="DataOutput{T}" /> rather than thrown, a failed write of the customer cascade
+///     (<see cref="ICustomerScopeCascade" />) included.
 /// </summary>
 /// <remarks>
 ///     <b>Under the locks of the person's scopes and of the System Admin set</b> (#202, #203). The guards
@@ -152,8 +153,14 @@ public class DeletePersonCommandHandler(
         }
 
         // The billed scopes they alone own are soft-deleted with them, and their account loses its plan, under
-        // the same locks and in the same transaction (the cascade the deletion-impact preview lists).
-        await customerCascade.SuspendAsync(person.Id, now);
+        // the same locks and in the same transaction (the cascade the deletion-impact preview lists). A write of it
+        // that fails is answered as a write of this handler's would be, and the rollback keeps the person live.
+        var cascade = await customerCascade.SuspendAsync(person.Id, now);
+
+        if (cascade.Failed)
+        {
+            return output.WithErrors(cascade.Errors);
+        }
 
         await transaction.CommitAsync();
 

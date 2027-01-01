@@ -147,7 +147,15 @@ public class MoveScopeToCustomerAccountCommandHandler(
             return output.WithError(ScopeMessages.ScopeNotFound);
         }
 
-        await customerCascade.DeleteIfOrphanedAsync(sourceId);
+        // If the delete of the account left empty fails, the move is rolled back with it and answered as the failed
+        // write it is.
+        var orphan = await customerCascade.DeleteIfOrphanedAsync(sourceId);
+
+        if (orphan.Failed)
+        {
+            return output.WithErrors(orphan.Errors);
+        }
+
         await transaction.CommitAsync();
 
         return Moved(output, scope, target);

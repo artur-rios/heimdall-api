@@ -129,8 +129,14 @@ public class HardDeletePersonCommandHandler(
         }
 
         // The billed scopes they alone own, live or soft-deleted, are deleted before the person, and their
-        // account deleted with its last scope or left holderless.
-        await customerCascade.FinishAsync(person.Id, DateTime.UtcNow);
+        // account deleted with its last scope or left holderless. A write of it that fails is answered as the
+        // deletes below are.
+        var cascade = await customerCascade.FinishAsync(person.Id, DateTime.UtcNow);
+
+        if (cascade.Failed)
+        {
+            return output.WithErrors(cascade.Errors);
+        }
 
         // UC-10 step 4 (NFR-21, #195): tombstone the id before anything irreversible happens, so the
         // trail's entries about this person can still be cleared once the row that said who they

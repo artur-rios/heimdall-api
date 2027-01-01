@@ -1034,6 +1034,55 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         }
     }
 
+    // The pass is not a request: a step that fails for an account rolls that account back, is counted and logged,
+    // and the next run takes the account again, whichever way the cascade hands its failure over.
+    [FunctionalFact]
+    public async Task GivenAHolderlessAccountDeletionDue_WhenDeletingTheAccountFails_ThenNothingIsDeletedUntilTheNextRun()
+    {
+        // Given a holderless account whose deletion is due, and a fault on the delete of the account itself
+        var account = await DeletionDueAsync();
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        await using (var context = db.CreateContext())
+        {
+            await context.CustomerAccounts.Where(x => x.Id == account.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.PersonId, (long?)null));
+        }
+
+        var fault = new FailingCommand("DELETE", "customer_account");
+        var logs = new RecordingLogger<RunCustomerBillingCommandHandler>();
+
+        // When
+        using (var failing = StartHost(
+                   new FakeBillingProvider(), new RecordingNoticeSender(), new FakeTimeProvider(s_now), logs: logs,
+                   configure: services => services.ConfigureDbContext<AppDbContext>(
+                       options => options.AddInterceptors(fault))))
+        {
+            var failed = await RunAsync(failing);
+
+            // Then the account's step is counted as failed and logged, by the account's public id
+            Assert.True(fault.Fired);
+            Assert.Equal(1, failed.Data!.AccountsFailed);
+            Assert.Equal(0, failed.Data.DeletionsCompleted);
+            Assert.Single(logs.Entries,
+                x => x.Level == LogLevel.Error && x.Message.Contains(account.PublicId.ToString()));
+        }
+
+        // And nothing of the deletion is kept: the scope it purged is back, and the account is still due
+        Assert.True(await ScopeExistsAsync(scope));
+        Assert.Equal(CustomerAccountStatuses.Suspended, (await ReadAccountAsync(account.Id)).Status);
+
+        // And the next run deletes both
+        using var host = StartHost(new FakeBillingProvider(), new RecordingNoticeSender(), new FakeTimeProvider(s_now));
+        var result = await RunAsync(host);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.False(await ScopeExistsAsync(scope));
+        await using (var context = db.CreateContext())
+        {
+            Assert.False(await context.CustomerAccounts.AnyAsync(x => x.Id == account.Id));
+        }
+    }
+
     [FunctionalFact]
     public async Task GivenSuspendedForSixtyDays_WhenThePassRuns_ThenTheThirtyDaysLeftEmailIsSent()
     {

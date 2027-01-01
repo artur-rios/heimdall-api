@@ -219,10 +219,16 @@ public class RequestErasureCommandHandler(
                 : ErasureMessages.NotEligible);
         }
 
-        // Suspended now, so the billed scopes they alone own are soft-deleted with them (as UC-09's suspension).
+        // Suspended now, so the billed scopes they alone own are soft-deleted with them (as UC-09's suspension). A
+        // write of it that fails is answered as the failed write it is, and the rollback leaves no request recorded.
         if (!blocked)
         {
-            await customerCascade.SuspendAsync(person.Id, requestedAt);
+            var cascade = await customerCascade.SuspendAsync(person.Id, requestedAt);
+
+            if (cascade.Failed)
+            {
+                return output.WithErrors(cascade.Errors);
+            }
         }
 
         await transaction.CommitAsync();

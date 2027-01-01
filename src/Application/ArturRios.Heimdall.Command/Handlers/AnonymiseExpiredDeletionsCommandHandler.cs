@@ -467,7 +467,9 @@ public class AnonymiseExpiredDeletionsCommandHandler(
             return false;
         }
 
-        await customerCascade.FinishAsync(person.Id, now);
+        // Thrown, as the pass answers nobody: the person's transaction rolls back and the run reports itself
+        // interrupted, as for any other failure here.
+        (await customerCascade.FinishAsync(person.Id, now)).ThrowIfFailed();
         await transaction.CommitAsync();
 
         return true;
@@ -561,9 +563,10 @@ public class AnonymiseExpiredDeletionsCommandHandler(
                         }
 
                         // Suspended now, so the billed scopes they alone own go with them, as in UC-42.
+                        // A cascade that fails is thrown to the catch below, which counts and logs this request.
                         if (!stillBlocked && !subscribed && await atomicWrites.TrySuspendBlockedErasureAsync(person, now))
                         {
-                            await customerCascade.SuspendAsync(person.Id, now);
+                            (await customerCascade.SuspendAsync(person.Id, now)).ThrowIfFailed();
                         }
 
                         await transaction.CommitAsync();
