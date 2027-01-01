@@ -188,6 +188,102 @@ public class DeadlockVictimTests(PostgresFixture db)
         Assert.False(await PersonExistsAsync(member));
     }
 
+    // The writes ICustomerScopeCascade makes for a deletion or a move are repository saves too, and one PostgreSQL
+    // ends is answered as the handler's own are: the cascade hands the save's error back to the handler.
+
+    [FunctionalFact]
+    public async Task GivenAScopesHardDeleteHoldingTheScope_WhenItIsEndedDeletingTheAccountItLeavesEmpty_ThenItAnswers503AndARetryGoesThrough()
+    {
+        // Given a holderless account's last scope, a notice of the account that another writer holds, and the
+        // scope's hard delete held once it has locked the scope
+        var frozen = await FrozenScopeAsync();
+        var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = frozen.Scope });
+        var hold = new PauseAfter(ScopeLock);
+        using var api = StartApi(hold);
+        await using var other = await OtherWriter.HoldingAsync(
+            db, "customer_notice", frozen.Account.Id, "customer_account_id");
+
+        // When the other writer asks for the scope, and the deletion goes on to delete the account it has emptied,
+        // in a repository save whose foreign key takes it to the notice
+        using var ended = await EndedByAsync(
+            other, hold, api.Host.Client.DeleteAsync($"/api/scopes/{frozen.Scope.PublicId}/hard"),
+            "SELECT 1 FROM heimdall.scope WHERE id = @id FOR UPDATE", frozen.Scope.Id);
+
+        // Then the deletion is told to retry and nothing of it is kept; sent again, it goes through
+        await AssertTemporarilyUnavailableAsync(ended);
+        await AssertNothingDeletedAsync(frozen.Scope, member);
+        Assert.True(await AccountExistsAsync(frozen.Account));
+        api.AssertLoggedOnce(thrown: false);
+        await AssertRetryDeletesAsync(api, $"/api/scopes/{frozen.Scope.PublicId}/hard", frozen.Scope, member);
+        Assert.False(await AccountExistsAsync(frozen.Account));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAScopesMoveHoldingTheScope_WhenItIsEndedDeletingTheAccountItLeavesEmpty_ThenItAnswers503AndARetryGoesThrough()
+    {
+        // Given a holderless account's last scope and the account of the scope's other owner, a notice of the
+        // first account that another writer holds, and the scope's move held once it has locked the scope
+        var frozen = await FrozenScopeAsync();
+        var target = await CustomerSeeds.AccountAsync(db, holder: frozen.CoOwner);
+        var route = $"/api/scopes/{frozen.Scope.PublicId}/customer-account";
+        var hold = new PauseAfter(ScopeLock);
+        using var api = StartApi(hold);
+        await using var other = await OtherWriter.HoldingAsync(
+            db, "customer_notice", frozen.Account.Id, "customer_account_id");
+
+        // When the other writer asks for the scope, and the move goes on to delete the account the scope left
+        using var ended = await EndedByAsync(
+            other, hold, api.Host.Client.PutAsJsonAsync(route, new { accountId = target.PublicId }),
+            "SELECT 1 FROM heimdall.scope WHERE id = @id FOR UPDATE", frozen.Scope.Id);
+
+        // Then the move is told to retry, and the scope is billed where it was; sent again, it goes through
+        await AssertTemporarilyUnavailableAsync(ended);
+        Assert.Equal(frozen.Account.Id, await BilledToAsync(frozen.Scope));
+        Assert.True(await AccountExistsAsync(frozen.Account));
+        api.AssertLoggedOnce(thrown: false);
+
+        using var retry = await api.Host.Client.PutAsJsonAsync(route, new { accountId = target.PublicId });
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        Assert.Equal(target.Id, await BilledToAsync(frozen.Scope));
+        Assert.False(await AccountExistsAsync(frozen.Account));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPersonsHardDeleteHoldingTheirScope_WhenItIsEndedDeletingTheScopeTheyAloneOwn_ThenItAnswers503AndARetryGoesThrough()
+    {
+        // Given a customer who alone owns a billed scope, their ownership row held by another writer, and the
+        // customer's hard delete held once it has locked the scope
+        var account = await CustomerSeeds.AccountAsync(db);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        var holder = await CustomerSeeds.HolderAsync(db, account);
+        var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope });
+        var hold = new PauseAfter(ScopeLock);
+        using var api = StartApi(hold);
+        await using var other = await OtherWriter.HoldingAsync(db, "scope_owner", scope.Id, "scope_id");
+
+        // When the other writer asks for the scope, and the deletion goes on to delete the scope with the customer,
+        // in a repository save whose foreign key takes it to the ownership
+        using var ended = await EndedByAsync(
+            other, hold, api.Host.Client.DeleteAsync($"/api/persons/{holder.PublicId}/hard"),
+            "SELECT 1 FROM heimdall.scope WHERE id = @id FOR UPDATE", scope.Id);
+
+        // Then the deletion is told to retry and nothing of it is kept: the customer, their scope and its member
+        await AssertTemporarilyUnavailableAsync(ended);
+        Assert.True(await PersonExistsAsync(holder));
+        Assert.False(await TombstonedAsync(holder));
+        await AssertNothingDeletedAsync(scope, member);
+        Assert.True(await AccountExistsAsync(account));
+        api.AssertLoggedOnce(thrown: false);
+
+        // And sent again, it goes through: the account goes with its last scope
+        using var retry = await api.Host.Client.DeleteAsync($"/api/persons/{holder.PublicId}/hard");
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        Assert.False(await PersonExistsAsync(holder));
+        Assert.False(await ScopeExistsAsync(scope));
+        Assert.False(await PersonExistsAsync(member));
+        Assert.False(await AccountExistsAsync(account));
+    }
+
     /// <summary>
     ///     Makes <paramref name="request" /> a deadlock's victim: waits until <paramref name="hold" /> holds it, has
     ///     <paramref name="other" />, which holds a row the request has still to take, ask for what the request
@@ -298,6 +394,42 @@ public class DeadlockVictimTests(PostgresFixture db)
     {
         await using var context = db.CreateContext();
         return await context.ErasedSubjects.AnyAsync(x => x.Id == person.PublicId);
+    }
+
+    /// <summary>
+    ///     A holderless account without a plan, its one scope kept by another owner (frozen, UC-82), and a notice
+    ///     once sent for the account, which the account's deletion removes through its foreign key.
+    /// </summary>
+    private async Task<(Scope Scope, CustomerAccount Account, Person CoOwner)> FrozenScopeAsync()
+    {
+        var account = await CustomerSeeds.AccountAsync(db, planId: null, status: CustomerAccountStatuses.NoPlan);
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        var coOwner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Owns = [scope] });
+
+        await using var context = db.CreateContext();
+        await context.Persons.Where(x => x.Id == account.PersonId).ExecuteDeleteAsync();
+        context.CustomerNotices.Add(new CustomerNotice
+        {
+            CustomerAccountId = account.Id,
+            Kind = CustomerNoticeKinds.Suspended,
+            CycleKey = DateTime.UtcNow.AddDays(-100),
+            SentAt = DateTime.UtcNow.AddDays(-100)
+        });
+        await context.SaveChangesAsync();
+
+        return (scope, account, coOwner);
+    }
+
+    private async Task<bool> AccountExistsAsync(CustomerAccount account)
+    {
+        await using var context = db.CreateContext();
+        return await context.CustomerAccounts.AnyAsync(x => x.Id == account.Id);
+    }
+
+    private async Task<long?> BilledToAsync(Scope scope)
+    {
+        await using var context = db.CreateContext();
+        return await context.Scopes.Where(x => x.Id == scope.Id).Select(x => x.CustomerAccountId).SingleAsync();
     }
 
     private async Task<string> SeedResetTokenAsync(Person person)

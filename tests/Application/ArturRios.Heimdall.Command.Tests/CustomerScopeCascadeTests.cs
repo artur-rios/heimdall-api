@@ -1,4 +1,6 @@
 using ArturRios.Billing;
+using ArturRios.Data.Relational.Core.Interfaces;
+using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Entities;
@@ -15,6 +17,11 @@ namespace ArturRios.Heimdall.Command.Tests;
 // those locks — an ownership gained since, which nothing locks — is refused with an exception, so the transaction
 // rolls back, rather than written unlocked or locked out of the ascending order. The locks themselves, and the
 // cascade's writes, are the functional suite's (CustomerScopeCascadeTests in WebApi.Tests).
+//
+// And for what it does with a repository write that fails: it stops there and hands the write's errors back, so a
+// request's handler answers them as it answers a failed write of its own, where it once threw them as an exception of
+// their text alone, which a request was answered 500 for. Through HTTP and against PostgreSQL that is
+// DeadlockVictimTests' and CustomerScopeCascadeFailureTests'.
 public class CustomerScopeCascadeTests
 {
     private const long PersonId = 1;
@@ -28,9 +35,13 @@ public class CustomerScopeCascadeTests
         public AsyncFakeRepository<CustomerAccount, long> Accounts { get; } = new();
         public InMemoryInvariantLocks Locks { get; } = new();
 
-        public CustomerScopeCascade Cascade() => new(
+        /// <param name="scopeWriter">What scopes are written through; the fake itself by default.</param>
+        /// <param name="accountWriter">What accounts are written through; the fake itself by default.</param>
+        public CustomerScopeCascade Cascade(
+            IAsyncRepository<Scope, long>? scopeWriter = null,
+            IAsyncRepository<CustomerAccount, long>? accountWriter = null) => new(
             new DeletionImpactReader(Scopes, Persons, new BillingOptions(), new NullBillingProvider()),
-            Scopes, Scopes, Persons, GoogleUsers, Applications, Accounts, Accounts,
+            Scopes, scopeWriter ?? Scopes, Persons, GoogleUsers, Applications, Accounts, accountWriter ?? Accounts,
             new InMemoryAtomicWrites(), new InMemoryScopeCascades(Persons, GoogleUsers, Applications),
             new InMemoryErasedSubjects(), Locks);
 
@@ -143,9 +154,10 @@ public class CustomerScopeCascadeTests
         Assert.False(await cascade.SubscriptionBlocksUnderLockAsync(PersonId, permanent: false));
 
         // When
-        await cascade.SuspendAsync(PersonId, DateTime.UtcNow);
+        var suspension = await cascade.SuspendAsync(PersonId, DateTime.UtcNow);
 
         // Then
+        Assert.False(suspension.Failed);
         Assert.Equal(CustomerAccountStatuses.NoPlan,
             fakes.Accounts.Query().Single(x => x.Id == own.Id).Status);
         Assert.Equal([own.Id], fakes.Locks.AccountLocks.Distinct());
@@ -179,11 +191,144 @@ public class CustomerScopeCascadeTests
         await fakes.Locks.LockCustomerAccountAsync(orphan.Id);
 
         // When
-        await fakes.Cascade().DeleteIfOrphanedAsync(orphan.Id);
+        var deletion = await fakes.Cascade().DeleteIfOrphanedAsync(orphan.Id);
 
         // Then
+        Assert.False(deletion.Failed);
         Assert.Null(fakes.Accounts.Query().SingleOrDefault(x => x.Id == orphan.Id));
     }
+
+    // A repository write that fails: its errors are the cascade's answer, and nothing after it is written.
+
+    [UnitFact]
+    public async Task GivenTheAccountsUpdateFails_WhenSuspended_ThenItsErrorsAreHandedBack()
+    {
+        // Given
+        var fakes = new Fakes();
+        var (holder, own) = await fakes.HolderAsync();
+        var scope = await fakes.SoleScopeAsync(holder, own);
+        var cascade = fakes.Cascade(accountWriter: Failing(fakes.Accounts, update: RelationalErrors.TransientMessage));
+        await fakes.Locks.LockAsync([scope.Id], systemAdmins: true);
+        Assert.False(await cascade.SubscriptionBlocksUnderLockAsync(PersonId, permanent: false));
+
+        // When
+        var suspension = await cascade.SuspendAsync(PersonId, DateTime.UtcNow);
+
+        // Then
+        Assert.Equal([RelationalErrors.TransientMessage], suspension.Errors);
+    }
+
+    [UnitFact]
+    public async Task GivenAScopesDeleteFails_WhenFinished_ThenItsErrorsAreHandedBackAndTheAccountIsNotWritten()
+    {
+        // Given
+        var fakes = new Fakes();
+        var (holder, own) = await fakes.HolderAsync();
+        var scope = await fakes.SoleScopeAsync(holder, own);
+        var cascade = fakes.Cascade(scopeWriter: Failing(fakes.Scopes, delete: RelationalErrors.TransientMessage));
+        await fakes.Locks.LockAsync([scope.Id], systemAdmins: true);
+        Assert.False(await cascade.SubscriptionBlocksUnderLockAsync(PersonId, permanent: true));
+
+        // When
+        var finish = await cascade.FinishAsync(PersonId, DateTime.UtcNow);
+
+        // Then — stopped at the scope: the account is still the holder's, on its plan
+        Assert.Equal([RelationalErrors.TransientMessage], finish.Errors);
+        var account = fakes.Accounts.Query().Single(x => x.Id == own.Id);
+        Assert.Equal(holder.Id, account.PersonId);
+        Assert.Equal(CustomerAccountStatuses.Active, account.Status);
+    }
+
+    [UnitFact]
+    public async Task GivenTheAccountsUpdateFails_WhenFinished_ThenItsErrorsAreHandedBackAndTheAccountIsNotDeleted()
+    {
+        // Given
+        var fakes = new Fakes();
+        var (holder, own) = await fakes.HolderAsync();
+        var scope = await fakes.SoleScopeAsync(holder, own);
+        var cascade = fakes.Cascade(accountWriter: Failing(fakes.Accounts, update: RelationalErrors.ConcurrencyMessage));
+        await fakes.Locks.LockAsync([scope.Id], systemAdmins: true);
+        Assert.False(await cascade.SubscriptionBlocksUnderLockAsync(PersonId, permanent: true));
+
+        // When
+        var finish = await cascade.FinishAsync(PersonId, DateTime.UtcNow);
+
+        // Then
+        Assert.Equal([RelationalErrors.ConcurrencyMessage], finish.Errors);
+        Assert.NotNull(fakes.Accounts.Query().SingleOrDefault(x => x.Id == own.Id));
+    }
+
+    [UnitFact]
+    public async Task GivenTheEmptiedAccountsDeleteFails_WhenFinished_ThenItsErrorsAreHandedBack()
+    {
+        // Given — the holder's only scope goes with them, so their account, left holderless and empty, is deleted
+        var fakes = new Fakes();
+        var (holder, own) = await fakes.HolderAsync();
+        var scope = await fakes.SoleScopeAsync(holder, own);
+        var cascade = fakes.Cascade(accountWriter: Failing(fakes.Accounts, delete: RelationalErrors.TransientMessage));
+        await fakes.Locks.LockAsync([scope.Id], systemAdmins: true);
+        Assert.False(await cascade.SubscriptionBlocksUnderLockAsync(PersonId, permanent: true));
+
+        // When
+        var finish = await cascade.FinishAsync(PersonId, DateTime.UtcNow);
+
+        // Then
+        Assert.Equal([RelationalErrors.TransientMessage], finish.Errors);
+        Assert.NotNull(fakes.Accounts.Query().SingleOrDefault(x => x.Id == own.Id));
+    }
+
+    [UnitFact]
+    public async Task GivenTheAccountsDeleteFails_WhenDeletedIfOrphaned_ThenItsErrorsAreHandedBack()
+    {
+        // Given
+        var fakes = new Fakes();
+        var orphan = new CustomerAccount { PublicId = Guid.NewGuid(), Status = CustomerAccountStatuses.NoPlan };
+        await fakes.Accounts.CreateAsync(orphan);
+        await fakes.Locks.LockCustomerAccountAsync(orphan.Id);
+        var cascade = fakes.Cascade(accountWriter: Failing(fakes.Accounts, delete: RelationalErrors.IntegrityViolationMessage));
+
+        // When
+        var deletion = await cascade.DeleteIfOrphanedAsync(orphan.Id);
+
+        // Then
+        Assert.Equal([RelationalErrors.IntegrityViolationMessage], deletion.Errors);
+        Assert.NotNull(fakes.Accounts.Query().SingleOrDefault(x => x.Id == orphan.Id));
+    }
+
+    // A scheduled pass answers nobody: it throws what the cascade hands back, and its own handling of a failed step
+    // rolls the step back.
+
+    [UnitFact]
+    public void GivenAFailedCascade_WhenAPassThrowsIt_ThenTheExceptionCarriesItsErrors()
+    {
+        // Given
+        var failed = new CustomerCascadeResult([RelationalErrors.TransientMessage, RelationalErrors.GenericMessage]);
+
+        // When
+        var thrown = Assert.Throws<InvalidOperationException>(failed.ThrowIfFailed);
+
+        // Then
+        Assert.Equal($"{RelationalErrors.TransientMessage} | {RelationalErrors.GenericMessage}", thrown.Message);
+    }
+
+    [UnitFact]
+    public void GivenACascadeThatWroteEverything_WhenAPassThrowsItsFailure_ThenNothingIsThrown()
+    {
+        // Given
+        var done = CustomerCascadeResult.Done;
+
+        // When
+        done.ThrowIfFailed();
+
+        // Then
+        Assert.False(done.Failed);
+        Assert.Empty(done.Errors);
+    }
+
+    private static ScriptedRepository<T, long> Failing<T>(
+        AsyncFakeRepository<T, long> inner, string? update = null, string? delete = null)
+        where T : ArturRios.Data.Relational.Core.Entities.Entity<long> =>
+        new(inner) { UpdateError = update, DeleteError = delete };
 
     [UnitFact]
     public async Task GivenAHolderlessAccountStillBilledForAScope_WhenDeletedIfOrphaned_ThenItStays()

@@ -329,7 +329,8 @@ public class RunCustomerBillingCommandHandler(
             // A holderless account with no scope left goes, as after UC-05 (UC-82). Its suspended->noPlan entry below
             // is kept all the same, though the account itself was deleted: it is the deletion's trace, and it names
             // only the account's public id.
-            await customerCascade.DeleteIfOrphanedAsync(locked.Id);
+            // A delete that fails is thrown, as every failure of a step is: nothing of the account is deleted.
+            (await customerCascade.DeleteIfOrphanedAsync(locked.Id)).ThrowIfFailed();
             await transaction.CommitAsync();
 
             // Public ids only: a scope's name, or anyone's email, stays out of the log.

@@ -128,8 +128,14 @@ public class HardDeleteScopeCommandHandler(
             return output.WithErrors(purge.Errors);
         }
 
-        // A holderless account this was the last scope of goes with it (UC-82), decided under its lock.
-        await customerCascade.DeleteIfOrphanedAsync(billed.CustomerAccountId);
+        // A holderless account this was the last scope of goes with it (UC-82), decided under its lock. If its
+        // delete fails the scope's is rolled back with it, and answered as the scope's own would be.
+        var orphan = await customerCascade.DeleteIfOrphanedAsync(billed.CustomerAccountId);
+
+        if (orphan.Failed)
+        {
+            return output.WithErrors(orphan.Errors);
+        }
 
         await transaction.CommitAsync();
 

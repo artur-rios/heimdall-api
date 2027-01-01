@@ -22,8 +22,10 @@ For each action that dispatches an input through the mediator:
 - each such message the map gives a status of 400 or more is listed under that status;
 - a handler that validates its input can also fail with a validator's own message, which no map
   holds: 400, listed as `IValidator`;
-- a handler that writes through an `IAsyncRepository` and returns the write's errors can answer
-  the repository's own failures, which DataAccessMessageMap maps (409 and 503);
+- a handler that returns a write's errors (`WithErrors(<x>.Errors)`), when it or the code it reaches
+  writes through an `IAsyncRepository`, can answer the repository's own failures, which
+  DataAccessMessageMap maps (409 and 503): the write may be its own, or one a service makes inside its
+  transaction and hands the errors of back to it;
 - code that derives a password hash through `PasswordHashGate.Shared` can meet a saturated gate,
   which PasswordHashSaturationFilter answers with 503 and `Retry-After: 5`: listed as
   `PasswordHashGate`;
@@ -261,8 +263,8 @@ def derive(root=REPO_ROOT):
         reached_code = [source.code[path] for path in reached]
         symbols = {symbol for code in reached_code for symbol in MESSAGE_REFERENCE.findall(code)}
 
-        handler_code = source.code[handler]
-        if "IAsyncRepository<" in handler_code and re.search(r"\.WithErrors\(\w+\.Errors\)", handler_code):
+        if (re.search(r"\.WithErrors\(\w+\.Errors\)", source.code[handler])
+                and any("IAsyncRepository<" in code for code in reached_code)):
             symbols.update(DATA_ACCESS)
 
         statuses = {}

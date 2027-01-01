@@ -198,6 +198,56 @@ class DeriveTests(unittest.TestCase):
             },
             catalog["Widget_Update"])
 
+    def test_given_a_services_repository_write_whose_errors_are_returned_when_derived_then_its_failures_are_listed(self):
+        service = {
+            "src/Application/Sample.Command/Services/WidgetCascade.cs": textwrap.dedent("""\
+                public sealed record WidgetCascadeResult(IReadOnlyList<string> Errors);
+
+                public sealed class WidgetCascade(IAsyncRepository<Widget, long> widgetWriter)
+                {
+                    public async Task<WidgetCascadeResult> RetireAsync(Widget widget) =>
+                        new([.. (await widgetWriter.UpdateAsync(widget)).Errors]);
+                }
+                """),
+        }
+        body = """\
+            var cascade = await widgetCascade.RetireAsync(widget);
+            if (cascade.Errors.Count > 0) return output.WithErrors(cascade.Errors);
+            """
+
+        catalog = self.derive(handler(body, parameters="WidgetCascade widgetCascade"), service)
+
+        self.assertEqual(
+            {
+                "409": [
+                    "RelationalErrors.ConcurrencyMessage",
+                    "RelationalErrors.IntegrityViolationMessage",
+                    "RelationalErrors.UniqueViolationMessage",
+                ],
+                "503": ["RelationalErrors.TransientMessage"],
+            },
+            catalog["Widget_Update"])
+
+    def test_given_returned_errors_and_no_repository_write_reached_when_derived_then_no_failure_of_one_is_listed(self):
+        service = {
+            "src/Application/Sample.Command/Services/WidgetCheck.cs": textwrap.dedent("""\
+                public sealed record WidgetCheckResult(IReadOnlyList<string> Errors);
+
+                public sealed class WidgetCheck(IAsyncReadOnlyRepository<Widget, long> widgetReader)
+                {
+                    public WidgetCheckResult Check(Widget widget) => new([]);
+                }
+                """),
+        }
+        body = """\
+            var check = widgetCheck.Check(widget);
+            if (check.Errors.Count > 0) return output.WithErrors(check.Errors);
+            """
+
+        catalog = self.derive(handler(body, parameters="WidgetCheck widgetCheck"), service)
+
+        self.assertNotIn("Widget_Update", catalog)
+
     def test_given_a_password_hash_reached_through_a_service_when_derived_then_the_gates_503_is_listed(self):
         service = {
             "src/Application/Sample.Command/Services/WidgetSecret.cs": textwrap.dedent("""\

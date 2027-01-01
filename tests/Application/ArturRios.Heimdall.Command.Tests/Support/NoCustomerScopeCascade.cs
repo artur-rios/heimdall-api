@@ -17,11 +17,14 @@ public sealed class NoCustomerScopeCascade : ICustomerScopeCascade
 
     public Expression<Func<Person, bool>> SubscriptionHolders { get; } = _ => false;
 
-    public Task SuspendAsync(long personId, DateTime now) => Task.CompletedTask;
+    public Task<CustomerCascadeResult> SuspendAsync(long personId, DateTime now) =>
+        Task.FromResult(CustomerCascadeResult.Done);
 
-    public Task FinishAsync(long personId, DateTime now) => Task.CompletedTask;
+    public Task<CustomerCascadeResult> FinishAsync(long personId, DateTime now) =>
+        Task.FromResult(CustomerCascadeResult.Done);
 
-    public Task DeleteIfOrphanedAsync(long? customerAccountId) => Task.CompletedTask;
+    public Task<CustomerCascadeResult> DeleteIfOrphanedAsync(long? customerAccountId) =>
+        Task.FromResult(CustomerCascadeResult.Done);
 
     public Task<ScopePurgeTotals> PurgeBilledScopesAsync(long customerAccountId) =>
         Task.FromResult(new ScopePurgeTotals(0, 0, 0, 0, []));

@@ -6307,7 +6307,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -12395,7 +12395,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16381,7 +16381,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "content": {
               "application/json": {
                 "schema": {

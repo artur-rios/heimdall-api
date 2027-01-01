@@ -9,6 +9,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A database failure while a customer's billed scopes and account are written is answered as any other failed
+  write is, no longer `500` "Internal server error, please try again later". Deleting a person (UC-09), hard-deleting
+  one (UC-10) and a person's erasure request (UC-42) soft-delete or delete the billed scopes the person alone owns
+  and take their account off its plan; hard-deleting a scope (UC-05) and moving one to another account (UC-82)
+  delete the holderless account they leave empty. When one of those writes failed, the request was rolled back, as
+  it should be, but answered `500`, whatever the failure was. It now gets the answer the same failure gets
+  anywhere else: `503` "The data store is temporarily unavailable. Please retry." when PostgreSQL ended the
+  request to break a deadlock (NFR-33) or the database could not be reached, `409` for a conflict with what is
+  stored, and `400` "A data-access error occurred." for a failure the data layer cannot classify. Nothing of the
+  request is kept in any of these cases, and one answered `503` can be sent again as it is. No status is new to
+  these five operations; the OpenAPI document's description of the `503` of `DELETE /api/persons/{id}`,
+  `POST /api/auth/erasure-request` and `PUT /api/scopes/{scopeId}/customer-account` now says the handler can
+  answer it too. The anonymisation pass and the customer billing pass are unchanged: a person or an account whose
+  write fails is rolled back, logged, and taken again by the next run. **Operators:** such a failure no longer
+  shows as a `500` with a stack trace from the exception middleware; a `503` is logged once, as
+  `Request to <route> answered 503 (trace <id>)` at Warning, and the database's own error is in EF Core's log
+  line for the failed save.
 - A request that PostgreSQL ends to break a deadlock with another write is answered the same way wherever it was
   ended (#382, NFR-33): `503 Service Unavailable` with "The data store is temporarily unavailable. Please
   retry.", a null `data` and no `Retry-After`. That was already the answer when the statement ended was a save

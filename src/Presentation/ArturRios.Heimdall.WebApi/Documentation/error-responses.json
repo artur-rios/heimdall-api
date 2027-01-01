@@ -457,11 +457,15 @@
     ],
     "409": [
       "CustomerAccountMessages.SubscriptionBlocksDeletion",
-      "ErasureMessages.ErasureAlreadyRequested"
+      "ErasureMessages.ErasureAlreadyRequested",
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
       "Deadlock",
-      "PasswordHashGate"
+      "PasswordHashGate",
+      "RelationalErrors.TransientMessage"
     ]
   },
   "Auth_ResendTwoFactorChallengeCode": {
@@ -903,10 +907,14 @@
     "409": [
       "CustomerAccountMessages.SubscriptionBlocksDeletion",
       "PersonMessages.ScopeWouldLoseLastOwner",
-      "PersonMessages.WouldRemoveLastSystemAdmin"
+      "PersonMessages.WouldRemoveLastSystemAdmin",
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
-      "Deadlock"
+      "Deadlock",
+      "RelationalErrors.TransientMessage"
     ]
   },
   "Person_GetById": {
@@ -1557,10 +1565,14 @@
       "CustomerAccountMessages.HolderNotAnOwner",
       "CustomerAccountMessages.ScopeNotBilled",
       "CustomerAccountMessages.ScopeNotFrozen",
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage",
       "ScopeMessages.NameAlreadyExists"
     ],
     "503": [
-      "Deadlock"
+      "Deadlock",
+      "RelationalErrors.TransientMessage"
     ]
   },
   "Scope_SetEmailLinks": {

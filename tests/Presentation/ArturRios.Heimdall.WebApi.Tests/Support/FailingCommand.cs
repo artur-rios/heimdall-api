@@ -8,14 +8,18 @@ namespace ArturRios.Heimdall.WebApi.Tests.Support;
 ///     Fails one command of a context, as a database fault would: the <paramref name="occurrence" />th
 ///     command that <paramref name="verb" /> (<c>UPDATE</c>, <c>INSERT</c>, <c>DELETE</c>) writes to the
 ///     table <c>heimdall.<paramref name="table" /></c> throws <see cref="InjectedDatabaseFault" />
-///     instead of reaching the database. Every command before and after it runs as usual.
+///     instead of reaching the database. Every command before and after it runs as usual. With
+///     <paramref name="transient" /> the fault is one the provider reports as transient, as a connection lost
+///     or a server out of resources is: a repository answers it "temporarily unavailable", where it answers the
+///     plain fault with its unclassified error.
 /// </summary>
 /// <remarks>
 ///     For the tests of what a command leaves behind when one of its writes fails part-way (#209, #212,
 ///     #204). The fault is raised before the command is sent, so the database never sees it: what the
 ///     test observes afterwards is only what the code under test committed or rolled back.
 /// </remarks>
-public sealed class FailingCommand(string verb, string table, int occurrence = 1) : DbCommandInterceptor
+public sealed class FailingCommand(string verb, string table, int occurrence = 1, bool transient = false)
+    : DbCommandInterceptor
 {
     // The table the command writes: the one right after UPDATE, INSERT INTO or DELETE FROM, not one it
     // only reads in a subquery.
@@ -53,9 +57,12 @@ public sealed class FailingCommand(string verb, string table, int occurrence = 1
         }
 
         Fired = true;
-        throw new InjectedDatabaseFault();
+        throw new InjectedDatabaseFault(transient);
     }
 }
 
 /// <summary>The fault <see cref="FailingCommand" /> raises: a <see cref="DbException" />, as the provider's own are.</summary>
-public sealed class InjectedDatabaseFault() : DbException("Injected database fault");
+public sealed class InjectedDatabaseFault(bool transient = false) : DbException("Injected database fault")
+{
+    public override bool IsTransient => transient;
+}
