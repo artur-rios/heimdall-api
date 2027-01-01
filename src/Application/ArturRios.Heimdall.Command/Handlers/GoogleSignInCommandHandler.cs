@@ -33,6 +33,19 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///     come next and before AF-25c, for the same reason UC-68 orders them so: in an invite-only scope
 ///     only the holder of the code mailed to an address learns whether it is taken. Every failure of
 ///     a code answers alike, a wrong address charged first (FR-RI-11).
+///     <para>
+///         <b>A sign-up, under the scope's lock</b> (#391). A Google User is a member of its scope as a
+///         <c>User</c> is (#384): a scope's deletion acts on the members it finds, the hard delete (UC-05)
+///         tombstoning those it read (NFR-21) and the logical one (UC-04) marking those that are there. So the
+///         Google User is inserted in a transaction that first locks the scope's row, the lock both deletions
+///         hold, and reads the scope again under it (<see cref="LockedScope" />): without a code the sign-up
+///         opens that transaction for its one insert, and with a code the redemption's transaction has taken
+///         the lock already (<see cref="IInvitationRedemption.RedeemAsync" />). A deletion that follows finds
+///         the new Google User among the scope's members; a sign-up that follows a deletion answers AF-25b,
+///         nobody created and the code unspent. The lock comes first, before the invitation's row and the
+///         insert, where the lock order puts it (<see cref="IScopeCascades" />, #260). A returning Google
+///         User's sign-in creates nobody and takes no lock: it opens no transaction at all.
+///     </para>
 /// </remarks>
 public class GoogleSignInCommandHandler(
     IGoogleIdTokenVerifier tokenVerifier,
@@ -43,7 +56,9 @@ public class GoogleSignInCommandHandler(
     IAuthTokenIssuer tokenIssuer,
     IAtomicWrites atomicWrites,
     IInvitationRedemption redemption,
-    ICustomerLimits limits)
+    ICustomerLimits limits,
+    IWriteTransactions transactions,
+    IInvariantLocks locks)
     : ICommandHandlerAsync<GoogleSignInCommand, GoogleSignInCommandOutput>
 {
     public async Task<DataOutput<GoogleSignInCommandOutput?>> HandleAsync(GoogleSignInCommand command, CancellationToken cancellationToken = default)
@@ -337,11 +352,27 @@ public class GoogleSignInCommandHandler(
             return (null, output.WithError(NewUserRefusal(refusal)));
         }
 
+        // Every return before the commit rolls back.
+        await using var transaction = await transactions.BeginAsync();
+
+        // AF-25b, as the scope stands under its lock (#391): a deletion of the scope (UC-04, UC-05) holds that
+        // lock while it marks or removes the members it found, and a Google User inserted beside it would be
+        // missed. Deleted or gone since step 4 read it, the scope takes no sign-up.
+        if (!await LockedScope.LockLiveAsync(locks, scopeReader, scope.Id, cancellationToken))
+        {
+            return (null, output.WithError(AuthMessages.GoogleSignInUnavailable));
+        }
+
         var creation = await googleUserWriter.CreateAsync(newGoogleUser, cancellationToken);
 
-        return creation.Success
-            ? (newGoogleUser, null)
-            : (null, output.WithErrors(creation.Errors));
+        if (!creation.Success)
+        {
+            return (null, output.WithErrors(creation.Errors));
+        }
+
+        await transaction.CommitAsync();
+
+        return (newGoogleUser, null);
     }
 
     /// <summary>
@@ -378,7 +409,8 @@ public class GoogleSignInCommandHandler(
     ///     the one address — the second finds the address held or fails on the index once the first
     ///     commits, and <see cref="IInvitationRedemption" /> answers it as the spent code it then is
     ///     (AF-25i), never as a conflict over the account the code itself just created. An address held
-    ///     while the code is still open is AF-25c's 409, the code not spent.
+    ///     while the code is still open is AF-25c's 409, the code not spent. The scope is read again first, under
+    ///     the lock the redemption took before the invitation's row (#391): AF-25b for one deleted meanwhile.
     /// </remarks>
     private async Task<(GoogleUser? googleUser, DataOutput<GoogleSignInCommandOutput?>? failure)> RedeemAsync(
         RegistrationInvitation invitation, GoogleUser newGoogleUser, DateTime now,
@@ -388,9 +420,19 @@ public class GoogleSignInCommandHandler(
         // codeless path answers it; the transaction is rolled back all the same.
         DataOutput<long>? failedCreation = null;
         var limitRefusal = LimitRefusal.None;
+        var scopeGone = false;
 
         var refusal = await redemption.RedeemAsync(invitation, newGoogleUser.Email, async _ =>
         {
+            // AF-25b, as the scope stands under its lock, which the redemption holds by now (#391): deleted or
+            // gone since step 4 read it, it takes no sign-up. Nothing is created and the code is not spent.
+            if (!await LockedScope.IsLiveAsync(scopeReader, newGoogleUser.ScopeId, cancellationToken))
+            {
+                scopeGone = true;
+
+                return (false, null, null);
+            }
+
             if (await AddressTakenAsync(newGoogleUser.Email, newGoogleUser.ScopeId, cancellationToken))
             {
                 return (false, null, null);
@@ -422,6 +464,11 @@ public class GoogleSignInCommandHandler(
         if (failedCreation is not null)
         {
             return (null, output.WithErrors(failedCreation.Errors));
+        }
+
+        if (scopeGone)
+        {
+            return (null, output.WithError(AuthMessages.GoogleSignInUnavailable));
         }
 
         if (limitRefusal != LimitRefusal.None)

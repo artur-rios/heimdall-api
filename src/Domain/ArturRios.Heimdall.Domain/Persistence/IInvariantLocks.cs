@@ -18,7 +18,9 @@ namespace ArturRios.Heimdall.Domain.Persistence;
 ///         UC-05), and <c>PERSON.scope_id</c> is no foreign key, so a person inserted beside it was left naming a
 ///         scope that no longer exists, or live in a deleted one. The requests that create a <c>User</c> — UC-06
 ///         path a, UC-47's confirmation, UC-68 — take the scope's lock first in their transaction and read the
-///         scope again under it.
+///         scope again under it. So does the first sign-in through Google, which creates a Google User (UC-25,
+///         #391): beside a hard delete it was removed with the scope by its foreign key, with no tombstone
+///         (NFR-21), and beside a logical one it stayed live. A sign-in that creates nobody takes no lock.
 ///     </para>
 ///     <para>
 ///         <b>The lock order, for every command.</b> Scope rows first — in ascending id order, in one

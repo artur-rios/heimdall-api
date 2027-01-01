@@ -61,9 +61,9 @@ public sealed record ScopeMemberIds(
 ///         transaction writes the existing rows it needs first and inserts after: a confirmation claims its
 ///         pending registration, an acceptance ends its invitation and a redemption locks its invitation
 ///         (<see cref="IRegistrationInvitations.LockAsync" />) before any of them inserts a row into the scope.
-///         One that creates a <c>User</c> takes the scope's lock before all of that (<see cref="IInvariantLocks" />,
-///         #384), where this order puts it: the scope's deletion reads its members under that lock, and must
-///         find the new one or run before it.
+///         One that creates a <c>User</c> or a Google User takes the scope's lock before all of that
+///         (<see cref="IInvariantLocks" />, #384, #391), where this order puts it: the scope's deletion reads its
+///         members under that lock, and must find the new one or run before it.
 ///     </para>
 ///     <para>
 ///         <b>Why dependents first.</b> A single-use code is all its caller presents, so its redemption starts

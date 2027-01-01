@@ -54,7 +54,8 @@ public interface IInvitationRedemption
     ///     Writes the identity inside the transaction it is handed, unless the address is held in the target:
     ///     <c>created</c> is <c>false</c> then, or the write may fail on a unique index. The identity's public id
     ///     is recorded on the invitation. It runs under the scope's lock, so it is where a caller reads the scope
-    ///     again (<see cref="LockedScope.IsLiveAsync" />) and refuses one deleted since the request read it.
+    ///     again (<see cref="LockedScope.IsLiveAsync" />) and refuses one deleted since the request read it, as
+    ///     UC-68 and UC-25 do (#384, #391).
     /// </param>
     /// <param name="now">The moment the code must still be open at.</param>
     Task<RedemptionFailures?> RedeemAsync(

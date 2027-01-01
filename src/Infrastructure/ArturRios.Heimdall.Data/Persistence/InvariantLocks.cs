@@ -32,7 +32,8 @@ namespace ArturRios.Heimdall.Data.Persistence;
 ///         apart (#384): the insert of the membership passes a deletion that holds this lock and has already
 ///         read the scope's members. The requests that create a <c>User</c> therefore take this lock themselves,
 ///         first in their transaction and before they hold any row, so they wait here holding nothing another
-///         holder of the scope asks for.
+///         holder of the scope asks for. The sign-up that creates a Google User does the same (#391): its insert
+///         names the scope by a foreign key, and passes the deletion for the same reason.
 ///     </para>
 ///     <para>
 ///         The runtime login (NFR-29) holds <c>UPDATE</c> on <c>heimdall.scope</c>, which is what
