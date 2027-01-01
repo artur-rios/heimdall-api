@@ -6,9 +6,10 @@ using Microsoft.EntityFrameworkCore;
 namespace ArturRios.Heimdall.Command.Services;
 
 /// <summary>
-///     A scope a <c>User</c> is about to be created in, as it stands once its lock is held: whether it is still
-///     there and not logically deleted. What an administrator's creation (UC-06 path a), a pending registration's
-///     confirmation (UC-47) and a registration by invitation (UC-68) decide on before they insert the person.
+///     A scope a <c>User</c> or a Google User is about to be created in, as it stands once its lock is held: whether
+///     it is still there and not logically deleted. What an administrator's creation (UC-06 path a), a pending
+///     registration's confirmation (UC-47) and a registration by invitation (UC-68) decide on before they insert the
+///     person, and a first sign-in through Google (UC-25) before it inserts the Google User.
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -20,6 +21,12 @@ namespace ArturRios.Heimdall.Command.Services;
 ///         them live in a deleted scope. Every deletion of a scope holds its lock from the start
 ///         (<see cref="IInvariantLocks" />), so a creation that takes it too runs wholly before the deletion,
 ///         which then finds the person, or wholly after it, when the read below finds the scope gone or deleted.
+///     </para>
+///     <para>
+///         <b>A Google User too</b> (#391). <c>GOOGLE_USER.scope_id</c> is a foreign key that cascades, so a hard
+///         delete leaves no Google User behind, but it tombstones only the ones it read (NFR-21): one inserted
+///         beside it went with the scope and left no tombstone, its creator already answered a token. A logical
+///         delete left it live in the deleted scope. The sign-up that creates one takes the same lock, the same way.
 ///     </para>
 ///     <para>
 ///         <b>Where the lock goes.</b> First in the creation's transaction, before any row: before a pending

@@ -300,7 +300,11 @@ public class GoogleUserInterleavedWriteTests(PostgresFixture db)
             new ScopeEmailSenders(new EfRepository<Scope, long>(context), new EfRepository<Person, long>(context)));
     }
 
-    private static GoogleSignInCommandHandler SignIn(AppDbContext context, GoogleIdTokenPayload payload)
+    /// <summary>
+    ///     UC-25's handler over <paramref name="context" />, for a caller Google vouches for as
+    ///     <paramref name="payload" />, whatever token it presents. Shared with <see cref="OrphanedScopeMemberTests" />.
+    /// </summary>
+    internal static GoogleSignInCommandHandler SignIn(AppDbContext context, GoogleIdTokenPayload payload)
     {
         var googleUsers = new EfRepository<GoogleUser, long>(context);
 
@@ -309,7 +313,7 @@ public class GoogleUserInterleavedWriteTests(PostgresFixture db)
             new AtomicWrites(context),
             new InvitationRedemption(
                 new RegistrationInvitations(context), new WriteTransactions(context), new InvariantLocks(context)),
-            TestCustomerLimits.For(context));
+            TestCustomerLimits.For(context), new WriteTransactions(context), new InvariantLocks(context));
     }
 
     /// <summary>A verifier that vouches for one payload, whatever token it is shown.</summary>

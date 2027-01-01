@@ -376,6 +376,8 @@ Steps 3 and 4 are one transaction (#204): if either fails, the scope and every m
 
 The transaction holds the scope's lock, which the requests that create a `User` in the scope take too, first in their own transaction: UC-06 path a, the confirmation of a pending registration (UC-47, through UC-14) and a registration by invitation (UC-68). So the deletion and such a creation run one after the other (#384): a `User` created first is marked in step 4 with the other members, and a creation that follows the deletion finds the scope deleted and is refused as its use case says (AF-06b, AF-47f, AF-68a). No live `User` is left in a deleted scope.
 
+The first sign-in through Google, which creates a Google User (UC-25 step 6), takes the scope's lock the same way, with an invitation code or without one (#391): a Google User created first is marked in step 4, and a sign-up that follows the deletion is refused as AF-25b, nobody created and its code unspent. No live Google User is left in a deleted scope. A returning Google User's sign-in creates nobody and takes no lock.
+
 **Alternative Flows:**
 
 | ID | Condition | Outcome |
@@ -424,6 +426,12 @@ one — UC-06 path a, the confirmation of a pending registration (UC-47, through
 `User` created before the deletion took the lock is among the members step 3 reads, and is tombstoned and removed
 with them; a creation that follows the deletion finds no scope and is refused as its use case says (AF-06b, AF-47f,
 AF-68a). No `User` is left naming a scope that no longer exists.
+
+The first sign-in through Google, which creates a Google User (UC-25 step 6), takes the scope's lock the same way,
+with an invitation code or without one (#391). A Google User's row names its scope by a foreign key that removes it
+with the scope, so none is ever left behind; but only the Google Users step 3 read are tombstoned. One created before
+the deletion took the lock is among them, and is tombstoned and removed with the others; a sign-up that follows the
+deletion finds no scope and is refused as AF-25b, with no token. No Google User is removed without its tombstone.
 
 **Alternative Flows:**
 
@@ -1577,7 +1585,7 @@ sequenceDiagram
 3. The system verifies the ID token's signature, issuer, audience, and expiration. When the request carries a `nonce`, the token's `nonce` claim must equal it (FR-GO-20, AF-25g).
 4. The system verifies the target scope exists, is not logically deleted, and has `GoogleSignInEnabled = true`.
 5. The system looks up a Google User by `GoogleId` (the token's `sub` claim) within the scope.
-6. If none exists: the system requires the token's `email_verified` claim to be `true` (AF-25f), then applies the scope's registration mode (FR-RI-23): an `InviteOnly` scope requires an invitation code (AF-25h), an `OpenWithInvites` scope takes one optionally, and an `OpenWithoutInvites` scope refuses one (AF-25i). A code given must be open, for this scope and for the token's `email`, compared case-insensitively; one for another address is charged a wrong-address attempt before it is answered (FR-RI-11, AF-25i). The system then verifies the token's `email` is unique within the scope (jointly with `User` persons' emails), and creates a new Google User populated from the token's claims (`Name`, `Email`, `EmailVerified`, `ProfilePictureUrl`), spending the code, if one was given, in the same transaction (FR-RI-10); if the code was spent by someone else meanwhile, nothing is created (AF-25i). The sign-up is audited with the created Google User as target (NFR-09).
+6. If none exists: the system requires the token's `email_verified` claim to be `true` (AF-25f), then applies the scope's registration mode (FR-RI-23): an `InviteOnly` scope requires an invitation code (AF-25h), an `OpenWithInvites` scope takes one optionally, and an `OpenWithoutInvites` scope refuses one (AF-25i). A code given must be open, for this scope and for the token's `email`, compared case-insensitively; one for another address is charged a wrong-address attempt before it is answered (FR-RI-11, AF-25i). The system then verifies the token's `email` is unique within the scope (jointly with `User` persons' emails), and creates a new Google User populated from the token's claims (`Name`, `Email`, `EmailVerified`, `ProfilePictureUrl`), spending the code, if one was given, in the same transaction (FR-RI-10); if the code was spent by someone else meanwhile, nothing is created (AF-25i). The Google User is created in a transaction that first takes the scope's lock, the lock a deletion of the scope holds (UC-04, UC-05), and reads the scope again under it (#391): a scope deleted since step 4 takes no sign-up, which is answered as AF-25b, nothing created and the code not spent. The sign-up is audited with the created Google User as target (NFR-09).
 7. If one exists: an invitation code, if given, is ignored — neither checked nor spent. The system confirms it is not under a restriction on processing (AF-25e) and not logically deleted, and refreshes the stored `EmailVerified` from the token's claims when the two differ (FR-GO-19). A token carrying no `email_verified` claim asserts nothing about the address, so the stored value is left as it stands. The refresh writes the flag and `UpdatedAt` alone, and only while the account is still neither deleted, restricted nor anonymised (#205); one that became so since this step's checks is answered as AF-25d.
 8. The system issues an authentication token containing the Google User's ID, display name, `role = User`, and the scope ID. When Google supplied no name, the verified email is used as the display name.
 
