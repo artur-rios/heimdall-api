@@ -29,13 +29,22 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///     email code that authorized a regeneration carries no further significance once the request
 ///     succeeds.
 ///     <para>
-///         <b>Write order.</b> The replacements are inserted before the old set is deleted, in a
-///         single <see cref="IAsyncRepository{T, TKey}.CreateRangeAsync" /> rather than ten inserts. The
-///         repository layer exposes no transaction, so ordering is what decides which way a partial
-///         failure falls: delete-then-create can leave an account with no recovery codes at all,
-///         while create-then-delete leaves it with the set the caller already holds — the state it
-///         was in before the request, which is the only safe direction to fail in for a credential
-///         of last resort.
+///         <b>One transaction, the configuration's row first</b> (#392). The replacements are inserted, in a
+///         single <see cref="IAsyncRepository{T, TKey}.CreateRangeAsync" /> rather than ten inserts, and the
+///         old set is deleted in one <see cref="IWriteTransactions" /> transaction, so a failure of either
+///         leaves the account with the set the caller already holds — the state it was in before the
+///         request, which is the only safe direction to fail in for a credential of last resort. The
+///         transaction first takes the configuration's row lock
+///         (<see cref="IAtomicWrites.LockTwoFactorAuthAsync" />), as the confirmation that issues the first
+///         set does (UC-37): a recovery code follows its configuration, so whoever writes several takes the
+///         configuration first (<see cref="IScopeCascades" />). The save that deletes the old codes takes
+///         them by id, and a delete of the configuration — two-factor disabled (UC-39), the person or
+///         their scope hard-deleted (UC-10, UC-05) — takes them through its foreign key, as the table
+///         stores them. Without the lock each could hold one code and wait for the other until PostgreSQL
+///         ended one of them; with it they meet at the configuration, and the one that waits holds no code.
+///         The old set is read under the lock, so of two regenerations at once the second replaces the
+///         first's codes too. The person's row is written before the transaction opens, each write on its
+///         own, so nothing of the person is held while it waits.
 ///     </para>
 ///     <para>
 ///         A missing, wrong or already-spent factor answers the one re-authentication refusal
@@ -49,7 +58,8 @@ public class RegenerateRecoveryCodesCommandHandler(
     IAsyncReadOnlyRepository<TwoFactorRecoveryCode, long> recoveryCodeReader,
     IAsyncRepository<TwoFactorRecoveryCode, long> recoveryCodeWriter,
     IAtomicWrites atomicWrites,
-    ITwoFactorFactorVerifier factorVerifier)
+    ITwoFactorFactorVerifier factorVerifier,
+    IWriteTransactions transactions)
     : ICommandHandlerAsync<RegenerateRecoveryCodesCommand, RegenerateRecoveryCodesCommandOutput>
 {
     public async Task<DataOutput<RegenerateRecoveryCodesCommandOutput?>> HandleAsync(
@@ -111,40 +121,51 @@ public class RegenerateRecoveryCodesCommandHandler(
         // set may be known to someone else. Before the writes that replace them, as everywhere.
         await atomicWrites.RotateSecurityStampAsync(person);
 
-        // UC-40 step 3: the rows this call replaces, captured before anything is written. Taking the
-        // set first means a run that failed partway through last time — leaving rows behind — has
-        // those rows swept up here too, rather than accumulating.
-        var supersededRecoveryCodeIds = await recoveryCodeReader.Query()
-            .Where(x => x.TwoFactorAuthId == twoFactorAuth.Id)
-            .Select(x => x.Id)
-            .ToListAsync(cancellationToken);
-
         // UC-40 steps 4-5 (FR-2F-12, FR-2F-20): ten fresh recovery codes, hashed at rest, returned
-        // once, written in one insert before the old set is removed — see the write-order note below.
-        // Always the current shape, so regenerating is also how a set issued before it is replaced.
+        // once. Always the current shape, so regenerating is also how a set issued before it is replaced.
         var recoveryCodes = RecoveryCodes.Issue();
 
-        var creation = await recoveryCodeWriter.CreateRangeAsync(recoveryCodes.Select(recoveryCode =>
-            new TwoFactorRecoveryCode
-            {
-                TwoFactorAuthId = twoFactorAuth.Id,
-                CodeHash = recoveryCode.CodeHash,
-                Used = false
-            }), cancellationToken);
-
-        if (!creation.Success)
+        // The new set and the removal of the old one land together or not at all: leaving the transaction by
+        // any return or exception before the commit rolls both back, and the caller's old codes stay.
+        await using (var transaction = await transactions.BeginAsync())
         {
-            return output.WithErrors(creation.Errors);
-        }
+            // The configuration's row first (#392): a delete of the configuration takes it and then its codes,
+            // as the table stores them, and the save below takes the old codes by id. Under this lock the two
+            // meet here, not at two codes each took the other way round (IScopeCascades).
+            await atomicWrites.LockTwoFactorAuthAsync(twoFactorAuth);
 
-        if (supersededRecoveryCodeIds.Count > 0)
-        {
-            var deletion = await recoveryCodeWriter.DeleteRangeAsync(supersededRecoveryCodeIds, cancellationToken);
+            // UC-40 step 3: the rows this call replaces, read under the lock and before anything is written.
+            // Taking the set first means a run that failed partway through before the two writes shared a
+            // transaction — leaving rows behind — has those rows swept up here too.
+            var supersededRecoveryCodeIds = await recoveryCodeReader.Query()
+                .Where(x => x.TwoFactorAuthId == twoFactorAuth.Id)
+                .Select(x => x.Id)
+                .ToListAsync(cancellationToken);
 
-            if (!deletion.Success)
+            var creation = await recoveryCodeWriter.CreateRangeAsync(recoveryCodes.Select(recoveryCode =>
+                new TwoFactorRecoveryCode
+                {
+                    TwoFactorAuthId = twoFactorAuth.Id,
+                    CodeHash = recoveryCode.CodeHash,
+                    Used = false
+                }), cancellationToken);
+
+            if (!creation.Success)
             {
-                return output.WithErrors(deletion.Errors);
+                return output.WithErrors(creation.Errors);
             }
+
+            if (supersededRecoveryCodeIds.Count > 0)
+            {
+                var deletion = await recoveryCodeWriter.DeleteRangeAsync(supersededRecoveryCodeIds, cancellationToken);
+
+                if (!deletion.Success)
+                {
+                    return output.WithErrors(deletion.Errors);
+                }
+            }
+
+            await transaction.CommitAsync();
         }
 
         return output

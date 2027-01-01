@@ -266,10 +266,18 @@ public class PendingRegistrationConfirmer(
     }
 
     /// <remarks>
-    ///     Harmless if it fails: the rows expire and are purged, and confirming one later is refused
-    ///     because the address is now taken. So a failure is logged, never reported, and it runs in a
-    ///     transaction of its own, which leaves nothing pending for the next save — the audit entry's —
-    ///     when it fails.
+    ///     <para>
+    ///         Harmless if it fails: the rows expire and are purged, and confirming one later is refused
+    ///         because the address is now taken. So a failure is logged, never reported, and it runs in a
+    ///         transaction of its own, which leaves nothing pending for the next save — the audit entry's —
+    ///         when it fails.
+    ///     </para>
+    ///     <para>
+    ///         That transaction holds no lock of the scope: the confirmation's ended with its commit. Its one
+    ///         save deletes the rows by id, the order a hard delete of the scope locks them in before it
+    ///         deletes them (<see cref="IScopeCascades" />, #392), so the two never hold one each and wait
+    ///         for the other.
+    ///     </para>
     /// </remarks>
     private async Task RemoveOtherPendingAsync(PendingRegistration confirmed)
     {

@@ -33,7 +33,7 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
         PurgeBatchSize = 500
     };
 
-    private static PurgeExpiredTokensCommandHandler Handler(AppDbContext context, DataRetentionOptions? retention = null)
+    internal static PurgeExpiredTokensCommandHandler Handler(AppDbContext context, DataRetentionOptions? retention = null)
     {
         var passwordResetTokens = new EfRepository<PasswordResetToken, long>(context);
         var emailVerificationTokens = new EfRepository<EmailVerificationToken, long>(context);

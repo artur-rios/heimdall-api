@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Services;
@@ -40,7 +41,8 @@ public class RegenerateRecoveryCodesCommandHandlerTests
                 RecoveryCodes,
                 RecoveryCodes,
                 InMemoryAtomicWrites.Instance,
-                new TwoFactorFactorVerifier(EmailCodes, InMemoryAtomicWrites.Instance, RecoveryCodes, TotpVerifier()));
+                new TwoFactorFactorVerifier(EmailCodes, InMemoryAtomicWrites.Instance, RecoveryCodes, TotpVerifier()),
+                InMemoryWriteTransactions.Instance);
 
         // The real TOTP verifier over the fixture's fake repository, not a stub: the single-use rule
         // it enforces (a code cannot be presented twice) is part of what these tests exercise.
@@ -54,6 +56,21 @@ public class RegenerateRecoveryCodesCommandHandlerTests
             ActingRole = (int)Roles.User
         };
     }
+
+    /// <summary>The handler over a recovery code store and a transaction recorder of the test's own.</summary>
+    private static RegenerateRecoveryCodesCommandHandler Handler(
+        Fixture fixture,
+        IAsyncRepository<TwoFactorRecoveryCode, long> recoveryCodeWriter,
+        InMemoryWriteTransactions transactions) =>
+        new(
+            fixture.Persons,
+            fixture.TwoFactorAuths,
+            fixture.RecoveryCodes,
+            recoveryCodeWriter,
+            InMemoryAtomicWrites.Instance,
+            new TwoFactorFactorVerifier(
+                fixture.EmailCodes, InMemoryAtomicWrites.Instance, fixture.RecoveryCodes, fixture.TotpVerifier()),
+            transactions);
 
     private static string CurrentTotpCode() => new Totp(Base32Encoding.ToBytes(Base32Secret)).ComputeTotp();
 
@@ -165,6 +182,52 @@ public class RegenerateRecoveryCodesCommandHandlerTests
             fixture.EmailCodes, InMemoryAtomicWrites.Instance, fixture.RecoveryCodes, fixture.TotpVerifier());
         var replay = await verifier.VerifyAsync(twoFactorAuth, code: null, recoveryCode: oldUnused);
         Assert.False(replay.Matched);
+    }
+
+    [UnitFact]
+    public async Task GivenValidAppCode_WhenHandlingRegenerate_ThenTheSetIsReplacedInOneCommittedTransaction()
+    {
+        // Given an active configuration with a recovery code
+        var fixture = await FixtureAsync();
+        var twoFactorAuth = await SeedActiveAsync(fixture, appEnabled: true, emailEnabled: false);
+        await SeedRecoveryCodeAsync(fixture, twoFactorAuth.Id, "AAAA-BBBB");
+        var transactions = new InMemoryWriteTransactions();
+
+        // When
+        var output = await Handler(fixture, fixture.RecoveryCodes, transactions)
+            .HandleAsync(fixture.Command(code: CurrentTotpCode()));
+
+        // Then the new set and the removal of the old one share one transaction, which is committed (#392)
+        Assert.True(output.Success);
+        Assert.Equal(1, transactions.Begun);
+        Assert.Equal(1, transactions.Committed);
+    }
+
+    [UnitFact]
+    public async Task GivenTheOldCodesCannotBeRemoved_WhenHandlingRegenerate_ThenNothingIsCommitted()
+    {
+        // Given an active configuration with a recovery code, and a store that refuses to delete it
+        var fixture = await FixtureAsync();
+        var twoFactorAuth = await SeedActiveAsync(fixture, appEnabled: true, emailEnabled: false);
+        await SeedRecoveryCodeAsync(fixture, twoFactorAuth.Id, "AAAA-BBBB");
+        var recoveryCodes = new ScriptedRepository<TwoFactorRecoveryCode, long>(fixture.RecoveryCodes)
+        {
+            DeleteRangeError = "the old codes stay"
+        };
+        var transactions = new InMemoryWriteTransactions();
+
+        // When
+        var output = await Handler(fixture, recoveryCodes, transactions)
+            .HandleAsync(fixture.Command(code: CurrentTotpCode()));
+
+        // Then the request fails with the store's error and the new set, written first, is not committed: the
+        // caller is left with the codes they hold, not with those beside ten nobody was shown (#392)
+        Assert.False(output.Success);
+        Assert.Equal(["the old codes stay"], output.Errors);
+        Assert.Null(output.Data);
+        Assert.Equal(1, transactions.Begun);
+        Assert.Equal(0, transactions.Committed);
+        Assert.Equal(1, transactions.RolledBack);
     }
 
     [UnitFact]

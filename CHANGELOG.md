@@ -9,6 +9,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Three writes that delete several rows of one kind no longer end in a deadlock with a delete that takes the same
+  rows the other way round (#392). A save deletes its rows by id, while a statement that deletes a set of rows, or
+  a foreign key that removes the rows of a deleted parent, takes them in the order the table stores them, which is
+  not the order of their ids once the table reuses the room of deleted rows. With two such rows stored the later
+  one first, each side held one and waited for the other until PostgreSQL ended one of them. Regenerating recovery
+  codes (UC-40) deleted the old codes that way beside the delete of the two-factor configuration: two-factor
+  disabled (UC-39), or the person or their scope hard-deleted (UC-10, UC-05). It now locks the configuration's row
+  first, as the confirmation that issues the first codes does (UC-37), so the two meet there, and it writes the new
+  codes and removes the old ones in one transaction: a failure between the two used to leave the new codes, which
+  nobody was shown, valid beside the old ones, and now leaves the old ones alone. Of two regenerations at the same
+  moment the second now replaces the first's codes too, where both sets stayed valid. The confirmation of a
+  registration (UC-47), which removes its address's other pending registrations, and the scheduled purge (NFR-19),
+  which removes the expired ones, deleted a scope's pending registrations that way beside the hard delete of the
+  scope (UC-05), which now locks them in ascending id order before it deletes them, the order written down at
+  `IScopeCascades`. The request PostgreSQL ended was answered `503` "The data store is temporarily unavailable.
+  Please retry." (NFR-33), or was the removal of the other registrations or the purge's batch, which are logged
+  and left to the next run. No request, response or stored data changes. **Not covered:** the purge still deletes
+  ended registration invitations and scope owner invitations, expired two-factor email codes and spent application
+  credentials by id beside the hard deletes that take the same rows as the table stores them; one of the two can
+  still be ended there, and is answered or retried the same way.
 - A first sign-in through Google into a scope while that scope is being deleted no longer slips past the deletion
   (#391). Deleting a scope acts on the members it finds, and a Google User created at that moment (UC-25) was not
   among them. Beside a hard delete (UC-05), a sign-up without an invitation code was answered `200` with a token

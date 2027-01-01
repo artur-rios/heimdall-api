@@ -84,6 +84,16 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///         reports the true count. That is the whole of the coordination, and it is enough because
 ///         deleting an already-deleted row is the one concurrent outcome this pass can have.
 ///     </para>
+///     <para>
+///         <b>Beside a hard delete of the same rows (#392).</b> A batch is one save, which deletes its rows
+///         by id, as EF Core sends them. A hard delete of a person or of a scope takes the reset and
+///         verification tokens and a scope's pending registrations in that order too
+///         (<see cref="ArturRios.Heimdall.Domain.Persistence.IScopeCascades" />), so it and a batch never
+///         hold one row each and wait for the other. The invitations are not taken in that order, nor are
+///         the rows a foreign key removes with their parent — a configuration's email codes, an
+///         application's credentials: there PostgreSQL may end one of the two (NFR-33). A batch it ends
+///         fails like any other, which ends that table's run and leaves its rows to the next.
+///     </para>
 /// </remarks>
 public class PurgeExpiredTokensCommandHandler(
     IAsyncReadOnlyRepository<PasswordResetToken, long> passwordResetTokenReader,
