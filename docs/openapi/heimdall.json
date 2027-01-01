@@ -8154,7 +8154,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
             "content": {
               "application/json": {
                 "schema": {

@@ -142,7 +142,11 @@ public sealed record ScopeMemberIds(
 ///         (<see cref="IInvariantLocks" />, #384, #391), where this order puts it: the scope's deletion reads its
 ///         members under that lock, and must find the new one or run before it. A customer's new scope takes
 ///         its account's lock before its insert for the same reason (#393): the writers that decide on an
-///         account's holder or scopes hold that lock, and the insert's key-share lock only waits for them.
+///         account's holder or scopes hold that lock, and the insert's key-share lock only waits for them. And
+///         the opening of an account for a person takes the System Admin set's lock before its insert (UC-80,
+///         #411): the person's deletion reads their accounts under that lock, and must find the new one or run
+///         before it, where the insert's key-share lock on the person's row lets a logical deletion by and only
+///         waits for a hard one.
 ///     </para>
 ///     <para>
 ///         <b>Why dependents first.</b> A single-use code is all its caller presents, so its redemption starts

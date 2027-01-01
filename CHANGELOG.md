@@ -24,6 +24,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- An account opened for a Scope Admin while that person is being deleted is no longer left behind (#411). Opening
+  an account (UC-80, `POST /api/customer-accounts`) read the person and then inserted the account, in no
+  transaction and under no lock, and a deletion of the person locks and writes the accounts it finds when it reads
+  them. A logical deletion (UC-09) or the person's own erasure request (UC-42) that ran between the two left the
+  account `Active` on its free plan, naming a deleted person, where the deletion takes a holder's account off its
+  plan (FR-BI-07); the anonymisation pass left one naming a person it had just erased; a hard deletion (UC-10)
+  that had already looked for the person's accounts left the account with no holder and no scope, which nothing
+  removes; one that ran between the read and the insert had the opening answered `409` "Conflict: the operation
+  violates a data-integrity rule." for the foreign key it broke; and one that took the account just inserted had
+  the opening answered `500`, for the account it could no longer read back. Each reproduced through HTTP against
+  PostgreSQL with one request held and the other run beside it. The opening now runs in one transaction that first
+  takes the System Admin set's lock, which every deletion of a person and every suspension for erasure holds from
+  before it reads the person's accounts (NFR-32), and reads the person under it, so the two run one after the
+  other. A deletion that follows the opening takes the account with the person, as any account of theirs: off its
+  plan beside a logical deletion or an erasure, deleted beside a hard one. An opening that follows a deletion is
+  refused `404` "Person not found." (AF-80a), and the second of two openings for one person `409` "This person
+  already has a customer account." (AF-80b), where one of the two was answered `409` "Conflict: a record with the
+  same unique value already exists.". A deletion that met an account opened after its guard was answered `503`
+  and went through when sent again (#402); the opening now waits for it, and the deletion goes through at once.
+  **What it costs:** the opening of an account waits for any deletion or erasure of a person that is in progress,
+  whoever the person, and those wait for it; all of them are a System Admin's or a person's own rare requests. No
+  other request takes that lock. No request or response changes; `POST /api/customer-accounts` already listed its
+  `503`, and the OpenAPI document's description of it now names the answer of a request ended to break a deadlock
+  too (NFR-33), as for every request that takes a lock. **Operators:** an account already left that way is not
+  repaired by this change; none is expected unless an account was opened in the instant its person was deleted.
+  One left by a hard deletion is a row of `heimdall.customer_account` with no `person_id` that no scope names in
+  `customer_account_id`. One left by a logical deletion or an erasure is a row whose `status` is `Active` and
+  whose holder is logically deleted; it goes with that person's hard deletion (UC-10), or with their
+  anonymisation if the pass has not erased them yet.
+
 - A verification link sent again that cannot be stored no longer costs the person the links they hold (#405). A
   person asking for their link again (UC-15, `POST /api/auth/resend-verification`) and an administrator sending one
   (UC-51, `POST /api/persons/{id}/verification-email`) retire the person's live links and then store the new one;

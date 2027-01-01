@@ -721,6 +721,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "Deadlock",
       "RelationalErrors.TransientMessage"
     ]
   },

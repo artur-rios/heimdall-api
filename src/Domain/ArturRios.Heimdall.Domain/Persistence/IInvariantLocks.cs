@@ -23,6 +23,16 @@ namespace ArturRios.Heimdall.Domain.Persistence;
 ///         (NFR-21), and beside a logical one it stayed live. A sign-in that creates nobody takes no lock.
 ///     </para>
 ///     <para>
+///         <b>A person's deletion and a new account</b> (#411). Every deletion of a person (UC-09, UC-10), and
+///         every suspension for erasure (UC-42 and the anonymisation pass's retry), takes the System Admin set's
+///         lock whatever the person's role, since the role is only known under it, and then reads which customer
+///         accounts the person holds. The opening of an account for a Scope Admin (UC-80) takes the same lock,
+///         first in its transaction and holding nothing, and reads the person again under it. So the two run one
+///         after the other: the deletion finds the account and locks it with the others, or the opening finds the
+///         person deleted or gone. Without it an account inserted beside the deletion was left in force to a
+///         person logically deleted, or with no holder and no scope once they were hard-deleted.
+///     </para>
+///     <para>
 ///         <b>The lock order, for every command.</b> Scope rows first — in ascending id order, in one
 ///         statement — and then the System Admin set. A command takes its locks once, before its guards
 ///         read, through one <see cref="LockAsync" /> call that takes them in that order, and never again in

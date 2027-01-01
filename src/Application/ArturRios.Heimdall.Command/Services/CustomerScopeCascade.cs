@@ -33,8 +33,11 @@ namespace ArturRios.Heimdall.Command.Services;
 ///         (<see cref="LockedPerson.LockAsync" />) and then the accounts it read
 ///         (<see cref="SubscriptionBlocksUnderLockAsync" />), and writes only those. A billed scope the person
 ///         came to own alone since, which their own creation of one (UC-01) commits while the deletion waits for
-///         it on the account's row, or an account opened for them since (UC-80), is not among them: writing it
-///         unlocked, or locking it now and out of order, is what the locks are there to rule out.
+///         it on the account's row, or an account of theirs committed since, is not among them: writing it
+///         unlocked, or locking it now and out of order, is what the locks are there to rule out. No request
+///         commits such an account any more: the opening of one (UC-80) takes the System Admin set's lock, which
+///         the deletion holds from before it reads the person's accounts, and waits for it (#411). The account is
+///         still checked as the scopes are, for a writer that does not.
 ///         <see cref="SuspendAsync" /> and <see cref="FinishAsync" /> write nothing then and answer
 ///         <see cref="CustomerCascadeResult.Raced" />, the data store's "temporarily unavailable" error: the
 ///         request is answered 503, as a deadlock's victim is (NFR-33), its transaction rolled back, and the same
@@ -414,10 +417,11 @@ public class CustomerScopeCascade(
     /// <summary>
     ///     Refuses to write a scope the caller didn't lock, or an account the guard
     ///     (<see cref="SubscriptionBlocksUnderLockAsync" />) didn't. One the person came to own after those locks were
-    ///     taken — a scope they created, an ownership gained, an account opened for them, none of which waits for
-    ///     the deletion's locks — would otherwise be written unlocked, or locked now, after other accounts and out of
-    ///     their ascending order. Nothing is written, and the caller leaves its transaction uncommitted: a request is
-    ///     told to retry (NFR-33), and a pass takes the person again next run.
+    ///     taken — a scope they created or an ownership gained, neither of which waits for the deletion's locks, or
+    ///     an account committed for them by a writer that did not wait for them either (the opening of one, UC-80,
+    ///     has waited since #411) — would otherwise be written unlocked, or locked now, after other accounts and out
+    ///     of their ascending order. Nothing is written, and the caller leaves its transaction uncommitted: a request
+    ///     is told to retry (NFR-33), and a pass takes the person again next run.
     /// </summary>
     /// <returns>
     ///     <c>null</c> when every scope and account is held. <see cref="CustomerCascadeResult.Raced" /> when one is
