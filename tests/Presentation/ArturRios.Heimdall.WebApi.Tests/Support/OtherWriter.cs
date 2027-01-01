@@ -17,7 +17,7 @@ public sealed class OtherWriter(NpgsqlConnection connection, NpgsqlTransaction t
     ///     Opens the session and locks the rows of <c>heimdall.<paramref name="table" /></c> whose
     ///     <paramref name="column" /> is <paramref name="id" /> (<c>FOR UPDATE</c>).
     /// </summary>
-    public static async Task<OtherWriter> HoldingAsync(PostgresFixture db, string table, long id, string column = "id")
+    public static async Task<OtherWriter> HoldingAsync(PostgresFixture db, string table, object id, string column = "id")
     {
         var connection = new NpgsqlConnection(db.ConnectionString);
         await connection.OpenAsync();
@@ -30,7 +30,7 @@ public sealed class OtherWriter(NpgsqlConnection connection, NpgsqlTransaction t
     }
 
     /// <summary>Runs a lock statement with one parameter, <c>@id</c>; the task ends when the lock is granted.</summary>
-    public Task AskAsync(string sql, long id) => ExecuteAsync(sql, new NpgsqlParameter("id", id));
+    public Task AskAsync(string sql, object id) => ExecuteAsync(sql, new NpgsqlParameter("id", id));
 
     public Task RollbackAsync() => transaction.RollbackAsync();
 

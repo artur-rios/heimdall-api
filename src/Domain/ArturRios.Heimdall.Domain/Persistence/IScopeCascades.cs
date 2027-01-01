@@ -52,24 +52,35 @@ public sealed record ScopeMemberIds(
 ///         redemption that retires their other links (UC-13, UC-14) and a hard delete of the person or of their
 ///         scope each holding one and waiting for the other. So the retirement reads the links by id before it
 ///         writes them one after another, and <see cref="DeletePersonDependentsAsync" /> locks them by id, in
-///         one statement, before the statement that deletes them. The saves that delete several — UC-10's, the
-///         anonymisation pass's, the purge's — go by id as EF Core sends them.
+///         one statement, before the statement that deletes them. The saves that delete several — UC-10's and
+///         the anonymisation pass's — go by id as EF Core sends them.
 ///     </para>
 ///     <para>
-///         A scope's pending registrations go the same way (#392). Two saves delete several of them by id: the
-///         purge (NFR-19), and the confirmation of one (UC-47), which removes its address's others once its
-///         person is created and its transaction, with the scope's lock, has ended. So
-///         <see cref="DeleteMembersAsync" /> locks the scope's by id before the statement that deletes them.
-///         It is the only statement that takes several of them as the table stores them.
+///         A scope's pending registrations go the same way (#392). A save deletes several of them by id: the
+///         confirmation of one (UC-47), which removes its address's others once its person is created and its
+///         transaction, with the scope's lock, has ended. So <see cref="DeleteMembersAsync" /> locks the
+///         scope's by id before the statement that deletes them. It is the only statement that takes several
+///         of them as the table stores them.
 ///     </para>
 ///     <para>
-///         The invitations are <b>not</b> in this order. The statements here that write several registration
-///         invitations or scope owner invitations, and those of an anonymisation
+///         <b>The purge is outside the order</b> (#392). The scheduled purge (NFR-19) deletes rows of tables in
+///         this list and of tables that only follow their parent: expired links and pending registrations,
+///         ended invitations, a configuration's expired email codes, an application's spent credentials. It
+///         takes none of them in an order, because it never waits for one: a batch deletes the rows no other
+///         transaction holds and leaves the held ones to its next run (<see cref="IPurgeBatches" />). An order
+///         is what keeps two transactions that wait from waiting for each other; one that never waits cannot
+///         be either of them, whichever way the other takes its rows.
+///     </para>
+///     <para>
+///         The invitations are <b>not</b> in the order of ids. The statements here that write several
+///         registration invitations or scope owner invitations, and those of an anonymisation
 ///         (<see cref="IRegistrationInvitations" />, <see cref="IScopeOwnerInvitations" />), follow the table,
-///         and the purge deletes the ended ones by id. Nor are the rows a foreign key removes with their
-///         parent while the purge deletes them by id: a configuration's expired email codes, an application's
-///         spent credentials. A request PostgreSQL ends over two of those is answered as NFR-33 says, and
-///         the purge leaves its rows to its next run.
+///         and a transaction that runs two of them takes its rows in two passes: a person's hard delete
+///         removes the owner invitations sent to them and then, through the foreign key of the person's row,
+///         clears their name from the ones they sent; an anonymisation voids and then clears in the same way.
+///         A scope's hard delete that reaches the same invitations between the two passes, in the table's
+///         order, can be left waiting for the other while the other waits for it, where no scope's lock is
+///         common to both. A request PostgreSQL ends there is answered as NFR-33 says.
 ///     </para>
 ///     <para>
 ///         <b>An insert counts as a write of the row it references.</b> Its foreign key check takes a key-share

@@ -122,6 +122,33 @@ public static class LockWaits
     }
 
     /// <summary>
+    ///     The overlap of two requests beside a row <paramref name="holder" /> holds, where the first may pass the
+    ///     row by and never wait, as the purge does (#392). The first runs until the database reports it waiting,
+    ///     or it is done; the second is started and waited for the same way; then the row is let go, and both are
+    ///     waited for. Both requests are real: the test only times them. A deadlock surfaces here, as the
+    ///     exception of whichever PostgreSQL ended, or in that request's result.
+    /// </summary>
+    /// <returns>Both results, and whether each was seen blocked on a lock while the row was held.</returns>
+    public static async Task<(TFirst First, TSecond Second, bool FirstWaited, bool SecondWaited)>
+        OverlapBesideHeldRowAsync<TFirst, TSecond>(
+            PostgresFixture db, OtherWriter holder, AppDbContext firstContext, Func<Task<TFirst>> first,
+            AppDbContext secondContext, Func<Task<TSecond>> second)
+    {
+        var firstPid = await OpenAndGetPidAsync(firstContext);
+        var secondPid = await OpenAndGetPidAsync(secondContext);
+        var firstRun = first();
+        var firstWaited = await WaitUntilBlockedOrDoneAsync(db, firstPid, firstRun);
+        var secondRun = second();
+        var secondWaited = await WaitUntilBlockedOrDoneAsync(db, secondPid, secondRun);
+        await holder.RollbackAsync();
+
+        // Both are awaited before either result is read, so neither is left running on a context being disposed.
+        await Task.WhenAll(firstRun, secondRun);
+
+        return (await firstRun, await secondRun, firstWaited, secondWaited);
+    }
+
+    /// <summary>
     ///     Holds the customer account's row lock, as the provider's webhook, the billing pass or a grant would, in a
     ///     transaction of the test's own, so a request that reaches its own lock of the row waits there. Answers the
     ///     holding session's process id too, so a wait can be told apart from another class's.

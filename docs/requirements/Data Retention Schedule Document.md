@@ -242,7 +242,7 @@ live credential is kept for as long as it is live, since it is in use.
 ## 6. How the purge runs
 
 A hosted service (`TokenRetentionService`) dispatches `PurgeExpiredTokensCommand` on an interval,
-hourly by default. Three properties are worth stating, because each is a decision rather than an
+hourly by default. Four properties are worth stating, because each is a decision rather than an
 implementation detail.
 
 **It is bounded.** Each run takes a table `PurgeBatchSize` rows at a time, oldest first, repeating
@@ -255,11 +255,29 @@ batches the ceiling is 240,000. A backlog larger than a run's cap is left for th
 reports how many rows are still due, so a backlog that is not draining is visible. The anonymisation
 and audit passes drain the same way.
 
+**It never waits for a row.** Each batch is one statement and one transaction: it locks the rows it
+selected with `FOR UPDATE SKIP LOCKED` and deletes the ones it got (#392). A row another transaction
+holds at that moment — a hard delete removing it, an anonymisation clearing it, a request spending or
+renewing it — is passed by and left for the next run, and the run goes on to the rows behind it. The
+purge used to lock nothing and delete its batch row by row, and that was the defect: the requests
+that write the same rows take them in orders of their own, so a batch that waited for one row while
+holding another could be left waiting for a request that waited for it, and PostgreSQL ended one of
+the two (NFR-33). A transaction that never waits cannot be one of such a pair, whatever order the
+other takes its rows in. It applies to every table the purge deletes from, which is only possible
+because no foreign key refers to any of them and no trigger fires on a delete from them: the delete
+touches the batch's own rows and no other.
+
+The price is lateness, and it is small. A row passed by outlives its period by one more interval, an
+hour by default, each time a transaction holds it just as a batch reaches it. A transaction holds a
+row for milliseconds, so in practice that is once; nothing bounds it in principle, so the run counts
+the rows it passed by among those still due, and a row that is never let go shows as a backlog that
+does not drain. No period in §3 is enforced to the minute in any case: a row goes at the first run
+after its period ends, and now at the first such run that finds it free.
+
 **It needs no coordination between instances.** NFR-06 requires that no instance assume it is alone,
-and every instance runs its own copy. Nothing is claimed or locked: a run selects a batch, and the
-delete re-reads those ids and removes whatever still exists, so an instance whose rows another
-already removed simply deletes fewer than it selected and reports the true count. Deleting an
-already-deleted row is the only concurrent outcome this pass can have, and it is harmless. The
+and every instance runs its own copy. Nothing is claimed between runs: a run selects a batch and
+deletes what it can lock, so an instance whose rows another holds or has already removed simply
+deletes fewer than it selected, reports the true count, and goes on to the rows behind them. The
 alternative — electing one instance to purge — fails in the worse direction, because an instance
 that assumed another was purging would stop purging the moment it ran alone.
 

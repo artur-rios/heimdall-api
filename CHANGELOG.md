@@ -9,6 +9,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The scheduled purge (NFR-19) no longer ends in a deadlock with a request that writes the rows it is removing
+  (#392). It deleted each batch row by row, by id, and waited for any row another transaction held, while the hard
+  delete of a scope (UC-05), of a person (UC-10) or of an application (UC-20) and the disabling of two-factor
+  (UC-39) take the same ended registration invitations and scope owner invitations, expired two-factor email codes
+  and spent application credentials in the order the table stores them. Each side could hold one row and wait for
+  the other until PostgreSQL ended one of them: the request was answered `503` "The data store is temporarily
+  unavailable. Please retry." (NFR-33), or the purge's batch was logged and left to the next run. A batch is now
+  one statement that locks its rows `FOR UPDATE SKIP LOCKED` and deletes the ones it got, for every table the purge
+  deletes from. A transaction that never waits cannot be one of two that wait for each other, so no order of rows
+  has to be kept between the purge and the requests. **What changes for an operator:** a row another transaction
+  holds just as a batch reaches it is left to the next run, so it outlives its retention period by one more purge
+  interval (`HEIMDALL_RETENTION_PURGE_INTERVAL_MINUTES`, an hour by default) each time that happens; the run counts
+  it among the rows "still due" of its log line, where a row that is never let go shows as a backlog that does not
+  drain. A batch whose rows are all held no longer ends a table's run: the rows behind it are removed in the same
+  run, where a full batch that removed nothing used to stop the table until the next one. Two instances purging at
+  once pass each other's rows by instead of one waiting for the other. No request, response or stored data
+  changes.
 - Three writes that delete several rows of one kind no longer end in a deadlock with a delete that takes the same
   rows the other way round (#392). A save deletes its rows by id, while a statement that deletes a set of rows, or
   a foreign key that removes the rows of a deleted parent, takes them in the order the table stores them, which is
@@ -25,10 +42,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   scope (UC-05), which now locks them in ascending id order before it deletes them, the order written down at
   `IScopeCascades`. The request PostgreSQL ended was answered `503` "The data store is temporarily unavailable.
   Please retry." (NFR-33), or was the removal of the other registrations or the purge's batch, which are logged
-  and left to the next run. No request, response or stored data changes. **Not covered:** the purge still deletes
-  ended registration invitations and scope owner invitations, expired two-factor email codes and spent application
-  credentials by id beside the hard deletes that take the same rows as the table stores them; one of the two can
-  still be ended there, and is answered or retried the same way.
+  and left to the next run. No request, response or stored data changes. The purge's other tables are the entry
+  above.
 - A first sign-in through Google into a scope while that scope is being deleted no longer slips past the deletion
   (#391). Deleting a scope acts on the members it finds, and a Google User created at that moment (UC-25) was not
   among them. Beside a hard delete (UC-05), a sign-up without an invitation code was answered `200` with a token
