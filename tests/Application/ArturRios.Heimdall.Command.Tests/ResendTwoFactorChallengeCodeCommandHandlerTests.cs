@@ -1,3 +1,4 @@
+using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Services;
@@ -7,6 +8,7 @@ using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
+using Microsoft.Extensions.Logging;
 using Moq;
 
 namespace ArturRios.Heimdall.Command.Tests;
@@ -35,12 +37,15 @@ public class ResendTwoFactorChallengeCodeCommandHandlerTests
     {
         public List<(long TwoFactorAuthId, string Email)> Reissues { get; } = [];
 
+        /// <summary>What a reissue answers: the errors of a code that could not be stored, or none.</summary>
+        public IEnumerable<string>? Errors { get; init; }
+
         public Task<IEnumerable<string>?> ReissueAsync(TwoFactorAuth twoFactorAuth, string email,
             CancellationToken cancellationToken = default)
         {
             Reissues.Add((twoFactorAuth.Id, email));
 
-            return Task.FromResult<IEnumerable<string>?>(null);
+            return Task.FromResult(Errors);
         }
 
         public Task<IEnumerable<string>?> RetireOutstandingAsync(long twoFactorAuthId) =>
@@ -54,8 +59,11 @@ public class ResendTwoFactorChallengeCodeCommandHandlerTests
         Mock<ITwoFactorChallengeTokenValidator> Validator,
         Person Person)
     {
+        /// <summary>What the handler logged.</summary>
+        public RecordingLogger<ResendTwoFactorChallengeCodeCommandHandler> Log { get; } = new();
+
         public ResendTwoFactorChallengeCodeCommandHandler Handler() =>
-            new(Persons, TwoFactorAuths, InMemoryAtomicWrites.Instance, Validator.Object, EmailCodeIssuer);
+            new(Persons, TwoFactorAuths, InMemoryAtomicWrites.Instance, Validator.Object, EmailCodeIssuer, Log);
 
         public Task<ArturRios.Output.DataOutput<Output.ResendTwoFactorChallengeCodeCommandOutput?>> ResendAsync() =>
             Handler().HandleAsync(new ResendTwoFactorChallengeCodeCommand { ChallengeToken = ChallengeToken });
@@ -149,6 +157,37 @@ public class ResendTwoFactorChallengeCodeCommandHandlerTests
         // caller supplied: the command has no address field, and this is why.
         var reissue = Assert.Single(fixture.EmailCodeIssuer.Reissues);
         Assert.Equal(Email, reissue.Email);
+        Assert.Empty(fixture.Log.Entries);
+
+        AssertIndistinguishable(output);
+    }
+
+    [UnitFact]
+    public async Task GivenTheReissueCouldNotBeStored_WhenResending_ThenTheAnswerIsUnchangedAndTheFailureIsLoggedOnceWithoutTheAddress()
+    {
+        // Given — #403: the issuer stopped at a failed write, so nothing was mailed. Only a challenge that
+        // was genuine and had reissues left can meet this, so the answer must not show it (FR-2F-16), and
+        // the log line is the only trace: no address, no token (NFR-22).
+        var fixture = await FixtureAsync() with
+        {
+            EmailCodeIssuer = new RecordingEmailCodeIssuer { Errors = [RelationalErrors.TransientMessage] }
+        };
+
+        // When
+        var output = await fixture.ResendAsync();
+
+        // Then
+        Assert.Single(fixture.EmailCodeIssuer.Reissues);
+
+        var (level, text) = Assert.Single(fixture.Log.Entries);
+        Assert.Equal(LogLevel.Error, level);
+        Assert.Contains("could not be stored", text);
+        Assert.Contains(RelationalErrors.TransientMessage, text);
+        Assert.DoesNotContain(Email, text);
+        Assert.DoesNotContain(ChallengeToken, text);
+
+        // Then — and the reissue stays charged: the budget is spent before the code goes out (FR-2F-13)
+        Assert.Equal(1, Assert.Single([.. fixture.TwoFactorAuths.Query()]).EmailCodeReissueCount);
 
         AssertIndistinguishable(output);
     }

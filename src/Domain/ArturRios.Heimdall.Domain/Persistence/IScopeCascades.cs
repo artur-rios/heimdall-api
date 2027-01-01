@@ -160,7 +160,9 @@ public sealed record ScopeMemberIds(
 ///         code (UC-37). So does the regeneration of the recovery codes before it deletes the old set
 ///         (UC-40, #392): its save takes those codes by id, and the configuration's delete takes them through
 ///         the foreign key, as the table stores them, so only the configuration's row keeps the two from
-///         holding one code each.
+///         holding one code each. And so does the reissue of an email code before it retires the outstanding
+///         ones, by id, and inserts the new one (UC-11, UC-36, UC-46, #403): the insert's key-share lock on
+///         the configuration is one a delete of it holds out, while that delete waits for a code retired.
 ///     </para>
 ///     <para>
 ///         <b>Where the order starts again.</b> A deletion that takes the scopes a person alone owns with it

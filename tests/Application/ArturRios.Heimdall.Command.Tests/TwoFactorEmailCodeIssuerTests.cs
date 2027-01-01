@@ -3,6 +3,7 @@ using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Security;
 using ArturRios.Output;
 using ArturRios.Util.Test.Attributes;
@@ -29,7 +30,13 @@ public class TwoFactorEmailCodeIssuerTests
     {
         public IScopeEmailSenders ScopeSenders { get; init; } = StubScopeEmailSenders.None;
 
-        public TwoFactorEmailCodeIssuer Issuer() => new(EmailCodes, EmailCodes, Sender.Object, ScopeSenders);
+        public IAtomicWrites AtomicWrites { get; init; } = InMemoryAtomicWrites.Instance;
+
+        /// <summary>The transactions the issuer opened, and what became of them.</summary>
+        public InMemoryWriteTransactions Transactions { get; } = new();
+
+        public TwoFactorEmailCodeIssuer Issuer() =>
+            new(EmailCodes, EmailCodes, Sender.Object, ScopeSenders, AtomicWrites, Transactions);
 
         public List<TwoFactorEmailCode> Codes() => [.. EmailCodes.Query()];
 
@@ -52,6 +59,24 @@ public class TwoFactorEmailCodeIssuerTests
             refuseUpdate
                 ? Task.FromResult(DataOutput<TwoFactorEmailCode>.New.WithError("The update was refused."))
                 : UpdateAsync(entity, cancellationToken);
+    }
+
+    /// <summary>The store, handing its rows newest first, as a table does not keep them by id, and keeping the order they are written in.</summary>
+    private sealed class NewestFirstCodes
+        : AsyncFakeRepository<TwoFactorEmailCode, long>, IAsyncRepository<TwoFactorEmailCode, long>,
+            IAsyncReadOnlyRepository<TwoFactorEmailCode, long>
+    {
+        public List<long> Updated { get; } = [];
+
+        IQueryable<TwoFactorEmailCode> IAsyncReadOnlyRepository<TwoFactorEmailCode, long>.Query() => Query().Reverse();
+
+        Task<DataOutput<TwoFactorEmailCode>> IAsyncRepository<TwoFactorEmailCode, long>.UpdateAsync(
+            TwoFactorEmailCode entity, CancellationToken cancellationToken)
+        {
+            Updated.Add(entity.Id);
+
+            return UpdateAsync(entity, cancellationToken);
+        }
     }
 
     private static Fixture NewFixture(AsyncFakeRepository<TwoFactorEmailCode, long>? emailCodes = null)
@@ -279,6 +304,90 @@ public class TwoFactorEmailCodeIssuerTests
         Assert.Equal(["The update was refused."], errors);
         Assert.Single(fixture.Codes());
         Assert.Empty(fixture.Sent);
+    }
+
+    // The retirement and the new code are one transaction (#403): a code that cannot be stored leaves the one
+    // the person holds as it was. The fakes cannot undo a write, so these show what the issuer asks of the
+    // transaction; UnstoredTwoFactorCodeTests shows the rollback against PostgreSQL.
+
+    [UnitFact]
+    public async Task GivenOutstandingCodes_WhenReissuing_ThenTheRetirementAndTheNewCodeAreOneCommittedTransaction()
+    {
+        // Given
+        var fixture = NewFixture();
+        await SeedCodeAsync(fixture);
+
+        // When
+        var errors = await fixture.Issuer().ReissueAsync(fixture.TwoFactorAuth, Email);
+
+        // Then
+        Assert.Null(errors);
+        Assert.Equal(1, fixture.Transactions.Begun);
+        Assert.Equal(1, fixture.Transactions.Committed);
+        Assert.Equal(0, fixture.Transactions.RolledBack);
+    }
+
+    [UnitTheory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task GivenAWriteOfTheReissueIsRefused_WhenReissuing_ThenTheTransactionIsNotCommittedAndNothingIsSent(
+        bool refuseCreate, bool refuseUpdate)
+    {
+        // Given
+        var fixture = NewFixture(new RefusingCodes(refuseCreate, refuseUpdate));
+        await SeedCodeAsync(fixture);
+
+        // When
+        var errors = await fixture.Issuer().ReissueAsync(fixture.TwoFactorAuth, Email);
+
+        // Then
+        Assert.NotNull(errors);
+        Assert.Equal(1, fixture.Transactions.Begun);
+        Assert.Equal(0, fixture.Transactions.Committed);
+        Assert.Equal(1, fixture.Transactions.RolledBack);
+        Assert.Empty(fixture.Sent);
+    }
+
+    [UnitFact]
+    public async Task GivenAnOutstandingCode_WhenReissuing_ThenTheConfigurationIsLockedInTheTransactionBeforeACodeIsWritten()
+    {
+        // Given — the order a delete of the configuration takes the rows in: the configuration, then its
+        // codes (IScopeCascades, "Where a parent goes first"). Taken the other way round, the two wait for
+        // each other.
+        var atomicWrites = new Mock<IAtomicWrites>();
+        var fixture = NewFixture() with { AtomicWrites = atomicWrites.Object };
+        await SeedCodeAsync(fixture);
+        var seenAtTheLock = new List<(int Begun, int Committed, int Live, int Stored)>();
+
+        atomicWrites
+            .Setup(writes => writes.LockTwoFactorAuthAsync(fixture.TwoFactorAuth))
+            .Callback(() => seenAtTheLock.Add((
+                fixture.Transactions.Begun, fixture.Transactions.Committed,
+                fixture.Codes().Count(code => !code.Used), fixture.Codes().Count)))
+            .Returns(Task.CompletedTask);
+
+        // When
+        await fixture.Issuer().ReissueAsync(fixture.TwoFactorAuth, Email);
+
+        // Then — once, with the transaction open and the seeded code still the only one, and still live
+        Assert.Equal([(1, 0, 1, 1)], seenAtTheLock);
+    }
+
+    [UnitFact]
+    public async Task GivenSeveralOutstandingCodesReadOutOfOrder_WhenReissuing_ThenTheyAreRetiredInAscendingIdOrder()
+    {
+        // Given — several rows of one kind are written by id (#383), whatever order the table hands them in
+        var codes = new NewestFirstCodes();
+        var fixture = NewFixture(codes);
+        var first = await SeedCodeAsync(fixture);
+        var second = await SeedCodeAsync(fixture);
+        var third = await SeedCodeAsync(fixture);
+
+        // When
+        await fixture.Issuer().ReissueAsync(fixture.TwoFactorAuth, Email);
+
+        // Then
+        Assert.Equal([first, second, third], codes.Updated);
     }
 
     [UnitFact]

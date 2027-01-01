@@ -8,6 +8,7 @@ using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Mediator.Command.Interfaces;
 using ArturRios.Output;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace ArturRios.Heimdall.Command.Handlers;
 
@@ -57,7 +58,8 @@ public class ResendTwoFactorChallengeCodeCommandHandler(
     IAsyncReadOnlyRepository<TwoFactorAuth, long> twoFactorReader,
     IAtomicWrites atomicWrites,
     ITwoFactorChallengeTokenValidator challengeTokenValidator,
-    ITwoFactorEmailCodeIssuer emailCodeIssuer)
+    ITwoFactorEmailCodeIssuer emailCodeIssuer,
+    ILogger<ResendTwoFactorChallengeCodeCommandHandler> logger)
     : ICommandHandlerAsync<ResendTwoFactorChallengeCodeCommand, ResendTwoFactorChallengeCodeCommandOutput>
 {
     /// <summary>
@@ -93,10 +95,20 @@ public class ResendTwoFactorChallengeCodeCommandHandler(
     ///     write fail. Neither outcome reaches the caller.
     /// </summary>
     /// <remarks>
-    ///     The charge is one conditional write (<see cref="IAtomicWrites" />) that only succeeds while
-    ///     the challenge is still outstanding and under the cap. Incrementing a count read earlier
-    ///     let parallel resends all read "under the cap" and overwrite each other's increments, so a
-    ///     burst could mail many more codes — and buy many more guesses — than FR-2F-13 allows.
+    ///     <para>
+    ///         The charge is one conditional write (<see cref="IAtomicWrites" />) that only succeeds while
+    ///         the challenge is still outstanding and under the cap. Incrementing a count read earlier
+    ///         let parallel resends all read "under the cap" and overwrite each other's increments, so a
+    ///         burst could mail many more codes — and buy many more guesses — than FR-2F-13 allows.
+    ///     </para>
+    ///     <para>
+    ///         A reissue that could not be stored mails nothing and leaves the code the person holds as the
+    ///         live one (<see cref="ITwoFactorEmailCodeIssuer.ReissueAsync" />); the charge stands, as above.
+    ///         The answer cannot say so (FR-2F-16): a failure is only ever met by a challenge that was
+    ///         genuine and had reissues left, which is what the single answer keeps to itself. So it is
+    ///         logged here (#403), as the recovery worker logs a link it could not store (#394), since
+    ///         nothing else would show it.
+    ///     </para>
     /// </remarks>
     private async Task ReissueAsync(TwoFactorAuth twoFactorAuth, Guid challengeId, string email,
         CancellationToken cancellationToken)
@@ -106,7 +118,16 @@ public class ResendTwoFactorChallengeCodeCommandHandler(
             return;
         }
 
-        await emailCodeIssuer.ReissueAsync(twoFactorAuth, email, cancellationToken);
+        var errors = await emailCodeIssuer.ReissueAsync(twoFactorAuth, email, cancellationToken);
+
+        if (errors is not null)
+        {
+            // Neither the address, the code nor the challenge in the log (NFR-22): the errors are the
+            // repository's fixed texts.
+            logger.LogError(
+                "A two-factor email code was not sent again: its reissue could not be stored: {Errors}",
+                string.Join(" | ", errors));
+        }
     }
 
     /// <summary>

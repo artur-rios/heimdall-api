@@ -1940,7 +1940,7 @@ sequenceDiagram
 1. Caller sends `POST /api/auth/2fa/enable` with the method(s) they want: `App`, `Email`, or both, and their `currentPassword` (FR-2F-18).
 2. The system confirms the caller has no already-active two-factor configuration, that their account-email budget would admit a send when `Email` is selected (AF-36f, AF-36g), and that `currentPassword` matches their password (AF-36e); with `Email`, it then reserves the send (FR-2F-19), and creates (or reuses a not-yet-confirmed) `TWO_FACTOR_AUTH` row for them.
 3. If `App` was selected, the system generates a random TOTP secret (RFC 6238), stores it encrypted, and returns an `otpauth://` provisioning URI for QR scanning. The plaintext secret is never stored — only the encrypted form.
-4. If `Email` was selected, the system generates a random 6-digit code, stores it (hashed, 10-minute expiry), and sends it through the email service.
+4. If `Email` was selected, the system generates a random 6-digit code, stores it (hashed, 10-minute expiry), and sends it through the email service. Retiring the code of an earlier, unconfirmed setup (AF-36d) and storing the new one are one transaction (#403): if the new code cannot be stored, the request is answered as any failed write is (`503 Service Unavailable` when the database may accept it later), nothing is mailed, the send reserved in step 2 stays charged (FR-PE-16), and a code already mailed still confirms.
 5. The system returns success, confirming which method(s) are pending confirmation. Nothing is active yet — UC-37 finishes the job.
 
 **Main Flow (b — read the caller's own status):**
@@ -2204,6 +2204,8 @@ sequenceDiagram
 5. The system retires the person's outstanding email codes and stores a fresh one, hashed, expiring per FR-2F-03.
 6. The system mails the code to the person's stored address.
 7. The system answers `200 OK`, carrying no data.
+
+Step 5 is one transaction (#403): if the fresh code cannot be stored, the outstanding codes stay valid and nothing is mailed, so the person keeps the code they hold. The reissue of step 4 stays charged, since the budget is spent before the code goes out (NFR-27), and the answer is still step 7's: only a genuine challenge with reissues left can meet the failure, which is what the single answer keeps to itself. The failure is logged instead, without the address, the code or the challenge (NFR-22).
 
 **Alternative Flows:**
 

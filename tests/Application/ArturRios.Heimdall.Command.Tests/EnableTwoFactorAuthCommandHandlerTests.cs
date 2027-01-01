@@ -54,7 +54,8 @@ public class EnableTwoFactorAuthCommandHandlerTests
                 // The real issuer over the fake repositories and the recording sender, so the
                 // assertions about what lands in EmailCodes — and about the address the code went
                 // to — keep testing the behaviour rather than the call.
-                new TwoFactorEmailCodeIssuer(EmailCodes, EmailCodes, EmailSender.Object, StubScopeEmailSenders.None),
+                new TwoFactorEmailCodeIssuer(EmailCodes, EmailCodes, EmailSender.Object, StubScopeEmailSenders.None,
+                InMemoryAtomicWrites.Instance, InMemoryWriteTransactions.Instance),
                 Protector.Object,
                 InMemoryAtomicWrites.Instance,
                 new AdminEmailOptions { Cooldown = TimeSpan.FromMinutes(5) },

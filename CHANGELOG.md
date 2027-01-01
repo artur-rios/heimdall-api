@@ -9,6 +9,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A two-factor email code that cannot be stored no longer costs the person the code they hold, and the anonymous
+  reissue no longer fails in silence (#403). Issuing a code retires the configuration's outstanding ones and then
+  stores the new one; each write was committed on its own, so when the new code could not be stored (a connection
+  lost, a statement ended) the old one was already retired and nothing replaced it. Nothing was mailed, which was
+  right, but the person held a dead code. Asking for the code again at sign-in (UC-46,
+  `POST /api/auth/2fa/challenge/resend`) answered its one `200` as it must (FR-2F-16) and wrote no log line: the
+  person's code stopped working, one of the challenge's three reissues was spent (FR-2F-13), and nothing told an
+  operator why. Initiating a pending email setup again (UC-36, `POST /api/auth/2fa/enable`) answered `503`, but the
+  code mailed before no longer confirmed, and the retry was refused `429` for the account-email cooldown
+  (FR-PE-16). Reproduced through HTTP against PostgreSQL with the insert failed. The retirement and the new code
+  are now one transaction: either the new code replaces the old ones, or the old ones stand and the code the
+  person holds still signs them in or confirms their setup. There is never more than one live code either way.
+  The reissue stays charged to the challenge, and the setup's send to the account-email budget, as each budget is
+  spent before anything is issued. UC-46 still answers every request alike, and now logs the failure at Error,
+  once: "A two-factor email code was not sent again: its reissue could not be stored", with the data layer's fixed
+  error text and neither the address, the code nor the challenge (NFR-22). A sign-in (UC-11) and a setup (UC-36)
+  answer the failure as before, `503` "The data store is temporarily unavailable. Please retry." when the database
+  may accept the write later. The new code is now hashed before anything is retired, so a request the password
+  hash gate turns away (`503`) leaves the old code valid too. **What changes for an operator:** issuing a code
+  takes the configuration's row lock first (`SELECT 1 … FOR NO KEY UPDATE`), then its outstanding codes in
+  ascending id order, then inserts: the order a delete of the configuration takes them in, so a reissue beside a
+  person's hard delete waits for it, or makes it wait, and neither is ended as a deadlock's victim (reproduced
+  without the lock: `40P01`). No request, response or status changes.
+
 - A person's deletion that meets a scope or a customer account of theirs committed in the same instant is told to
   retry, no longer answered `500` (#402). A logical deletion (UC-09), a hard deletion (UC-10) and a person's own
   erasure request (UC-42) lock the scopes the person owns, then the customer accounts they will write, and write

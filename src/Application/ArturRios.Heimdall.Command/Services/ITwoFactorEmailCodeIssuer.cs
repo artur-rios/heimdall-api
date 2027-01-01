@@ -32,11 +32,18 @@ public interface ITwoFactorEmailCodeIssuer
     /// <param name="email">The address to mail it to — the person's own, never one a caller supplied.</param>
     /// <param name="cancellationToken">The request's, for the lookup of the scope's sender.</param>
     /// <returns>
-    ///     <see langword="null" /> on success, or the persistence errors that stopped it. Delivery
+    ///     <see langword="null" /> on success, or the persistence errors that stopped it. On errors
+    ///     nothing was retired, stored or mailed (#403): the retirement and the new code are one
+    ///     transaction, so the code the person holds is still the live one. A caller that answers
+    ///     somebody returns the errors, which <c>DataAccessMessageMap</c> gives their status; one that
+    ///     does not (UC-46) logs them, since nothing else will. Delivery
     ///     failures are not reported: the code is persisted before it is sent, and no use case
     ///     defines a flow in which a caller is told the mail did not go out — that is precisely what
     ///     UC-46 exists to let them retry.
     /// </returns>
+    /// <remarks>
+    ///     Opens a transaction of its own, so the caller must not hold one (<c>IWriteTransactions</c>).
+    /// </remarks>
     Task<IEnumerable<string>?> ReissueAsync(TwoFactorAuth twoFactorAuth, string email,
         CancellationToken cancellationToken = default);
 
