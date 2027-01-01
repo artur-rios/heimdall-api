@@ -9,6 +9,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A person's deletion that meets a scope or a customer account of theirs committed in the same instant is told to
+  retry, no longer answered `500` (#402). A logical deletion (UC-09), a hard deletion (UC-10) and a person's own
+  erasure request (UC-42) lock the scopes the person owns, then the customer accounts they will write, and write
+  only what they locked. A customer who creates a scope (UC-01) at that moment holds their account's row, which
+  the deletion asks for after it has read which scopes to lock: when the creation commits, the deletion finds a
+  billed scope of the person's that it did not lock. So it does when a System Admin opens an account for the
+  person (UC-80) between the deletion's look at their account and its write of it. The deletion rightly wrote
+  neither, and nothing of it was kept, but it said so with an unhandled error: `500` "Internal server error,
+  please try again later", for a request that goes through when sent again. It is now answered as a request
+  PostgreSQL ends to break a deadlock is (NFR-33): `503` "The data store is temporarily unavailable. Please
+  retry.", with a null `data` and no `Retry-After`, the transaction rolled back, and one Warning line with the
+  route template, the status and the trace id. Sent again, the deletion reads the new scope or account before it
+  locks, and takes it with the person. The API does not retry by itself and takes no further lock. The
+  anonymisation pass (NFR-20), which can meet the same scope when it suspends a person whose erasure was waiting,
+  is unchanged: it logs the step, reports it in its run, and takes the person again on its next run. A deletion
+  that reached its writes without having taken its locks at all would be a defect in the API, not this case, and
+  is still an unhandled error. No request or response changes otherwise: the three operations already listed
+  `503`.
+
 - A hard delete that reaches invitations no longer ends in a deadlock with another hard delete, or with the
   anonymisation pass, that reaches the same ones. An invitation is reached by its scope, by the person it names or
   who sent it, and by the application that sent it, so a deletion passed over `heimdall.scope_owner_invitation` and

@@ -815,8 +815,15 @@ public class CustomerScopeCascadeTests(PostgresFixture db) : WebApiTest<Program>
 
         public Task LockCustomerAccountAsync(long customerAccountId) => inner.LockCustomerAccountAsync(customerAccountId);
 
+        public Task LockCustomerAccountsAsync(IReadOnlyCollection<long> customerAccountIds) =>
+            inner.LockCustomerAccountsAsync(customerAccountIds);
+
         public bool HoldsScopeLock(long scopeId) => inner.HoldsScopeLock(scopeId);
 
         public bool HoldsCustomerAccountLock(long customerAccountId) => inner.HoldsCustomerAccountLock(customerAccountId);
+
+        public bool TookScopeLocks => inner.TookScopeLocks;
+
+        public bool TookCustomerAccountLocks => inner.TookCustomerAccountLocks;
     }
 }

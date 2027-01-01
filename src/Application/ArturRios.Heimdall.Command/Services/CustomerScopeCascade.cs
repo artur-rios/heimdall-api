@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using ArturRios.Data.Relational.Core.Interfaces;
+using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Domain.Persistence;
@@ -26,8 +27,27 @@ namespace ArturRios.Heimdall.Command.Services;
 ///     so the request gets the status <c>DataAccessMessageMap</c> gives the failure, as for a write of its own, and
 ///     a scheduled pass throws them (<see cref="CustomerCascadeResult.ThrowIfFailed" />). Either way the caller
 ///     leaves its transaction uncommitted, and nothing is kept. Thrown as an exception of the error's text alone,
-///     as they were, a request was answered 500 for a failure it could simply send again. What is still thrown is
-///     a mistake in the code: a write whose lock the caller does not hold.
+///     as they were, a request was answered 500 for a failure it could simply send again.
+///     <para>
+///         <b>A row committed after the locks is answered too</b> (#402). The deletion locks the scopes it read
+///         (<see cref="LockedPerson.LockAsync" />) and then the accounts it read
+///         (<see cref="SubscriptionBlocksUnderLockAsync" />), and writes only those. A billed scope the person
+///         came to own alone since, which their own creation of one (UC-01) commits while the deletion waits for
+///         it on the account's row, or an account opened for them since (UC-80), is not among them: writing it
+///         unlocked, or locking it now and out of order, is what the locks are there to rule out.
+///         <see cref="SuspendAsync" /> and <see cref="FinishAsync" /> write nothing then and answer
+///         <see cref="CustomerCascadeResult.Raced" />, the data store's "temporarily unavailable" error: the
+///         request is answered 503, as a deadlock's victim is (NFR-33), its transaction rolled back, and the same
+///         request sent again reads the row before it locks. It was thrown, and answered 500.
+///     </para>
+///     <para>
+///         <b>What is still thrown is a mistake in the code</b>, which no retry mends: a write in a transaction
+///         that never took the locks of its kind. The two are told apart by what the transaction did, not by
+///         what is missing: with <see cref="IInvariantLocks.TookScopeLocks" /> a scope not held is one committed
+///         after the locks, and without it the caller never locked; <see cref="IInvariantLocks.TookCustomerAccountLocks" />
+///         says the same of an account, and of whether the guard ran. <see cref="DeleteIfOrphanedAsync" /> is
+///         given the one account its caller locked, so an account not held there is always the caller's mistake.
+///     </para>
 /// </remarks>
 public interface ICustomerScopeCascade
 {
@@ -58,7 +78,14 @@ public interface ICustomerScopeCascade
     ///     cascade, then leaves the person's own account without a plan or grant, so the scopes others still own
     ///     take no new users.
     /// </summary>
-    /// <returns>The errors of the write that stopped it, or none: the caller commits only then.</returns>
+    /// <returns>
+    ///     The errors of the write that stopped it, the race's (<see cref="CustomerCascadeResult.Raced" />) when a
+    ///     scope or an account to write was committed after the caller's locks, or none: the caller commits only then.
+    /// </returns>
+    /// <exception cref="InvalidOperationException">
+    ///     The open transaction never took the scope locks, or never ran the guard
+    ///     (<see cref="SubscriptionBlocksUnderLockAsync" />), and there is a scope or an account to write.
+    /// </exception>
     Task<CustomerCascadeResult> SuspendAsync(long personId, DateTime now);
 
     /// <summary>
@@ -76,7 +103,14 @@ public interface ICustomerScopeCascade
     ///     soft-deleted, through UC-05's purge; then the person's own account is deleted if no scope is billed to it,
     ///     or else left holderless, its scopes frozen until a System Admin moves them (UC-82).
     /// </summary>
-    /// <returns>The errors of the write that stopped it, or none: the caller commits only then.</returns>
+    /// <returns>
+    ///     The errors of the write that stopped it, the race's (<see cref="CustomerCascadeResult.Raced" />) when a
+    ///     scope or an account to write was committed after the caller's locks, or none: the caller commits only then.
+    /// </returns>
+    /// <exception cref="InvalidOperationException">
+    ///     The open transaction never took the scope locks, or never ran the guard
+    ///     (<see cref="SubscriptionBlocksUnderLockAsync" />), and there is a scope or an account to write.
+    /// </exception>
     Task<CustomerCascadeResult> FinishAsync(long personId, DateTime now);
 
     /// <summary>
@@ -119,24 +153,40 @@ public sealed record ScopePurgeTotals(
 
 /// <summary>
 ///     How a write of <see cref="ICustomerScopeCascade" /> ended: the errors of the repository write that stopped
-///     it, or none when everything was written. On errors the caller must not commit.
+///     it, the error of a row committed after the caller's locks (<see cref="Raced" />), or none when everything
+///     was written. On errors the caller must not commit.
 /// </summary>
 public sealed record CustomerCascadeResult(IReadOnlyList<string> Errors)
 {
     /// <summary>Everything was written.</summary>
     public static CustomerCascadeResult Done { get; } = new([]);
 
+    /// <summary>
+    ///     Nothing was written: a scope or an account the deletion must write was committed after it took its locks
+    ///     (#402). Its error is <see cref="RelationalErrors.TransientMessage" />, which <c>DataAccessMessageMap</c>
+    ///     answers 503: what a deadlock's victim is told (NFR-33), and as true here, since the transaction is rolled
+    ///     back and the same request sent again is decided anew.
+    /// </summary>
+    /// <param name="found">
+    ///     What was found unlocked, for <see cref="ThrowIfFailed" /> and so for a pass's log. Never for an answer: it
+    ///     names rows by their ids.
+    /// </param>
+    public static CustomerCascadeResult Raced(string found) => new([RelationalErrors.TransientMessage]) { Race = found };
+
+    /// <summary>What a <see cref="Raced" /> result found unlocked; <c>null</c> for any other.</summary>
+    public string? Race { get; private init; }
+
     public bool Failed => Errors.Count > 0;
 
     /// <summary>
-    ///     For a caller that answers nobody, a scheduled pass: throws the errors, so the pass's transaction rolls
-    ///     back and the pass handles the step as it does any that throws.
+    ///     For a caller that answers nobody, a scheduled pass: throws the errors, or what a race found, so the
+    ///     pass's transaction rolls back and the pass handles the step as it does any that throws.
     /// </summary>
     public void ThrowIfFailed()
     {
         if (Failed)
         {
-            throw new InvalidOperationException(string.Join(" | ", Errors));
+            throw new InvalidOperationException(Race ?? string.Join(" | ", Errors));
         }
     }
 }
@@ -179,7 +229,9 @@ public class CustomerScopeCascade(
                 .ToListAsync(cancellationToken));
         }
 
-        await LockAscendingAsync(accountIds);
+        // In ascending id order, and taken even when there is none: the transaction has read which accounts it will
+        // write, so one it finds later was committed since (RequireHeld).
+        await locks.LockCustomerAccountsAsync(accountIds);
 
         // A query, not a tracked copy: the account as the last writer under the lock committed it.
         return await impacts.SubscriptionBlocksAsync(personId, cancellationToken);
@@ -189,7 +241,11 @@ public class CustomerScopeCascade(
     {
         var scopeIds = await impacts.SoleBilledScopeIdsAsync(personId, includeDeleted: false);
         var ownId = await AccountIdOfAsync(personId);
-        RequireHeld(scopeIds, ownId is { } own ? [own] : []);
+
+        if (RequireHeld(scopeIds, ownId is { } own ? [own] : []) is { } raced)
+        {
+            return raced;
+        }
 
         foreach (var scope in await ScopesAsync(scopeIds))
         {
@@ -208,7 +264,7 @@ public class CustomerScopeCascade(
 
     public async Task LockInvitationsAsync(long personId, bool deletingThePerson)
     {
-        // The scopes FinishAsync will purge. One the person comes to own alone after this is refused there, since
+        // The scopes FinishAsync will purge. One the person comes to own alone after this stops it there, since
         // its lock is not held either (RequireHeld); one they stop owning alone is locked here for nothing.
         var scopeIds = await impacts.SoleBilledScopeIdsAsync(personId, includeDeleted: true);
 
@@ -223,7 +279,11 @@ public class CustomerScopeCascade(
         // empty and holderless — must be one the guard locked, in ascending id order, before anything is deleted.
         var ownId = await AccountIdOfAsync(personId);
         var othersIds = scopes.Select(scope => scope.CustomerAccountId).OfType<long>().Distinct().ToList();
-        RequireHeld([.. scopes.Select(scope => scope.Id)], ownId is { } own ? [.. othersIds, own] : othersIds);
+
+        if (RequireHeld([.. scopes.Select(scope => scope.Id)], ownId is { } own ? [.. othersIds, own] : othersIds) is { } raced)
+        {
+            return raced;
+        }
 
         foreach (var scope in scopes)
         {
@@ -354,33 +414,42 @@ public class CustomerScopeCascade(
     /// <summary>
     ///     Refuses to write a scope the caller didn't lock, or an account the guard
     ///     (<see cref="SubscriptionBlocksUnderLockAsync" />) didn't. One the person came to own after those locks were
-    ///     taken — an ownership gained since, which takes no lock — would otherwise be written unlocked, or locked now,
-    ///     after other accounts and out of their ascending order. The exception rolls the caller's transaction back: the
-    ///     request fails as any unexpected error does, and the anonymisation pass takes the person again next run.
+    ///     taken — a scope they created, an ownership gained, an account opened for them, none of which waits for
+    ///     the deletion's locks — would otherwise be written unlocked, or locked now, after other accounts and out of
+    ///     their ascending order. Nothing is written, and the caller leaves its transaction uncommitted: a request is
+    ///     told to retry (NFR-33), and a pass takes the person again next run.
     /// </summary>
-    private void RequireHeld(IReadOnlyCollection<long> scopeIds, IReadOnlyCollection<long> accountIds)
+    /// <returns>
+    ///     <c>null</c> when every scope and account is held. <see cref="CustomerCascadeResult.Raced" /> when one is
+    ///     not and the transaction did take its locks of that kind: the row was not there to be read when they were
+    ///     taken, so another transaction committed it since.
+    /// </returns>
+    /// <exception cref="InvalidOperationException">
+    ///     A scope is not held and the transaction took no scope locks, or an account is not held and the guard never
+    ///     ran in it: the caller's mistake, which would fail the same way however often it were sent again.
+    /// </exception>
+    private CustomerCascadeResult? RequireHeld(IReadOnlyCollection<long> scopeIds, IReadOnlyCollection<long> accountIds)
     {
         var scopes = scopeIds.Where(id => !locks.HoldsScopeLock(id)).ToList();
         var accounts = accountIds.Where(id => !locks.HoldsCustomerAccountLock(id)).ToList();
 
-        if (scopes.Count > 0 || accounts.Count > 0)
+        if (scopes.Count == 0 && accounts.Count == 0)
+        {
+            return null;
+        }
+
+        var unlocked =
+            $"scopes [{string.Join(", ", scopes)}] and customer accounts [{string.Join(", ", accounts)}]";
+
+        if ((scopes.Count > 0 && !locks.TookScopeLocks) || (accounts.Count > 0 && !locks.TookCustomerAccountLocks))
         {
             throw new InvalidOperationException(
-                $"The deletion would write scopes [{string.Join(", ", scopes)}] and customer accounts " +
-                $"[{string.Join(", ", accounts)}] it didn't lock: the person came to own them after the locks were taken.");
+                $"The deletion would write {unlocked} in a transaction that never took their locks: the caller " +
+                "locks the person's scopes and runs the subscription guard first.");
         }
-    }
 
-    /// <summary>
-    ///     Locks the accounts <paramref name="accountIds" /> in ascending id order, the order every writer of more than
-    ///     one account takes them in. A row this transaction already holds is taken again at no wait.
-    /// </summary>
-    private async Task LockAscendingAsync(IEnumerable<long> accountIds)
-    {
-        foreach (var accountId in accountIds.Distinct().Order())
-        {
-            await locks.LockCustomerAccountAsync(accountId);
-        }
+        return CustomerCascadeResult.Raced(
+            $"The deletion would write {unlocked} it didn't lock: the person came to own them after the locks were taken.");
     }
 
     private Task<long?> AccountIdOfAsync(long personId) => accountReader.Query()

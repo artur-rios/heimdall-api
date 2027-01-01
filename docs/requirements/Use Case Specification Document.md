@@ -250,8 +250,9 @@ logically deleted holder, under an account with no plan, and a hard-deleted hold
 the foreign key it broke; one that follows a suspension or a lapse is refused as AF-01f or AF-01g; and of two
 creations at the plan's last place the second is refused as AF-01f (FR-BI-06). A deletion of the holder that follows
 the creation takes the new scope with the others they alone own, unless it had taken its own locks before the scope
-was committed: it then fails whole, as for any ownership gained after its locks, and goes through when sent again. A
-System Admin's unbilled scope takes no lock.
+was committed: it then writes nothing and is answered `503 Service Unavailable` — "The data store is temporarily
+unavailable. Please retry." (NFR-33, #402), as for any ownership gained after its locks, and goes through when sent
+again. A System Admin's unbilled scope takes no lock.
 
 **Alternative Flows:**
 

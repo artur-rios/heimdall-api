@@ -21,7 +21,8 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///     (AF-09f, NFR-32). Nothing cascades: the person's join rows,
 ///     tokens, and owned applications are untouched. All failures are returned as errors on the
 ///     <see cref="DataOutput{T}" /> rather than thrown, a failed write of the customer cascade
-///     (<see cref="ICustomerScopeCascade" />) included.
+///     (<see cref="ICustomerScopeCascade" />) included, and a scope or an account of the person's committed after
+///     the locks were taken, which is answered as the data store's transient failure (503, NFR-33, #402).
 /// </summary>
 /// <remarks>
 ///     <b>Under the locks of the person's scopes and of the System Admin set</b> (#202, #203). The guards
@@ -154,7 +155,9 @@ public class DeletePersonCommandHandler(
 
         // The billed scopes they alone own are soft-deleted with them, and their account loses its plan, under
         // the same locks and in the same transaction (the cascade the deletion-impact preview lists). A write of it
-        // that fails is answered as a write of this handler's would be, and the rollback keeps the person live.
+        // that fails is answered as a write of this handler's would be, and the rollback keeps the person live. So
+        // is a scope of theirs committed since the locks, which the cascade writes nothing for: 503, and a retry
+        // locks it with the others (#402).
         var cascade = await customerCascade.SuspendAsync(person.Id, now);
 
         if (cascade.Failed)

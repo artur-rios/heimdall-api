@@ -8,6 +8,7 @@ using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Data.Persistence;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Heimdall.Shared.Billing;
 using ArturRios.Heimdall.Shared.Retention;
 using ArturRios.Heimdall.WebApi.Security;
@@ -15,6 +16,7 @@ using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Util.Test.Attributes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
@@ -46,9 +48,17 @@ public class IdentityAnonymisationTests(PostgresFixture fixture)
         PurgeBatchSize = 500
     };
 
+    /// <param name="context">The context every repository reads and writes.</param>
+    /// <param name="retention">The retention configuration; this class's by default.</param>
+    /// <param name="billingProvider">The configured payment provider's name; billing off by default.</param>
+    /// <param name="locks">The invariant locks; the real ones over <paramref name="context" /> by default.</param>
+    /// <param name="logger">What the pass logs to; nothing by default.</param>
     internal static AnonymiseExpiredDeletionsCommandHandler Handler(
-        AppDbContext context, DataRetentionOptions? retention = null, string? billingProvider = null)
+        AppDbContext context, DataRetentionOptions? retention = null, string? billingProvider = null,
+        IInvariantLocks? locks = null, ILogger<AnonymiseExpiredDeletionsCommandHandler>? logger = null)
     {
+        locks ??= new InvariantLocks(context);
+
         var persons = new EfRepository<Person, long>(context);
         var googleUsers = new EfRepository<GoogleUser, long>(context);
         var passwordResetTokens = new EfRepository<PasswordResetToken, long>(context);
@@ -67,13 +77,13 @@ public class IdentityAnonymisationTests(PostgresFixture fixture)
             new EfRepository<ScopeOwnerInvitation, long>(context),
             new EfRepository<RegistrationInvitation, long>(context),
             AuditLog(context),
-            NullLogger<AnonymiseExpiredDeletionsCommandHandler>.Instance,
+            logger ?? NullLogger<AnonymiseExpiredDeletionsCommandHandler>.Instance,
             new WriteTransactions(context),
-            new InvariantLocks(context),
+            locks,
             billingProvider is null
-                ? TestCustomerScopeCascade.For(context)
-                : TestCustomerScopeCascade.For(context, billing: new BillingOptions { Provider = billingProvider },
-                    provider: new FakeBillingProvider { Name = billingProvider }));
+                ? TestCustomerScopeCascade.For(context, locks)
+                : TestCustomerScopeCascade.For(context, locks, new BillingOptions { Provider = billingProvider },
+                    new FakeBillingProvider { Name = billingProvider }));
     }
 
     /// <summary>The real audit writer, actorless as the scheduled pass is.</summary>
