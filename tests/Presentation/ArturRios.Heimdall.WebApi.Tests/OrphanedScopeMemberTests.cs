@@ -604,6 +604,8 @@ public class OrphanedScopeMemberTests(PostgresFixture db)
     private sealed class NoVerificationEmail : IEmailVerificationService
     {
         public Task<LinkIssueResult> IssueAndSendAsync(Person person) => Task.FromResult(LinkIssueResult.Sent);
+
+        public Task<LinkIssueResult> ReissueAndSendAsync(Person person) => Task.FromResult(LinkIssueResult.Sent);
     }
 
     /// <summary>UC-47's queue, which a registration with a code never reaches.</summary>

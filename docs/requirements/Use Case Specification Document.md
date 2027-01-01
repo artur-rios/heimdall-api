@@ -1147,6 +1147,8 @@ sequenceDiagram
 5. The system sends the verification email.
 6. The system returns success.
 
+Steps 3 and 4 are one transaction (#405), and the email of step 5 is sent only once it is committed: if the new token cannot be stored, the request is answered as any failed write is (`503 Service Unavailable` when the database may accept it later), nothing is mailed and the links already mailed stay valid. The send reserved in step 2 stays charged (FR-PE-16), so the same request inside the cooldown is AF-15b, and a link the person already holds verifies their address meanwhile.
+
 **Alternative Flows:**
 
 | ID | Condition | Outcome |
@@ -2660,7 +2662,7 @@ sequenceDiagram
 2. The system finds the person and confirms the actor may act on them: a System Admin on anyone; a Scope Admin only on a `User` of a scope they own.
 3. The system refuses a person whose processing is restricted (NFR-24), who is logically deleted, or whose address is already verified.
 4. The system refuses if a verification email went to this person within the cooldown — any verification token issued for them in that window, by anyone, used or not (FR-EV-07).
-5. As UC-15 does, the system retires the person's live verification tokens, issues a new one and mails its link to the person's stored address, using the scope's verification URL when it has one.
+5. As UC-15 does, the system retires the person's live verification tokens, issues a new one and mails its link to the person's stored address, using the scope's verification URL when it has one. Retiring the live tokens and storing the new one are one transaction (#405), and the link is mailed only once it is committed: if the new token cannot be stored, the request is answered as any failed write is (`503 Service Unavailable` when the database may accept it later), nothing is mailed, the person's live links stay valid, and no cooldown starts (step 4), since no token was issued.
 6. The system answers with a fixed message; the token is never returned, logged or accepted.
 
 **Alternative Flows:**

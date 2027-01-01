@@ -9,6 +9,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A verification link sent again that cannot be stored no longer costs the person the links they hold (#405). A
+  person asking for their link again (UC-15, `POST /api/auth/resend-verification`) and an administrator sending one
+  (UC-51, `POST /api/persons/{id}/verification-email`) retire the person's live links and then store the new one;
+  each write was committed on its own, so when the new token could not be stored (a connection lost, a statement
+  ended) the earlier links were already retired and nothing replaced them. Since #394 the request answered the
+  failure and mailed nothing, which was right, but every link the person held then answered "Token already used.",
+  and for their own request the send was already charged to the account-email budget (FR-PE-16), so the retry was
+  refused `429` until the cooldown ran out. A failed retirement of the second of two links left the first retired
+  the same way. Reproduced through HTTP against PostgreSQL with the insert failed. The retirement and the new token
+  are now one transaction: either the new link replaces the earlier ones, or they stand and still verify the
+  address. The link is mailed only once that transaction is committed, so a link is never mailed whose token was
+  not stored or beside links that were not retired. A person's own send stays charged to their budget, as that
+  budget is spent before anything is issued: the retry inside the cooldown is still `429`, and the link they hold
+  is what works meanwhile. An administrator's retry goes through at once, since no token was issued. The answers
+  are as before: `503` "The data store is temporarily unavailable. Please retry." when the database may accept the
+  write later, `409` or `400` for the other failures of a write. **What changes for an operator:** the two
+  requests now hold the person's live links, in ascending id order, until the new token is inserted (whose foreign
+  key takes a key-share lock on the person's row): the order a hard delete of the person or of their scope takes
+  the links and then the person in, so one waits for the other and neither is ended as a deadlock's victim. No
+  request, response or status changes.
+
 - A two-factor email code that cannot be stored no longer costs the person the code they hold, and the anonymous
   reissue no longer fails in silence (#403). Issuing a code retires the configuration's outstanding ones and then
   stores the new one; each write was committed on its own, so when the new code could not be stored (a connection

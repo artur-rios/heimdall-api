@@ -14,15 +14,17 @@ namespace ArturRios.Heimdall.Command.Handlers;
 /// <summary>
 ///     Handles <see cref="ResendVerificationEmailCommand" /> (UC-15): refuses an address that is
 ///     already verified (AF-15a) and a request the person's account-email budget refuses (AF-15b,
-///     AF-15c, FR-PE-16), retires every verification link the caller still holds, and has a fresh one
-///     issued and mailed (FR-EV-04).
+///     AF-15c, FR-PE-16), and has every verification link the caller still holds replaced by a fresh
+///     one, which is mailed (FR-EV-04).
 /// </summary>
 /// <remarks>
 ///     <para>
 ///         The counterpart of <see cref="VerifyEmailCommandHandler" />: that one spends a token, this
 ///         one replaces it. Issuing is not done here — <see cref="IEmailVerificationService" /> has
 ///         owned the token's length, alphabet, and lifetime since UC-06, and this handler decides only
-///         whether and when to call it.
+///         whether and when to call it. The retirement of the earlier links is the service's too (#405): it
+///         and the new token are one transaction there, so a link that cannot be stored leaves the ones the
+///         person holds valid.
 ///     </para>
 ///     <para>
 ///         There is no input to validate and no authorization rule to enforce, because the request has
@@ -48,8 +50,6 @@ namespace ArturRios.Heimdall.Command.Handlers;
 /// </remarks>
 public class ResendVerificationEmailCommandHandler(
     IAsyncReadOnlyRepository<Person, long> personReader,
-    IAsyncReadOnlyRepository<EmailVerificationToken, long> tokenReader,
-    IAsyncRepository<EmailVerificationToken, long> tokenWriter,
     IEmailVerificationService emailVerification,
     AdminEmailOptions emailOptions,
     IAtomicWrites atomicWrites,
@@ -91,24 +91,15 @@ public class ResendVerificationEmailCommandHandler(
             return output.WithError(refusal);
         }
 
-        var now = DateTime.UtcNow;
-
-        // UC-15 step 3: retire every live link, so the new one is the only one that works.
-        var retirement = await EmailVerificationTokenRetirement.RetireLiveAsync(
-            tokenReader, tokenWriter, person.Id, now);
-
-        if (retirement is not null)
-        {
-            return output.WithErrors(retirement);
-        }
-
-        // UC-15 steps 4 and 5 (FR-EV-04). A delivery failure never reaches here: HermesSender logs
-        // and swallows it so UC-12's AF-12a cannot become an enumeration oracle. The token is
-        // persisted before delivery is attempted, so a caller who receives nothing calls this endpoint
-        // again — which is the whole point of the use case. A token the database did not store is another
-        // matter (#394): nothing is mailed, and the caller, who acts on themselves alone, is answered the failure
-        // as for the retirement above. The send stays charged to their budget, as it does there.
-        var link = await emailVerification.IssueAndSendAsync(person);
+        // UC-15 steps 3 to 5 (FR-EV-04): every live link is retired and the new one stored, in one transaction
+        // (#405), and only then is the new link mailed. A delivery failure never reaches here: HermesSender logs
+        // and swallows it so UC-12's AF-12a cannot become an enumeration oracle. The token is persisted before
+        // delivery is attempted, so a caller who receives nothing calls this endpoint again — which is the whole
+        // point of the use case. A write the database refused is another matter (#394): nothing is mailed, the
+        // links the person holds are still the live ones, and the caller, who acts on themselves alone, is
+        // answered the failure. The send stays charged to their budget, which FR-PE-16 spends before anything is
+        // issued, so the link they hold is what carries them through the cooldown.
+        var link = await emailVerification.ReissueAndSendAsync(person);
 
         if (link.Failed)
         {

@@ -23,8 +23,8 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///         learns nothing about persons outside their scopes.
 ///     </para>
 ///     <para>
-///         The send itself is UC-15's: every live link is retired, then
-///         <see cref="IEmailVerificationService" /> issues and mails a new one, so the link uses the
+///         The send itself is UC-15's: <see cref="IEmailVerificationService" /> retires every live link
+///         and stores a new one, in one transaction (#405), and then mails it, so the link uses the
 ///         scope's <c>EmailVerificationUrl</c> exactly as self-service does. The token never appears
 ///         in the output or in a log. A Hermes failure is swallowed by the sender as everywhere else,
 ///         so success means the email was handed over, not delivered.
@@ -33,7 +33,6 @@ namespace ArturRios.Heimdall.Command.Handlers;
 public class SendPersonVerificationEmailCommandHandler(
     IAsyncReadOnlyRepository<Person, long> personReader,
     IAsyncReadOnlyRepository<EmailVerificationToken, long> tokenReader,
-    IAsyncRepository<EmailVerificationToken, long> tokenWriter,
     IScopeOwnershipChecker scopeOwnership,
     IEmailVerificationService emailVerification,
     EmailVerificationOptions verificationOptions,
@@ -95,18 +94,11 @@ public class SendPersonVerificationEmailCommandHandler(
             return output.WithError(PersonMessages.AccountEmailSentRecently);
         }
 
-        // As UC-15 step 3: retire every live link, so the new one is the only one that works.
-        var retirement = await EmailVerificationTokenRetirement.RetireLiveAsync(
-            tokenReader, tokenWriter, person.Id, now);
-
-        if (retirement is not null)
-        {
-            return output.WithErrors(retirement);
-        }
-
-        // A token the database did not store is not mailed, and the administrator is answered the failure as for
-        // the retirement above (#394).
-        var link = await emailVerification.IssueAndSendAsync(person);
+        // As UC-15 steps 3 to 5: every live link is retired and the new one stored, in one transaction (#405),
+        // and only then is the new link mailed. A write the database refused mails nothing and leaves the links
+        // the person holds as they were, and the administrator is answered the failure (#394): no token was
+        // stored, so no cooldown runs and the request can be sent again.
+        var link = await emailVerification.ReissueAndSendAsync(person);
 
         if (link.Failed)
         {

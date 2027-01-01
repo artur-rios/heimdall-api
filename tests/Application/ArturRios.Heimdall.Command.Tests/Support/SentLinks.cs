@@ -14,6 +14,7 @@ public static class SentLinks
     {
         var service = new Mock<IEmailVerificationService>();
         service.Setup(x => x.IssueAndSendAsync(It.IsAny<Person>())).ReturnsAsync(LinkIssueResult.Sent);
+        service.Setup(x => x.ReissueAndSendAsync(It.IsAny<Person>())).ReturnsAsync(LinkIssueResult.Sent);
 
         return service;
     }
