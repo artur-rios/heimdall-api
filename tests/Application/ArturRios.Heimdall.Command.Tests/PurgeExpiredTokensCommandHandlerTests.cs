@@ -1,6 +1,7 @@
-using ArturRios.Data.Relational.Core.Interfaces;
+using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
+using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
@@ -31,35 +32,6 @@ public class PurgeExpiredTokensCommandHandlerTests
             PurgeBatchSize = batchSize,
             MaxBatchesPerTick = maxBatches
         };
-
-    // A token store whose deletes start failing after the first few, as when the database goes away
-    // part-way through a run.
-    // A token store whose deletes succeed and remove nothing, as when another instance removed the rows
-    // between this run's select and its delete.
-    private sealed class RacedTokenRepository
-        : AsyncFakeRepository<PasswordResetToken, long>, IAsyncRepository<PasswordResetToken, long>
-    {
-        public int Deletes { get; private set; }
-
-        Task<DataOutput<IEnumerable<long>>> IAsyncRepository<PasswordResetToken, long>.DeleteRangeAsync(
-            IEnumerable<long> ids, CancellationToken cancellationToken)
-        {
-            Deletes++;
-            return Task.FromResult(DataOutput<IEnumerable<long>>.New.WithData([]));
-        }
-    }
-
-    private sealed class FailingAfterTokenRepository(int succeeding)
-        : AsyncFakeRepository<PasswordResetToken, long>, IAsyncRepository<PasswordResetToken, long>
-    {
-        private int _deletes;
-
-        Task<DataOutput<IEnumerable<long>>> IAsyncRepository<PasswordResetToken, long>.DeleteRangeAsync(
-            IEnumerable<long> ids, CancellationToken cancellationToken) =>
-            ++_deletes > succeeding
-                ? Task.FromResult(DataOutput<IEnumerable<long>>.New.WithError("database unavailable"))
-                : DeleteRangeAsync(ids, cancellationToken);
-    }
 
     private static async Task<PasswordResetToken> SeedPasswordResetTokenAsync(
         AsyncFakeRepository<PasswordResetToken, long> tokens, DateTime expiresAt, bool used = false)
@@ -123,7 +95,8 @@ public class PurgeExpiredTokensCommandHandlerTests
         AsyncFakeRepository<ScopeOwnerInvitation, long>? invitations = null,
         AsyncFakeRepository<RegistrationInvitation, long>? registrationInvitations = null,
         AsyncFakeRepository<WaitingListEntry, long>? waitingListEntries = null,
-        AsyncFakeRepository<BillingEvent, long>? billingEvents = null)
+        AsyncFakeRepository<BillingEvent, long>? billingEvents = null,
+        InMemoryPurgeBatches? batches = null)
     {
         billingEvents ??= new AsyncFakeRepository<BillingEvent, long>();
         waitingListEntries ??= new AsyncFakeRepository<WaitingListEntry, long>();
@@ -134,17 +107,32 @@ public class PurgeExpiredTokensCommandHandlerTests
         googleIdTokenUses ??= new AsyncFakeRepository<GoogleIdTokenUse, string>();
         invitations ??= new AsyncFakeRepository<ScopeOwnerInvitation, long>();
 
-        return new(passwordResetTokens, passwordResetTokens,
-            emailVerificationTokens, emailVerificationTokens,
-            twoFactorEmailCodes, twoFactorEmailCodes,
-            pendingRegistrations, pendingRegistrations,
-            credentials, credentials,
-            noticeBudgets, noticeBudgets,
-            googleIdTokenUses, googleIdTokenUses,
-            invitations, invitations,
-            registrationInvitations, registrationInvitations,
-            waitingListEntries, waitingListEntries,
-            billingEvents, billingEvents,
+        // The batches delete from the stores the handler reads, as the database's statement does from its tables.
+        batches = (batches ?? new InMemoryPurgeBatches())
+            .Over(passwordResetTokens)
+            .Over(emailVerificationTokens)
+            .Over(twoFactorEmailCodes)
+            .Over(pendingRegistrations)
+            .Over(credentials)
+            .Over(noticeBudgets)
+            .Over(googleIdTokenUses)
+            .Over(invitations)
+            .Over(registrationInvitations)
+            .Over(waitingListEntries)
+            .Over(billingEvents);
+
+        return new(passwordResetTokens,
+            emailVerificationTokens,
+            twoFactorEmailCodes,
+            pendingRegistrations,
+            credentials,
+            noticeBudgets,
+            googleIdTokenUses,
+            invitations,
+            registrationInvitations,
+            waitingListEntries,
+            billingEvents,
+            batches,
             retention ?? Retention());
     }
 
@@ -365,54 +353,157 @@ public class PurgeExpiredTokensCommandHandlerTests
         Assert.Equal(0, second.Data.Backlog);
     }
 
-    [UnitFact]
-    public async Task GivenAFullBatchWhoseDeleteRemovesNothing_WhenPurging_ThenTheTableIsNotTakenAgain()
-    {
-        // Given four purgeable rows, a batch of two, and deletes that remove nothing — no progress
-        var passwordResetTokens = new RacedTokenRepository();
-        var longExpired = DateTime.UtcNow - s_grace - TimeSpan.FromDays(1);
+    // #392: a batch passes by the rows another transaction holds, and the run goes on to the rows behind them.
 
-        for (var i = 0; i < 4; i++)
+    private static async Task<List<PasswordResetToken>> SeedDueResetTokensAsync(
+        AsyncFakeRepository<PasswordResetToken, long> tokens, int count)
+    {
+        var longExpired = DateTime.UtcNow - s_grace - TimeSpan.FromDays(1);
+        var seeded = new List<PasswordResetToken>();
+
+        for (var i = 0; i < count; i++)
         {
-            await SeedPasswordResetTokenAsync(passwordResetTokens, longExpired.AddMinutes(i));
+            seeded.Add(await SeedPasswordResetTokenAsync(tokens, longExpired.AddMinutes(i)));
         }
 
+        return seeded;
+    }
+
+    private static PurgeExpiredTokensCommandHandler Handler(
+        AsyncFakeRepository<PasswordResetToken, long> passwordResetTokens, InMemoryPurgeBatches batches,
+        DataRetentionOptions retention) =>
+        Handler(
+            passwordResetTokens, new AsyncFakeRepository<EmailVerificationToken, long>(),
+            new AsyncFakeRepository<TwoFactorEmailCode, long>(), retention, batches: batches);
+
+    [UnitFact]
+    public async Task GivenAFullBatchOfHeldRows_WhenPurging_ThenTheRowsBehindItAreRemovedAndItIsNotTakenAgain()
+    {
+        // Given five purgeable rows and a batch of two, the two oldest held by another transaction
+        var passwordResetTokens = new AsyncFakeRepository<PasswordResetToken, long>();
+        var tokens = await SeedDueResetTokensAsync(passwordResetTokens, 5);
+        var batches = new InMemoryPurgeBatches();
+        batches.Hold<PasswordResetToken>(tokens[0].Id, tokens[1].Id);
+
         // When
-        var output = await Handler(
-                passwordResetTokens, new AsyncFakeRepository<EmailVerificationToken, long>(),
-                new AsyncFakeRepository<TwoFactorEmailCode, long>(), Retention(batchSize: 2))
+        var output = await Handler(passwordResetTokens, batches, Retention(batchSize: 2))
             .HandleAsync(new PurgeExpiredTokensCommand());
 
-        // Then — one batch, not the whole cap of them over the same rows, and the rows still due are reported
+        // Then — the held batch did not end the table's run: the three behind it went, each id was offered
+        // once, and the two held are reported as still due
         Assert.True(output.Success);
-        Assert.Equal(1, passwordResetTokens.Deletes);
+        Assert.Equal(3, output.Data!.PasswordResetTokensPurged);
+        Assert.Equal(2, output.Data.Backlog);
+        Assert.Equal(
+            [[tokens[0].Id, tokens[1].Id], [tokens[2].Id, tokens[3].Id], [tokens[4].Id]],
+            batches.Offered.Select(batch => batch.Cast<long>().ToArray()));
+        Assert.Equal(2, await CountAsync(passwordResetTokens));
+    }
+
+    [UnitFact]
+    public async Task GivenEveryDueRowHeld_WhenPurging_ThenEachIsOfferedOnceAndTheRunEnds()
+    {
+        // Given four purgeable rows and a batch of two, all held by another transaction
+        var passwordResetTokens = new AsyncFakeRepository<PasswordResetToken, long>();
+        var tokens = await SeedDueResetTokensAsync(passwordResetTokens, 4);
+        var batches = new InMemoryPurgeBatches();
+        batches.Hold<PasswordResetToken>([.. tokens.Select(token => (object)token.Id)]);
+
+        // When
+        var output = await Handler(passwordResetTokens, batches, Retention(batchSize: 2))
+            .HandleAsync(new PurgeExpiredTokensCommand());
+
+        // Then — two batches, not the whole cap of them over the same rows; nothing removed, and all four
+        // reported as still due
+        Assert.True(output.Success);
+        Assert.Equal(2, batches.Offered.Count);
+        Assert.Equal(tokens.Select(token => token.Id), batches.Offered.SelectMany(batch => batch.Cast<long>()));
         Assert.Equal(0, output.Data!.PasswordResetTokensPurged);
         Assert.Equal(4, output.Data.Backlog);
     }
 
     [UnitFact]
-    public async Task GivenADeleteFailsPartWayThroughARun_WhenPurging_ThenTheRowsAlreadyRemovedAreStillCounted()
+    public async Task GivenMoreHeldRowsThanARunTakes_WhenPurging_ThenTheRunStopsAtTheCap()
     {
-        // Given six purgeable rows, a batch of two, and a store that fails from its second delete on
-        var passwordResetTokens = new FailingAfterTokenRepository(succeeding: 1);
-        var longExpired = DateTime.UtcNow - s_grace - TimeSpan.FromDays(1);
-
-        for (var i = 0; i < 6; i++)
-        {
-            await SeedPasswordResetTokenAsync(passwordResetTokens, longExpired.AddMinutes(i));
-        }
+        // Given seven purgeable rows, all held, a batch of two and at most two batches a run
+        var passwordResetTokens = new AsyncFakeRepository<PasswordResetToken, long>();
+        var tokens = await SeedDueResetTokensAsync(passwordResetTokens, 7);
+        var batches = new InMemoryPurgeBatches();
+        batches.Hold<PasswordResetToken>([.. tokens.Select(token => (object)token.Id)]);
 
         // When
-        var output = await Handler(
-                passwordResetTokens, new AsyncFakeRepository<EmailVerificationToken, long>(),
-                new AsyncFakeRepository<TwoFactorEmailCode, long>(), Retention(batchSize: 2))
+        var output = await Handler(passwordResetTokens, batches, Retention(batchSize: 2, maxBatches: 2))
             .HandleAsync(new PurgeExpiredTokensCommand());
 
-        // Then — the run failed, and still says what it removed before it did
+        // Then — the cap bounds a run that removes nothing as it bounds any other
+        Assert.True(output.Success);
+        Assert.Equal(2, batches.Offered.Count);
+        Assert.Equal(0, output.Data!.PasswordResetTokensPurged);
+        Assert.Equal(7, output.Data.Backlog);
+    }
+
+    [UnitFact]
+    public async Task GivenAHeldRowInABatchThatIsNotFull_WhenPurging_ThenItIsReportedAsStillDue()
+    {
+        // Given three purgeable rows in one batch, the middle one held by another transaction
+        var passwordResetTokens = new AsyncFakeRepository<PasswordResetToken, long>();
+        var tokens = await SeedDueResetTokensAsync(passwordResetTokens, 3);
+        var batches = new InMemoryPurgeBatches();
+        batches.Hold<PasswordResetToken>(tokens[1].Id);
+        var handler = Handler(passwordResetTokens, batches, Retention());
+
+        // When
+        var first = await handler.HandleAsync(new PurgeExpiredTokensCommand());
+
+        // Then — the other two went in one batch, and the run says one is left
+        Assert.True(first.Success);
+        Assert.Single(batches.Offered);
+        Assert.Equal(2, first.Data!.PasswordResetTokensPurged);
+        Assert.Equal(1, first.Data.Backlog);
+
+        // And the next run, once the row is let go, removes it
+        batches.LetGo();
+        var second = await handler.HandleAsync(new PurgeExpiredTokensCommand());
+
+        Assert.Equal(1, second.Data!.PasswordResetTokensPurged);
+        Assert.Equal(0, second.Data.Backlog);
+        Assert.Equal(0, await CountAsync(passwordResetTokens));
+    }
+
+    [UnitFact]
+    public async Task GivenADeleteFailsPartWayThroughARun_WhenPurging_ThenTheRowsAlreadyRemovedAreStillCounted()
+    {
+        // Given six purgeable rows, a batch of two, and a database that is lost from the second batch on
+        var passwordResetTokens = new AsyncFakeRepository<PasswordResetToken, long>();
+        await SeedDueResetTokensAsync(passwordResetTokens, 6);
+        var batches = new InMemoryPurgeBatches();
+        batches.FailAfter(succeeding: 1, new TimeoutException("the database went away"));
+
+        // When
+        var output = await Handler(passwordResetTokens, batches, Retention(batchSize: 2))
+            .HandleAsync(new PurgeExpiredTokensCommand());
+
+        // Then — the run failed with the answer a lost database gets, nothing of the failure's own text, and
+        // still says what it removed before it did
         Assert.False(output.Success);
-        Assert.Contains("database unavailable", output.Errors);
+        Assert.Equal([RelationalErrors.TransientMessage], output.Errors);
+        Assert.Equal(2, batches.Offered.Count);
         Assert.Equal(2, output.Data!.PasswordResetTokensPurged);
         Assert.Equal(4, await CountAsync(passwordResetTokens));
+    }
+
+    [UnitFact]
+    public async Task GivenARunThatIsCancelled_WhenPurging_ThenTheCancellationIsNotReportedAsAFailure()
+    {
+        // Given a purgeable row and a batch that is cancelled, as at shutdown
+        var passwordResetTokens = new AsyncFakeRepository<PasswordResetToken, long>();
+        await SeedDueResetTokensAsync(passwordResetTokens, 1);
+        var batches = new InMemoryPurgeBatches();
+        batches.FailAfter(succeeding: 0, new OperationCanceledException());
+
+        // When / Then — it surfaces as the cancellation it is
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            Handler(passwordResetTokens, batches, Retention()).HandleAsync(new PurgeExpiredTokensCommand()));
     }
 
     [UnitFact]

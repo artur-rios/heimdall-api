@@ -38,6 +38,8 @@ public static class DataServiceCollectionExtensions
         services.AddScoped<IWriteTransactions, WriteTransactions>();
         // #204: a scope's delete cascaded to its members as set-based statements, never member by member.
         services.AddScoped<IScopeCascades, ScopeCascades>();
+        // #392: the purge's batches, deleted without ever waiting for a row another write holds.
+        services.AddScoped<IPurgeBatches, PurgeBatches>();
         // #202: the scope row locks that make a last-owner guard and its write one step.
         services.AddScoped<IInvariantLocks, InvariantLocks>();
         // UC-79: a provider's event recorded once and applied under its account's row lock.

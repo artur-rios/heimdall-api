@@ -49,12 +49,14 @@ public class PurgeExpiredTokensCommandOutput : CommandOutput
 
     /// <summary>
     ///     Rows across all eleven tables still due once the run ended (#206): left because a table reached
-    ///     <c>MaxBatchesPerTick</c> full batches. Zero when every table drained.
+    ///     <c>MaxBatchesPerTick</c> full batches, or because another transaction held them when their batch
+    ///     was deleted (#392). Zero when every table drained.
     /// </summary>
     /// <remarks>
-    ///     Counted only for a table whose last batch came back full, since a batch that was not full took
-    ///     everything that was due: a run that keeps up costs no count at all, and a backlog that is not
-    ///     draining shows here run after run.
+    ///     Counted only for a table whose run stopped at the cap or passed rows by, since a batch that was not
+    ///     full and removed all it selected took everything that was due: a run that keeps up costs no count
+    ///     at all, and a backlog that is not draining shows here run after run. A row passed by because
+    ///     another write was removing it may be gone by the time it is counted.
     /// </remarks>
     public int Backlog { get; init; }
 

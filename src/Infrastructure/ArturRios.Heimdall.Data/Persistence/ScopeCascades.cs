@@ -78,8 +78,8 @@ public sealed class ScopeCascades(AppDbContext context) : IScopeCascades
         // code holds before it inserts into the scope goes first, ahead of the applications whose delete clears
         // their name from the invitations they sent.
         // The pending registrations are locked in ascending id order first (#392): the delete follows the table,
-        // while the purge and a confirmation, which removes its address's other registrations, delete several in
-        // one save, by id.
+        // while a confirmation, which removes its address's other registrations, deletes several in one save, by
+        // id.
         await LockInIdOrderAsync<PendingRegistration>(nameof(PendingRegistration.ScopeId), [scopeId]);
         await context.PendingRegistrations.Where(x => x.ScopeId == scopeId).ExecuteDeleteAsync();
         await context.RegistrationInvitations.Where(x => x.ScopeId == scopeId).ExecuteDeleteAsync();

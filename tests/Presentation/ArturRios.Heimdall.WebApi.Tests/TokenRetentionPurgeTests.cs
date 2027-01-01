@@ -1,13 +1,21 @@
+using ArturRios.Data.Relational.Core.Entities;
+using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
+using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Data.Configuration;
+using ArturRios.Heimdall.Data.Persistence;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Retention;
 using ArturRios.Heimdall.WebApi.Tests.Support;
+using ArturRios.Mediator.Command;
+using ArturRios.Output;
 using ArturRios.Util.Test.Attributes;
+using ArturRios.Util.Test.Functional;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ArturRios.Heimdall.WebApi.Tests;
 
@@ -48,17 +56,18 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
         var billingEvents = new EfRepository<BillingEvent, long>(context);
 
         return new PurgeExpiredTokensCommandHandler(
-            passwordResetTokens, passwordResetTokens,
-            emailVerificationTokens, emailVerificationTokens,
-            twoFactorEmailCodes, twoFactorEmailCodes,
-            pendingRegistrations, pendingRegistrations,
-            applicationCredentials, applicationCredentials,
-            attemptNoticeBudgets, attemptNoticeBudgets,
-            googleIdTokenUses, googleIdTokenUses,
-            scopeOwnerInvitations, scopeOwnerInvitations,
-            registrationInvitations, registrationInvitations,
-            waitingListEntries, waitingListEntries,
-            billingEvents, billingEvents,
+            passwordResetTokens,
+            emailVerificationTokens,
+            twoFactorEmailCodes,
+            pendingRegistrations,
+            applicationCredentials,
+            attemptNoticeBudgets,
+            googleIdTokenUses,
+            scopeOwnerInvitations,
+            registrationInvitations,
+            waitingListEntries,
+            billingEvents,
+            new PurgeBatches(context),
             retention ?? s_retention);
     }
 
@@ -589,5 +598,520 @@ public class TokenRetentionPurgeTests(PostgresFixture fixture)
         Assert.True(output.Success);
         await using var check = fixture.CreateContext();
         Assert.True(await check.BillingEvents.AsNoTracking().AnyAsync(x => x.ProviderEventId == recent.ProviderEventId));
+    }
+
+    // Rows another transaction holds (#392). The purge passes them by: it never waits for a row, so no other
+    // write can be left waiting for it while it waits for that write. A session of the test's own holds the rows;
+    // the database says whether the purge's process ever waited on a lock.
+
+    /// <summary>
+    ///     Runs the purge as the runtime login while <paramref name="holder" /> holds its rows, watches whether the
+    ///     purge's process is ever blocked on a lock, and only then lets the rows go, so that a purge that did wait
+    ///     can end and be reported.
+    /// </summary>
+    private async Task<(DataOutput<PurgeExpiredTokensCommandOutput?> Output, bool Waited)> PurgeWhileHeldAsync(
+        OtherWriter holder, DataRetentionOptions? retention = null)
+    {
+        await using var context = PostgresFixture.CreateContext(fixture.RuntimeConnectionString);
+        var pid = await LockWaits.OpenAndGetPidAsync(context);
+        var run = Handler(context, retention).HandleAsync(new PurgeExpiredTokensCommand());
+        var waited = await LockWaits.WaitUntilBlockedOrDoneAsync(fixture, pid, run);
+        await holder.RollbackAsync();
+
+        return (await run, waited);
+    }
+
+    /// <summary>Two rows due in a purged table: one for the test to hold, one left free.</summary>
+    private sealed record DuePair(
+        string Table,
+        string IdColumn,
+        object Held,
+        Func<PurgeExpiredTokensCommandOutput, int> Purged,
+        Func<AppDbContext, Task<List<object>>> Left);
+
+    private static async Task<DuePair> SeedDuePairAsync<T, TKey>(
+        AppDbContext context, Func<T> row, Func<PurgeExpiredTokensCommandOutput, int> purged)
+        where T : Entity<TKey>
+        where TKey : IEquatable<TKey>
+    {
+        var held = row();
+        var free = row();
+        context.AddRange(held, free);
+        await context.SaveChangesAsync();
+
+        var type = context.Model.FindEntityType(typeof(T))!;
+        TKey[] ids = [held.Id, free.Id];
+
+        return new DuePair(
+            type.GetTableName()!,
+            type.FindProperty(nameof(Entity<TKey>.Id))!.GetColumnName(),
+            held.Id,
+            purged,
+            async check => [.. (await check.Set<T>().AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync())
+                .Select(id => (object)id)]);
+    }
+
+    [FunctionalFact]
+    public async Task GivenADueRowOfEveryTableHeldByAnotherTransaction_WhenPurging_ThenTheRunDoesNotWaitAndLeavesOnlyThoseRows()
+    {
+        // Given two rows long due in each of the eleven tables the purge deletes from
+        var (scope, person, application) = await ApplicationSeeds.SeedOwnedApplicationAsync(fixture);
+        var longAgo = DateTime.UtcNow.AddDays(-400);
+        List<DuePair> pairs;
+
+        await using (var context = fixture.CreateContext())
+        {
+            var twoFactor = new TwoFactorAuth
+            {
+                PersonId = person.Id,
+                EmailEnabled = true,
+                IsActive = true,
+                CreatedAt = longAgo,
+                UpdatedAt = longAgo
+            };
+            context.TwoFactorAuths.Add(twoFactor);
+            await context.SaveChangesAsync();
+
+            pairs =
+            [
+                await SeedDuePairAsync<PasswordResetToken, long>(
+                    context,
+                    () => new PasswordResetToken
+                    {
+                        PersonId = person.Id,
+                        TokenHash = Guid.NewGuid().ToString("N"),
+                        ExpiresAt = longAgo
+                    },
+                    purged => purged.PasswordResetTokensPurged),
+                await SeedDuePairAsync<EmailVerificationToken, long>(
+                    context,
+                    () => new EmailVerificationToken
+                    {
+                        PersonId = person.Id,
+                        TokenHash = Guid.NewGuid().ToString("N"),
+                        ExpiresAt = longAgo
+                    },
+                    purged => purged.EmailVerificationTokensPurged),
+                await SeedDuePairAsync<TwoFactorEmailCode, long>(
+                    context,
+                    () => new TwoFactorEmailCode
+                    {
+                        TwoFactorAuthId = twoFactor.Id,
+                        CodeHash = [1, 2, 3],
+                        Salt = [4, 5, 6],
+                        ExpiresAt = longAgo,
+                        CreatedAt = longAgo.AddMinutes(-10)
+                    },
+                    purged => purged.TwoFactorEmailCodesPurged),
+                await SeedDuePairAsync<PendingRegistration, long>(
+                    context,
+                    () => new PendingRegistration
+                    {
+                        ScopeId = scope.Id,
+                        Name = "Pending",
+                        Email = $"pending-{Guid.NewGuid():N}@functional.test",
+                        PasswordHash = [1],
+                        Salt = [2],
+                        TokenHash = Guid.NewGuid().ToString("N"),
+                        ExpiresAt = longAgo,
+                        CreatedAt = longAgo.AddHours(-24)
+                    },
+                    purged => purged.PendingRegistrationsPurged),
+                await SeedDuePairAsync<ApplicationCredential, long>(
+                    context,
+                    () => new ApplicationCredential
+                    {
+                        ApplicationId = application.Id,
+                        SecretHash = Guid.NewGuid().ToString("N"),
+                        CreatedAt = longAgo.AddDays(-1),
+                        RevokedAt = longAgo
+                    },
+                    purged => purged.ApplicationCredentialsPurged),
+                await SeedDuePairAsync<AttemptNoticeBudget, long>(
+                    context,
+                    () => new AttemptNoticeBudget
+                    {
+                        AddressHash = AttemptNoticeBudget.AddressHashOf($"held-{Guid.NewGuid():N}@functional.test"),
+                        NoticesSent = 3,
+                        WindowEndsAt = longAgo
+                    },
+                    purged => purged.AttemptNoticeBudgetsPurged),
+                await SeedDuePairAsync<GoogleIdTokenUse, string>(
+                    context,
+                    () => new GoogleIdTokenUse
+                    {
+                        Id = GoogleIdTokenUse.KeyOf(Guid.NewGuid().ToString("N"), "unused"),
+                        ExpiresAt = longAgo
+                    },
+                    purged => purged.GoogleIdTokenUsesPurged),
+                await SeedDuePairAsync<ScopeOwnerInvitation, long>(
+                    context,
+                    () => new ScopeOwnerInvitation
+                    {
+                        PublicId = Guid.NewGuid(),
+                        ScopeId = scope.Id,
+                        InviteePersonId = person.Id,
+                        CreatedAt = longAgo.AddDays(-5),
+                        ExpiresAt = longAgo.AddDays(5),
+                        EndedAt = longAgo,
+                        Outcome = ScopeOwnerInvitationOutcomes.Declined
+                    },
+                    purged => purged.ScopeOwnerInvitationsPurged),
+                await SeedDuePairAsync<RegistrationInvitation, long>(
+                    context,
+                    () => new RegistrationInvitation
+                    {
+                        PublicId = Guid.NewGuid(),
+                        Email = $"purge-{Guid.NewGuid():N}@functional.test",
+                        CodeHash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
+                        CreatedAt = longAgo.AddDays(-7),
+                        ExpiresAt = longAgo
+                    },
+                    purged => purged.RegistrationInvitationsPurged),
+                await SeedDuePairAsync<WaitingListEntry, long>(
+                    context,
+                    () => Entry(longAgo),
+                    purged => purged.WaitingListEntriesPurged),
+                await SeedDuePairAsync<BillingEvent, long>(
+                    context,
+                    () => ReceivedEvent(longAgo),
+                    purged => purged.BillingEventsPurged)
+            ];
+        }
+
+        // And one of each pair held by another transaction
+        await using var holder = await OtherWriter.HoldingAsync(fixture, pairs[0].Table, pairs[0].Held, pairs[0].IdColumn);
+
+        foreach (var pair in pairs.Skip(1))
+        {
+            await holder.AskAsync($"SELECT 1 FROM heimdall.{pair.Table} WHERE {pair.IdColumn} = @id FOR UPDATE", pair.Held);
+        }
+
+        // When
+        var (output, waited) = await PurgeWhileHeldAsync(holder);
+
+        // Then the run never waited, removed the free row of every table and counted the held ones as still due
+        Assert.False(waited, "The purge waited for a row another transaction held.");
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        Assert.Equal(11, pairs.Count);
+        Assert.All(pairs, pair => Assert.True(pair.Purged(output.Data!) >= 1, pair.Table));
+        Assert.True(output.Data!.Backlog >= pairs.Count);
+
+        await using var verification = fixture.CreateContext();
+
+        foreach (var pair in pairs)
+        {
+            Assert.Equal([pair.Held], await pair.Left(verification));
+        }
+
+        // And the run after it, with nothing held, removes them
+        await using var next = PostgresFixture.CreateContext(fixture.RuntimeConnectionString);
+        var second = await Handler(next).HandleAsync(new PurgeExpiredTokensCommand());
+
+        Assert.True(second.Success, string.Join("; ", second.Errors));
+        Assert.Equal(0, second.Data!.Backlog);
+
+        foreach (var pair in pairs)
+        {
+            Assert.Empty(await pair.Left(verification));
+        }
+    }
+
+    [FunctionalFact]
+    public async Task GivenABatchOfOnlyHeldRows_WhenPurging_ThenTheRowsBehindItAreRemovedInTheSameRun()
+    {
+        // Given five reset tokens older than any other in the shared database, of which the two oldest — the
+        // whole of the first batch of two — are held by another transaction; and the same of three records of
+        // used Google ID tokens, whose key is a string
+        var (_, person, _) = await ApplicationSeeds.SeedOwnedApplicationAsync(fixture);
+        var tokens = Enumerable.Range(0, 5)
+            .Select(i => new PasswordResetToken
+            {
+                PersonId = person.Id,
+                TokenHash = Guid.NewGuid().ToString("N"),
+                ExpiresAt = new DateTime(2001, 1, 1 + i, 0, 0, 0, DateTimeKind.Utc)
+            })
+            .ToList();
+        var uses = Enumerable.Range(0, 3)
+            .Select(i => new GoogleIdTokenUse
+            {
+                Id = GoogleIdTokenUse.KeyOf(Guid.NewGuid().ToString("N"), "unused"),
+                ExpiresAt = new DateTime(2001, 1, 1 + i, 0, 0, 0, DateTimeKind.Utc)
+            })
+            .ToList();
+
+        await using (var context = fixture.CreateContext())
+        {
+            context.PasswordResetTokens.AddRange(tokens);
+            context.GoogleIdTokenUses.AddRange(uses);
+            await context.SaveChangesAsync();
+        }
+
+        await using var holder = await OtherWriter.HoldingAsync(fixture, "password_reset_token", tokens[0].Id);
+        await holder.AskAsync("SELECT 1 FROM heimdall.password_reset_token WHERE id = @id FOR UPDATE", tokens[1].Id);
+        await holder.AskAsync("SELECT 1 FROM heimdall.google_id_token_use WHERE token_hash = @id FOR UPDATE", uses[0].Id);
+        await holder.AskAsync("SELECT 1 FROM heimdall.google_id_token_use WHERE token_hash = @id FOR UPDATE", uses[1].Id);
+
+        // When
+        var (output, waited) = await PurgeWhileHeldAsync(holder, s_retention with { PurgeBatchSize = 2 });
+
+        // Then the run never waited, and the held batch neither ended the table's run nor was taken again: the
+        // rows behind it are gone, and the held ones are counted as still due
+        Assert.False(waited, "The purge waited for a row another transaction held.");
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        Assert.True(output.Data!.PasswordResetTokensPurged >= 3);
+        Assert.True(output.Data.GoogleIdTokenUsesPurged >= 1);
+        Assert.True(output.Data.Backlog >= 4);
+
+        await using var verification = fixture.CreateContext();
+        var ids = tokens.Select(x => x.Id).ToList();
+        var keys = uses.Select(x => x.Id).ToList();
+        var left = await verification.PasswordResetTokens.AsNoTracking()
+            .Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync();
+        var usesLeft = await verification.GoogleIdTokenUses.AsNoTracking()
+            .Where(x => keys.Contains(x.Id)).Select(x => x.Id).ToListAsync();
+
+        Assert.Equal(new[] { tokens[0].Id, tokens[1].Id }.Order(), left.Order());
+        Assert.Equal(new[] { uses[0].Id, uses[1].Id }.Order(), usesLeft.Order());
+
+        // And the run after it, with nothing held, removes them
+        await using var next = PostgresFixture.CreateContext(fixture.RuntimeConnectionString);
+        var second = await Handler(next).HandleAsync(new PurgeExpiredTokensCommand());
+
+        Assert.True(second.Success, string.Join("; ", second.Errors));
+        Assert.False(await verification.PasswordResetTokens.AnyAsync(x => ids.Contains(x.Id)));
+        Assert.False(await verification.GoogleIdTokenUses.AnyAsync(x => keys.Contains(x.Id)));
+    }
+
+    [FunctionalFact]
+    public async Task GivenTheRowsDueRowsReferToHeldByAnotherTransaction_WhenPurging_ThenTheRunDoesNotWait()
+    {
+        // Given a person, their second factor, a scope and an application, each with rows long due that refer to
+        // it, and each held by another transaction as a write of theirs would hold it
+        var (scope, person, application) = await ApplicationSeeds.SeedOwnedApplicationAsync(fixture);
+        var longAgo = DateTime.UtcNow.AddDays(-400);
+        var twoFactor = new TwoFactorAuth
+        {
+            PersonId = person.Id,
+            EmailEnabled = true,
+            IsActive = true,
+            CreatedAt = longAgo,
+            UpdatedAt = longAgo
+        };
+        var resetToken = new PasswordResetToken
+        {
+            PersonId = person.Id,
+            TokenHash = Guid.NewGuid().ToString("N"),
+            ExpiresAt = longAgo
+        };
+        var pending = new PendingRegistration
+        {
+            ScopeId = scope.Id,
+            Name = "Pending",
+            Email = $"pending-{Guid.NewGuid():N}@functional.test",
+            PasswordHash = [1],
+            Salt = [2],
+            TokenHash = Guid.NewGuid().ToString("N"),
+            ExpiresAt = longAgo,
+            CreatedAt = longAgo.AddHours(-24)
+        };
+        var credential = new ApplicationCredential
+        {
+            ApplicationId = application.Id,
+            SecretHash = Guid.NewGuid().ToString("N"),
+            CreatedAt = longAgo.AddDays(-1),
+            RevokedAt = longAgo
+        };
+        var ownerInvitation = new ScopeOwnerInvitation
+        {
+            PublicId = Guid.NewGuid(),
+            ScopeId = scope.Id,
+            InviteePersonId = person.Id,
+            CreatedAt = longAgo.AddDays(-5),
+            ExpiresAt = longAgo.AddDays(5),
+            EndedAt = longAgo,
+            Outcome = ScopeOwnerInvitationOutcomes.Declined
+        };
+        var invitation = new RegistrationInvitation
+        {
+            PublicId = Guid.NewGuid(),
+            ScopeId = scope.Id,
+            Kind = RegistrationInvitationKinds.ScopeUser,
+            Email = $"purge-{Guid.NewGuid():N}@functional.test",
+            CodeHash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
+            CreatedAt = longAgo.AddDays(-7),
+            ExpiresAt = longAgo,
+            InvitedByApplicationId = application.Id
+        };
+        TwoFactorEmailCode emailCode;
+
+        await using (var context = fixture.CreateContext())
+        {
+            context.AddRange(twoFactor, resetToken, pending, credential, ownerInvitation, invitation);
+            await context.SaveChangesAsync();
+
+            emailCode = new TwoFactorEmailCode
+            {
+                TwoFactorAuthId = twoFactor.Id,
+                CodeHash = [1, 2, 3],
+                Salt = [4, 5, 6],
+                ExpiresAt = longAgo,
+                CreatedAt = longAgo.AddMinutes(-10)
+            };
+            context.Add(emailCode);
+            await context.SaveChangesAsync();
+        }
+
+        await using var holder = await OtherWriter.HoldingAsync(fixture, "person", person.Id);
+        await holder.AskAsync("SELECT 1 FROM heimdall.two_factor_auth WHERE id = @id FOR UPDATE", twoFactor.Id);
+        await holder.AskAsync("SELECT 1 FROM heimdall.scope WHERE id = @id FOR UPDATE", scope.Id);
+        await holder.AskAsync("SELECT 1 FROM heimdall.application WHERE id = @id FOR UPDATE", application.Id);
+
+        // When
+        var (output, waited) = await PurgeWhileHeldAsync(holder);
+
+        // Then deleting a row asks nothing of the rows it refers to: the run never waited, and the rows are gone
+        Assert.False(waited, "The purge waited for a row its own rows refer to.");
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+
+        await using var verification = fixture.CreateContext();
+
+        Assert.False(await verification.PasswordResetTokens.AnyAsync(x => x.Id == resetToken.Id));
+        Assert.False(await verification.TwoFactorEmailCodes.AnyAsync(x => x.Id == emailCode.Id));
+        Assert.False(await verification.PendingRegistrations.AnyAsync(x => x.Id == pending.Id));
+        Assert.False(await verification.ApplicationCredentials.AnyAsync(x => x.Id == credential.Id));
+        Assert.False(await verification.ScopeOwnerInvitations.AnyAsync(x => x.Id == ownerInvitation.Id));
+        Assert.False(await verification.RegistrationInvitations.AnyAsync(x => x.Id == invitation.Id));
+    }
+
+    [FunctionalFact]
+    public async Task GivenTheApplicationsOwnServices_WhenThePurgeIsDispatched_ThenARowLongDueIsRemoved()
+    {
+        // Given a reset token long due, and the API's own container: the handler it registers, behind the audit
+        // that wraps every command, with the purge batches it registers
+        var (_, person, _) = await ApplicationSeeds.SeedOwnedApplicationAsync(fixture);
+        var token = new PasswordResetToken
+        {
+            PersonId = person.Id,
+            TokenHash = Guid.NewGuid().ToString("N"),
+            ExpiresAt = DateTime.UtcNow.AddDays(-400)
+        };
+
+        await using (var seeding = fixture.CreateContext())
+        {
+            seeding.Add(token);
+            await seeding.SaveChangesAsync();
+        }
+
+        using var host = WebApiHost<Program>.Start(new WebApiHostOptions { EnvironmentName = "local" });
+        using var scope = host.Services.CreateScope();
+
+        // When the command is dispatched as the scheduled pass dispatches it
+        var output = await scope.ServiceProvider.GetRequiredService<CommandMediator>()
+            .ExecuteCommandAsync<PurgeExpiredTokensCommand, PurgeExpiredTokensCommandOutput>(
+                new PurgeExpiredTokensCommand());
+
+        // Then the batch ran as its own transaction, and the row is gone
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        Assert.True(output.Data!.PasswordResetTokensPurged >= 1);
+        await using var verification = fixture.CreateContext();
+        Assert.False(await verification.PasswordResetTokens.AnyAsync(x => x.Id == token.Id));
+    }
+
+    [FunctionalFact]
+    public async Task GivenATransactionOpenOnTheUnitOfWork_WhenABatchIsDeleted_ThenItIsRefusedAndNothingIsRemoved()
+    {
+        // Given a reset token long due, and a transaction the caller opened
+        var (_, person, _) = await ApplicationSeeds.SeedOwnedApplicationAsync(fixture);
+        var token = new PasswordResetToken
+        {
+            PersonId = person.Id,
+            TokenHash = Guid.NewGuid().ToString("N"),
+            ExpiresAt = DateTime.UtcNow.AddDays(-400)
+        };
+
+        await using (var seeding = fixture.CreateContext())
+        {
+            seeding.Add(token);
+            await seeding.SaveChangesAsync();
+        }
+
+        await using var context = PostgresFixture.CreateContext(fixture.RuntimeConnectionString);
+        await using var transaction = await context.Database.BeginTransactionAsync();
+
+        // When / Then — a batch is its own transaction: inside another, the rows it locked would stay held
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new PurgeBatches(context).DeleteUnheldAsync<PasswordResetToken, long>([token.Id]));
+
+        await using var verification = fixture.CreateContext();
+        Assert.True(await verification.PasswordResetTokens.AnyAsync(x => x.Id == token.Id));
+    }
+
+    [FunctionalFact]
+    public async Task GivenIdsOfRowsAlreadyGone_WhenABatchIsDeleted_ThenOnlyTheRowsStillThereAreCounted()
+    {
+        // Given two reset tokens, one of which another instance's purge has already removed
+        var (_, person, _) = await ApplicationSeeds.SeedOwnedApplicationAsync(fixture);
+        var tokens = Enumerable.Range(0, 2)
+            .Select(_ => new PasswordResetToken
+            {
+                PersonId = person.Id,
+                TokenHash = Guid.NewGuid().ToString("N"),
+                ExpiresAt = DateTime.UtcNow.AddDays(-400)
+            })
+            .ToList();
+
+        await using (var seeding = fixture.CreateContext())
+        {
+            seeding.AddRange(tokens);
+            await seeding.SaveChangesAsync();
+            await seeding.PasswordResetTokens.Where(x => x.Id == tokens[0].Id).ExecuteDeleteAsync();
+        }
+
+        // When
+        await using var context = PostgresFixture.CreateContext(fixture.RuntimeConnectionString);
+        var batches = new PurgeBatches(context);
+        var removed = await batches.DeleteUnheldAsync<PasswordResetToken, long>([tokens[0].Id, tokens[1].Id]);
+        var none = await batches.DeleteUnheldAsync<PasswordResetToken, long>([]);
+
+        // Then
+        Assert.Equal(1, removed);
+        Assert.Equal(0, none);
+        await using var verification = fixture.CreateContext();
+        Assert.False(await verification.PasswordResetTokens.AnyAsync(x => x.Id == tokens[1].Id));
+    }
+
+    [FunctionalFact]
+    public async Task GivenTheTablesThePurgeDeletesFrom_WhenTheDatabaseIsAsked_ThenNoTriggerFiresOnADeleteFromThem()
+    {
+        // Given the tables of the handler's own readers: every table it purges, whichever are added later
+        await using var context = fixture.CreateContext();
+        var tables = typeof(PurgeExpiredTokensCommandHandler).GetConstructors().Single().GetParameters()
+            .Where(parameter => parameter.ParameterType.IsGenericType &&
+                                parameter.ParameterType.GetGenericTypeDefinition() == typeof(IAsyncReadOnlyRepository<,>))
+            .Select(parameter => context.Model.FindEntityType(parameter.ParameterType.GetGenericArguments()[0])!)
+            .ToList();
+
+        // When the model and the catalog are asked what a delete from each sets off
+        var referenced = tables.Where(table => table.GetReferencingForeignKeys().Any()).Select(table => table.GetTableName());
+        var names = tables.Select(table => table.GetSchemaQualifiedTableName()!).ToArray();
+
+        // 8 is a trigger's DELETE bit (pg_trigger.tgtype). Internal triggers are counted too: those are the
+        // cascade, set-null and restrict actions of the foreign keys that refer to a table.
+        var triggers = await context.Database
+            .SqlQueryRaw<string>(
+                """
+                SELECT tgrelid::regclass::text || '.' || tgname AS "Value"
+                FROM pg_trigger
+                WHERE tgrelid = ANY({0}::regclass[]) AND (tgtype & 8) <> 0
+                """,
+                [names])
+            .ToListAsync();
+
+        // Then nothing: no foreign key refers to them and no trigger fires, so the purge's delete touches its own
+        // rows and no other, and cannot wait on a row of another table (#392)
+        Assert.Equal(11, tables.Count);
+        Assert.Empty(referenced);
+        Assert.Empty(triggers);
     }
 }

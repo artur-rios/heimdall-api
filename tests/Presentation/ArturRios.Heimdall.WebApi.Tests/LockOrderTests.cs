@@ -4,6 +4,7 @@ using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Input.Validation;
+using ArturRios.Heimdall.Command.Output;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Data.Persistence;
@@ -13,6 +14,7 @@ using ArturRios.Heimdall.Shared.Retention;
 using ArturRios.Heimdall.Shared.Security;
 using ArturRios.Heimdall.Shared.Services;
 using ArturRios.Heimdall.WebApi.Tests.Support;
+using ArturRios.Output;
 using ArturRios.Util.Hashing;
 using ArturRios.Util.Test.Attributes;
 using Microsoft.EntityFrameworkCore;
@@ -718,6 +720,11 @@ public class LockOrderTests(PostgresFixture db)
         await AssertGoneAsync(scope);
     }
 
+    // The purge (NFR-19) beside the statements that take the same rows as the table stores them (#392). It used to
+    // delete its batch by id and wait at the held row, like the saves above, and with seven of these pairs
+    // PostgreSQL ended one side. It now passes a held row by, so there is no wait on its side to time: the purge is
+    // done, the held row left, before the other request starts (PurgeBesideHeldRowAsync).
+
     [FunctionalFact]
     public async Task GivenAPurgeRemovingAScopesExpiredRegistrations_WhenTheScopeIsHardDeleted_ThenBothFinish()
     {
@@ -726,24 +733,226 @@ public class LockOrderTests(PostgresFixture db)
         var scope = await Seeds.ScopeAsync(db, new ScopeOptions { RegistrationMode = RegistrationModes.OpenWithoutInvites });
         var expired = await SeedStoredLastFirstAsync(id =>
             NewPendingRegistration(scope, Seeds.UniqueEmail("pending"), DateTime.UtcNow.AddDays(-30), id));
-        await using var holder = await OtherWriter.HoldingAsync(db, "pending_registration", expired.Middle);
-        await using var held = Runtime();
-        await using var other = Runtime();
 
-        // When the scope is hard-deleted while the purge (NFR-19) has removed the first of the three and waits
-        // for the next
-        var (purge, deletion, blocked) = await OverlapAtHeldRowAsync(
-            holder,
-            held,
-            () => TokenRetentionPurgeTests.Handler(held, s_everyRowDue).HandleAsync(new PurgeExpiredTokensCommand()),
-            other,
-            () => HardDeleteScope(other).HandleAsync(new HardDeleteScopeCommand { Id = scope.PublicId }));
+        // When the purge (NFR-19) runs, and then the scope is hard-deleted
+        await PurgeBesideHeldRowAsync(
+            "pending_registration",
+            expired.Middle,
+            purged => purged.PendingRegistrationsPurged,
+            other => HardDeleteScope(other).HandleAsync(new HardDeleteScopeCommand { Id = scope.PublicId }));
 
         // Then
-        Assert.True(blocked);
-        Assert.True(purge.Success, string.Join(" | ", purge.Errors));
-        Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
         await AssertGoneAsync(scope);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPurgeRemovingAPersonsExpiredResetTokens_WhenTheirScopeIsHardDeleted_ThenBothFinish()
+    {
+        // Given a member with three reset tokens a month past expiry, the last of them stored first and the
+        // middle one held
+        var scope = await Seeds.ScopeAsync(db);
+        var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope });
+        var expired = await SeedStoredLastFirstAsync(id => new PasswordResetToken
+        {
+            Id = id,
+            PersonId = member.Id,
+            TokenHash = SingleUseTokenHash.Of(SingleUseToken.New()),
+            ExpiresAt = DateTime.UtcNow.AddDays(-30)
+        });
+
+        // When the purge runs, and then the scope is hard-deleted with its member
+        await PurgeBesideHeldRowAsync(
+            "password_reset_token",
+            expired.Middle,
+            purged => purged.PasswordResetTokensPurged,
+            other => HardDeleteScope(other).HandleAsync(new HardDeleteScopeCommand { Id = scope.PublicId }));
+
+        // Then
+        await AssertGoneAsync(scope, member);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPurgeRemovingAScopesEndedInvitations_WhenTheScopeIsHardDeleted_ThenBothFinish()
+    {
+        // Given a scope with three registration invitations that expired fifty days ago, the last of them stored
+        // first and the middle one held
+        var scope = await Seeds.ScopeAsync(db);
+        var ended = await SeedStoredLastFirstAsync(id => EndedInvitation(scope, id));
+
+        // When the purge runs, and then the scope is hard-deleted (UC-05), which deletes its invitations in one
+        // statement
+        await PurgeBesideHeldRowAsync(
+            "registration_invitation",
+            ended.Middle,
+            purged => purged.RegistrationInvitationsPurged,
+            other => HardDeleteScope(other).HandleAsync(new HardDeleteScopeCommand { Id = scope.PublicId }));
+
+        // Then
+        await AssertGoneAsync(scope);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPurgeRemovingEndedInvitationsAPersonSent_WhenThePersonIsHardDeleted_ThenBothFinish()
+    {
+        // Given a member who sent three invitations, long ended, the last of them stored first and the middle
+        // one held; the scope keeps another owner
+        var scope = await Seeds.ScopeAsync(db);
+        await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Owns = [scope] });
+        var sender = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope });
+        var ended = await SeedStoredLastFirstAsync(id => EndedInvitation(scope, id, sentBy: sender));
+
+        // When the purge runs, and then the sender is hard-deleted (UC-10), which clears the sender of those
+        // invitations in one statement
+        await PurgeBesideHeldRowAsync(
+            "registration_invitation",
+            ended.Middle,
+            purged => purged.RegistrationInvitationsPurged,
+            other => HardDeletePerson(other).HandleAsync(
+                new HardDeletePersonCommand { Id = sender.PublicId, ActingPersonId = Guid.NewGuid() }));
+
+        // Then — the held invitation outlives both, without its sender
+        await AssertGoneAsync(sender);
+        await using var check = db.CreateContext();
+        var left = await check.RegistrationInvitations.SingleAsync(x => x.Id == ended.Middle);
+        Assert.Null(left.InvitedByPersonId);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPurgeRemovingEndedInvitationsAnApplicationSent_WhenTheApplicationIsHardDeleted_ThenBothFinish()
+    {
+        // Given an application that sent three invitations, long ended, the last of them stored first and the
+        // middle one held
+        var scope = await Seeds.ScopeAsync(db);
+        var owner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Owns = [scope] });
+        var application = await SeedApplicationAsync(scope, owner);
+        var ended = await SeedStoredLastFirstAsync(id => EndedInvitation(scope, id, sentByApplication: application));
+
+        // When the purge runs, and then the application is hard-deleted (UC-20), which clears the sender of
+        // those invitations in one statement
+        await PurgeBesideHeldRowAsync(
+            "registration_invitation",
+            ended.Middle,
+            purged => purged.RegistrationInvitationsPurged,
+            other => HardDeleteApplication(other).HandleAsync(
+                new HardDeleteApplicationCommand { ScopeId = scope.PublicId, Id = application.PublicId }));
+
+        // Then — the held invitation outlives both, without its sender
+        await using var check = db.CreateContext();
+        Assert.False(await check.Applications.AnyAsync(x => x.Id == application.Id));
+        var left = await check.RegistrationInvitations.SingleAsync(x => x.Id == ended.Middle);
+        Assert.Null(left.InvitedByApplicationId);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPurgeRemovingAScopesEndedOwnerInvitations_WhenTheScopeIsHardDeleted_ThenBothFinish()
+    {
+        // Given a scope with three owner invitations declined 195 days ago, the last of them stored first and
+        // the middle one held
+        var scope = await Seeds.ScopeAsync(db);
+        var invitee = await Seeds.PersonAsync(db, Roles.ScopeAdmin);
+        var ended = await SeedStoredLastFirstAsync(id => EndedOwnerInvitation(scope, invitee, id));
+
+        // When the purge runs, and then the scope is hard-deleted (UC-05), which deletes its owner invitations
+        // in one statement
+        await PurgeBesideHeldRowAsync(
+            "scope_owner_invitation",
+            ended.Middle,
+            purged => purged.ScopeOwnerInvitationsPurged,
+            other => HardDeleteScope(other).HandleAsync(new HardDeleteScopeCommand { Id = scope.PublicId }));
+
+        // Then
+        await AssertGoneAsync(scope);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPurgeRemovingAPersonsEndedOwnerInvitations_WhenThePersonIsHardDeleted_ThenBothFinish()
+    {
+        // Given a Scope Admin with three owner invitations declined 195 days ago, the last of them stored first
+        // and the middle one held
+        var scope = await Seeds.ScopeAsync(db);
+        var invitee = await Seeds.PersonAsync(db, Roles.ScopeAdmin);
+        var ended = await SeedStoredLastFirstAsync(id => EndedOwnerInvitation(scope, invitee, id));
+
+        // When the purge runs, and then the invitee is hard-deleted (UC-10), which deletes the invitations sent
+        // to them in one statement
+        await PurgeBesideHeldRowAsync(
+            "scope_owner_invitation",
+            ended.Middle,
+            purged => purged.ScopeOwnerInvitationsPurged,
+            other => HardDeletePerson(other).HandleAsync(
+                new HardDeletePersonCommand { Id = invitee.PublicId, ActingPersonId = Guid.NewGuid() }));
+
+        // Then
+        await AssertGoneAsync(invitee);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPurgeRemovingAConfigurationsExpiredEmailCodes_WhenTwoFactorIsDisabled_ThenBothFinish()
+    {
+        // Given a member whose second factor has three email codes a month past expiry, the last of them stored
+        // first and the middle one held
+        var scope = await Seeds.ScopeAsync(db);
+        var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope });
+        var configuration = await SeedRecoveryCodesStoredLastFirstAsync(member);
+        var expired = await SeedStoredLastFirstAsync(id => new TwoFactorEmailCode
+        {
+            Id = id,
+            TwoFactorAuthId = configuration.ConfigurationId,
+            CodeHash = RandomNumberGenerator.GetBytes(32),
+            Salt = RandomNumberGenerator.GetBytes(16),
+            ExpiresAt = DateTime.UtcNow.AddDays(-30)
+        });
+
+        // When the purge runs, and then the member disables two-factor (UC-39), which deletes the configuration:
+        // its foreign key removes the codes as the table stores them
+        await PurgeBesideHeldRowAsync(
+            "two_factor_email_code",
+            expired.Middle,
+            purged => purged.TwoFactorEmailCodesPurged,
+            other => DisableTwoFactor(other).HandleAsync(new DisableTwoFactorAuthCommand
+            {
+                Password = Seeds.Password,
+                Code = "000000",
+                ActingPersonId = member.PublicId,
+                ActingRole = (int)Roles.User
+            }));
+
+        // Then
+        await using var check = db.CreateContext();
+        Assert.False(await check.TwoFactorAuths.AnyAsync(x => x.Id == configuration.ConfigurationId));
+        Assert.False(await check.TwoFactorEmailCodes.AnyAsync(x => x.TwoFactorAuthId == configuration.ConfigurationId));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPurgeRemovingAnApplicationsSpentCredentials_WhenTheApplicationIsHardDeleted_ThenBothFinish()
+    {
+        // Given an application with three credentials revoked a month ago, the last of them stored first and the
+        // middle one held
+        var scope = await Seeds.ScopeAsync(db);
+        var owner = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Owns = [scope] });
+        var application = await SeedApplicationAsync(scope, owner);
+        var spent = await SeedStoredLastFirstAsync(id => new ApplicationCredential
+        {
+            Id = id,
+            ApplicationId = application.Id,
+            SecretHash = Guid.NewGuid().ToString("N"),
+            CreatedAt = DateTime.UtcNow.AddDays(-60),
+            RevokedAt = DateTime.UtcNow.AddDays(-30)
+        });
+
+        // When the purge runs, and then the application is hard-deleted (UC-20): its foreign key removes the
+        // credentials as the table stores them
+        await PurgeBesideHeldRowAsync(
+            "application_credential",
+            spent.Middle,
+            purged => purged.ApplicationCredentialsPurged,
+            other => HardDeleteApplication(other).HandleAsync(
+                new HardDeleteApplicationCommand { ScopeId = scope.PublicId, Id = application.PublicId }));
+
+        // Then
+        await using var check = db.CreateContext();
+        Assert.False(await check.Applications.AnyAsync(x => x.Id == application.Id));
+        Assert.False(await check.ApplicationCredentials.AnyAsync(x => x.ApplicationId == application.Id));
     }
 
     [FunctionalFact]
@@ -824,6 +1033,40 @@ public class LockOrderTests(PostgresFixture db)
         OtherWriter holder, AppDbContext firstContext, Func<Task<TFirst>> first, AppDbContext secondContext,
         Func<Task<TSecond>> second) =>
         LockWaits.OverlapAtHeldRowAsync(db, holder, firstContext, first, secondContext, second);
+
+    /// <summary>
+    ///     The purge (NFR-19) beside another request that takes the same rows, one of which a third transaction
+    ///     holds (#392). The rows are three, stored the last one first (<see cref="SeedStoredLastFirstAsync" />),
+    ///     and the middle one is held. A purge that waited for it would hold the first while the other request,
+    ///     which follows the table, held the last and waited for the first: once the row is let go, each waits
+    ///     for the other. The purge passes the held row by instead, so it is done before the other starts. Both
+    ///     must succeed; the purge must not have waited, must have removed the other two and must count the held
+    ///     one as still due; and the other request must have reached the held row.
+    /// </summary>
+    private async Task PurgeBesideHeldRowAsync<T>(
+        string table, long heldId, Func<PurgeExpiredTokensCommandOutput, int> purgedOfTheTable,
+        Func<AppDbContext, Task<T>> other)
+        where T : ProcessOutput
+    {
+        await using var holder = await OtherWriter.HoldingAsync(db, table, heldId);
+        await using var purging = Runtime();
+        await using var second = Runtime();
+
+        var (purge, result, purgeWaited, otherWaited) = await LockWaits.OverlapBesideHeldRowAsync(
+            db,
+            holder,
+            purging,
+            () => TokenRetentionPurgeTests.Handler(purging, s_everyRowDue).HandleAsync(new PurgeExpiredTokensCommand()),
+            second,
+            () => other(second));
+
+        Assert.True(purge.Success, string.Join(" | ", purge.Errors));
+        Assert.True(result.Success, string.Join(" | ", result.Errors));
+        Assert.False(purgeWaited, "The purge waited for a row another transaction held.");
+        Assert.True(otherWaited, "The other request never reached the row held.");
+        Assert.True(purgedOfTheTable(purge.Data!) >= 2);
+        Assert.True(purge.Data!.Backlog >= 1);
+    }
 
     /// <summary>
     ///     Asserts each statement — a verb and its table — starts some command of the log, each first one after
@@ -1184,6 +1427,35 @@ public class LockOrderTests(PostgresFixture db)
             CreatedAt = expiresAt.AddHours(-24)
         };
     }
+
+    /// <summary>A registration invitation of the scope that expired fifty days ago: past the thirty the purge keeps it.</summary>
+    private static RegistrationInvitation EndedInvitation(
+        Scope scope, long id, Person? sentBy = null, Application? sentByApplication = null) => new()
+        {
+            Id = id,
+            PublicId = Guid.NewGuid(),
+            ScopeId = scope.Id,
+            Kind = RegistrationInvitationKinds.ScopeUser,
+            Email = Seeds.UniqueEmail("invited"),
+            CodeHash = InvitationCode.New().Hash,
+            CreatedAt = DateTime.UtcNow.AddDays(-60),
+            ExpiresAt = DateTime.UtcNow.AddDays(-50),
+            InvitedByPersonId = sentBy?.Id,
+            InvitedByApplicationId = sentByApplication?.Id
+        };
+
+    /// <summary>A scope owner invitation declined 195 days ago: past the ninety the purge keeps it.</summary>
+    private static ScopeOwnerInvitation EndedOwnerInvitation(Scope scope, Person invitee, long id) => new()
+    {
+        Id = id,
+        PublicId = Guid.NewGuid(),
+        ScopeId = scope.Id,
+        InviteePersonId = invitee.Id,
+        CreatedAt = DateTime.UtcNow.AddDays(-200),
+        ExpiresAt = DateTime.UtcNow.AddDays(-190),
+        EndedAt = DateTime.UtcNow.AddDays(-195),
+        Outcome = ScopeOwnerInvitationOutcomes.Declined
+    };
 
     /// <summary>
     ///     An active second factor of the person's, by authenticator app, and three recovery codes stored the last
