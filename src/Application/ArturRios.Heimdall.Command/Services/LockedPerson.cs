@@ -26,10 +26,17 @@ namespace ArturRios.Heimdall.Command.Services;
 ///         are administrative and rare, so serialising them on one key costs nothing that matters.
 ///     </para>
 ///     <para>
+///         <b>It is also what keeps a new account and the person's deletion apart</b> (#411). The deletion reads
+///         which accounts the person holds once it holds these locks, and locks those. The opening of an account
+///         for a Scope Admin (UC-80) takes the set's lock first in its own transaction and reads the person under
+///         it, so it commits its account before the deletion reads, or finds the person deleted or gone. A scope
+///         lock could not do that: a Scope Admin may own no scope.
+///     </para>
+///     <para>
 ///         <b>An ownership gained after the locks</b> — a scope created naming the person (UC-01), an owner
 ///         added (UC-21, UC-23) — is not locked: the writers that add owners take no lock of the person's, since
 ///         adding one can never leave a scope ownerless on its own. The System Requirements record that residual.
-///         Where it would matter, the cascade refuses it: a billed scope or an account the deletion didn't lock
+///         Where it would matter, the cascade refuses it: a billed scope the deletion didn't lock, or an account,
 ///         stops the deletion before it writes either, and the transaction rolls back
 ///         (<see cref="ICustomerScopeCascade" />). A customer's own creation of a scope is the one such writer the
 ///         deletion is sure to meet: it holds the account's row (#393), which the deletion asks for only after the

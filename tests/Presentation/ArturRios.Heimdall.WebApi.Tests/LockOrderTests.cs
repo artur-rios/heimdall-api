@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using ArturRios.Billing;
 using ArturRios.Data.Relational.Core.Entities;
 using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Heimdall.Command.Handlers;
@@ -11,6 +12,8 @@ using ArturRios.Heimdall.Data.Persistence;
 using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.Shared.Billing;
+using ArturRios.Heimdall.Shared.Messages;
 using ArturRios.Heimdall.Shared.Retention;
 using ArturRios.Heimdall.Shared.Security;
 using ArturRios.Heimdall.Shared.Services;
@@ -676,6 +679,106 @@ public class LockOrderTests(PostgresFixture db)
         Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
         await using var context = db.CreateContext();
         Assert.False(await context.Applications.IgnoreQueryFilters().AnyAsync(x => x.Id == application.Id));
+    }
+
+    // The opening of an account (UC-80) takes the System Admin set's lock, which a deletion of the person takes
+    // after the locks of their scopes and holds while it writes their rows (#411). It is the opening's only wait,
+    // and it holds nothing then; what it holds afterwards, the person's row by its new account's foreign key, is
+    // asked for only by a deletion that holds the set. So neither waits for the other while the other waits for it.
+
+    [FunctionalFact]
+    public async Task GivenAnAccountOpeningHoldingItsNewAccount_WhenThePersonIsHardDeleted_ThenBothFinish()
+    {
+        // Given a Scope Admin who owns a scope with another, and the opening of an account for them held once it
+        // has inserted the account: it holds the set, and the person's row by the account's foreign key
+        var scope = await Seeds.ScopeAsync(db);
+        await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Owns = [scope] });
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Owns = [scope] });
+        var hold = new PauseAfter("INSERT INTO heimdall.customer_account");
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When the person is hard-deleted, which locks their scope's row and then asks for the set
+        var (opening, deletion, blocked) = await OverlapAsync(
+            hold,
+            () => OpenAccount(held).HandleAsync(new OpenCustomerAccountCommand { PersonId = person.PublicId, Plan = "growth" }),
+            other,
+            () => HardDeletePerson(other).HandleAsync(
+                new HardDeletePersonCommand { Id = person.PublicId, ActingPersonId = Guid.NewGuid() }));
+
+        // Then the deletion waited at the set, holding a row the opening never asks for, and both went through:
+        // the account is gone with its holder
+        Assert.True(blocked);
+        Assert.True(opening.Success, string.Join(" | ", opening.Errors));
+        Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
+        await AssertGoneAsync(person);
+        await using var check = db.CreateContext();
+        Assert.False(await check.CustomerAccounts.AnyAsync(x => x.PublicId == opening.Data!.Id));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPersonHardDeleteHoldingTheirLinks_WhenAnAccountIsOpenedForThem_ThenBothFinish()
+    {
+        // Given a Scope Admin who owns a scope with another and holds a verification link, and their hard delete
+        // held once it has removed that link: it holds their scope's row, the set and the link, and has yet to
+        // remove the person
+        var scope = await Seeds.ScopeAsync(db);
+        await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Owns = [scope] });
+        var person = await Seeds.PersonAsync(
+            db, Roles.ScopeAdmin, new PersonOptions { Owns = [scope], EmailVerified = false });
+        await SeedVerificationTokenAsync(person);
+        var hold = new PauseAfter("DELETE FROM heimdall.email_verification_token");
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When an account is opened for them (UC-80)
+        var (deletion, opening, blocked) = await OverlapAsync(
+            hold,
+            () => HardDeletePerson(held).HandleAsync(
+                new HardDeletePersonCommand { Id = person.PublicId, ActingPersonId = Guid.NewGuid() }),
+            other,
+            () => OpenAccount(other).HandleAsync(new OpenCustomerAccountCommand { PersonId = person.PublicId }));
+
+        // Then the opening waited at the set holding nothing, least of all the person's row, and the deletion
+        // went through. The opening then found the person gone and is answered so (AF-80a)
+        Assert.True(blocked);
+        Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
+        Assert.Equal([PersonMessages.PersonNotFound], opening.Errors);
+        await AssertGoneAsync(person);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPersonsLogicalDeletionHoldingTheirRow_WhenAnAccountIsOpenedForThem_ThenBothFinish()
+    {
+        // Given a Scope Admin who owns a scope with another, and their logical deletion (UC-09) held once it has
+        // marked their row: it holds their scope's row, the set and the person's row
+        var scope = await Seeds.ScopeAsync(db);
+        await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Owns = [scope] });
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { Owns = [scope] });
+        var hold = new PauseAfter("UPDATE heimdall.person");
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When an account is opened for them (UC-80)
+        var (deletion, opening, blocked) = await OverlapAsync(
+            hold,
+            () => DeletePerson(held).HandleAsync(new DeletePersonCommand
+            {
+                Id = person.PublicId,
+                ActingRole = (int)Roles.SystemAdmin,
+                ActingPersonId = Guid.NewGuid()
+            }),
+            other,
+            () => OpenAccount(other).HandleAsync(new OpenCustomerAccountCommand { PersonId = person.PublicId }));
+
+        // Then the opening waited at the set, the deletion went through, and the opening found the person deleted
+        // (AF-80a): no account names them
+        Assert.True(blocked);
+        Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
+        Assert.Equal([PersonMessages.PersonNotFound], opening.Errors);
+        await using var check = db.CreateContext();
+        Assert.True(await check.Persons.IgnoreQueryFilters().Where(x => x.Id == person.Id).Select(x => x.IsDeleted).SingleAsync());
+        Assert.False(await check.CustomerAccounts.AnyAsync(x => x.PersonId == person.Id));
     }
 
     // Several rows of one kind taken inside one command (#392): a save that deletes them by id, beside a statement
@@ -1717,6 +1820,27 @@ public class LockOrderTests(PostgresFixture db)
         new WriteTransactions(context),
         new InvariantLocks(context),
         TestCustomerScopeCascade.For(context));
+
+    private static DeletePersonCommandHandler DeletePerson(AppDbContext context)
+    {
+        var persons = new EfRepository<Person, long>(context);
+
+        return new DeletePersonCommandHandler(persons, new ScopeOwnershipChecker(persons), new AtomicWrites(context),
+            new WriteTransactions(context), new InvariantLocks(context), TestCustomerScopeCascade.For(context));
+    }
+
+    private static OpenCustomerAccountCommandHandler OpenAccount(AppDbContext context)
+    {
+        var accounts = new EfRepository<CustomerAccount, long>(context);
+
+        return new OpenCustomerAccountCommandHandler(
+            new OpenCustomerAccountCommandValidator(),
+            new EfRepository<Person, long>(context),
+            accounts,
+            new CustomerAccountViews(accounts, TestCustomerLimits.For(context), new BillingOptions(), new NullBillingProvider()),
+            new WriteTransactions(context),
+            new InvariantLocks(context));
+    }
 
     private static HardDeleteScopeCommandHandler HardDeleteScope(AppDbContext context) => new(
         new EfRepository<Scope, long>(context),

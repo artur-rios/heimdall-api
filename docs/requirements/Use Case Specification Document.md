@@ -4066,6 +4066,17 @@ sequenceDiagram
 
 The holder's token learns of a newly opened account at their next sign-in (FR-BI-12).
 
+The opening of an account runs in one transaction that first takes the System Admin set's lock (NFR-32) and reads
+the person under it (#411): the lock a person's logical deletion (UC-09), hard deletion (UC-10) and suspension for
+erasure (UC-42, and the anonymisation pass's retry of a blocked request) hold from before they read which accounts
+the person holds. So the opening and a deletion of that person run one after the other. A deletion that follows the
+opening finds the account and treats it as any account of the person's: it leaves it `NoPlan` with the grant cleared
+(AF-09g, AF-42f) or deletes it (AF-10e). An opening that follows a deletion finds the person deleted or gone and is
+refused as AF-80a, and of two openings for one person the second is refused as AF-80b. The opening used to read the
+person and then insert, holding no lock: a logical deletion or an erasure in between left the account `Active` on its
+free plan to a person deleted or erased, a hard deletion that had already looked for the person's accounts left it
+with no holder and no scope, and one in between had the opening answered `409 Conflict` for the foreign key it broke.
+
 A grant and its end take the account's row lock — the lock the provider's events (UC-79) and the billing pass take — in one transaction, and read the account again under it: every check, and the write, are made on the account as the last of them committed it. A grant that waited behind the deletion of a suspended account's scopes (FR-BI-23) makes the account `Active` with no scope; an end that waited behind the pass ending the same grant answers AF-80e, and the pass's grace period stands.
 
 **Alternative Flows:**

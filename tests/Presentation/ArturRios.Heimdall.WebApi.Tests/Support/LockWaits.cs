@@ -183,18 +183,56 @@ public static class LockWaits
                 throw new InvalidOperationException("A run finished before it waited on a lock.");
             }
 
-            await using var command = new NpgsqlCommand(
-                """
-                WITH RECURSIVE blocked(pid) AS (
-                    SELECT pid FROM pg_stat_activity WHERE @holder = ANY(pg_blocking_pids(pid))
-                    UNION
-                    SELECT waiting.pid FROM pg_stat_activity waiting
-                    JOIN blocked ON blocked.pid = ANY(pg_blocking_pids(waiting.pid)))
-                SELECT count(*) FROM blocked
-                """, connection);
-            command.Parameters.AddWithValue("holder", holderPid);
-
-            return (long)(await command.ExecuteScalarAsync())! >= count;
+            return await LockWaitersAsync(connection, holderPid) >= count;
         }, $"{count} sessions never waited on the holder's lock.");
+    }
+
+    /// <summary>
+    ///     Waits until a database session waits on <paramref name="holderPid" />'s locks, counted as
+    ///     <see cref="WaitForLockWaitersAsync" /> counts them, or until <paramref name="request" /> has finished
+    ///     without needing to. What <see cref="WaitUntilBlockedOrDoneAsync" /> is for a request sent through HTTP,
+    ///     whose own server process the test never sees: a test that must show what was left when the request
+    ///     did not wait, and not only that it did not.
+    /// </summary>
+    /// <returns>Whether a session was seen waiting on the holder.</returns>
+    public static async Task<bool> WaitForLockWaiterOrDoneAsync(PostgresFixture db, int holderPid, Task request)
+    {
+        await using var connection = new NpgsqlConnection(db.ConnectionString);
+        await connection.OpenAsync();
+        var deadline = DateTime.UtcNow + s_bound;
+
+        while (!request.IsCompleted)
+        {
+            if (await LockWaitersAsync(connection, holderPid) >= 1)
+            {
+                return true;
+            }
+
+            if (DateTime.UtcNow > deadline)
+            {
+                throw new TimeoutException($"No session waited on process {holderPid}, and the request never finished.");
+            }
+
+            await Task.Delay(20);
+        }
+
+        return false;
+    }
+
+    /// <summary>The sessions that wait on <paramref name="holderPid" />'s locks, directly or behind one that does.</summary>
+    private static async Task<long> LockWaitersAsync(NpgsqlConnection connection, int holderPid)
+    {
+        await using var command = new NpgsqlCommand(
+            """
+            WITH RECURSIVE blocked(pid) AS (
+                SELECT pid FROM pg_stat_activity WHERE @holder = ANY(pg_blocking_pids(pid))
+                UNION
+                SELECT waiting.pid FROM pg_stat_activity waiting
+                JOIN blocked ON blocked.pid = ANY(pg_blocking_pids(waiting.pid)))
+            SELECT count(*) FROM blocked
+            """, connection);
+        command.Parameters.AddWithValue("holder", holderPid);
+
+        return (long)(await command.ExecuteScalarAsync())!;
     }
 }

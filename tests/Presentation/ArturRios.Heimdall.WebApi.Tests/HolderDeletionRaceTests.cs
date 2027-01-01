@@ -27,10 +27,10 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 ///     A holder's deletion (UC-09, UC-10) or erasure request (UC-42) beside a row of theirs committed after the
 ///     deletion took its locks (#402), through HTTP, against the real database and as the runtime login. The
 ///     deletion locks the scopes it read, then the accounts it read, and writes only those: a scope the holder
-///     created meanwhile, or an account opened for them, is not among them. The deletion refuses itself whole, and
-///     the request is answered as a deadlock's victim is (NFR-33): <c>503</c> with the data store's "temporarily
-///     unavailable" message, nothing kept, one Warning line, and the same request sent again goes through. It was
-///     answered <c>500</c>.
+///     created meanwhile, or an account of theirs committed meanwhile, is not among them. The deletion refuses
+///     itself whole, and the request is answered as a deadlock's victim is (NFR-33): <c>503</c> with the data
+///     store's "temporarily unavailable" message, nothing kept, one Warning line, and the same request sent again
+///     goes through. It was answered <c>500</c>.
 /// </summary>
 /// <remarks>
 ///     The overlap is made, not hoped for, with the machinery of <see cref="LockOrderTests" />: one request is held
@@ -40,6 +40,12 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 ///         The anonymisation pass meets the same race and answers nobody: the person's transaction is rolled back,
 ///         the run logs the step and reports it, and the next run takes the person again. That is unchanged, and
 ///         pinned here. And a caller that took no locks at all is not a race: it is still an exception.
+///     </para>
+///     <para>
+///         No request commits an account for a person beside their deletion any more: the opening of one (UC-80)
+///         takes the lock the deletion holds and waits for it (#411, <see cref="AccountOpeningLockTests" />). The
+///         cascade still refuses an account it did not lock, as it refuses a scope, so the test of that commits
+///         the row itself, from another session.
 ///     </para>
 /// </remarks>
 [Collection(nameof(FunctionalCollection))]
@@ -102,7 +108,7 @@ public class HolderDeletionRaceTests(PostgresFixture db)
     [InlineData(LogicalDeletion, "UPDATE heimdall.person", "deletion_kind")]
     [InlineData(HardDeletion, "SELECT 1 FROM heimdall.registration_invitation", null)]
     [InlineData(ErasureRequest, "UPDATE heimdall.person", "erasure_requested_at")]
-    public async Task GivenAnAccountOpenedForThePersonAfterTheDeletionsGuard_WhenTheDeletionGoesOn_ThenItAnswers503AndARetryGoesThrough(
+    public async Task GivenAnAccountOfThePersonsCommittedAfterTheDeletionsGuard_WhenTheDeletionGoesOn_ThenItAnswers503AndARetryGoesThrough(
         string useCase, string heldAfter, string? containing)
     {
         // Given a Scope Admin who holds no account, and their deletion held after its guard has read that and
@@ -113,22 +119,22 @@ public class HolderDeletionRaceTests(PostgresFixture db)
         var deletion = DeleteAsync(api, useCase, person);
         await ReachedAsync(hold, deletion);
 
-        // When a System Admin opens an account for them (UC-80), which takes no lock the deletion holds, and the
-        // deletion goes on to the account it has now to write
-        using var opened = await SendAsync(
-            api, HttpMethod.Post, "/api/customer-accounts", AsSystemAdmin, new { personId = person.PublicId });
+        // When an account of theirs is committed meanwhile, and the deletion goes on to the account it has now to
+        // write. No request does that: the opening of an account (UC-80) waits for the deletion's locks (#411). The
+        // test commits the row itself, from another session, as a writer that took none of those locks would
+        var account = await CustomerSeeds.AccountAsync(db, holder: person);
         hold.Resume();
         using var refused = await deletion;
 
-        // Then the account was opened, and the deletion is told to retry, with nothing of it kept
-        Assert.Equal(HttpStatusCode.Created, opened.StatusCode);
+        // Then the deletion is told to retry, with nothing of it kept
         await AssertTemporarilyUnavailableAsync(refused);
         var untouched = (await PersonAsync(person))!;
         Assert.False(untouched.IsDeleted);
         Assert.Null(untouched.ErasureRequestedAt);
         Assert.False(await TombstonedAsync(person));
-        var account = await AccountOfAsync(person);
-        Assert.NotNull(account);
+        var kept = (await AccountAsync(account))!;
+        Assert.Equal(CustomerAccountStatuses.Active, kept.Status);
+        Assert.Equal(person.Id, kept.PersonId);
         api.AssertLoggedOnce();
 
         // And sent again, it goes through, under the account's lock
@@ -459,12 +465,6 @@ public class HolderDeletionRaceTests(PostgresFixture db)
     {
         await using var context = db.CreateContext();
         return await context.CustomerAccounts.AsNoTracking().SingleOrDefaultAsync(x => x.Id == account.Id);
-    }
-
-    private async Task<CustomerAccount> AccountOfAsync(Person person)
-    {
-        await using var context = db.CreateContext();
-        return await context.CustomerAccounts.AsNoTracking().SingleAsync(x => x.PersonId == person.Id);
     }
 
     /// <summary>The scopes billed to the account that are not logically deleted.</summary>
