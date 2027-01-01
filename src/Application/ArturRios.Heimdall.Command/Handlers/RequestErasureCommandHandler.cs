@@ -221,6 +221,8 @@ public class RequestErasureCommandHandler(
 
         // Suspended now, so the billed scopes they alone own are soft-deleted with them (as UC-09's suspension). A
         // write of it that fails is answered as the failed write it is, and the rollback leaves no request recorded.
+        // So is a scope of theirs committed since the locks, which the cascade writes nothing for: 503, and a retry
+        // locks it with the others (#402).
         if (!blocked)
         {
             var cascade = await customerCascade.SuspendAsync(person.Id, requestedAt);

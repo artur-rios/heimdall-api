@@ -60,6 +60,10 @@ public sealed class InvariantLocks(AppDbContext context) : IInvariantLocks
     {
         EnsureTransaction();
 
+        // Taken from here on, whatever is named: what tells a scope committed after the locks from a caller that
+        // took none (TookScopeLocks).
+        Held()!.ScopesTaken = true;
+
         // The order IInvariantLocks documents: the scope rows, in id order and in one statement, and then
         // the System Admin set.
         if (scopeIds.Count > 0)
@@ -98,10 +102,28 @@ public sealed class InvariantLocks(AppDbContext context) : IInvariantLocks
         Held()!.Accounts.Add(customerAccountId);
     }
 
+    public async Task LockCustomerAccountsAsync(IReadOnlyCollection<long> customerAccountIds)
+    {
+        EnsureTransaction();
+
+        // Taken from here on, and when there is none to take too: the caller has read which accounts it will write.
+        // What tells an account committed after the locks from a caller that took none (TookCustomerAccountLocks).
+        Held()!.AccountsTaken = true;
+
+        foreach (var customerAccountId in customerAccountIds.Distinct().Order())
+        {
+            await LockCustomerAccountAsync(customerAccountId);
+        }
+    }
+
     public bool HoldsScopeLock(long scopeId) => Held()?.Scopes.Contains(scopeId) ?? false;
 
     public bool HoldsCustomerAccountLock(long customerAccountId) =>
         Held()?.Accounts.Contains(customerAccountId) ?? false;
+
+    public bool TookScopeLocks => Held()?.ScopesTaken ?? false;
+
+    public bool TookCustomerAccountLocks => Held()?.AccountsTaken ?? false;
 
     /// <summary>
     ///     The locks the open transaction holds; <c>null</c> with none open. One context can run several transactions
@@ -115,7 +137,16 @@ public sealed class InvariantLocks(AppDbContext context) : IInvariantLocks
     {
         public HashSet<long> Accounts { get; } = [];
 
+        /// <summary>
+        ///     Whether <see cref="LockCustomerAccountsAsync" /> ran in the transaction, which it may have with no
+        ///     account to lock.
+        /// </summary>
+        public bool AccountsTaken { get; set; }
+
         public HashSet<long> Scopes { get; } = [];
+
+        /// <summary>Whether <see cref="LockAsync" /> ran in the transaction, which it may have with no scope to lock.</summary>
+        public bool ScopesTaken { get; set; }
     }
 
     private void EnsureTransaction()

@@ -26,7 +26,8 @@ namespace ArturRios.Heimdall.WebApi.Security;
 ///         Warning instead — in this API it is always a deliberate answer (a saturated password-hash
 ///         gate, which <see cref="PasswordHashSaturationFilter" /> keeps out of the error log, a
 ///         readiness probe reporting the database down, or a write the database could not take just
-///         then: a repository's transient failure, or the request ended to break a deadlock), and a
+///         then: a repository's transient failure, the request ended to break a deadlock, or a holder's
+///         deletion that found a row of theirs committed after its locks, #402), and a
 ///         probe every few seconds would otherwise bury real faults.
 ///     </para>
 ///     <para>

@@ -473,7 +473,8 @@ public class AnonymiseExpiredDeletionsCommandHandler(
         }
 
         // Thrown, as the pass answers nobody: the person's transaction rolls back and the run reports itself
-        // interrupted, as for any other failure here.
+        // interrupted, as for any other failure here. A scope or an account committed after the locks is one of
+        // them (#402): the next run reads it before it locks.
         (await customerCascade.FinishAsync(person.Id, now)).ThrowIfFailed();
         await transaction.CommitAsync();
 
@@ -568,7 +569,9 @@ public class AnonymiseExpiredDeletionsCommandHandler(
                         }
 
                         // Suspended now, so the billed scopes they alone own go with them, as in UC-42.
-                        // A cascade that fails is thrown to the catch below, which counts and logs this request.
+                        // A cascade that fails is thrown to the catch below, which counts and logs this request:
+                        // so is one that found a scope the person created since the locks (#402), which the next
+                        // run locks with the others.
                         if (!stillBlocked && !subscribed && await atomicWrites.TrySuspendBlockedErasureAsync(person, now))
                         {
                             (await customerCascade.SuspendAsync(person.Id, now)).ThrowIfFailed();

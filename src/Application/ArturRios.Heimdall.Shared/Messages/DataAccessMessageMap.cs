@@ -48,6 +48,8 @@ public static class DataAccessMessageMap
         // The database is unreachable or overloaded, or ended this request's transaction to break a
         // deadlock (40P01), which the library classifies with them. 503 rather than 500: it says the
         // condition is temporary, which is the one thing a client needs to know to decide whether to retry.
+        // A holder's deletion that finds a scope or an account of theirs committed after it took its locks
+        // answers with the same message, for the same reason (NFR-33, #402).
         [RelationalErrors.TransientMessage] = HttpStatusCodes.ServiceUnavailable
     };
 

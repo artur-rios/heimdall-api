@@ -144,7 +144,8 @@ public class HardDeletePersonCommandHandler(
 
         // The billed scopes they alone own, live or soft-deleted, are deleted before the person, and their
         // account deleted with its last scope or left holderless. A write of it that fails is answered as the
-        // deletes below are.
+        // deletes below are. So is a scope of theirs committed since the locks, which the cascade deletes nothing
+        // for: 503, and a retry locks it with the others (#402).
         var cascade = await customerCascade.FinishAsync(person.Id, DateTime.UtcNow);
 
         if (cascade.Failed)

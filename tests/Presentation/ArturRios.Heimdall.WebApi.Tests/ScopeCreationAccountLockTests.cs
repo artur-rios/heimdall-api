@@ -99,14 +99,15 @@ public class ScopeCreationAccountLockTests(PostgresFixture db)
         var waited = await LockWaits.WaitUntilBlockedOrDoneAsync(db, otherPid, deletionRun);
         hold.Resume();
         var creation = await creationRun;
-        var refusal = await Record.ExceptionAsync(() => deletionRun);
+        var refusal = await deletionRun;
 
         // Then the scope was created, and the deletion, which waited for it on the account's row, found a scope
         // of the holder's that it had not locked: it refuses itself whole, as for any ownership gained after its
-        // locks (LockedPerson), and nothing of it is kept
+        // locks (LockedPerson), and nothing of it is kept. The refusal is the data store's "temporarily
+        // unavailable", which the request is answered 503 for (#402, HolderDeletionRaceTests): it was an exception
         Assert.True(creation.Success, string.Join(" | ", creation.Errors));
         Assert.True(waited, "The deletion never waited for the account's row.");
-        Assert.IsType<InvalidOperationException>(refusal);
+        Assert.Equal([RelationalErrors.TransientMessage], refusal.Errors);
         Assert.Single(await LiveScopesAsync(account));
         Assert.False(await IsDeletedAsync(holder));
 

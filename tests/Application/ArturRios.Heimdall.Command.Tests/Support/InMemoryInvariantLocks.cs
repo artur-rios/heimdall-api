@@ -77,6 +77,20 @@ public sealed class InMemoryInvariantLocks : IInvariantLocks
 
     public bool HoldsCustomerAccountLock(long customerAccountId) => AccountLocks.Contains(customerAccountId);
 
+    public bool TookScopeLocks => ScopeLocks.Count > 0;
+
+    public bool TookCustomerAccountLocks { get; private set; }
+
+    public async Task LockCustomerAccountsAsync(IReadOnlyCollection<long> customerAccountIds)
+    {
+        TookCustomerAccountLocks = true;
+
+        foreach (var customerAccountId in customerAccountIds.Distinct().Order())
+        {
+            await LockCustomerAccountAsync(customerAccountId);
+        }
+    }
+
     public async Task LockCustomerAccountAsync(long customerAccountId)
     {
         lock (_accountLocks)

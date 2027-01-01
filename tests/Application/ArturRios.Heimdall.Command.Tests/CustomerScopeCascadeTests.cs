@@ -14,9 +14,11 @@ namespace ArturRios.Heimdall.Command.Tests;
 
 // Unit tests for CustomerScopeCascade's lock checks: the cascade writes only the scopes the caller locked and the
 // accounts the guard (SubscriptionBlocksUnderLockAsync) locked. A scope or account that came into the deletion after
-// those locks — an ownership gained since, which nothing locks — is refused with an exception, so the transaction
-// rolls back, rather than written unlocked or locked out of the ascending order. The locks themselves, and the
-// cascade's writes, are the functional suite's (CustomerScopeCascadeTests in WebApi.Tests).
+// those locks — an ownership gained since, which nothing locks — is written neither unlocked nor locked out of the
+// ascending order: nothing is written, and the cascade answers the data store's "temporarily unavailable" error, which
+// a request's handler returns (503, NFR-33, #402) and a pass throws. It was an exception, and a request's 500. What
+// still throws is a caller that took no locks at all, which no retry mends. The locks themselves, and the cascade's
+// writes, are the functional suite's (CustomerScopeCascadeTests and HolderDeletionRaceTests in WebApi.Tests).
 //
 // And for what it does with a repository write that fails: it stops there and hands the write's errors back, so a
 // request's handler answers them as it answers a failed write of its own, where it once threw them as an exception of
@@ -74,7 +76,7 @@ public class CustomerScopeCascadeTests
     }
 
     [UnitFact]
-    public async Task GivenAScopeOwnedSinceTheScopeLocks_WhenSuspended_ThenItThrowsAndNothingIsWritten()
+    public async Task GivenAScopeOwnedSinceTheScopeLocks_WhenSuspended_ThenItIsAnsweredAsTemporaryAndNothingIsWritten()
     {
         // Given — the caller locked the holder's scopes while they owned none, then they gained a billed one
         var fakes = new Fakes();
@@ -85,16 +87,122 @@ public class CustomerScopeCascadeTests
         var gained = await fakes.SoleScopeAsync(holder, own);
 
         // When
-        var suspension = () => cascade.SuspendAsync(PersonId, DateTime.UtcNow);
+        var suspension = await cascade.SuspendAsync(PersonId, DateTime.UtcNow);
 
-        // Then
-        await Assert.ThrowsAsync<InvalidOperationException>(suspension);
+        // Then — a race, since the locks were taken: answered as a retryable failure, and what was found is kept
+        // for a pass's log alone
+        Assert.Equal([RelationalErrors.TransientMessage], suspension.Errors);
+        Assert.Contains($"scopes [{gained.Id}]", suspension.Race);
         Assert.False(gained.IsDeleted);
         Assert.Equal(CustomerAccountStatuses.Active, own.Status);
     }
 
     [UnitFact]
-    public async Task GivenAnAccountTheGuardDidNotLock_WhenFinished_ThenItThrowsAndNothingIsDeleted()
+    public async Task GivenAnAccountOpenedSinceTheGuard_WhenSuspended_ThenItIsAnsweredAsTemporaryAndNothingIsWritten()
+    {
+        // Given — the guard ran while the person held no account, and locked none; then one was opened for them
+        var fakes = new Fakes();
+        var holder = new Person { Id = PersonId, PublicId = Guid.NewGuid(), RoleId = (long)Roles.ScopeAdmin };
+        await fakes.Persons.CreateAsync(holder);
+        var cascade = fakes.Cascade();
+        await fakes.Locks.LockAsync([], systemAdmins: true);
+        Assert.False(await cascade.SubscriptionBlocksUnderLockAsync(PersonId, permanent: false));
+        var opened = new CustomerAccount
+        {
+            PublicId = Guid.NewGuid(),
+            PersonId = holder.Id,
+            Person = holder,
+            Status = CustomerAccountStatuses.Active
+        };
+        await fakes.Accounts.CreateAsync(opened);
+
+        // When
+        var suspension = await cascade.SuspendAsync(PersonId, DateTime.UtcNow);
+
+        // Then
+        Assert.Equal([RelationalErrors.TransientMessage], suspension.Errors);
+        Assert.Contains($"customer accounts [{opened.Id}]", suspension.Race);
+        Assert.Equal(CustomerAccountStatuses.Active, opened.Status);
+        Assert.Empty(fakes.Locks.AccountLocks);
+    }
+
+    // A caller that took no locks is a mistake in the code, not a race: sent again, it would fail the same way. It
+    // is still thrown, so a request is answered 500 and the mistake is seen.
+
+    [UnitTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GivenACallerThatTookNoScopeLocks_WhenTheCascadeWrites_ThenItThrowsAndNothingIsWritten(bool permanent)
+    {
+        // Given — the guard ran, but the caller never locked the holder's scopes
+        var fakes = new Fakes();
+        var (holder, own) = await fakes.HolderAsync();
+        var scope = await fakes.SoleScopeAsync(holder, own);
+        var cascade = fakes.Cascade();
+        Assert.False(await cascade.SubscriptionBlocksUnderLockAsync(PersonId, permanent));
+
+        // When
+        Func<Task> write = permanent
+            ? () => cascade.FinishAsync(PersonId, DateTime.UtcNow)
+            : () => cascade.SuspendAsync(PersonId, DateTime.UtcNow);
+
+        // Then
+        var mistake = await Assert.ThrowsAsync<InvalidOperationException>(write);
+        Assert.Contains("never took their locks", mistake.Message);
+        Assert.False(scope.IsDeleted);
+        Assert.NotNull(fakes.Scopes.Query().SingleOrDefault(x => x.Id == scope.Id));
+        Assert.Equal(CustomerAccountStatuses.Active, own.Status);
+        Assert.Equal(holder.Id, own.PersonId);
+    }
+
+    [UnitTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GivenACallerThatNeverRanTheGuard_WhenTheCascadeWrites_ThenItThrowsAndNothingIsWritten(bool permanent)
+    {
+        // Given — the caller locked the holder's scopes, and never ran the guard that locks the accounts
+        var fakes = new Fakes();
+        var (holder, own) = await fakes.HolderAsync();
+        var scope = await fakes.SoleScopeAsync(holder, own);
+        var cascade = fakes.Cascade();
+        await fakes.Locks.LockAsync([scope.Id], systemAdmins: true);
+
+        // When
+        Func<Task> write = permanent
+            ? () => cascade.FinishAsync(PersonId, DateTime.UtcNow)
+            : () => cascade.SuspendAsync(PersonId, DateTime.UtcNow);
+
+        // Then
+        var mistake = await Assert.ThrowsAsync<InvalidOperationException>(write);
+        Assert.Contains("never took their locks", mistake.Message);
+        Assert.False(scope.IsDeleted);
+        Assert.NotNull(fakes.Scopes.Query().SingleOrDefault(x => x.Id == scope.Id));
+        Assert.Equal(CustomerAccountStatuses.Active, own.Status);
+        Assert.Equal(holder.Id, own.PersonId);
+    }
+
+    [UnitFact]
+    public async Task GivenAnAccountLockedOnItsOwn_WhenSuspended_ThenTheGuardStillNeverRanAndItThrows()
+    {
+        // Given — a lock of one account is no guard: it says nothing of the others the deletion may come to write
+        var fakes = new Fakes();
+        var (holder, own) = await fakes.HolderAsync();
+        var other = new CustomerAccount { PublicId = Guid.NewGuid(), Status = CustomerAccountStatuses.NoPlan };
+        await fakes.Accounts.CreateAsync(other);
+        await fakes.Locks.LockAsync([], systemAdmins: true);
+        await fakes.Locks.LockCustomerAccountAsync(other.Id);
+
+        // When
+        var suspension = () => fakes.Cascade().SuspendAsync(PersonId, DateTime.UtcNow);
+
+        // Then
+        await Assert.ThrowsAsync<InvalidOperationException>(suspension);
+        Assert.Equal(CustomerAccountStatuses.Active, own.Status);
+        Assert.Equal(holder.Id, own.PersonId);
+    }
+
+    [UnitFact]
+    public async Task GivenAnAccountTheGuardDidNotLock_WhenFinished_ThenItIsAnsweredAsTemporaryAndNothingIsDeleted()
     {
         // Given — the guard locked the holder's own account; since then, they became the sole owner of a scope billed
         // to another, holderless account, whose scope the caller did lock
@@ -112,10 +220,11 @@ public class CustomerScopeCascadeTests
         holder.ScopeOwnerships.Add(gained);
 
         // When
-        var finish = () => cascade.FinishAsync(PersonId, DateTime.UtcNow);
+        var finish = await cascade.FinishAsync(PersonId, DateTime.UtcNow);
 
-        // Then — refused before anything is deleted, and the other account was never locked out of order
-        await Assert.ThrowsAsync<InvalidOperationException>(finish);
+        // Then — stopped before anything is deleted, and the other account was never locked out of order
+        Assert.Equal([RelationalErrors.TransientMessage], finish.Errors);
+        Assert.Contains($"scopes [] and customer accounts [{other.Id}]", finish.Race);
         Assert.NotNull(fakes.Scopes.Query().SingleOrDefault(x => x.Id == scope.Id));
         Assert.NotNull(fakes.Accounts.Query().SingleOrDefault(x => x.Id == other.Id));
         Assert.Equal(holder.Id, own.PersonId);
@@ -123,7 +232,7 @@ public class CustomerScopeCascadeTests
     }
 
     [UnitFact]
-    public async Task GivenAScopeOwnedSinceTheScopeLocks_WhenFinished_ThenItThrowsAndNothingIsDeleted()
+    public async Task GivenAScopeOwnedSinceTheScopeLocks_WhenFinished_ThenItIsAnsweredAsTemporaryAndNothingIsDeleted()
     {
         // Given — the scope locks were taken before the holder gained a billed scope of their own account
         var fakes = new Fakes();
@@ -134,10 +243,11 @@ public class CustomerScopeCascadeTests
         Assert.False(await cascade.SubscriptionBlocksUnderLockAsync(PersonId, permanent: true));
 
         // When
-        var finish = () => cascade.FinishAsync(PersonId, DateTime.UtcNow);
+        var finish = await cascade.FinishAsync(PersonId, DateTime.UtcNow);
 
         // Then
-        await Assert.ThrowsAsync<InvalidOperationException>(finish);
+        Assert.Equal([RelationalErrors.TransientMessage], finish.Errors);
+        Assert.Contains($"scopes [{gained.Id}]", finish.Race);
         Assert.NotNull(fakes.Scopes.Query().SingleOrDefault(x => x.Id == gained.Id));
         Assert.Equal(holder.Id, own.PersonId);
     }
@@ -309,6 +419,20 @@ public class CustomerScopeCascadeTests
 
         // Then
         Assert.Equal($"{RelationalErrors.TransientMessage} | {RelationalErrors.GenericMessage}", thrown.Message);
+    }
+
+    [UnitFact]
+    public void GivenARacedCascade_WhenAPassThrowsIt_ThenTheExceptionSaysWhatWasFoundUnlocked()
+    {
+        // Given
+        var raced = CustomerCascadeResult.Raced("The deletion would write scopes [7] it didn't lock.");
+
+        // When
+        var thrown = Assert.Throws<InvalidOperationException>(raced.ThrowIfFailed);
+
+        // Then — the pass's log says what happened, where a request is only told to retry
+        Assert.Equal("The deletion would write scopes [7] it didn't lock.", thrown.Message);
+        Assert.Equal([RelationalErrors.TransientMessage], raced.Errors);
     }
 
     [UnitFact]

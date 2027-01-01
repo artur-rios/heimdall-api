@@ -26,11 +26,18 @@ namespace ArturRios.Heimdall.Command.Services;
 ///         are administrative and rare, so serialising them on one key costs nothing that matters.
 ///     </para>
 ///     <para>
-///         <b>An ownership gained after the locks</b> — a scope created naming the person (UC-03), an owner
-///         added (UC-21, UC-23) — is not locked: the writers that add owners take no lock, since adding one can
-///         never leave a scope ownerless on its own. The System Requirements record that residual. Where it would
-///         matter, the cascade refuses it: a billed scope or an account the deletion didn't lock fails the
-///         transaction, which rolls back and can be retried (<see cref="ICustomerScopeCascade" />).
+///         <b>An ownership gained after the locks</b> — a scope created naming the person (UC-01), an owner
+///         added (UC-21, UC-23) — is not locked: the writers that add owners take no lock of the person's, since
+///         adding one can never leave a scope ownerless on its own. The System Requirements record that residual.
+///         Where it would matter, the cascade refuses it: a billed scope or an account the deletion didn't lock
+///         stops the deletion before it writes either, and the transaction rolls back
+///         (<see cref="ICustomerScopeCascade" />). A customer's own creation of a scope is the one such writer the
+///         deletion is sure to meet: it holds the account's row (#393), which the deletion asks for only after the
+///         scope locks, the order every writer takes them in, so the deletion has already read which scopes to
+///         lock when it starts to wait, and finds the new one when the creation commits. A request is then
+///         answered 503, "temporarily unavailable", as a deadlock's victim is (NFR-33, #402), and the same request
+///         sent again reads the new scope before it locks; a scheduled pass logs the step and takes the person
+///         again on its next run. Nothing retries inside the API.
 ///     </para>
 /// </remarks>
 /// <param name="RoleId">The person's role under the locks.</param>

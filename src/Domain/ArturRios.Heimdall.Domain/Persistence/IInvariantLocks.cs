@@ -66,6 +66,18 @@ public interface IInvariantLocks
     Task LockCustomerAccountAsync(long customerAccountId);
 
     /// <summary>
+    ///     Locks the rows of <paramref name="customerAccountIds" />, each as <see cref="LockCustomerAccountAsync" />
+    ///     does and in ascending id order, the order every writer of more than one account takes them in; a row the
+    ///     transaction already holds is taken again at no wait. For a writer that reads which accounts it will write
+    ///     and locks them all before it writes any, a holder's deletion: the transaction has then taken its account
+    ///     locks (<see cref="TookCustomerAccountLocks" />), which it has when it found none to take too.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    ///     No transaction is open: the locks would end with their statements.
+    /// </exception>
+    Task LockCustomerAccountsAsync(IReadOnlyCollection<long> customerAccountIds);
+
+    /// <summary>
     ///     Whether the open transaction holds scope <paramref name="scopeId" />'s lock, taken by <see cref="LockAsync" />.
     ///     A writer that must not touch a scope it didn't lock asks this rather than lock it late, out of order.
     /// </summary>
@@ -73,7 +85,25 @@ public interface IInvariantLocks
 
     /// <summary>
     ///     Whether the open transaction holds customer account <paramref name="customerAccountId" />'s lock, taken by
-    ///     <see cref="LockCustomerAccountAsync" />.
+    ///     <see cref="LockCustomerAccountAsync" /> or <see cref="LockCustomerAccountsAsync" />.
     /// </summary>
     bool HoldsCustomerAccountLock(long customerAccountId);
+
+    /// <summary>
+    ///     Whether the open transaction has taken its scope locks: <see cref="LockAsync" /> ran in it, whatever it
+    ///     named, no scope at all included. A writer that finds a scope it must write and doesn't hold tells by this
+    ///     what it has met (#402). With the locks taken, the scope was not among those read for them: another
+    ///     transaction committed it since, a race, which the same request sent again no longer meets. With none
+    ///     taken, the caller never locked: a mistake in the code, which no retry mends.
+    /// </summary>
+    bool TookScopeLocks { get; }
+
+    /// <summary>
+    ///     Whether the open transaction has taken its customer account locks: <see cref="LockCustomerAccountsAsync" />
+    ///     ran in it, whatever it named, no account at all included. What <see cref="TookScopeLocks" /> is to a
+    ///     scope, for an account the writer must write and doesn't hold. A single
+    ///     <see cref="LockCustomerAccountAsync" /> doesn't count: it locks the one account its caller names, and
+    ///     says nothing of the others the transaction may come to write.
+    /// </summary>
+    bool TookCustomerAccountLocks { get; }
 }
