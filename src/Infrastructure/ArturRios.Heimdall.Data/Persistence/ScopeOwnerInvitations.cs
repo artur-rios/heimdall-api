@@ -112,7 +112,7 @@ public sealed class ScopeOwnerInvitations(AppDbContext context) : IScopeOwnerInv
             var sql = $"INSERT INTO {ownerTable} (scope_id, person_id) VALUES ({{0}}, {{1}}) ON CONFLICT DO NOTHING";
             await context.Database.ExecuteSqlRawAsync(sql, invitation.ScopeId, invitation.InviteePersonId);
 
-            await transaction.CommitAsync();
+            await transaction.CommitClassifiedAsync();
 
             return true;
         });
@@ -170,7 +170,7 @@ public sealed class ScopeOwnerInvitations(AppDbContext context) : IScopeOwnerInv
                 .Where(x => x.InvitedByPersonId != null && ids.Contains(x.InvitedByPersonId.Value))
                 .ExecuteUpdateAsync(set => set.SetProperty(x => x.InvitedByPersonId, (long?)null));
 
-            await transaction.CommitAsync();
+            await transaction.CommitClassifiedAsync();
 
             return (IReadOnlyList<Guid>)voided;
         });

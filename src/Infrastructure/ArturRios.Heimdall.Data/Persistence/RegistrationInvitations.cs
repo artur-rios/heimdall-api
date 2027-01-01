@@ -227,7 +227,7 @@ public sealed class RegistrationInvitations(AppDbContext context) : IRegistratio
             await using var transaction = await context.Database.BeginTransactionAsync();
 
             await statements();
-            await transaction.CommitAsync();
+            await transaction.CommitClassifiedAsync();
         });
     }
 
@@ -253,7 +253,7 @@ public sealed class RegistrationInvitations(AppDbContext context) : IRegistratio
 
                 context.RegistrationInvitations.Add(invitation);
                 await context.SaveChangesAsync();
-                await transaction.CommitAsync();
+                await transaction.CommitClassifiedAsync();
 
                 return invitation;
             });

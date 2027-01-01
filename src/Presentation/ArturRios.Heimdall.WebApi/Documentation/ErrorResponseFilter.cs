@@ -44,7 +44,8 @@ public enum ErrorSource
     PasswordHash,
 
     /// <summary>
-    ///     <c>DeadlockVictimFilter</c>: the request PostgreSQL ended to break a deadlock.
+    ///     <c>DeadlockVictimFilter</c>: the request PostgreSQL ended to break a deadlock. And
+    ///     <c>TransientCommitFilter</c>: the request whose commit failed for a temporary reason (#413).
     ///     <c>DataOutput&lt;object?&gt;</c> with a null <c>data</c>, as a handler answers a repository's
     ///     transient failure.
     /// </summary>
@@ -115,6 +116,8 @@ public static class ErrorResponseCatalog
     ///     A statement of the persistence layer's own (a set-based write, a lock statement, a save outside a
     ///     repository), reached through an interface of the domain's <c>Persistence</c> folder or a class of the
     ///     data project's, that PostgreSQL can end to break a deadlock: <c>DeadlockVictimFilter</c>'s 503.
+    ///     The same code is the only code that commits a transaction, whose failure for a temporary reason
+    ///     <c>TransientCommitFilter</c> answers the same way (#413), so the one marker stands for both.
     /// </summary>
     public const string Deadlock = "Deadlock";
 
@@ -547,7 +550,7 @@ public sealed class ErrorResponseFilter : IOperationFilter
         ErrorSource.PasswordHash =>
             "Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds.",
         ErrorSource.Deadlock =>
-            "The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
+            "The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. Or the commit of its transaction failed for a temporary reason, such as a lost connection or a database that was restarting: the database may or may not have applied it, and the request sent again is answered on what is stored by then. The error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and this answer carries no `Retry-After`.",
         _ => throw new ArgumentOutOfRangeException(nameof(source), source, null)
     };
 }

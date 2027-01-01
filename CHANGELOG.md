@@ -24,6 +24,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A request whose commit fails for a temporary reason is answered `503`, as a save that fails the same way already
+  was (#413). When the connection was lost or the database was shutting down, restarting or out of resources, a
+  save through a repository answered `503` "The data store is temporarily unavailable. Please retry.", and the
+  same failure at the `COMMIT` of a request's transaction was thrown and answered `500` "Internal server error,
+  please try again later", as for a fault nobody can act on. Reproduced through HTTP against PostgreSQL, with the
+  request held after its last statement and its server process ended before the commit (`57P01`). Every commit
+  the API makes now classifies its failure with the data-access library's own rule for a save, and one that is
+  temporary is answered as NFR-33's deadlock victim is: `503`, that message as the only error, a null `data` and
+  no `Retry-After`, logged once at Warning with the route template, the status, the trace id and the failure
+  (a `TransientCommitException` holding the provider's). This covers a handler's transaction and the ones the
+  persistence layer opens for itself (issuing an application's credential, accepting a scope owner invitation,
+  opening a registration invitation, a person's change of address or role, a billing provider's event). **What a
+  client should know:** a failed commit does not say whether the database applied it. The API does not retry.
+  Sent again, the request goes through when nothing was kept, and gets the operation's ordinary answer for a
+  repeat when it was: `400` "Token already used." for a reset link, for instance, while an operation that may be
+  repeated, such as issuing a credential, does its work a second time, as for any request sent twice. The audit
+  entry of the first attempt records a failed command either way. A commit that fails for any other reason stays
+  `500`, and so does the same database failure raised by a read, a lock statement or a write made outside a
+  repository. No request or response changes shape; every operation that can be answered this way already listed
+  its `503`, and the OpenAPI document's description of it now names this case beside the deadlock. The scheduled
+  passes answer nobody: one whose commit fails logs the step, now with that exception type, and takes it again
+  on its next run, as before.
+
 - An account opened for a Scope Admin while that person is being deleted is no longer left behind (#411). Opening
   an account (UC-80, `POST /api/customer-accounts`) read the person and then inserted the account, in no
   transaction and under no lock, and a deletion of the person locks and writes the accounts it finds when it reads

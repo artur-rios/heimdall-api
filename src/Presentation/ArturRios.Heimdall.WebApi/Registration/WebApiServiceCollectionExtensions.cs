@@ -118,6 +118,11 @@ public static class WebApiServiceCollectionExtensions
             // use case, and the ones outside a repository throw.
             options.Filters.Add<DeadlockVictimFilter>();
 
+            // Answers the request whose commit failed for a temporary reason (a lost connection, a database
+            // restarting) the same way (#413): a commit throws where a repository's save returns the failure.
+            // Its place beside the filter above does not matter: the two give one answer.
+            options.Filters.Add<TransientCommitFilter>();
+
             // A server-side line for every 5xx the pipeline produces as a result, which nothing else
             // writes (#227); an unhandled exception is already logged by ExceptionMiddleware.
             options.Filters.Add<ServerErrorLoggingFilter>();

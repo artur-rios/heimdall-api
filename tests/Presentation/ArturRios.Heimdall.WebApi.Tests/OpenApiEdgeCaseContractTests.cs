@@ -38,6 +38,9 @@ public partial class OpenApiResponseContractTests
         [typeof(ActorLivenessFilter)] = [ErrorSource.Authentication],
         [typeof(PasswordHashSaturationFilter)] = [ErrorSource.PasswordHash],
         [typeof(DeadlockVictimFilter)] = [ErrorSource.Deadlock],
+        // The same 503 and body, for a commit that failed for a temporary reason, documented with the deadlock
+        // victim's: the code that commits is code that runs the persistence layer's own statements (#413).
+        [typeof(TransientCommitFilter)] = [ErrorSource.Deadlock],
         // Answers nothing: it logs a 5xx something else answered.
         [typeof(ServerErrorLoggingFilter)] = [],
         [typeof(MalformedRequestFilter)] = [ErrorSource.Malformed],

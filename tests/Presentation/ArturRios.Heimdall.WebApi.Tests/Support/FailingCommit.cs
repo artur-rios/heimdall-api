@@ -12,13 +12,25 @@ namespace ArturRios.Heimdall.WebApi.Tests.Support;
 ///     background pass's included, and so does a write of the table made outside a transaction, which has no
 ///     commit to fail.
 /// </summary>
+/// <param name="transient">
+///     Whether the fault is one the provider reports as transient, as a connection lost or a database
+///     restarting is. Without it, it is a fault nobody can act on.
+/// </param>
+/// <param name="sqlState">The SQLSTATE the fault carries, for the one the database ends a deadlock's victim with.</param>
+/// <param name="applied">
+///     Whether the database applies the commit before the fault is raised, as when the connection is lost after
+///     the commit went through and before its answer arrived: the caller is told it failed, and the writes are
+///     kept.
+/// </param>
 /// <remarks>
-///     What <see cref="FailingCommand" /> is to a statement (#405). The fault is raised before the commit is
-///     sent, so the database never sees it and rolls the transaction back when it is disposed: what the test
-///     observes afterwards is what the code under test did once its last write had gone through and its
-///     commit had not.
+///     What <see cref="FailingCommand" /> is to a statement (#405). Unless <paramref name="applied" />, the
+///     fault is raised before the commit is sent, so the database never sees it and rolls the transaction back
+///     when it is disposed: what the test observes afterwards is what the code under test did once its last
+///     write had gone through and its commit had not.
 /// </remarks>
-public sealed class FailingCommit(string verb, string table) : DbCommandInterceptor, IDbTransactionInterceptor
+public sealed class FailingCommit(
+    string verb, string table, bool transient = true, string? sqlState = null, bool applied = false)
+    : DbCommandInterceptor, IDbTransactionInterceptor
 {
     private readonly Regex _target = new(
         $@"^{Regex.Escape(verb)}\s+(INTO\s+|FROM\s+)?heimdall\.{Regex.Escape(table)}\b", RegexOptions.IgnoreCase);
@@ -44,13 +56,25 @@ public sealed class FailingCommit(string verb, string table) : DbCommandIntercep
     public ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
         TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
     {
-        if (Fired || !ReferenceEquals(transaction, _marked))
+        if (applied || Fired || !ReferenceEquals(transaction, _marked))
         {
             return ValueTask.FromResult(result);
         }
 
         Fired = true;
-        throw new InjectedDatabaseFault(transient: true);
+        throw new InjectedDatabaseFault(transient, sqlState);
+    }
+
+    public Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
+        CancellationToken cancellationToken = default)
+    {
+        if (!applied || Fired || !ReferenceEquals(transaction, _marked))
+        {
+            return Task.CompletedTask;
+        }
+
+        Fired = true;
+        throw new InjectedDatabaseFault(transient, sqlState);
     }
 
     private void MarkIfTargeted(DbCommand command)
