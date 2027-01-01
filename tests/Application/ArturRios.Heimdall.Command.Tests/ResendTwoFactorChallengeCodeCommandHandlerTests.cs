@@ -40,12 +40,15 @@ public class ResendTwoFactorChallengeCodeCommandHandlerTests
         /// <summary>What a reissue answers: the errors of a code that could not be stored, or none.</summary>
         public IEnumerable<string>? Errors { get; init; }
 
+        /// <summary>What a reissue throws in place of answering, if anything.</summary>
+        public Exception? Throws { get; init; }
+
         public Task<IEnumerable<string>?> ReissueAsync(TwoFactorAuth twoFactorAuth, string email,
             CancellationToken cancellationToken = default)
         {
             Reissues.Add((twoFactorAuth.Id, email));
 
-            return Task.FromResult(Errors);
+            return Throws is null ? Task.FromResult(Errors) : Task.FromException<IEnumerable<string>?>(Throws);
         }
 
         public Task<IEnumerable<string>?> RetireOutstandingAsync(long twoFactorAuthId) =>
@@ -65,8 +68,10 @@ public class ResendTwoFactorChallengeCodeCommandHandlerTests
         public ResendTwoFactorChallengeCodeCommandHandler Handler() =>
             new(Persons, TwoFactorAuths, InMemoryAtomicWrites.Instance, Validator.Object, EmailCodeIssuer, Log);
 
-        public Task<ArturRios.Output.DataOutput<Output.ResendTwoFactorChallengeCodeCommandOutput?>> ResendAsync() =>
-            Handler().HandleAsync(new ResendTwoFactorChallengeCodeCommand { ChallengeToken = ChallengeToken });
+        public Task<ArturRios.Output.DataOutput<Output.ResendTwoFactorChallengeCodeCommandOutput?>> ResendAsync(
+            CancellationToken cancellationToken = default) =>
+            Handler().HandleAsync(
+                new ResendTwoFactorChallengeCodeCommand { ChallengeToken = ChallengeToken }, cancellationToken);
     }
 
     /// <summary>The challenge the seeded configuration has outstanding, and the stub token names.</summary>
@@ -190,6 +195,91 @@ public class ResendTwoFactorChallengeCodeCommandHandlerTests
         Assert.Equal(1, Assert.Single([.. fixture.TwoFactorAuths.Query()]).EmailCodeReissueCount);
 
         AssertIndistinguishable(output);
+    }
+
+    [UnitFact]
+    public async Task GivenTheReissueThrows_WhenResending_ThenTheAnswerIsUnchangedAndTheFailureIsLoggedOnceWithoutTheAddress()
+    {
+        // Given — #412: the reissue did not return a failure, it threw one (a read, the charge, a lock or a
+        // commit the database failed). Only a genuine challenge reaches that work, so what it throws must not
+        // become the answer (FR-2F-16): the line is the only trace, and its text is fixed (NFR-22).
+        var fixture = await FixtureAsync() with
+        {
+            EmailCodeIssuer = new RecordingEmailCodeIssuer { Throws = new InvalidOperationException("The database went away.") }
+        };
+
+        // When
+        var output = await fixture.ResendAsync();
+
+        // Then
+        Assert.Single(fixture.EmailCodeIssuer.Reissues);
+
+        var (level, text) = Assert.Single(fixture.Log.Entries);
+        Assert.Equal(LogLevel.Error, level);
+        Assert.Equal("A two-factor email code was not sent again: its reissue failed", text);
+
+        // Then — and the reissue stays charged: the budget is spent before the code goes out (FR-2F-13)
+        Assert.Equal(1, Assert.Single([.. fixture.TwoFactorAuths.Query()]).EmailCodeReissueCount);
+
+        AssertIndistinguishable(output);
+    }
+
+    [UnitFact]
+    public async Task GivenACancellationThatIsNotTheRequests_WhenResending_ThenItIsAFailureLikeAnyOther()
+    {
+        // Given — a cancellation raised inside the work while the request still stands, as a timeout of
+        // something it calls is: somebody is waiting for the answer, so it is the one answer, and logged.
+        var fixture = await FixtureAsync() with
+        {
+            EmailCodeIssuer = new RecordingEmailCodeIssuer { Throws = new TaskCanceledException("Timed out.") }
+        };
+
+        // When
+        var output = await fixture.ResendAsync();
+
+        // Then
+        var (level, text) = Assert.Single(fixture.Log.Entries);
+        Assert.Equal(LogLevel.Error, level);
+        Assert.Equal("A two-factor email code was not sent again: its reissue failed", text);
+
+        AssertIndistinguishable(output);
+    }
+
+    [UnitFact]
+    public async Task GivenTheRequestWasAborted_WhenItsReissueIsCancelled_ThenTheCancellationGoesOnAndNothingIsLogged()
+    {
+        // Given — the caller went away and the token it was handled under is cancelled. Nobody reads an
+        // answer, so there is none to keep uniform, and nothing failed: it is not an Error.
+        using var aborted = new CancellationTokenSource();
+        await aborted.CancelAsync();
+
+        var fixture = await FixtureAsync() with
+        {
+            EmailCodeIssuer = new RecordingEmailCodeIssuer { Throws = new OperationCanceledException(aborted.Token) }
+        };
+
+        // When / Then — it leaves as every cancelled handler does, for the pipeline to drop quietly
+        await Assert.ThrowsAsync<OperationCanceledException>(() => fixture.ResendAsync(aborted.Token));
+
+        Assert.Empty(fixture.Log.Entries);
+    }
+
+    [UnitFact]
+    public async Task GivenTheChallengeTokenCannotBeChecked_WhenResending_ThenThatFailureIsNotAnsweredAsAResend()
+    {
+        // Given — the check of the token itself fails. It reads no database and runs for a forged token as
+        // for a genuine one, so its failure says nothing of any challenge and is left to the pipeline: only
+        // what is thrown after the token was checked is kept out of the answer (#412).
+        var fixture = await FixtureAsync();
+        fixture.Validator
+            .Setup(v => v.ValidateAsync(It.IsAny<string>()))
+            .ThrowsAsync(new InvalidOperationException("No signing key is configured."));
+
+        // When / Then
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.ResendAsync());
+
+        Assert.Empty(fixture.EmailCodeIssuer.Reissues);
+        Assert.Empty(fixture.Log.Entries);
     }
 
     [UnitFact]

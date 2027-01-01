@@ -454,6 +454,11 @@ public class AuthController(CommandMediator commandMediator, QueryMediator query
     ///         to refuse.
     ///     </para>
     ///     <para>
+    ///         A genuine challenge whose reissue fails on the server is answered the same way,
+    ///         whatever failed: the failure is logged, not answered, since only a genuine challenge
+    ///         could meet it. Ask again, or sign in again.
+    ///     </para>
+    ///     <para>
     ///         The reissue lands inside the existing challenge's window and never lengthens it: a
     ///         new challenge token could only be returned for a challenge that was real, which would
     ///         be exactly that oracle.

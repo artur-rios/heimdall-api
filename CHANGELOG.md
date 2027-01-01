@@ -24,6 +24,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The two-factor code resend answers a genuine challenge whose reissue fails as it answers every other request
+  (#412). `POST /api/auth/2fa/challenge/resend` (UC-46) answers `200` "If the challenge is still valid, a new code
+  has been sent." whether the challenge is valid, unknown, forged, expired or exhausted, so that the answer says
+  nothing of an account (FR-2F-16). A forged or expired challenge stops at its token. A genuine one goes on to read
+  the person and their configuration, charge the reissue, lock the configuration and commit the new code, and what
+  that work threw was answered by the pipeline instead: `500` when the database failed a read, the charge or a
+  commit for good, and `503` when PostgreSQL ended the request to break a deadlock (#382), when the commit failed
+  for a temporary reason (#413) or when password hashing was saturated (with `Retry-After`). Only a genuine,
+  outstanding challenge could be answered so. Each reproduced through HTTP against PostgreSQL beside a forged
+  challenge: a statement or a commit failed one at a time, the request's server process ended inside its
+  transaction (`57P01`), and its lock statement ended as the victim of a deadlock with three other sessions
+  (`40P01`). Everything after the check of the token now runs inside one catch: the caller gets the same `200`
+  and the same body, nothing is mailed, and the handler logs the failure once, at Error, as "A two-factor email
+  code was not sent again: its reissue failed", with the exception beside it and none of the address, the code or
+  the challenge (NFR-22). What was done stands. A reissue already charged stays charged (FR-2F-13); until the new
+  code is committed the code the person holds still signs in (#403); when the failure comes after that commit, a
+  commit the database applied and reported as lost or the read of the scope's sender, the code held is retired and
+  the new one was never mailed. The person asks for another code or signs in again. A failure of the token's own
+  check is left as it was: it reads nothing stored and is the same for a forged token. **Operators:** while the
+  database is down this endpoint answers `200` and sends nothing, so its failures no longer show as `5xx`: the
+  Error line above is their trace. The audit entry of such a resend is that of any resend, as it already was for
+  a forged challenge and for a code that could not be stored, where it used to record a failed command (or, for a
+  saturated hash gate, "The service is busy verifying credentials. Try again shortly."). No request or response
+  changes shape. The OpenAPI document's description of the operation says so; its list of responses still names
+  `503`, which is derived from the code the handler reaches and is an upper bound.
+
 - A request whose commit fails for a temporary reason is answered `503`, as a save that fails the same way already
   was (#413). When the connection was lost or the database was shutting down, restarting or out of resources, a
   save through a repository answered `503` "The data store is temporarily unavailable. Please retry.", and the
