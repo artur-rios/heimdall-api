@@ -1460,6 +1460,7 @@
       "ScopeMessages.NameAlreadyExists"
     ],
     "503": [
+      "Deadlock",
       "RelationalErrors.TransientMessage"
     ]
   },

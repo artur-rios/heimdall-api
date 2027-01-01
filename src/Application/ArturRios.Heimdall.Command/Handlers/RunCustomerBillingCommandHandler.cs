@@ -305,8 +305,9 @@ public class RunCustomerBillingCommandHandler(
                 return;
             }
 
-            // Under the account's lock no scope can be billed to it any more; one billed between the purge's last
-            // read and this lock would outlive the deletion, so the account is retried by the next run instead.
+            // Under the account's lock no scope can be billed to it any more: a customer's creation (UC-01, #393)
+            // and a move (UC-82) take this lock before they bill one. One billed between the purge's last read and
+            // this lock would outlive the deletion, so the account is retried by the next run instead.
             if (await scopes.Query().AnyAsync(x => x.CustomerAccountId == locked.Id, ct))
             {
                 throw new InvalidOperationException(

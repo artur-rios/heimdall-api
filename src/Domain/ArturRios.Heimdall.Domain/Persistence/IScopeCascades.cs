@@ -90,7 +90,9 @@ public sealed record ScopeMemberIds(
 ///         (<see cref="IRegistrationInvitations.LockAsync" />) before any of them inserts a row into the scope.
 ///         One that creates a <c>User</c> or a Google User takes the scope's lock before all of that
 ///         (<see cref="IInvariantLocks" />, #384, #391), where this order puts it: the scope's deletion reads its
-///         members under that lock, and must find the new one or run before it.
+///         members under that lock, and must find the new one or run before it. A customer's new scope takes
+///         its account's lock before its insert for the same reason (#393): the writers that decide on an
+///         account's holder or scopes hold that lock, and the insert's key-share lock only waits for them.
 ///     </para>
 ///     <para>
 ///         <b>Why dependents first.</b> A single-use code is all its caller presents, so its redemption starts

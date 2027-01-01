@@ -9,6 +9,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A scope a customer creates while their account is being written is no longer created on what the account was
+  before (#393). The creation (UC-01) read the account, its holder and the plan's scope count and then inserted,
+  holding no lock: beside a request that held the account's row lock, the insert only waited at its foreign key
+  and then went through. A holder logically deleted at that moment (UC-09; their own erasure request, UC-42,
+  suspends them through the same step) was left with a live scope, billed to an account with no plan, which the
+  deletion was meant to take with it (FR-BI-07); a holder hard-deleted at that moment (UC-10) was answered `409` "Conflict: the operation violates a
+  data-integrity rule." for the foreign key the insert broke; and two scopes created at once both passed the
+  plan's last place, which FR-BI-06 accepted. A customer's creation now takes the account's row lock first, in a
+  transaction of its own, and decides on the account as it stands under it, so it and the other writers of the
+  account (a holder's deletion or erasure, the provider's events, a grant, the billing pass, a scope's move or
+  hard delete) run one after the other. After the holder's deletion it is refused `403` "Only the holder of the
+  account paying for this scope can change it." (AF-01c); after a suspension or a lapse, as the account's state
+  says (AF-01f, AF-01g); and the second of two creations at the limit `403` "Your plan's scope limit is
+  reached.". **What it costs:** the scope creations under one customer account run one at a time, and each waits
+  for any other writer of that account; a System Admin's unbilled scope takes no lock. No request or response
+  changes; the OpenAPI document's description of the `503` of `POST /api/scopes`, a status it already listed, now
+  names the answer of a request ended to break a deadlock too (NFR-33), as for every request that takes a lock.
+  **Operators:** a scope already left that way is not removed by this change; none is expected unless a
+  customer created a scope in the instant they were deleted. One is a live row of `heimdall.scope` whose only
+  owner is logically deleted and whose `customer_account_id` names their account; it goes with the holder's hard
+  deletion or anonymisation, or is deleted by a System Admin (UC-04, UC-05).
 - The scheduled purge (NFR-19) no longer ends in a deadlock with a request that writes the rows it is removing
   (#392). It deleted each batch row by row, by id, and waited for any row another transaction held, while the hard
   delete of a scope (UC-05), of a person (UC-10) or of an application (UC-20) and the disabling of two-factor

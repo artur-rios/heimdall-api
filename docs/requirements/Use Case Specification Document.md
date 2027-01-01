@@ -241,6 +241,18 @@ sequenceDiagram
 5. The system creates the scope record with `IsDeleted = false` and a `SCOPE_OWNER` row for each initial owner.
 6. The system returns the created scope.
 
+A customer's scope (AF-01e) is created in one transaction that first takes their account's row lock and reads the
+account, its holder and the plan's scope count again under it (#393): the lock the provider's events (UC-79), a grant
+(UC-80), a scope's move (UC-82) or hard delete (UC-05), the holder's deletion or erasure (UC-09, UC-10, UC-42) and the
+billing pass take. So the creation and each of them run one after the other. A creation that follows the holder's
+deletion finds that the caller holds no account and is refused as AF-01c, where its scope used to be left live to a
+logically deleted holder, under an account with no plan, and a hard-deleted holder's was answered `409 Conflict` for
+the foreign key it broke; one that follows a suspension or a lapse is refused as AF-01f or AF-01g; and of two
+creations at the plan's last place the second is refused as AF-01f (FR-BI-06). A deletion of the holder that follows
+the creation takes the new scope with the others they alone own, unless it had taken its own locks before the scope
+was committed: it then fails whole, as for any ownership gained after its locks, and goes through when sent again. A
+System Admin's unbilled scope takes no lock.
+
 **Alternative Flows:**
 
 | ID | Condition | Outcome |
