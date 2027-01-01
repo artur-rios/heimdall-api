@@ -18,6 +18,12 @@ namespace ArturRios.Heimdall.Data.Persistence;
 ///         The rollback and the clearing of the change tracker never throw: they run because something
 ///         already failed, and must not replace that failure with their own.
 ///     </para>
+///     <para>
+///         The commit is the classified one (<see cref="ClassifiedCommits" />, #413): failing for a temporary
+///         reason it throws <see cref="TransientCommitException" />, and the transaction is then disposed as
+///         after any failure, rolled back if the database still has it and the tracker cleared, though the
+///         database may have applied the commit before the connection went.
+///     </para>
 /// </remarks>
 public sealed class WriteTransactions(AppDbContext context) : IWriteTransactions
 {
@@ -31,7 +37,7 @@ public sealed class WriteTransactions(AppDbContext context) : IWriteTransactions
 
         public async Task CommitAsync()
         {
-            await transaction.CommitAsync();
+            await transaction.CommitClassifiedAsync();
             _committed = true;
         }
 

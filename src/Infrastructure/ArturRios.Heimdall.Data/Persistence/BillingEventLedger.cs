@@ -66,7 +66,7 @@ public sealed class BillingEventLedger(AppDbContext context, TimeProvider timePr
 
             if (account is null)
             {
-                await transaction.CommitAsync(ct);
+                await transaction.CommitClassifiedAsync(ct);
 
                 return new LedgerResult(LedgerOutcomes.UnknownAccount, null, null, null);
             }
@@ -107,7 +107,7 @@ public sealed class BillingEventLedger(AppDbContext context, TimeProvider timePr
             await context.BillingEvents
                 .Where(x => x.Id == eventId.Value)
                 .ExecuteUpdateAsync(set => set.SetProperty(x => x.Applied, true), ct);
-            await transaction.CommitAsync(ct);
+            await transaction.CommitClassifiedAsync(ct);
 
             return new LedgerResult(LedgerOutcomes.Applied, account.PublicId, from, account.Status);
         });
@@ -190,7 +190,7 @@ public sealed class BillingEventLedger(AppDbContext context, TimeProvider timePr
         CancellationToken ct)
     {
         // The event stays recorded; the account is left as stored, and nothing later saves what was read.
-        await transaction.CommitAsync(ct);
+        await transaction.CommitClassifiedAsync(ct);
         Forget(account);
 
         return new LedgerResult(LedgerOutcomes.NotApplied, account.PublicId, null, null);

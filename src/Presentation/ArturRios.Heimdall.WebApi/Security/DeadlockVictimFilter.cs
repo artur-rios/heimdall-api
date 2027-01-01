@@ -1,9 +1,6 @@
 using System.Data.Common;
 using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Heimdall.Shared.Messages;
-using ArturRios.Output;
-using ArturRios.Util.WebApi.AspNetCore;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 
 namespace ArturRios.Heimdall.WebApi.Security;
@@ -57,7 +54,9 @@ namespace ArturRios.Heimdall.WebApi.Security;
 ///         replaced the provider's exception with its message by then, which a timeout gets too. No
 ///         request raises one: a service that writes through a repository inside a handler's
 ///         transaction hands the write's errors back to the handler (<c>ScopePurge</c>,
-///         <c>ICustomerScopeCascade</c>), which answers them.
+///         <c>ICustomerScopeCascade</c>), which answers them. One other failure is given this answer, by
+///         a filter of its own: a commit that fails for a temporary reason
+///         (<see cref="TransientCommitFilter" />, #413).
 ///     </para>
 ///     <para>
 ///         <b>The log.</b> Handled here, the exception never reaches the exception middleware, which is
@@ -73,17 +72,10 @@ public class DeadlockVictimFilter : IExceptionFilter
 
     public void OnException(ExceptionContext context)
     {
-        if (!IsDeadlockVictim(context.Exception))
+        if (IsDeadlockVictim(context.Exception))
         {
-            return;
+            TemporarilyUnavailableAnswer.Give(context);
         }
-
-        var output = DataOutput<object?>.New.WithError(RelationalErrors.TransientMessage);
-
-        context.Result = output.ToActionResult(statusMap: DataAccessMessageMap.StatusCodes).Result;
-        context.ExceptionHandled = true;
-
-        ServerErrorLoggingFilter.Explain(context.HttpContext, context.Exception);
     }
 
     private static bool IsDeadlockVictim(Exception exception)

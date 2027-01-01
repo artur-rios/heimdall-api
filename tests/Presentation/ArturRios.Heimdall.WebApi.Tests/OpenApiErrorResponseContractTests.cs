@@ -39,6 +39,9 @@ public partial class OpenApiResponseContractTests
     // What ErrorResponseFilter writes for ErrorSource.Deadlock, as far as a reader needs to tell it apart.
     private const string DeadlockSentence = "to break a deadlock";
 
+    // And what it writes beside it for the other answer of that source: TransientCommitFilter's (#413).
+    private const string FailedCommitSentence = "the commit of its transaction failed for a temporary reason";
+
     [GeneratedRegex(@"\binterface\s+(I\w+)")]
     private static partial Regex InterfaceDeclaration();
 
@@ -321,6 +324,10 @@ public partial class OpenApiResponseContractTests
             // Answered as a repository write's transient failure is: no Retry-After of its own.
             var response = Operations(document).Single(operation => operation.OperationId == operationId)
                 .Operation.GetProperty("responses").GetProperty("503");
+
+            // The same classes are the only ones that commit a transaction (CommitSitesTests), so the same
+            // operations are the ones a failed commit can answer, and their 503 says so (#413).
+            Assert.Contains(FailedCommitSentence, response.GetProperty("description").GetString(), StringComparison.Ordinal);
 
             Assert.Equal(
                 ErrorResponseCatalog.For(operationId)[503].Contains(ErrorResponseCatalog.PasswordHash),

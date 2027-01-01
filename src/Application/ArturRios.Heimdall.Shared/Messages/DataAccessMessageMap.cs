@@ -49,13 +49,15 @@ public static class DataAccessMessageMap
         // deadlock (40P01), which the library classifies with them. 503 rather than 500: it says the
         // condition is temporary, which is the one thing a client needs to know to decide whether to retry.
         // A holder's deletion that finds a scope or an account of theirs committed after it took its locks
-        // answers with the same message, for the same reason (NFR-33, #402).
+        // answers with the same message, for the same reason (NFR-33, #402). So does a request whose commit
+        // fails for one of these reasons, which is thrown where a save's failure is returned (#413).
         [RelationalErrors.TransientMessage] = HttpStatusCodes.ServiceUnavailable
     };
 
     /// <summary>
     ///     The persistence failures alone, for an answer that is one of them and no use case's: the one a
-    ///     deadlock's victim gets when the abort reaches the pipeline as an exception (#382).
+    ///     deadlock's victim gets when the abort reaches the pipeline as an exception (#382), and a request
+    ///     whose commit failed for a temporary reason (#413).
     /// </summary>
     public static IReadOnlyDictionary<string, int> StatusCodes => s_statusCodes;
 

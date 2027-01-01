@@ -662,7 +662,7 @@ public sealed class AtomicWrites(AppDbContext context) : IAtomicWrites
 
         if (transaction is not null)
         {
-            await transaction.CommitAsync();
+            await transaction.CommitClassifiedAsync();
         }
 
         return AccountChangeOutcome.Changed;

@@ -32,7 +32,9 @@ For each action that dispatches an input through the mediator:
 - code that names an interface of the domain's `Persistence` folder, or reaches a class of the data
   project's, runs the persistence layer's own statements -- a set-based write, a lock statement, a
   save outside a repository -- which throw. One of them can be the statement PostgreSQL ends to
-  break a deadlock (40P01), which DeadlockVictimFilter answers with 503: listed as `Deadlock`;
+  break a deadlock (40P01), which DeadlockVictimFilter answers with 503: listed as `Deadlock`. It
+  is also the only code that commits a transaction, and a commit that fails for a temporary reason
+  is answered the same 503 by TransientCommitFilter, so the one entry stands for both;
 - a 429 from code that takes an `IRetryAfterAdvisor` may carry a `Retry-After` header: listed as
   `IRetryAfterAdvisor`.
 

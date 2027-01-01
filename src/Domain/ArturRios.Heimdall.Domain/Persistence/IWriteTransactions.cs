@@ -43,5 +43,9 @@ public interface IWriteTransactions
 public interface IWriteTransaction : IAsyncDisposable
 {
     /// <summary>Keeps every write made since the transaction was opened.</summary>
+    /// <exception cref="TransientCommitException">
+    ///     The commit failed for a temporary reason (a lost connection, a database restarting): whether the
+    ///     writes were kept is not known. A request lets it pass, and is answered 503 (#413).
+    /// </exception>
     Task CommitAsync();
 }

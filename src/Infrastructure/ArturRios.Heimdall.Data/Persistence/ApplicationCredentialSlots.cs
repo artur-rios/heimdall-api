@@ -46,7 +46,7 @@ public sealed class ApplicationCredentialSlots(AppDbContext context) : IApplicat
 
             context.ApplicationCredentials.Add(credential);
             await context.SaveChangesAsync();
-            await transaction.CommitAsync();
+            await transaction.CommitClassifiedAsync();
 
             return true;
         });

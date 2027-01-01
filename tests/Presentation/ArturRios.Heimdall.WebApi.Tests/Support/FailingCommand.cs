@@ -61,8 +61,14 @@ public sealed class FailingCommand(string verb, string table, int occurrence = 1
     }
 }
 
-/// <summary>The fault <see cref="FailingCommand" /> raises: a <see cref="DbException" />, as the provider's own are.</summary>
-public sealed class InjectedDatabaseFault(bool transient = false) : DbException("Injected database fault")
+/// <summary>
+///     The fault <see cref="FailingCommand" /> and <see cref="FailingCommit" /> raise: a <see cref="DbException" />,
+///     as the provider's own are, with the SQLSTATE given it, if any.
+/// </summary>
+public sealed class InjectedDatabaseFault(bool transient = false, string? sqlState = null)
+    : DbException("Injected database fault")
 {
     public override bool IsTransient => transient;
+
+    public override string? SqlState => sqlState;
 }
