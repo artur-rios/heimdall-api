@@ -10,10 +10,12 @@ namespace ArturRios.Heimdall.Shared.Services;
 ///     Default <see cref="ICustomerLimits" />, one count query per question.
 /// </summary>
 /// <remarks>
-///     The counts are read, then the caller writes, without a lock between: requests creating users or scopes at the
-///     same moment may each see room for one more and pass the limit by a few. That is accepted by design (FR-BI-05):
-///     the limit bounds what a customer is billed for, not anyone's safety, and a lock on every sign-up into a busy
-///     scope would cost more than the overshoot.
+///     The counts are read, then the caller writes. For a new user there is no lock between: requests creating
+///     users at the same moment may each see room for one more and pass the limit by a few. That is accepted by
+///     design (FR-BI-05): the limit bounds what a customer is billed for, not anyone's safety, and a lock on every
+///     sign-up into a busy scope would cost more than the overshoot. A new scope is counted by a caller that holds
+///     the account's row lock, a customer's creation (UC-01, #393) and a move (UC-82), so two of them do not both
+///     take the plan's last place (FR-BI-06).
 /// </remarks>
 public class CustomerLimits(
     IAsyncReadOnlyRepository<CustomerAccount, long> accountReader,

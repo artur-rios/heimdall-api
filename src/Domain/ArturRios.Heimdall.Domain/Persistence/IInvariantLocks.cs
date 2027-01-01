@@ -56,7 +56,9 @@ public interface IInvariantLocks
     ///     account it empties, #385) take it on the one account they write; a writer of more than one — a scope's move (UC-82),
     ///     a holder's hard deletion or anonymisation (UC-10), which also deletes the holderless accounts it empties —
     ///     takes them all in ascending id order before writing any, so no two transactions wait on each other's
-    ///     account.
+    ///     account. A customer's creation of a scope (UC-01, #393) takes its one account's lock first and holds
+    ///     no scope's: the scope it then inserts is a row no other transaction can ask for, so it stands in nobody's
+    ///     way to an account, and it reads the account, its holder and the plan's count under the lock.
     /// </summary>
     /// <exception cref="InvalidOperationException">
     ///     No transaction is open: the lock would end with the statement.

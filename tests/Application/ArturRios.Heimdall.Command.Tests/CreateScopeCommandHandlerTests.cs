@@ -1,5 +1,6 @@
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
+using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
@@ -46,7 +47,7 @@ public class CreateScopeCommandHandlerTests
         var (persons, ownerId) = await PersonsWithScopeAdminOwner();
         var scopes = new AsyncFakeRepository<Scope, long>();
         var handler = new CreateScopeCommandHandler(ValidValidator().Object, scopes, persons, scopes, new AsyncFakeRepository<CustomerAccount, long>(),
-            Mock.Of<ICustomerLimits>());
+            Mock.Of<ICustomerLimits>(), InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
         var command = new CreateScopeCommand { Name = "Acme", Description = "Acme scope", OwnerIds = [ownerId] };
 
         // When
@@ -75,7 +76,7 @@ public class CreateScopeCommandHandlerTests
         await persons.CreateAsync(new Person { PublicId = ownerId, RoleId = (long)Roles.SystemAdmin });
         var scopes = new AsyncFakeRepository<Scope, long>();
         var handler = new CreateScopeCommandHandler(ValidValidator().Object, scopes, persons, scopes, new AsyncFakeRepository<CustomerAccount, long>(),
-            Mock.Of<ICustomerLimits>());
+            Mock.Of<ICustomerLimits>(), InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
         var command = new CreateScopeCommand { Name = "Acme", OwnerIds = [ownerId] };
 
         // When
@@ -95,7 +96,7 @@ public class CreateScopeCommandHandlerTests
         var scopes = new AsyncFakeRepository<Scope, long>();
         await scopes.CreateAsync(new Scope { Name = "Acme" });
         var handler = new CreateScopeCommandHandler(ValidValidator().Object, scopes, persons, scopes, new AsyncFakeRepository<CustomerAccount, long>(),
-            Mock.Of<ICustomerLimits>());
+            Mock.Of<ICustomerLimits>(), InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
         var command = new CreateScopeCommand { Name = "Acme", OwnerIds = [ownerId] };
 
         // When
@@ -117,7 +118,7 @@ public class CreateScopeCommandHandlerTests
         var persons = new AsyncFakeRepository<Person, long>();
         var scopes = new AsyncFakeRepository<Scope, long>();
         var handler = new CreateScopeCommandHandler(validator.Object, scopes, persons, scopes, new AsyncFakeRepository<CustomerAccount, long>(),
-            Mock.Of<ICustomerLimits>());
+            Mock.Of<ICustomerLimits>(), InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
         var command = new CreateScopeCommand { Name = "Acme", OwnerIds = [] };
 
         // When
@@ -137,7 +138,7 @@ public class CreateScopeCommandHandlerTests
         await persons.CreateAsync(new Person { PublicId = ownerId, RoleId = (long)Roles.User });
         var scopes = new AsyncFakeRepository<Scope, long>();
         var handler = new CreateScopeCommandHandler(ValidValidator().Object, scopes, persons, scopes, new AsyncFakeRepository<CustomerAccount, long>(),
-            Mock.Of<ICustomerLimits>());
+            Mock.Of<ICustomerLimits>(), InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
         var command = new CreateScopeCommand { Name = "Acme", OwnerIds = [ownerId] };
 
         // When
@@ -162,7 +163,7 @@ public class CreateScopeCommandHandlerTests
         });
         var scopes = new AsyncFakeRepository<Scope, long>();
         var handler = new CreateScopeCommandHandler(ValidValidator().Object, scopes, persons, scopes, new AsyncFakeRepository<CustomerAccount, long>(),
-            Mock.Of<ICustomerLimits>());
+            Mock.Of<ICustomerLimits>(), InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
         var command = new CreateScopeCommand { Name = "Acme", OwnerIds = [ownerId] };
 
         // When
@@ -182,7 +183,7 @@ public class CreateScopeCommandHandlerTests
         var scopes = new AsyncFakeRepository<Scope, long>();
         await scopes.CreateAsync(new Scope { Name = "Acme" });
         var handler = new CreateScopeCommandHandler(ValidValidator().Object, scopes, persons, scopes, new AsyncFakeRepository<CustomerAccount, long>(),
-            Mock.Of<ICustomerLimits>());
+            Mock.Of<ICustomerLimits>(), InMemoryWriteTransactions.Instance, InMemoryInvariantLocks.Instance);
         var command = new CreateScopeCommand { Name = "ACME", OwnerIds = [ownerId] };
 
         // When
@@ -229,7 +230,8 @@ public class CreateScopeCommandHandlerTests
         var (persons, accounts, holder, account) = await CustomerAsync();
         var scopes = new AsyncFakeRepository<Scope, long>();
         var handler = new CreateScopeCommandHandler(ValidValidator().Object, scopes, persons, scopes, accounts,
-            Limits(LimitRefusal.None).Object);
+            Limits(LimitRefusal.None).Object, InMemoryWriteTransactions.Instance,
+            InMemoryInvariantLocks.Instance);
 
         // When
         var output = await handler.HandleAsync(CustomerCommand(holder));
@@ -242,6 +244,127 @@ public class CreateScopeCommandHandlerTests
         Assert.Equal([holder.PublicId], output.Data!.OwnerIds);
     }
 
+    // #393: a customer's scope is decided and written under the account's row lock, on the account as it stands there.
+
+    [UnitFact]
+    public async Task GivenACustomerHolder_WhenCreating_ThenTheirAccountIsLockedAndTheCreationCommitted()
+    {
+        // Given
+        var (persons, accounts, holder, account) = await CustomerAsync();
+        var scopes = new AsyncFakeRepository<Scope, long>();
+        var transactions = new InMemoryWriteTransactions();
+        var locks = new InMemoryInvariantLocks();
+        var handler = new CreateScopeCommandHandler(ValidValidator().Object, scopes, persons, scopes, accounts,
+            Limits(LimitRefusal.None).Object, transactions, locks);
+
+        // When
+        var output = await handler.HandleAsync(CustomerCommand(holder));
+
+        // Then the account's lock alone was taken, and no scope's: the new scope is a row nobody else can see
+        Assert.True(output.Success);
+        Assert.Equal([account.Id], locks.AccountLocks);
+        Assert.Empty(locks.ScopeLocks);
+        Assert.Equal(1, transactions.Begun);
+        Assert.Equal(1, transactions.Committed);
+    }
+
+    [UnitFact]
+    public async Task GivenTheLimitIsReachedOnlyOnceTheLockIsHeld_WhenCreating_ThenScopeLimitReachedAndNothingCommitted()
+    {
+        // Given a limit another creation reaches while this one waits for the account's lock
+        var (persons, accounts, holder, _) = await CustomerAsync();
+        var scopes = new AsyncFakeRepository<Scope, long>();
+        var refusal = LimitRefusal.None;
+        var limits = new Mock<ICustomerLimits>();
+        limits.Setup(x => x.CheckNewScopeAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => refusal);
+        var transactions = new InMemoryWriteTransactions();
+        var locks = new InMemoryInvariantLocks
+        {
+            OnAccountLock = () =>
+            {
+                refusal = LimitRefusal.ScopeLimitReached;
+                return Task.CompletedTask;
+            }
+        };
+        var handler = new CreateScopeCommandHandler(ValidValidator().Object, scopes, persons, scopes, accounts,
+            limits.Object, transactions, locks);
+
+        // When
+        var output = await handler.HandleAsync(CustomerCommand(holder));
+
+        // Then the limit was asked under the lock
+        Assert.Equal([CustomerAccountMessages.ScopeLimitReached], output.Errors);
+        Assert.Empty(scopes.Query());
+        Assert.Equal(0, transactions.Committed);
+        Assert.Equal(1, transactions.RolledBack);
+    }
+
+    [UnitTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GivenTheHolderGoneWhileTheCreationWaitedForTheLock_WhenCreating_ThenNotAccountHolderAndNoScope(
+        bool hardDeleted)
+    {
+        // Given a holder logically deleted (UC-09), or hard-deleted and their account with them (UC-10), by the
+        // request that held the account's lock
+        var (persons, accounts, holder, account) = await CustomerAsync();
+        var scopes = new AsyncFakeRepository<Scope, long>();
+        var limits = Limits(LimitRefusal.None);
+        var transactions = new InMemoryWriteTransactions();
+        var locks = new InMemoryInvariantLocks
+        {
+            OnAccountLock = async () =>
+            {
+                if (hardDeleted)
+                {
+                    await accounts.DeleteAsync(account);
+                }
+                else
+                {
+                    holder.IsDeleted = true;
+                }
+            }
+        };
+        var handler = new CreateScopeCommandHandler(ValidValidator().Object, scopes, persons, scopes, accounts,
+            limits.Object, transactions, locks);
+
+        // When
+        var output = await handler.HandleAsync(CustomerCommand(holder));
+
+        // Then AF-01c, decided on the account as read under the lock, before the limit is even asked
+        Assert.Equal([CustomerAccountMessages.NotAccountHolder], output.Errors);
+        Assert.Equal([account.Id], locks.AccountLocks);
+        Assert.Empty(scopes.Query());
+        Assert.Equal(0, transactions.Committed);
+        limits.Verify(x => x.CheckNewScopeAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [UnitFact]
+    public async Task GivenASystemAdmin_WhenCreatingAnUnbilledScope_ThenNoLockIsTaken()
+    {
+        // Given
+        var (persons, ownerId) = await PersonsWithScopeAdminOwner();
+        var scopes = new AsyncFakeRepository<Scope, long>();
+        var transactions = new InMemoryWriteTransactions();
+        var locks = new InMemoryInvariantLocks();
+        var handler = new CreateScopeCommandHandler(ValidValidator().Object, scopes, persons, scopes,
+            new AsyncFakeRepository<CustomerAccount, long>(), Mock.Of<ICustomerLimits>(), transactions, locks);
+
+        // When
+        var output = await handler.HandleAsync(new CreateScopeCommand
+        {
+            Name = "Acme",
+            OwnerIds = [ownerId],
+            ActingRole = (int)Roles.SystemAdmin
+        });
+
+        // Then no account pays for the scope, so none is locked
+        Assert.True(output.Success);
+        Assert.Empty(locks.AccountLocks);
+        Assert.Equal(0, transactions.Begun);
+    }
+
     [UnitFact]
     public async Task GivenAScopeAdminWithoutAccount_WhenCreating_ThenNotAccountHolder()
     {
@@ -249,7 +372,8 @@ public class CreateScopeCommandHandlerTests
         var (persons, _, holder, _) = await CustomerAsync();
         var scopes = new AsyncFakeRepository<Scope, long>();
         var handler = new CreateScopeCommandHandler(ValidValidator().Object, scopes, persons, scopes,
-            new AsyncFakeRepository<CustomerAccount, long>(), Limits(LimitRefusal.None).Object);
+            new AsyncFakeRepository<CustomerAccount, long>(), Limits(LimitRefusal.None).Object, InMemoryWriteTransactions.Instance,
+            InMemoryInvariantLocks.Instance);
 
         // When
         var output = await handler.HandleAsync(CustomerCommand(holder));
@@ -268,7 +392,8 @@ public class CreateScopeCommandHandlerTests
         var (persons, accounts, holder, _) = await CustomerAsync();
         var scopes = new AsyncFakeRepository<Scope, long>();
         var handler = new CreateScopeCommandHandler(ValidValidator().Object, scopes, persons, scopes, accounts,
-            Limits(refusal).Object);
+            Limits(refusal).Object, InMemoryWriteTransactions.Instance,
+            InMemoryInvariantLocks.Instance);
 
         // When
         var output = await handler.HandleAsync(CustomerCommand(holder));
@@ -286,7 +411,8 @@ public class CreateScopeCommandHandlerTests
         var scopes = new AsyncFakeRepository<Scope, long>();
         await scopes.CreateAsync(new Scope { Name = "shop", CustomerAccountId = account.Id });
         var handler = new CreateScopeCommandHandler(ValidValidator().Object, scopes, persons, scopes, accounts,
-            Limits(LimitRefusal.None).Object);
+            Limits(LimitRefusal.None).Object, InMemoryWriteTransactions.Instance,
+            InMemoryInvariantLocks.Instance);
 
         // When
         var output = await handler.HandleAsync(CustomerCommand(holder, "SHOP"));
@@ -304,7 +430,8 @@ public class CreateScopeCommandHandlerTests
         await scopes.CreateAsync(new Scope { Name = "Shop", CustomerAccountId = account.Id + 1 });
         await scopes.CreateAsync(new Scope { Name = "Shop" });
         var handler = new CreateScopeCommandHandler(ValidValidator().Object, scopes, persons, scopes, accounts,
-            Limits(LimitRefusal.None).Object);
+            Limits(LimitRefusal.None).Object, InMemoryWriteTransactions.Instance,
+            InMemoryInvariantLocks.Instance);
 
         // When
         var output = await handler.HandleAsync(CustomerCommand(holder));
@@ -321,7 +448,8 @@ public class CreateScopeCommandHandlerTests
         var scopes = new AsyncFakeRepository<Scope, long>();
         await scopes.CreateAsync(new Scope { Name = "Acme", CustomerAccountId = 7 });
         var handler = new CreateScopeCommandHandler(ValidValidator().Object, scopes, persons, scopes,
-            new AsyncFakeRepository<CustomerAccount, long>(), Limits(LimitRefusal.None).Object);
+            new AsyncFakeRepository<CustomerAccount, long>(), Limits(LimitRefusal.None).Object, InMemoryWriteTransactions.Instance,
+            InMemoryInvariantLocks.Instance);
 
         // When
         var output = await handler.HandleAsync(new CreateScopeCommand
