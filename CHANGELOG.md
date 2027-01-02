@@ -39,6 +39,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   at; the line of a temporary database failure is unchanged. No request, response or status changes, and the
   anonymisation pass, which answers nobody and already logged what it found, is unchanged.
 
+- Two sends of one person's verification link at the same moment leave one live link, not two (#428). A send of
+  the link again, the person's own (UC-15, `POST /api/auth/resend-verification`) or an administrator's (UC-51,
+  `POST /api/persons/{id}/verification-email`), retires the links the person holds and stores a new one, in one
+  transaction since #405. Two of them at the same instant each read the person's links before the other had stored
+  its own, so each retired what it saw and stored one: the person was mailed two links and both worked, until one
+  was followed (UC-14 then retires the other) or they expired. The person's own requests cannot meet this way
+  (FR-PE-16 lets one through in a cooldown), but two administrators' can, since UC-51's cooldown is best effort,
+  and so can an administrator's beside the person's own. Reproduced against PostgreSQL with one send held after it had read the
+  links and the other run beside it. Each such transaction now first takes a lock of the person's verification
+  links, so the second waits for the first to be committed and then retires the link it stored. The lock is a
+  transaction-scoped advisory lock (`pg_advisory_xact_lock`, two keys: the class `HEVL` and the person), not a row:
+  the one row both could always take is the person's, which every other transaction takes after the person's
+  links (#260), and a person may hold no live link. Only these two requests take it, before any row and holding
+  nothing, so nothing waits for it while holding what another transaction asks for. **What changes for a caller:**
+  nothing in either answer; both requests still answer `200` and both emails are still sent (UC-51's cooldown
+  stays best effort), and only the link mailed last works, as when the two requests come one after the other. The
+  earlier link answers `400` "Token already used." (AF-14b). The first link of a new person (UC-06) replaces none
+  and takes no lock. The OpenAPI document is unchanged. No migration, and no grant: the API's login may already
+  call the function, as it does for the System Admin set's lock.
+
 - A write the customer billing pass, the anonymisation pass or the audit writer cannot store is logged with its
   errors, not with their text alone (#425). A repository returns a failed save as its errors ("The data store is
   temporarily unavailable. Please retry." for a deadlock's victim or a lost connection, a conflict, "A data-access

@@ -31,7 +31,18 @@ namespace ArturRios.Heimdall.Command.Services;
 ///         committed.
 ///     </para>
 ///     <para>
-///         <b>Its locks.</b> The person's live links in ascending id order (#383), each when its retirement is
+///         <b>One replacement of a person's links at a time</b> (#428). Two replacements at the same moment
+///         each read the person's live links before the other had stored its own, so each retired what it saw
+///         and stored one, and the person held two live links: an administrator's send beside another's, whose
+///         cooldown is best effort (UC-51), or beside the person's own request, which that cooldown does not
+///         count (FR-EV-07). The replacement now takes the lock of the person's links first in its transaction
+///         (<see cref="IAtomicWrites.LockEmailVerificationLinksAsync" />), so the second waits for the first
+///         to commit, reads the link it stored and retires it. Both links are still mailed, and the later one
+///         is the one that works, as when the two requests come one after the other.
+///     </para>
+///     <para>
+///         <b>Its locks.</b> That lock, which no other transaction takes and which is asked for holding
+///         nothing. Then the person's live links in ascending id order (#383), each when its retirement is
 ///         written, then the insert, whose foreign key takes a key-share lock on the person's row. That is the
 ///         order a hard delete of the person or of their scope takes them in, links before the person
 ///         (<see cref="IScopeCascades" />, "Why dependents first" and "An insert counts as a write of the row
@@ -39,8 +50,9 @@ namespace ArturRios.Heimdall.Command.Services;
 ///         next. The person's row is not locked first, as a two-factor configuration's is before its codes
 ///         (<see cref="TwoFactorEmailCodeIssuer" />): a link is deleted before its person, a code after its
 ///         configuration, and a transaction that held the person and waited for a link would meet the hard
-///         delete holding the link and waiting for the person. The transaction opens and ends here: a caller
-///         must not hold one of its own (<see cref="IWriteTransactions" />), and neither of the two does.
+///         delete holding the link and waiting for the person. That is why two replacements meet at a lock of
+///         their own and not at the person's row. The transaction opens and ends here: a caller must not hold
+///         one of its own (<see cref="IWriteTransactions" />), and neither of the two does.
 ///     </para>
 /// </remarks>
 public class EmailVerificationService(
@@ -48,7 +60,8 @@ public class EmailVerificationService(
     IAsyncReadOnlyRepository<Scope, long> scopeReader,
     IEmailVerificationSender sender,
     EmailVerificationOptions options,
-    IWriteTransactions transactions)
+    IWriteTransactions transactions,
+    IAtomicWrites atomicWrites)
     : IEmailVerificationService
 {
     public async Task<LinkIssueResult> IssueAndSendAsync(Person person)
@@ -76,6 +89,10 @@ public class EmailVerificationService(
         // holds stay the live ones.
         await using (var transaction = await transactions.BeginAsync())
         {
+            // Before the links are read (#428): another replacement of this person's links waits here until this
+            // one is committed, and then reads, and retires, the link this one stored. Taken holding nothing.
+            await atomicWrites.LockEmailVerificationLinksAsync(person.Id);
+
             // The links first, by id, as the retirement reads them (#383), and the insert after: the order a hard
             // delete takes a person's links and then the person in (IScopeCascades).
             var retirement = await EmailVerificationTokenRetirement.RetireLiveAsync(

@@ -452,6 +452,139 @@ public class LockOrderTests(PostgresFixture db)
     }
 
     [FunctionalFact]
+    public async Task GivenAResendThatHasReadThePersonsLinks_WhenTheirLinkIsSentAgain_ThenOnlyTheLastLinkIsLive()
+    {
+        // Given a person who holds no live verification link, as one whose links have all expired, and a
+        // replacement (UC-15, UC-51) held once it has read the links it is to retire: none
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailVerified = false });
+        var hold = new PauseAfter("SELECT", "heimdall.email_verification_token");
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When their link is sent again at the same moment, by an administrator's request beside their own
+        var (first, second, blocked) = await OverlapAsync(
+            hold,
+            () => LinkService(held).ReissueAndSendAsync(person),
+            other,
+            () => LinkService(other).ReissueAndSendAsync(person));
+
+        // Then the second waited for the first, which holds no row yet, and retired the link the first stored:
+        // of the two links mailed, the later is the one that works (#428)
+        Assert.False(first.Failed, string.Join(" | ", first.Errors));
+        Assert.False(second.Failed, string.Join(" | ", second.Errors));
+        Assert.Equal([true, false], await LinksUsedAsync(person));
+        Assert.True(blocked);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAResendHoldingTheLinkItRetired_WhenTheirLinkIsSentAgain_ThenOnlyTheLastLinkIsLive()
+    {
+        // Given a person holding a verification link, and a replacement of it held once it has retired that
+        // link, before it stores the new one
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailVerified = false });
+        await SeedVerificationTokenAsync(person);
+        var hold = new PauseAfter("UPDATE heimdall.email_verification_token");
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When their link is sent again at the same moment
+        var (first, second, blocked) = await OverlapAsync(
+            hold,
+            () => LinkService(held).ReissueAndSendAsync(person),
+            other,
+            () => LinkService(other).ReissueAndSendAsync(person));
+
+        // Then the second waited for the first and retired its link too: it read the person's links only once
+        // the first had stored its own, where it used to read them before and retire the same one link (#428)
+        Assert.True(blocked);
+        Assert.False(first.Failed, string.Join(" | ", first.Errors));
+        Assert.False(second.Failed, string.Join(" | ", second.Errors));
+        Assert.Equal([true, true, false], await LinksUsedAsync(person));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAResendThatHasReadThePersonsLinks_WhenAnotherPersonsLinkIsSentAgain_ThenItDoesNotWait()
+    {
+        // Given a replacement of one person's links held inside its transaction, with the lock of their links
+        var person = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailVerified = false });
+        var another = await Seeds.PersonAsync(db, Roles.ScopeAdmin, new PersonOptions { EmailVerified = false });
+        var hold = new PauseAfter("SELECT", "heimdall.email_verification_token");
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When another person's link is sent again
+        var (first, second, blocked) = await OverlapAsync(
+            hold,
+            () => LinkService(held).ReissueAndSendAsync(person),
+            other,
+            () => LinkService(other).ReissueAndSendAsync(another));
+
+        // Then it did not wait: the lock is of one person's links, not of every person's (#428)
+        Assert.False(blocked);
+        Assert.False(first.Failed, string.Join(" | ", first.Errors));
+        Assert.False(second.Failed, string.Join(" | ", second.Errors));
+        Assert.Equal([false], await LinksUsedAsync(person));
+        Assert.Equal([false], await LinksUsedAsync(another));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAVerificationHoldingItsToken_WhenTheLinkIsSentAgain_ThenBothFinish()
+    {
+        // Given a member with a verification link, and a verification (UC-14) held once it has spent the link,
+        // before it writes the person
+        var scope = await Seeds.ScopeAsync(db);
+        var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope, EmailVerified = false });
+        var token = await SeedVerificationTokenAsync(member);
+        var hold = new PauseAfter("UPDATE heimdall.email_verification_token");
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When the link is sent again, and its replacement asks for the link the verification holds (#428)
+        var (verification, link, blocked) = await OverlapAsync(
+            hold,
+            () => VerifyEmail(held).HandleAsync(new VerifyEmailCommand { Token = token }),
+            other,
+            () => LinkService(other).ReissueAndSendAsync(member));
+
+        // Then the replacement waited at the link, holding the lock of the person's links and no row, least of
+        // all the person's, which the verification wrote next; and both went through
+        Assert.True(blocked);
+        Assert.True(verification.Success, string.Join(" | ", verification.Errors));
+        Assert.False(link.Failed, string.Join(" | ", link.Errors));
+        await using var check = db.CreateContext();
+        Assert.True(await check.Persons.Where(x => x.Id == member.Id).Select(x => x.EmailVerified).SingleAsync());
+    }
+
+    [FunctionalFact]
+    public async Task GivenAResendHoldingTheLinkItRetired_WhenThatLinkIsFollowed_ThenBothFinish()
+    {
+        // Given a member with a verification link, and the replacement of it held once it has retired that
+        // link, holding the lock of the person's links too (#428)
+        var scope = await Seeds.ScopeAsync(db);
+        var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope, EmailVerified = false });
+        var token = await SeedVerificationTokenAsync(member);
+        var hold = new PauseAfter("UPDATE heimdall.email_verification_token");
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When the link is followed (UC-14) while the replacement is about to store the new one
+        var (link, verification, blocked) = await OverlapAsync(
+            hold,
+            () => LinkService(held).ReissueAndSendAsync(member),
+            other,
+            () => VerifyEmail(other).HandleAsync(new VerifyEmailCommand { Token = token }));
+
+        // Then the verification waited at the link, holding nothing, and found it retired (AF-14b): the address
+        // is not verified, and the new link is the person's one live link
+        Assert.True(blocked);
+        Assert.False(link.Failed, string.Join(" | ", link.Errors));
+        Assert.Equal([AuthMessages.TokenAlreadyUsed], verification.Errors);
+        Assert.Equal([true, false], await LinksUsedAsync(member));
+        await using var check = db.CreateContext();
+        Assert.False(await check.Persons.Where(x => x.Id == member.Id).Select(x => x.EmailVerified).SingleAsync());
+    }
+
+    [FunctionalFact]
     public async Task GivenAnAppOnlyTwoFactorConfirmationHoldingItsFirstLock_WhenThePersonIsHardDeleted_ThenBothFinish()
     {
         // Given a person with a pending authenticator-app second factor, and a confirmation held after the
@@ -1683,6 +1816,18 @@ public class LockOrderTests(PostgresFixture db)
         }
     }
 
+    /// <summary>Whether each verification link the person was ever issued is used, in the order they were stored.</summary>
+    private async Task<List<bool>> LinksUsedAsync(Person person)
+    {
+        await using var check = db.CreateContext();
+
+        return await check.EmailVerificationTokens
+            .Where(x => x.PersonId == person.Id)
+            .OrderBy(x => x.Id)
+            .Select(x => x.Used)
+            .ToListAsync();
+    }
+
     private async Task AssertGoneAsync(Person person)
     {
         await using var check = db.CreateContext();
@@ -1782,7 +1927,8 @@ public class LockOrderTests(PostgresFixture db)
         new EfRepository<Scope, long>(context),
         new NoLinkSender(),
         new EmailVerificationOptions(),
-        new WriteTransactions(context));
+        new WriteTransactions(context),
+        new AtomicWrites(context));
 
     private sealed class NoLinkSender : IEmailVerificationSender
     {
