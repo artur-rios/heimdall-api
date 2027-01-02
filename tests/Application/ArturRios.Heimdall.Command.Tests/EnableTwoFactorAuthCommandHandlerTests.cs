@@ -212,6 +212,41 @@ public class EnableTwoFactorAuthCommandHandlerTests
         Assert.False(emailCode.Used);
     }
 
+    [UnitTheory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task GivenAFirstSetup_WhenHandlingEnableTwoFactorAuth_ThenTheRowIsCreatedWithTheMethodsSelected(
+        bool app, bool email)
+    {
+        // Given a store that notes what a configuration holds when it is inserted. The fake keeps the
+        // handler's own instance, so what is read back afterwards shows the last state, not the first.
+        var fixture = await FixtureAsync();
+        var inserted = new List<(bool App, bool Email, byte[]? Secret)>();
+        var configurations = new Mock<IAsyncRepository<TwoFactorAuth, long>>();
+        configurations
+            .Setup(x => x.CreateAsync(It.IsAny<TwoFactorAuth>(), It.IsAny<CancellationToken>()))
+            .Returns((TwoFactorAuth configuration, CancellationToken ct) =>
+            {
+                inserted.Add((configuration.AppEnabled, configuration.EmailEnabled, configuration.TotpSecretEncrypted));
+
+                return fixture.TwoFactorAuths.CreateAsync(configuration, ct);
+            });
+        configurations
+            .Setup(x => x.UpdateAsync(It.IsAny<TwoFactorAuth>(), It.IsAny<CancellationToken>()))
+            .Returns((TwoFactorAuth configuration, CancellationToken ct) =>
+                fixture.TwoFactorAuths.UpdateAsync(configuration, ct));
+        string[] methods = [.. new[] { "App", "Email" }.Where(method => method == "App" ? app : email)];
+
+        // When
+        var output = await fixture.Handler(configurations.Object).HandleAsync(fixture.Command(methods));
+
+        // Then — a row never has no method (§4.9, #421): a failure after the insert, or a confirmation
+        // beside it, finds the selection already there
+        Assert.True(output.Success);
+        Assert.Equal([(app, email, app ? s_encryptedSecret : null)], inserted);
+    }
+
     [UnitFact]
     public async Task GivenAlreadyActiveConfiguration_WhenHandlingEnableTwoFactorAuth_ThenReturnsAlreadyActiveError()
     {

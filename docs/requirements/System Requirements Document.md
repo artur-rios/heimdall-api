@@ -411,7 +411,7 @@ Every write is audited (NFR-09) with the account, the scope or the new person as
 | FR-2F-01 | The system shall allow an authenticated `User`, `ScopeAdmin`, or `SystemAdmin` to opt in to two-factor authentication by initiating setup with an authenticator-app method, an email method, or both. Google Users are not eligible — Google already governs their account security | High |
 | FR-2F-02 | The authenticator-app method shall use standard TOTP (RFC 6238): a per-person secret, 6-digit codes, 30-second time step, provisioned via an `otpauth://` URI for QR scanning. The secret is stored encrypted at rest and is shown to the person only at initiation | High |
 | FR-2F-03 | The email method shall deliver a random 6-digit numeric code through the existing email service (see FR-PR-02, FR-EV-02 for the established pattern), single-use and expiring 10 minutes after issue. The ten minutes is the tolerance this specification allows for mail delivery, which is the one part of the flow outside the system's control; no other lifetime in the second-factor flow may cut it short (NFR-17) | High |
-| FR-2F-04 | Setup initiated under FR-2F-01 shall remain inactive until confirmed: the caller must submit a currently valid code for **every** method they selected (both, if both were selected) in one confirmation request | High |
+| FR-2F-04 | Setup initiated under FR-2F-01 shall remain inactive until confirmed: the caller must submit a currently valid code for **every** method they selected (both, if both were selected) in one confirmation request. A configuration with no method is not a setup in progress: its confirmation shall be refused as when there is none (`404 Not Found`, UC-37's AF-37a), with nothing changed, and a setup shall store the methods selected with the configuration, so that none is ever stored without one (§4.9) | High |
 | FR-2F-05 | Confirming setup shall generate exactly ten recovery codes, returned in the confirmation response in plaintext exactly once, and stored thereafter only as hashes. Their shape and hashing are FR-2F-20's | High |
 | FR-2F-06 | Each recovery code shall be usable at most once. Consuming a recovery code to complete a login marks it used; a used or unknown recovery code shall be rejected | High |
 | FR-2F-07 | When a person with active two-factor authentication completes FR-AU-01/FR-AU-02's password check, the system shall not issue a full authentication token. Instead it shall issue a short-lived challenge token, scoped only to the second-factor verification endpoint, naming the methods available to that person | High |
@@ -920,6 +920,8 @@ A scope permission belongs to exactly one scope, and unlike `APPLICATION` it has
 | UpdatedAt | DateTime | Auto-set on update |
 
 A person has at most one `TWO_FACTOR_AUTH` row. Its absence means the person has never initiated setup; `IsActive = false` with a row present means setup was initiated but not yet confirmed.
+
+The rule that a row has at least one method is kept by the writers, not by a database constraint: a setup writes the methods selected with the row (UC-36), and a confirmation refuses a pending row that has none (UC-37's AF-37a). Before #421 a setup that failed between its writes could leave a pending row with neither method, and a confirmation sent with no code activated it. A deployment that ran an earlier version may hold such rows; the CHANGELOG entry of #421 gives the query that counts them.
 
 ### 4.10 Two-Factor Recovery Code Fields
 

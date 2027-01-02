@@ -24,6 +24,52 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A two-factor setup with no method can no longer be confirmed, and a setup no longer stores one (#421). A
+  configuration has at least one method (System Requirements §4.9), and nothing kept it so. A first setup (UC-36,
+  `POST /api/auth/2fa/enable`) inserted the pending configuration with neither method and recorded the methods in its
+  last save, and a setup that replaced a pending one cleared the method it dropped before it recorded the one
+  selected. Whatever failed in between left a pending configuration with `app_enabled = false` and
+  `email_enabled = false`: the code could not be stored or its transaction committed, the scope's sender could not be
+  read, the email sender failed, the last save did, or a read ended the request before it saved anything (its audit
+  entry is saved with what the request had changed on the configuration by then). The confirmation (UC-37,
+  `POST /api/auth/2fa/confirm`) asks a code only of a method that is enabled, so of such a configuration it asked
+  none: sent with an empty body it answered `200`, returned ten recovery codes, revoked the person's tokens and
+  activated two-factor with no method. The person's next sign-in was given a challenge that names no method, which
+  only a recovery code completes. It needed no failure either: a confirmation sent while a first setup was between its
+  insert and its last save found the same row. Reproduced through HTTP against PostgreSQL with each of those failures
+  in turn, at a first setup and over a pending one, followed by the empty confirmation, and with the confirmation sent
+  while the setup was held just after its insert. Two things change. The confirmation refuses a pending configuration
+  with no method as it refuses a person with no setup in progress (AF-37a): `404` "No pending two-factor
+  authentication setup exists.", before anything is charged, spent, issued or activated. And a setup writes the
+  methods selected with the configuration: a first setup inserts it with its methods, and one that replaces a pending
+  setup takes the row from one selection to the other in one write, so no write stores a configuration with neither.
+  **What a client may notice:** a first setup that fails after its configuration is inserted now leaves the pending
+  configuration with the methods selected, where it left one with none. `GET /api/auth/2fa` reports them as pending, a
+  confirmation is refused `401` "The password or code is incorrect." for the code it lacks, the person's own email
+  change is refused while the email method is pending (FR-PE-18), as for any setup not yet confirmed, and the same
+  setup sent again replaces it (AF-36d). A code that was mailed before the failure, when the email sender or the last
+  save failed, now confirms the setup. **Operators:** a deployment that ran an earlier version may hold configurations
+  with no method. This query lists them, by the person's public id; it only reads (`two_factor_auth` and `person`),
+  and the API's own login may run it. Run it on the Application Server, in production's database and in
+  homologation's, once this release is deployed there:
+
+  ```sql
+  SELECT p.public_id, t.is_active, t.created_at
+  FROM heimdall.two_factor_auth t
+  JOIN heimdall.person p ON p.id = t.person_id
+  WHERE NOT t.app_enabled AND NOT t.email_enabled
+  ORDER BY t.is_active DESC, t.created_at;
+  ```
+
+  Expected: no rows, and after this release no new one can appear. A row with `is_active = false` needs nothing: its
+  confirmation is refused now, and the person's next setup gives it its methods. A row with `is_active = true` is a
+  person whose sign-in asks for a second factor and offers no method: they sign in with one of the recovery codes that
+  confirmation returned (UC-38), and turn two-factor off with their password and a recovery code (UC-39) to set it up
+  again. There is no repair in this release for a person who kept none of those codes: what to do for them is to be
+  decided with the rows in hand. Sign-in itself is unchanged, and still issues a challenge to an active configuration
+  with no method. The query is the statement the tests run, word for word. FR-2F-04, §4.9, UC-36 (step 2) and UC-37
+  (AF-37a) say so. No request or response changes shape, and there is no migration.
+
 - An email two-factor setup whose code is stored and never mailed no longer keeps its send counted (#420). Since
   #414 (below) a setup with the email method (UC-36, `POST /api/auth/2fa/enable`) gives the send it reserved from
   the person's account-email budget (FR-PE-16) back when it fails before its code is stored. One failure after

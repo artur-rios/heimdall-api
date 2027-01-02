@@ -42,6 +42,20 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///         second one, since §4.9 allows at most one row per person.
 ///     </para>
 ///     <para>
+///         <b>The row never has no method</b> (System Requirements §4.9, #421). The selection is put on the
+///         row, whole, before its first write: a first setup inserts the pending row with its methods, and
+///         one that replaces a pending setup changes the row only from one selection to another, whichever
+///         of its writes carries the change (the unit of work saves the row it read with the next thing
+///         saved: a retired code, the new code inside the issuer's transaction, or the audit entry of a
+///         request that was ended before it saved anything). The row used to be
+///         inserted with neither method and given them by the last save, and a replacement cleared the
+///         method dropped before it recorded the one selected, so a failure in between, or a confirmation
+///         sent in between, found a row that asked no code of anybody, and UC-37 activated it. A first
+///         setup that fails after its insert now leaves the pending row with the methods selected and, for
+///         Email, possibly no code: UC-37 refuses it for the missing code (AF-37b, AF-37c), and the same
+///         request sent again replaces it (AF-36d).
+///     </para>
+///     <para>
 ///         The password check is charged to the account's re-authentication budget
 ///         (<see cref="ReauthenticationBudget" />, FR-AU-13), and a missing or wrong password, or a
 ///         paused budget, is refused with the one message every re-authentication shares.
@@ -201,46 +215,17 @@ public class EnableTwoFactorAuthCommandHandler(
         DataOutput<EnableTwoFactorAuthCommandOutput?> output, Person person, TwoFactorAuth? existing,
         bool wantsApp, bool wantsEmail, Action handingOver, CancellationToken cancellationToken)
     {
-        // UC-36 step 2: create a pending row, or reuse the existing not-yet-confirmed one (AF-36d).
-        var twoFactorAuth = existing;
-
-        if (twoFactorAuth is null)
-        {
-            twoFactorAuth = new TwoFactorAuth { PersonId = person.Id, IsActive = false };
-
-            var creation = await twoFactorWriter.CreateAsync(twoFactorAuth, cancellationToken);
-
-            if (!creation.Success)
-            {
-                return output.WithErrors(creation.Errors);
-            }
-        }
-
+        // UC-36 step 2: a pending row, or the existing not-yet-confirmed one (AF-36d).
+        var twoFactorAuth = existing ?? new TwoFactorAuth { PersonId = person.Id, IsActive = false };
         var responseData = new EnableTwoFactorAuthCommandOutput();
 
-        // AF-36d: re-initiation overwrites the pending configuration with the new selection — a
-        // method dropped from a prior pending selection is cleared, not left active alongside the
-        // new one, so UC-37 only ever asks for codes on the methods just (re)selected.
-        if (!wantsApp)
-        {
-            twoFactorAuth.AppEnabled = false;
-            twoFactorAuth.TotpSecretEncrypted = null;
-        }
-
-        if (!wantsEmail)
-        {
-            twoFactorAuth.EmailEnabled = false;
-
-            var retirement = await emailCodeIssuer.RetireOutstandingAsync(twoFactorAuth.Id);
-
-            if (retirement is not null)
-            {
-                return output.WithErrors(retirement);
-            }
-        }
-
-        // UC-36 step 3 (FR-2F-02): a fresh secret every time App is (re)selected, never returned
-        // again once encrypted.
+        // §4.9, #421: the selection is on the row, whole, before anything is written, so that every write
+        // of it below — its insert, a save made with a code's, the last one — stores at least one method.
+        //
+        // UC-36 step 3 (FR-2F-02): a fresh secret every time App is (re)selected, never returned again
+        // once encrypted. AF-36d: re-initiation overwrites the pending configuration with the new
+        // selection — a method dropped from a prior pending selection is cleared, not left enabled
+        // alongside the new one, so UC-37 only ever asks for codes on the methods just (re)selected.
         if (wantsApp)
         {
             var secretKey = KeyGeneration.GenerateRandomKey(TotpSecretLengthInBytes);
@@ -250,6 +235,33 @@ public class EnableTwoFactorAuthCommandHandler(
             twoFactorAuth.TotpSecretEncrypted = totpSecretProtector.Protect(base32Secret);
 
             responseData.OtpAuthUri = BuildOtpAuthUri(person.Email, base32Secret);
+        }
+        else
+        {
+            twoFactorAuth.AppEnabled = false;
+            twoFactorAuth.TotpSecretEncrypted = null;
+        }
+
+        twoFactorAuth.EmailEnabled = wantsEmail;
+
+        if (existing is null)
+        {
+            var creation = await twoFactorWriter.CreateAsync(twoFactorAuth, cancellationToken);
+
+            if (!creation.Success)
+            {
+                return output.WithErrors(creation.Errors);
+            }
+        }
+
+        if (!wantsEmail)
+        {
+            var retirement = await emailCodeIssuer.RetireOutstandingAsync(twoFactorAuth.Id);
+
+            if (retirement is not null)
+            {
+                return output.WithErrors(retirement);
+            }
         }
 
         // UC-36 step 4 (FR-2F-03): a fresh 6-digit code every time Email is (re)selected, through
@@ -265,7 +277,6 @@ public class EnableTwoFactorAuthCommandHandler(
                 return output.WithErrors(reissue);
             }
 
-            twoFactorAuth.EmailEnabled = true;
             responseData.EmailCodeSent = true;
         }
 
