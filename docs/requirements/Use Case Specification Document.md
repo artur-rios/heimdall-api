@@ -1154,6 +1154,8 @@ sequenceDiagram
 
 Steps 3 and 4 are one transaction (#405), and the email of step 5 is sent only once it is committed: if the new token cannot be stored, the request is answered as any failed write is (`503 Service Unavailable` when the database may accept it later), nothing is mailed and the links already mailed stay valid. The send reserved in step 2 stays charged (FR-PE-16), so the same request inside the cooldown is AF-15b, and a link the person already holds verifies their address meanwhile.
 
+One replacement of a person's links runs at a time (#428). The transaction of steps 3 and 4 first takes a lock of the person's verification links, which an administrator's send for the same person (UC-51) takes too, so of two sends at the same moment the second waits for the first to be committed and then retires the link the first stored. Both links are mailed, and the one mailed last is the one that works, as when the two requests come one after the other; before, each retired only the links it had read and the person was left with two live ones. The lock is of the person's links as a set, not of a row: it is taken before any row, holding nothing, and nothing else takes it, so no request waits for it while holding what another asks for (NFR-33).
+
 **Alternative Flows:**
 
 | ID | Condition | Outcome |
@@ -2685,7 +2687,9 @@ sequenceDiagram
 | AF-51f | The scope is billed to an account that is `Suspended` and the actor is an owner, the account's holder included (FR-BI-22) | `402 Payment Required` — "This account is suspended." Nothing is written. A System Admin is not refused |
 
 > **Best effort.** The cooldown is read from the issued token rows, not held under a lock, so
-> simultaneous requests for the same person can both pass it.
+> simultaneous requests for the same person can both pass it. Both then send, one after the other
+> (UC-15, #428): the second retires the link the first stored, so the person is mailed two links and
+> only the later one works.
 >
 > **On delivery.** `200` means the email was handed to the sender. A delivery failure is logged and
 > swallowed, as for every email this API sends.

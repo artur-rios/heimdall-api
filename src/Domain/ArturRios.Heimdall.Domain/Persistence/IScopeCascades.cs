@@ -145,6 +145,9 @@ public sealed record ScopeMemberIds(
 ///         new one (UC-15, UC-51, #405): the links and then the person, as the person's hard delete takes them.
 ///         It takes no lock of the person's row first: a link is in the list, deleted before its person, so
 ///         the parent's row is not where the two meet, as it is for a row that only follows its parent (below).
+///         Two replacements of one person's links meet at a lock of their own instead, which each takes before
+///         any row and holding nothing (<see cref="IAtomicWrites.LockEmailVerificationLinksAsync" />, #428): no
+///         other transaction takes it, so it has no place among the rows to keep.
 ///         One that creates a <c>User</c> or a Google User takes the scope's lock before all of that
 ///         (<see cref="IInvariantLocks" />, #384, #391), where this order puts it: the scope's deletion reads its
 ///         members under that lock, and must find the new one or run before it. A customer's new scope takes

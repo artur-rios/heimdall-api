@@ -73,6 +73,12 @@ public sealed class InMemoryAtomicWrites : IAtomicWrites
     /// </summary>
     public Action<CustomerAccount>? BeforeAccountWrite { get; init; }
 
+    /// <summary>
+    ///     Called with the person's id as <see cref="LockEmailVerificationLinksAsync" /> is asked for, so a test
+    ///     can see what the replacement of their links had done by then.
+    /// </summary>
+    public Action<long>? OnEmailVerificationLinksLock { get; init; }
+
     /// <summary>How many pending-registration guesses have been charged through this instance.</summary>
     public int PendingGuessCharges { get; private set; }
 
@@ -418,6 +424,14 @@ public sealed class InMemoryAtomicWrites : IAtomicWrites
         person.UpdatedAt = now;
 
         return Task.FromResult(true);
+    }
+
+    /// <summary>Nothing to lock in memory: the functional tests take the lock against PostgreSQL.</summary>
+    public Task LockEmailVerificationLinksAsync(long personId)
+    {
+        OnEmailVerificationLinksLock?.Invoke(personId);
+
+        return Task.CompletedTask;
     }
 
     /// <summary>

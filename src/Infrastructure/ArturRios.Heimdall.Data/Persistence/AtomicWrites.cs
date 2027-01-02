@@ -559,6 +559,30 @@ public sealed class AtomicWrites(AppDbContext context) : IAtomicWrites
         return written;
     }
 
+    /// <summary>
+    ///     The class of the advisory locks of persons' verification links, the first key of the two-key form:
+    ///     <c>"HEVL"</c> in ASCII, so it is recognisable in <c>pg_locks</c> (<c>classid</c>, with the person in
+    ///     <c>objid</c> and <c>objsubid</c> 2). The two-key locks are a key space of their own: none of them is the
+    ///     one-key lock of the System Admin set (<see cref="InvariantLocks.SystemAdminSetKey" />).
+    /// </summary>
+    public const int VerificationLinksLockClass = 0x4845564C;
+
+    public async Task LockEmailVerificationLinksAsync(long personId)
+    {
+        if (context.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException(
+                "The lock of a person's verification links is taken inside the transaction that replaces them; outside one it ends with its statement.");
+        }
+
+        // The second key is the low 32 bits of the person's id, which tell the first four billion persons apart.
+        // Two persons whose ids share them would share a lock, and their replacements wait for each other for the
+        // length of one: a wait, never a ring, since a replacement takes this one lock and holds nothing when it
+        // asks for it. PUBLIC may call the function, as for the System Admin set's lock (InvariantLocks).
+        await context.Database.ExecuteSqlRawAsync(
+            "SELECT pg_advisory_xact_lock({0}, {1})", VerificationLinksLockClass, unchecked((int)personId));
+    }
+
     public async Task<bool> TryStampCredentialUseAsync(ApplicationCredential credential, DateTime now)
     {
         var stamped = await context.ApplicationCredentials
