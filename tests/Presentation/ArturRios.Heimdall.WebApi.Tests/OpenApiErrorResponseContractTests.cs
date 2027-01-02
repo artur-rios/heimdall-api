@@ -23,8 +23,9 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 ///     one its action's map really gives that status (by the message's text, as the server looks it
 ///     up), that the source names it, that every error a handler fails with directly is listed, and
 ///     that the hashing paths, the paths to the persistence layer's own statements (#382) and the paths to
-///     the database at all (#422) are the ones the source reaches from both ends, and that a handler which
-///     contains its failures documents none of their 503s (#423).
+///     the database at all (#422) are the ones the source reaches from both ends, that a handler which
+///     contains its failures documents none of their 503s (#423), and that the handlers which return a write's
+///     errors, in whatever collection, are the ones that document a repository's own failures (#424).
 /// </remarks>
 public partial class OpenApiResponseContractTests
 {
@@ -499,6 +500,126 @@ public partial class OpenApiResponseContractTests
             ErrorResponseCatalog.Entries.Where(entry => entry.Value.TryGetValue(503, out var listed)
                                                         && listed.Contains(ErrorResponseCatalog.Deadlock)),
             entry => Assert.Contains(ErrorResponseCatalog.DataStore, entry.Value[503]));
+    }
+
+    [UnitFact]
+    public void GivenHandlersThatReturnAWritesErrors_WhenFoundFromTheSource_ThenExactlyThoseOperationsDocumentTheRepositorysFailures()
+    {
+        using var document = LoadDocument();
+        var operations = Operations(document).ToDictionary(operation => operation.OperationId);
+
+        // From the other end than the script: start at the code that writes through a repository and mark every
+        // file that names a marked type, or an interface a marked type implements, until nothing changes. A
+        // handler on such a path returns a write's errors when it hands a collection of errors back, whatever
+        // holds them: a result's Errors, or a collection a service returns bare, as the sign-in's code issuer
+        // does (#424). Its validator's failures are the one collection it returns that is no write's.
+        var sources = FollowedSources();
+        var declared = sources.SelectMany(source => source.Declared).ToHashSet();
+        var marked = new HashSet<string>();
+        var names = new HashSet<string>();
+
+        void Absorb(SourceFile source)
+        {
+            marked.Add(source.Path);
+            names.UnionWith(source.Declared);
+            names.UnionWith(source.Bases.Where(name => name.StartsWith('I') && declared.Contains(name)));
+        }
+
+        foreach (var source in sources.Where(source => source.Code.Contains("IAsyncRepository<", StringComparison.Ordinal)))
+        {
+            Absorb(source);
+        }
+
+        Assert.NotEmpty(marked);
+
+        bool changed;
+
+        do
+        {
+            changed = false;
+
+            foreach (var source in sources.Where(source => !marked.Contains(source.Path)))
+            {
+                if (source.Identifiers.Overlaps(names))
+                {
+                    Absorb(source);
+                    changed = true;
+                }
+            }
+        } while (changed);
+
+        const string call = ".WithErrors(";
+        var code = sources.ToDictionary(source => source.Path, source => source.Code);
+
+        bool ReturnsACollectionOfErrors(string handler)
+        {
+            for (var index = handler.IndexOf(call, StringComparison.Ordinal);
+                 index >= 0;
+                 index = handler.IndexOf(call, index + call.Length, StringComparison.Ordinal))
+            {
+                // FluentValidation's failures, each mapped to its message: 400, the catalogue's IValidator.
+                if (!Argument(handler, index + call.Length).Contains(".ErrorMessage", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        var returning = Actions()
+            .Select(action => action.OperationId)
+            .Where(operationId => MediatorInput().Match(ActionSourceOf(operationId)) is { Success: true } input
+                                  && marked.Contains(HandlerPath(input.Groups[1].Value))
+                                  && ReturnsACollectionOfErrors(code[HandlerPath(input.Groups[1].Value)]))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        // No code names the integrity violation's message, so an operation lists it by this rule alone.
+        const string integrityViolation = $"{nameof(RelationalErrors)}.{nameof(RelationalErrors.IntegrityViolationMessage)}";
+        Assert.DoesNotContain(sources, source => source.Code.Contains(integrityViolation, StringComparison.Ordinal));
+
+        var listing = ErrorResponseCatalog.Entries
+            .Where(entry => entry.Value.TryGetValue(409, out var conflicts) && conflicts.Contains(integrityViolation))
+            .Select(entry => entry.Key)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        // A result's Errors; the bare collections of a service (the sign-in's code, #424), of a static helper
+        // and of the handler's own method; and two that reach a write and return none of its errors: the reset
+        // logs what its retirement of the other links returns, and the resend what its reissue does (FR-2F-16).
+        Assert.Contains("Scope_HardDelete", returning);
+        Assert.Contains("Auth_Login", returning);
+        Assert.Contains("Auth_ReapplyErasures", returning);
+        Assert.Contains("Person_Update", returning);
+        Assert.DoesNotContain("Auth_ResetPassword", returning);
+        Assert.DoesNotContain("Auth_ResendTwoFactorChallengeCode", returning);
+        Assert.Equal(returning, listing);
+
+        string[] classified =
+        [
+            $"{nameof(RelationalErrors)}.{nameof(RelationalErrors.ConcurrencyMessage)}",
+            integrityViolation,
+            $"{nameof(RelationalErrors)}.{nameof(RelationalErrors.TransientMessage)}",
+            $"{nameof(RelationalErrors)}.{nameof(RelationalErrors.UniqueViolationMessage)}"
+        ];
+
+        foreach (var operationId in returning)
+        {
+            var map = ActionStatusMap(operationId);
+            var listed = ErrorResponseCatalog.For(operationId);
+
+            // Every action's map holds the persistence failures (DataAccessMessageMap), so each of the four is
+            // answered its own status, and the document lists it.
+            foreach (var symbol in classified)
+            {
+                Assert.True(map.TryGetValue(SymbolValue(symbol), out var status), $"{operationId}: its map does not hold {symbol}");
+                Assert.True(
+                    listed.TryGetValue(status, out var entries) && entries.Contains(symbol),
+                    $"{operationId}: returns a write's errors, and the catalog does not list {symbol} under {status}");
+                Assert.Contains($"{status}", Statuses(operations[operationId].Operation));
+            }
+        }
     }
 
     [UnitFact]
