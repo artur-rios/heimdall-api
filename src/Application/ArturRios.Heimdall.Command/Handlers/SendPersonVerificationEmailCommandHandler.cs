@@ -86,6 +86,7 @@ public class SendPersonVerificationEmailCommandHandler(
         // or live, self-service or not — means one was sent recently.
         // Best-effort: concurrent requests for the same person can both pass this check (no lock).
         // Accepted, because only an authenticated administrator can trigger it.
+        // Both then send, one after the other (#428): the later retires the link the earlier stored.
         var now = DateTime.UtcNow;
 
         if (await adminEmailOptions.IsRunningAsync(

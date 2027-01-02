@@ -290,6 +290,42 @@ public interface IAtomicWrites
     Task<bool> TryMarkEmailVerifiedAsync(Person person, DateTime now);
 
     /// <summary>
+    ///     UC-15 steps 3 to 5 and UC-51 step 5 (FR-EV-04, FR-EV-06), first in the transaction that replaces the
+    ///     verification links of the person <paramref name="personId" />: takes the lock of that person's links for
+    ///     the caller's <see cref="IWriteTransaction" />, waiting for any other replacement of them that holds it.
+    ///     The lock is of the set, not of a row (<c>pg_advisory_xact_lock</c>), and ends with the transaction.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         <b>Why.</b> A replacement reads the person's live links, retires them and stores a new one. Two at
+    ///         the same moment — an administrator's send beside another's or beside the person's own request —
+    ///         each read the links before the other had stored its own and retired neither's, so the person was
+    ///         left with two live links (#428). Held from before the read until the commit, the lock makes the
+    ///         second read what the first stored, and retire it: of the links mailed, the last is the one that
+    ///         works.
+    ///     </para>
+    ///     <para>
+    ///         <b>Why no row.</b> The one row every replacement of a person's links could take is the person's,
+    ///         and a person may hold no live link at all. But a link comes before its person in the order every
+    ///         transaction takes them in (<see cref="IScopeCascades" />, #260): a verification (UC-14) and a hard
+    ///         delete hold a link and then ask for the person's row, and a replacement that held that row and
+    ///         asked for the link would leave each waiting for the other. So the set has a lock of its own, as
+    ///         the System Admin set has (<see cref="IInvariantLocks" />).
+    ///     </para>
+    ///     <para>
+    ///         <b>Its place in the order: before every row, and alone.</b> Only the replacement takes it, and
+    ///         takes it holding nothing, since its transaction opens there. So a transaction that waits for it
+    ///         holds no lock another asks for, and the one that holds it goes on to take the links, by id, and
+    ///         then the person's row through the insert, as every other transaction does: no wait can close a
+    ///         ring through it. The first link of a person (UC-06) replaces none and does not take it.
+    ///     </para>
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    ///     No transaction is open: the lock would end with the statement.
+    /// </exception>
+    Task LockEmailVerificationLinksAsync(long personId);
+
+    /// <summary>
     ///     UC-56: records a token exchange — sets <c>LastUsedAt</c> to <paramref name="now" /> and writes
     ///     no other column — while the credential is still live at <paramref name="now" />
     ///     (<see cref="ApplicationCredential.LiveAt" />). <c>false</c> means it was revoked or expired

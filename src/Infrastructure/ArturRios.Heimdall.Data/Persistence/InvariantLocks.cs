@@ -46,7 +46,9 @@ public sealed class InvariantLocks(AppDbContext context) : IInvariantLocks
 {
     /// <summary>
     ///     The advisory lock key of the System Admin set (NFR-32): <c>"HEIMSYSA"</c> in ASCII, so it is
-    ///     recognisable in <c>pg_locks</c>. Nothing else takes an advisory lock in this database.
+    ///     recognisable in <c>pg_locks</c>. Nothing else takes a one-key advisory lock in this database; the
+    ///     two-key ones, a key space apart, are the locks of persons' verification links
+    ///     (<see cref="AtomicWrites.VerificationLinksLockClass" />, #428).
     /// </summary>
     public const long SystemAdminSetKey = 0x4845494D53595341;
 

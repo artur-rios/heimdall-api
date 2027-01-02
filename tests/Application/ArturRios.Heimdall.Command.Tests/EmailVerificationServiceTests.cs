@@ -4,6 +4,7 @@ using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
+using ArturRios.Heimdall.Domain.Persistence;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
 using Moq;
@@ -36,7 +37,8 @@ public class EmailVerificationServiceTests
 
         var options = new EmailVerificationOptions { TokenLifetime = TimeSpan.FromHours(1) };
         var service = new EmailVerificationService(
-            tokens, new AsyncFakeRepository<Scope, long>(), sender.Object, options, InMemoryWriteTransactions.Instance);
+            tokens, new AsyncFakeRepository<Scope, long>(), sender.Object, options, InMemoryWriteTransactions.Instance,
+            InMemoryAtomicWrites.Instance);
         var person = new Person { Email = "user@test.local" };
         await new AsyncFakeRepository<Person, long>().CreateAsync(person); // assigns person.Id
 
@@ -77,7 +79,7 @@ public class EmailVerificationServiceTests
         var sender = new Mock<IEmailVerificationSender>();
         var service = new EmailVerificationService(
             new AsyncFakeRepository<EmailVerificationToken, long>(), scopes, sender.Object,
-            new EmailVerificationOptions(), InMemoryWriteTransactions.Instance);
+            new EmailVerificationOptions(), InMemoryWriteTransactions.Instance, InMemoryAtomicWrites.Instance);
 
         return (service, sender);
     }
@@ -170,7 +172,7 @@ public class EmailVerificationServiceTests
         var sender = new Mock<IEmailVerificationSender>();
         var service = new EmailVerificationService(
             tokens, new AsyncFakeRepository<Scope, long>(), sender.Object, new EmailVerificationOptions(),
-            InMemoryWriteTransactions.Instance);
+            InMemoryWriteTransactions.Instance, InMemoryAtomicWrites.Instance);
 
         // When
         var link = await service.IssueAndSendAsync(new Person { Email = "user@test.local" });
@@ -188,7 +190,7 @@ public class EmailVerificationServiceTests
         var service = new EmailVerificationService(
             new AsyncFakeRepository<EmailVerificationToken, long>(), new AsyncFakeRepository<Scope, long>(),
             new Mock<IEmailVerificationSender>().Object, new EmailVerificationOptions(),
-            InMemoryWriteTransactions.Instance);
+            InMemoryWriteTransactions.Instance, InMemoryAtomicWrites.Instance);
 
         // When
         var link = await service.IssueAndSendAsync(new Person { Email = "user@test.local" });
@@ -210,9 +212,9 @@ public class EmailVerificationServiceTests
     {
         /// <summary>The service over the stored links, or over <paramref name="tokens" /> when a test scripts their writes.</summary>
         public EmailVerificationService Service(
-            IAsyncRepository<EmailVerificationToken, long>? tokens = null) => new(
+            IAsyncRepository<EmailVerificationToken, long>? tokens = null, IAtomicWrites? atomicWrites = null) => new(
             tokens ?? Stored, new AsyncFakeRepository<Scope, long>(), Sender.Object, new EmailVerificationOptions(),
-            Transactions);
+            Transactions, atomicWrites ?? InMemoryAtomicWrites.Instance);
 
         public List<EmailVerificationToken> Links() => [.. Stored.Query().OrderBy(link => link.Id)];
 
@@ -410,6 +412,50 @@ public class EmailVerificationServiceTests
         // once, with the transaction committed and the new link the one live link
         Assert.Equal([(1, 0, 1)], atTheRetirement);
         Assert.Equal([(1, 1)], atTheSend);
+    }
+
+    // Two replacements of one person's links at the same moment (#428): each takes the lock of the person's links
+    // first in its transaction, before it reads them. LockOrderTests shows the wait, and the one live link it
+    // leaves, against PostgreSQL.
+
+    [UnitFact]
+    public async Task GivenALiveLink_WhenReissuingAndSending_ThenThePersonsLinksAreLockedInsideTheTransactionBeforeAnyIsRetired()
+    {
+        // Given
+        var fixture = await ReplacementAsync();
+        var held = await fixture.LinkAsync();
+        var atTheLock = new List<(long Person, int Begun, int Committed, bool Retired, int Stored)>();
+        var writes = new InMemoryAtomicWrites
+        {
+            OnEmailVerificationLinksLock = personId => atTheLock.Add(
+                (personId, fixture.Transactions.Begun, fixture.Transactions.Committed, held.Used, fixture.Links().Count))
+        };
+
+        // When
+        var link = await fixture.Service(atomicWrites: writes).ReissueAndSendAsync(fixture.Person);
+
+        // Then the person's lock was taken once, with the transaction open, the link held not yet retired and the
+        // new one not yet stored
+        Assert.False(link.Failed);
+        Assert.Equal([(fixture.Person.Id, 1, 0, false, 1)], atTheLock);
+    }
+
+    [UnitFact]
+    public async Task GivenAPerson_WhenIssuingAndSending_ThenTheLockOfTheirLinksIsNotTaken()
+    {
+        // Given the first link of a person just created (UC-06): it replaces none, and is stored outside any
+        // transaction, where the lock would end with its statement
+        var fixture = await ReplacementAsync();
+        var locked = new List<long>();
+        var writes = new InMemoryAtomicWrites { OnEmailVerificationLinksLock = locked.Add };
+
+        // When
+        var link = await fixture.Service(atomicWrites: writes).IssueAndSendAsync(fixture.Person);
+
+        // Then
+        Assert.False(link.Failed);
+        Assert.Empty(locked);
+        Assert.Equal(0, fixture.Transactions.Begun);
     }
 
     [UnitTheory]
