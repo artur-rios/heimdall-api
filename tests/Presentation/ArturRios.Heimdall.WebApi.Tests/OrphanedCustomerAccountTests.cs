@@ -269,5 +269,6 @@ public class OrphanedCustomerAccountTests(PostgresFixture db)
         new ScopeCascades(context),
         new WriteTransactions(context),
         new InvariantLocks(context),
-        TestCustomerScopeCascade.For(context));
+        TestCustomerScopeCascade.For(context),
+        TestServerErrors.OutsideARequest);
 }

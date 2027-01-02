@@ -83,6 +83,62 @@ public class ServerErrorLoggingFilterTests
     }
 
     [UnitFact]
+    public void GivenAHandlerGaveTheReasonForIts503_WhenTheResultIsExecuted_ThenTheOneLineEndsWithIt()
+    {
+        // Given a handler that answers 503 for something other than a database that went away, and says so (#426)
+        var logger = new RecordingLogger();
+
+        // When
+        Run(logger, StatusCodes.Status503ServiceUnavailable, out var traceId, reason: "the reason");
+
+        // Then the line is the same one, still at Warning, ending with the reason, and with no exception beside it
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Equal($"Request to {Template} answered 503 (trace {traceId}): the reason", entry.Message);
+        Assert.Empty(logger.Exceptions);
+    }
+
+    [UnitFact]
+    public void GivenAReasonGivenThroughTheRequestsExplainer_WhenItAnswers503_ThenTheLineCarriesIt()
+    {
+        // Given the explainer a handler is handed, inside a request
+        var logger = new RecordingLogger();
+        var httpContext = new DefaultHttpContext { TraceIdentifier = "trace-for-the-test" };
+        var explainer = new HttpContextServerErrorExplainer(new HttpContextAccessor { HttpContext = httpContext });
+
+        // When
+        explainer.Explain("the reason");
+        Run(logger, StatusCodes.Status503ServiceUnavailable, out var traceId, httpContext: httpContext);
+
+        // Then
+        Assert.Equal(
+            $"Request to {Template} answered 503 (trace {traceId}): the reason", Assert.Single(logger.Entries).Message);
+    }
+
+    [UnitFact]
+    public void GivenNoRequest_WhenAReasonIsGivenThroughTheExplainer_ThenNothingHappens()
+    {
+        // Given a scheduled pass, which runs outside any request
+        var explainer = new HttpContextServerErrorExplainer(new HttpContextAccessor());
+
+        // When, Then
+        Assert.Null(Record.Exception(() => explainer.Explain("the reason")));
+    }
+
+    [UnitFact]
+    public void GivenAReasonForARequestThatAnswersBelow500_WhenTheResultIsExecuted_ThenNothingIsLogged()
+    {
+        // Given
+        var logger = new RecordingLogger();
+
+        // When
+        Run(logger, StatusCodes.Status409Conflict, out _, reason: "the reason");
+
+        // Then a reason is for the line of a server error, and adds none of its own
+        Assert.Empty(logger.Entries);
+    }
+
+    [UnitFact]
     public void GivenAnActionAnswering500ItReturned_WhenTheResultIsExecuted_ThenTheLineCarriesNoException()
     {
         // Given
@@ -130,9 +186,10 @@ public class ServerErrorLoggingFilterTests
     }
 
     private static void Run(RecordingLogger logger, int statusCode, out string traceId,
-        IEnumerable<object>? endpointMetadata = null, Exception? cause = null)
+        IEnumerable<object>? endpointMetadata = null, Exception? cause = null, string? reason = null,
+        HttpContext? httpContext = null)
     {
-        var httpContext = new DefaultHttpContext();
+        httpContext ??= new DefaultHttpContext();
         httpContext.Response.StatusCode = statusCode;
         httpContext.Request.Path = "/api/person/7f3c0000-0000-0000-0000-000000000000";
         httpContext.Request.QueryString = new QueryString("?email=someone@example.com");
@@ -143,6 +200,11 @@ public class ServerErrorLoggingFilterTests
         if (cause is not null)
         {
             ServerErrorLoggingFilter.Explain(httpContext, cause);
+        }
+
+        if (reason is not null)
+        {
+            ServerErrorLoggingFilter.Explain(httpContext, reason);
         }
 
         var descriptor = new ActionDescriptor

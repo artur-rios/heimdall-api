@@ -77,7 +77,7 @@ public class DeletePersonCommandHandlerTests
         InMemoryWriteTransactions? transactions = null, InMemoryInvariantLocks? locks = null) =>
         new(persons, Ownership(ownershipAllowed), atomicWrites ?? InMemoryAtomicWrites.Instance,
             transactions ?? InMemoryWriteTransactions.Instance, locks ?? InMemoryInvariantLocks.Instance,
-            NoCustomerScopeCascade.Instance);
+            NoCustomerScopeCascade.Instance, new RecordingServerErrorExplainer());
 
     private static DeletePersonCommand CommandFor(Person target, int actingRole, Guid actingPersonId) => new()
     {

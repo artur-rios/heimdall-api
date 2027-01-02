@@ -24,6 +24,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The Warning line of a person's deletion that lost a race says so (#426). Since #402 a logical deletion (UC-09), a
+  hard deletion (UC-10) or a person's own erasure request (UC-42) that finds a scope or a customer account of
+  theirs committed after it took its locks is answered `503` "The data store is temporarily unavailable. Please
+  retry." (NFR-33), and logged once at Warning: "Request to api/persons/{id:guid} answered 503 (trace …)". That is,
+  word for word, the line of a write the database could not take just then, and since every temporary database
+  failure answers `503` (#422) it is the line an operator watches for an outage: a lost race read as one. The
+  race's line now ends with its reason: "Request to api/persons/{id:guid} answered 503 (trace …): the deletion
+  met a scope of the person's committed after it took its locks", or "a customer account", "scopes", "customer
+  accounts", or both kinds joined by "and". It names the kind of row and never the row: no identifier of the
+  scope, the account, the person or the caller is written (NFR-22). Still one line, still at Warning, still with
+  no exception beside it, and in the structured log the reason is the line's `Reason` property. **What changes
+  for an operator:** a `503` line that ends with such a reason is a request to send again, not a database to look
+  at; the line of a temporary database failure is unchanged. No request, response or status changes, and the
+  anonymisation pass, which answers nobody and already logged what it found, is unchanged.
+
 - A write the customer billing pass, the anonymisation pass or the audit writer cannot store is logged with its
   errors, not with their text alone (#425). A repository returns a failed save as its errors ("The data store is
   temporarily unavailable. Please retry." for a deadlock's victim or a lost connection, a conflict, "A data-access

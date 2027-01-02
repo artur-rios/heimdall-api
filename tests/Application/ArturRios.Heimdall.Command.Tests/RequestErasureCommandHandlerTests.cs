@@ -51,7 +51,7 @@ public class RequestErasureCommandHandlerTests
             persons, googleUsers,
             Verifier(payload), Retention(), atomicWrites ?? InMemoryAtomicWrites.Instance,
             transactions ?? InMemoryWriteTransactions.Instance, locks ?? InMemoryInvariantLocks.Instance,
-            NoCustomerScopeCascade.Instance);
+            NoCustomerScopeCascade.Instance, new RecordingServerErrorExplainer());
 
     private static async Task<Person> SeedPersonAsync(
         AsyncFakeRepository<Person, long> persons,
