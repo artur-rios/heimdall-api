@@ -24,6 +24,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A two-factor code resend the password-hash gate sheds is logged as a warning, not as an error (#419). Since #412
+  (below) whatever a genuine resend (UC-46, `POST /api/auth/2fa/challenge/resend`) throws after the check of its
+  token is answered the uniform `200` and logged once at Error as "A two-factor email code was not sent again: its
+  reissue failed", with the exception beside it. A saturated password-hash gate (TH-03) was one of those: the gate
+  refuses the derivation of the new code when its permits stay taken, which is load and not a fault, and on every
+  other operation it is answered `503` and kept out of the error log. Here it was reported as an error, with a
+  stack trace, once for each resend shed. Reproduced through HTTP against PostgreSQL with every permit of the gate
+  held. The answer does not change: it stays the `200` and the body a forged challenge gets, since only a genuine,
+  outstanding challenge reaches the hashing and a `503` would tell it from a forged one (FR-2F-16); nothing is
+  mailed, the reissue stays charged (FR-2F-13) and the code the person holds still signs in. **Operators:** the
+  line is now a Warning, "A two-factor email code was not sent again: the password-hash gate shed its reissue",
+  logged once and without an exception, so an alert on Error no longer fires for it; every other failure of the
+  reissue keeps the Error line. The audit entry of a shed resend is that of any resend, as since #412, so the
+  `CREDENTIAL_VERIFICATION_SHEDDING` signal, which counts the audit entries that carry the gate's refusal, does
+  not count it: the Warning is its only trace. FR-2F-16 and UC-46 say so. No request or response changes shape,
+  and there is no migration.
+
 - An email two-factor setup that fails before its code is stored no longer keeps its send counted (#414). Starting
   a setup with the email method (UC-36, `POST /api/auth/2fa/enable`) reserves one send from the person's
   account-email budget (FR-PE-16: one per cooldown, five minutes by default, and five a day) before it writes

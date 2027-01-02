@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using ArturRios.Heimdall.Command.Handlers;
+using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Domain.Email;
@@ -28,7 +29,9 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 ///     The two-factor code resend (UC-46) answers a genuine challenge whose reissue throws exactly as it answers
 ///     a forged one (FR-2F-16, #412): the same <c>200</c>, the same body, through HTTP against the real database.
 ///     Nothing is mailed, and the failure is logged once, at Error, by the handler alone, with none of the
-///     address, the code, the challenge or the person in the line or in the exception beside it (NFR-22).
+///     address, the code, the challenge or the person in the line or in the exception beside it (NFR-22). A
+///     reissue the password-hash gate sheds (TH-03) is load, not a failure: it is answered the same and logged
+///     once too, at Warning, with a text of its own and no exception (#419).
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -280,7 +283,7 @@ public class UniformResendAnswerTests(PostgresFixture db)
     }
 
     [FunctionalFact]
-    public async Task GivenPasswordHashingIsSaturated_WhenAChallengeCodeIsAskedForAgain_ThenItIsAnsweredAsAForgedChallengeIsAndLoggedOnce()
+    public async Task GivenPasswordHashingIsSaturated_WhenAChallengeCodeIsAskedForAgain_ThenItIsAnsweredAsAForgedChallengeIsAndLoggedOnceAsAWarning()
     {
         // Given a person at their second factor, and the one permit of the password-hash gate taken (TH-03).
         // The gate is static and the host runs in this process; functional tests run one at a time, and the
@@ -289,6 +292,7 @@ public class UniformResendAnswerTests(PostgresFixture db)
         var challengeToken = ChallengeOf(person);
         using var api = StartApi();
         using var forged = await ResendAsync(api, NotAChallenge);
+        var (resendsBefore, shedBefore) = await AuditedResendsAsync();
 
         var release = new TaskCompletionSource();
         var holding = new TaskCompletionSource();
@@ -301,14 +305,14 @@ public class UniformResendAnswerTests(PostgresFixture db)
             await release.Task;
         });
 
-        HttpResponseMessage failed;
+        HttpResponseMessage shed;
 
         try
         {
             await holding.Task;
 
             // When (UC-46): the new code cannot be hashed
-            failed = await ResendAsync(api, challengeToken);
+            shed = await ResendAsync(api, challengeToken);
         }
         finally
         {
@@ -317,12 +321,27 @@ public class UniformResendAnswerTests(PostgresFixture db)
             PasswordHashGate.Shared = original;
         }
 
-        // Then
-        using (failed)
+        // Then the caller gets what a forged challenge got, and no mail
+        using (shed)
         {
-            var cause = await AssertAnsweredAsForgedAndLoggedOnceAsync(api, person, challengeToken, forged, failed);
-            Assert.IsType<PasswordHashGateSaturatedException>(cause);
+            await AssertAnsweredAsForgedAsync(api, person, forged, shed);
         }
+
+        // And the operator one line, from the handler alone: a Warning with its own text, since a shed is the
+        // gate doing its work and not a fault (#419), and no exception, so a gate that sheds under load puts
+        // no stack traces in the log (PasswordHashSaturationFilter)
+        var (level, message) = Assert.Single(api.Reissue.Entries);
+        Assert.Equal(LogLevel.Warning, level);
+        Assert.Equal("A two-factor email code was not sent again: the password-hash gate shed its reissue", message);
+        Assert.Empty(api.Reissue.Exceptions);
+        AssertNothingPersonal(person, challengeToken, message);
+        Assert.Empty(api.Unhandled.Entries);
+        Assert.Empty(api.Answered.Entries);
+
+        // And its audit entry is that of any resend: succeeded, with no reason. None carries the gate's
+        // refusal, which is the reason CREDENTIAL_VERIFICATION_SHEDDING counts, so a shed resend is not
+        // counted there (#412, kept by #419)
+        Assert.Equal((resendsBefore + 1, shedBefore), await AuditedResendsAsync());
 
         // And the reissue stays charged, and the code held still signs in
         await AssertTheCodeHeldStillSignsInAsync(api, person, challengeToken, reissuesCharged: 1);
@@ -338,33 +357,60 @@ public class UniformResendAnswerTests(PostgresFixture db)
     private static async Task<Exception> AssertAnsweredAsForgedAndLoggedOnceAsync(
         Api api, Person person, string challengeToken, HttpResponseMessage forged, HttpResponseMessage failed)
     {
-        var answer = await AnswerAsync(failed);
-
-        Assert.StartsWith("200 ", await AnswerAsync(forged));
-        Assert.Equal(await AnswerAsync(forged), answer);
-        Assert.Contains(TwoFactorMessages.ChallengeCodeResent, answer);
-        Assert.Empty(api.Mailed(person.Email));
+        await AssertAnsweredAsForgedAsync(api, person, forged, failed);
 
         var (level, message) = Assert.Single(api.Reissue.Entries);
         Assert.Equal(LogLevel.Error, level);
         Assert.Equal("A two-factor email code was not sent again: its reissue failed", message);
         var cause = Assert.Single(api.Reissue.Exceptions);
+        AssertNothingPersonal(person, challengeToken, message, cause.ToString());
 
+        Assert.Empty(api.Unhandled.Entries);
+        Assert.Empty(api.Answered.Entries);
+
+        return cause;
+    }
+
+    /// <summary>The caller's half: the status, headers and body a forged challenge got, and no mail.</summary>
+    private static async Task AssertAnsweredAsForgedAsync(
+        Api api, Person person, HttpResponseMessage forged, HttpResponseMessage answered)
+    {
+        var answer = await AnswerAsync(answered);
+
+        Assert.StartsWith("200 ", await AnswerAsync(forged));
+        Assert.Equal(await AnswerAsync(forged), answer);
+        Assert.Contains(TwoFactorMessages.ChallengeCodeResent, answer);
+        Assert.Empty(api.Mailed(person.Email));
+    }
+
+    /// <summary>None of <paramref name="texts" /> names the address, the code, the challenge or the person (NFR-22).</summary>
+    private static void AssertNothingPersonal(Person person, string challengeToken, params string[] texts)
+    {
         string[] personal =
         [
             "@", person.Email, FirstCode, challengeToken, TestTokens.SeededChallengeId.ToString("D"),
             TestTokens.SeededChallengeId.ToString("N"), person.PublicId.ToString("D"), person.PublicId.ToString("N")
         ];
 
-        foreach (var text in new[] { message, cause.ToString() })
+        foreach (var text in texts)
         {
             Assert.DoesNotContain(personal, value => text.Contains(value, StringComparison.OrdinalIgnoreCase));
         }
+    }
 
-        Assert.Empty(api.Unhandled.Entries);
-        Assert.Empty(api.Answered.Entries);
+    /// <summary>
+    ///     The audit entries of resends that succeeded with no reason, and of resends the password-hash gate
+    ///     refused. The endpoint is anonymous, so its entries name nobody and cannot be told apart by person:
+    ///     the collection runs one test at a time, and a test counts what it adds (AuthControllerLoginTests).
+    /// </summary>
+    private async Task<(int Succeeded, int Shed)> AuditedResendsAsync()
+    {
+        await using var context = db.CreateContext();
+        var resends = context.AuditLogs.AsNoTracking()
+            .Where(entry => entry.Action == nameof(ResendTwoFactorChallengeCodeCommand));
 
-        return cause;
+        return (await resends.CountAsync(entry => entry.Succeeded && entry.FailureReason == null),
+            await resends.CountAsync(entry => entry.FailureReason == AuthMessages.AuthenticationTemporarilyUnavailable));
     }
 
     /// <summary>
