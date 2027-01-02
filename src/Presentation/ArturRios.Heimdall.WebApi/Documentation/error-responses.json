@@ -525,13 +525,6 @@
       "RelationalErrors.TransientMessage"
     ]
   },
-  "Auth_ResendTwoFactorChallengeCode": {
-    "503": [
-      "DataStore",
-      "Deadlock",
-      "PasswordHashGate"
-    ]
-  },
   "Auth_ResendVerification": {
     "400": [
       "AuthMessages.EmailAlreadyVerified"

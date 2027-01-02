@@ -24,6 +24,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The OpenAPI document no longer lists a `503` for the two-factor code resend (#423). Since #412 (below)
+  `POST /api/auth/2fa/challenge/resend` (UC-46) answers its one `200` whatever its reissue throws (FR-2F-16). The
+  catalogue of error responses the document is built from is read from what a handler's code reaches and did not know
+  the handler's catch, so the document went on listing a `503` with a `Retry-After` header for it: that of a saturated
+  password-hash gate, of a deadlock's victim or a failed commit and, since #422 (below), of any other temporary
+  database failure. The document's own preface, which says that this reading adds message names inside a status and
+  never a status, was untrue for that one operation. The handler now states that it contains its failures
+  (`[ContainsItsFailures]`), `scripts/error_responses.py` lists none of those three sources for a handler that does,
+  and the catalogue and the document are regenerated. The resend is listed with what it can answer: its `200`, the
+  `400`, `408`, `413`, `414`, `415`, `431` and `505` of a request that cannot be read, the `429` of the two rate
+  limits, the `500` of a failure outside the catch, such as one of the check of the token, and the proxy's `500`,
+  `502` and `504`. So the `503` of #422 is listed on 105 of the 112 operations, not 106, and the resend is the seventh
+  without it. Shown through HTTP against PostgreSQL with the database failing every statement the request sends, its
+  audit entry's included, as a database that is down fails them: a forged and a genuine challenge are both answered
+  the `200` they get while it is up. Nothing the API answers changes; a client generated from the document loses a
+  `503` branch that was never taken.
+
 - A temporary failure of the database is answered `503` whichever statement meets it (#422). When the connection was
   lost or the database was shutting down, restarting or out of resources, a save through a repository answered `503`
   "The data store is temporarily unavailable. Please retry.", and so did a deadlock's victim (#382) and a failed

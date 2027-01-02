@@ -43,7 +43,13 @@ For each action that dispatches an input through the mediator:
   operation can answer it whatever its handler does, since ActorLivenessFilter reads the caller
   first: that is the action's metadata, which ErrorResponseFilter reads for itself.)
 - a 429 from code that takes an `IRetryAfterAdvisor` may carry a `Retry-After` header: listed as
-  `IRetryAfterAdvisor`.
+  `IRetryAfterAdvisor`;
+- a handler marked `[ContainsItsFailures]` catches whatever its work throws and answers as if nothing had
+  been thrown (the two-factor code resend, FR-2F-16): the filters above never see what it throws, so
+  none of `PasswordHashGate`, `Deadlock` and `DataStore` is listed for it. Those three stand for a
+  failure that is thrown; an error the handler returns is still listed, a write's through a repository
+  included. The marker is the handler's own statement, which the script cannot check past finding a catch
+  in the handler: the attribute says what it promises, and which tests hold a handler to it.
 
 It over-approximates on purpose: a message the code reaches is taken to be one it can answer with.
 A status the document lists and the operation never answers costs a reader a line; one it answers
@@ -74,6 +80,9 @@ DATA_STORE = "DataStore"
 # What reaches the database without going through the persistence layer's own classes: a repository of
 # the data-access library, read-only or not, and the context.
 DATABASE_ACCESS = re.compile(r"\bIAsync(?:ReadOnly)?Repository<|\bAppDbContext\b")
+# A handler that catches whatever its work throws: ContainsItsFailuresAttribute, on the handler's class.
+CONTAINS_ITS_FAILURES = re.compile(r"\[\s*ContainsItsFailures(?:Attribute)?\s*\]")
+CATCH_ALL = re.compile(r"\bcatch\s*(?:\(\s*Exception\b|\{)")
 DATA_ACCESS = [
     "RelationalErrors.ConcurrencyMessage",
     "RelationalErrors.IntegrityViolationMessage",
@@ -260,6 +269,17 @@ def actions(source):
             index += 1
 
 
+def contains_its_failures(handler, code):
+    """Whether the handler is marked as catching whatever its work throws, so the pipeline answers none of it."""
+    if not CONTAINS_ITS_FAILURES.search(code):
+        return False
+
+    if not CATCH_ALL.search(code):
+        raise SystemExit(f"{handler.name}: marked [ContainsItsFailures], but it catches no Exception")
+
+    return True
+
+
 def derive(root=REPO_ROOT):
     """{operation id: {status: [what can answer it]}}, for every operation whose handler can fail."""
     source = Source(root)
@@ -295,17 +315,20 @@ def derive(root=REPO_ROOT):
         if any(VALIDATED.search(code) for code in reached_code):
             add(400, VALIDATION)
 
-        if any("PasswordHashGate.Shared." in code for code in reached_code):
+        # What is thrown reaches the pipeline's filters, unless the handler keeps it.
+        throws = not contains_its_failures(handler, source.code[handler])
+
+        if throws and any("PasswordHashGate.Shared." in code for code in reached_code):
             add(503, PASSWORD_HASH)
 
         own_statements = (
             any(path.parts[-3:-1] == PERSISTENCE_CLASSES for path in reached)
             or any(source.persistence & set(IDENTIFIER.findall(code)) for code in reached_code))
 
-        if own_statements:
+        if throws and own_statements:
             add(503, DEADLOCK)
 
-        if own_statements or any(DATABASE_ACCESS.search(code) for code in reached_code):
+        if throws and (own_statements or any(DATABASE_ACCESS.search(code) for code in reached_code)):
             add(503, DATA_STORE)
 
         if "429" in statuses and any(RETRY_ADVISOR in code for code in reached_code):

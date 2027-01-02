@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
@@ -61,6 +62,13 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 ///         runs within the test (<see cref="DeadlockVictimTests" />, "Which side PostgreSQL ends"). No request
 ///         of the API shares a configuration's row: the sessions are the test's, and what they show is what the
 ///         resend answers when PostgreSQL ends its lock statement, whatever ring did it.
+///     </para>
+///     <para>
+///         <b>All of them at once</b> (#423). The OpenAPI document lists no <c>503</c> for the resend, on the
+///         handler's word that nothing outside its catch reaches the database
+///         (<see cref="ContainsItsFailuresAttribute" />). One test holds it to that: every statement either
+///         request sends fails as a database that is down fails it (<see cref="Outage" />), the audit entry's
+///         included, and a forged and a genuine challenge are still answered the one <c>200</c>.
 ///     </para>
 ///     <para>
 ///         <b>What is left.</b> The reissue is charged before the code goes out, so the charge stands wherever
@@ -280,6 +288,46 @@ public class UniformResendAnswerTests(PostgresFixture db)
         Assert.Equal(2, (await ConfigurationAsync(person)).EmailCodeReissueCount);
         using var verification = await VerifyAsync(api, challengeToken, mail.Code);
         Assert.Equal(HttpStatusCode.OK, verification.StatusCode);
+    }
+
+    [FunctionalFact]
+    public async Task GivenTheDatabaseFailsEveryStatement_WhenAChallengeCodeIsAskedForAgain_ThenAForgedAndAGenuineChallengeAreAnsweredAsBeforeTheOutage()
+    {
+        // Given a person at their second factor, and what a forged challenge is answered while the database is up
+        var person = await SeedPersonAtSecondFactorAsync("resend-down");
+        var challengeToken = ChallengeOf(person);
+        var outage = new Outage();
+        using var api = StartApi(outage);
+        using var before = await ResendAsync(api, NotAChallenge);
+        Assert.Empty(outage.Failed);
+
+        // When the database fails every statement it is sent, for a temporary reason, which the pipeline answers
+        // 503 wherever one is thrown to it (NFR-33, #422), and a forged challenge and then a genuine one ask
+        // (UC-46)
+        outage.Begin();
+        using var forged = await ResendAsync(api, NotAChallenge);
+        var failedForTheForged = outage.Failed;
+        using var genuine = await ResendAsync(api, challengeToken);
+        var failedForTheGenuine = outage.Failed.Skip(failedForTheForged.Count).ToList();
+        outage.End();
+
+        // Then the forged one is answered as before the outage. The check of its token reads no database: the
+        // one statement the request sends is its audit entry's, whose failure is the audit writer's to log
+        Assert.StartsWith("200 ", await AnswerAsync(before));
+        Assert.Equal(await AnswerAsync(before), await AnswerAsync(forged));
+        Assert.StartsWith("INSERT INTO heimdall.audit_log", Assert.Single(failedForTheForged));
+
+        // And so is the genuine one, whose reissue met the outage at its first read: no 503 from the handler, the
+        // check of its token or anything around them, which is what lets the document list none (#423)
+        var cause = await AssertAnsweredAsForgedAndLoggedOnceAsync(api, person, challengeToken, before, genuine);
+        Assert.True(Assert.IsType<InjectedDatabaseFault>(cause.GetBaseException()).IsTransient);
+        Assert.Collection(
+            failedForTheGenuine,
+            statement => Assert.Matches(@"^SELECT\b.*\bFROM heimdall\.person\b", statement),
+            statement => Assert.StartsWith("INSERT INTO heimdall.audit_log", statement));
+
+        // And once the database is back no reissue was charged, and the code held still signs in
+        await AssertTheCodeHeldStillSignsInAsync(api, person, challengeToken, reissuesCharged: 0);
     }
 
     [FunctionalFact]
@@ -556,6 +604,55 @@ public class UniformResendAnswerTests(PostgresFixture db)
         {
             Sent.Enqueue(new Mail(email, code));
             return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>
+    ///     A database that fails every statement it is sent while the outage lasts, as one that is unreachable or
+    ///     restarting does: each throws the fault a provider reports as transient, before it is sent.
+    /// </summary>
+    private sealed class Outage : DbCommandInterceptor
+    {
+        private readonly ConcurrentQueue<string> _failed = new();
+        private volatile bool _on;
+
+        /// <summary>The statements failed so far, each as one line, in the order they were sent.</summary>
+        public IReadOnlyList<string> Failed => [.. _failed];
+
+        public void Begin() => _on = true;
+
+        public void End() => _on = false;
+
+        public override InterceptionResult<DbDataReader> ReaderExecuting(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result) => Fail(command, result);
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Fail(command, result));
+
+        public override InterceptionResult<int> NonQueryExecuting(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result) => Fail(command, result);
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Fail(command, result));
+
+        public override InterceptionResult<object> ScalarExecuting(
+            DbCommand command, CommandEventData eventData, InterceptionResult<object> result) => Fail(command, result);
+
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<object> result, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Fail(command, result));
+
+        private T Fail<T>(DbCommand command, T result)
+        {
+            if (!_on)
+            {
+                return result;
+            }
+
+            _failed.Enqueue(Regex.Replace(command.CommandText.Trim(), @"\s+", " "));
+            throw new InjectedDatabaseFault(transient: true);
         }
     }
 
