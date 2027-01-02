@@ -51,9 +51,9 @@ public class ResendTwoFactorChallengeCodeCommandHandlerTests
             return Throws is null ? Task.FromResult(Errors) : Task.FromException<IEnumerable<string>?>(Throws);
         }
 
-        public Task<IEnumerable<string>?> ReissueAsync(TwoFactorAuth twoFactorAuth, string email, Action stored,
+        public Task<IEnumerable<string>?> ReissueAsync(TwoFactorAuth twoFactorAuth, string email, Action handingOver,
             CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException("UC-46 has no use for the moment its code is stored.");
+            throw new NotSupportedException("UC-46 has no use for the moment its code is handed to the sender.");
 
         public Task<IEnumerable<string>?> RetireOutstandingAsync(long twoFactorAuthId) =>
             Task.FromResult<IEnumerable<string>?>(null);

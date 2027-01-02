@@ -23,7 +23,7 @@ namespace ArturRios.Heimdall.Command.Tests;
 // with), AF-36c (no method selected, via the real validator), and AF-36d (re-initiating over a
 // pending setup overwrites it rather than creating a second row). Also the current password the
 // request has to carry (FR-2F-18), and the send an Email selection reserves (FR-2F-19), which a setup that
-// fails before its code is stored gives back (AF-36h, FR-PE-16).
+// fails before its code is handed to the sender gives back (AF-36h, FR-PE-16).
 public class EnableTwoFactorAuthCommandHandlerTests
 {
     private const string Password = "Str0ng-Enable-Pass!";
@@ -75,8 +75,9 @@ public class EnableTwoFactorAuthCommandHandlerTests
         // The real issuer over the fake repositories and the recording sender, so the
         // assertions about what lands in EmailCodes — and about the address the code went
         // to — keep testing the behaviour rather than the call.
-        public TwoFactorEmailCodeIssuer Issuer(IAsyncRepository<TwoFactorEmailCode, long> codes) =>
-            new(EmailCodes, codes, EmailSender.Object, StubScopeEmailSenders.None,
+        public TwoFactorEmailCodeIssuer Issuer(
+            IAsyncRepository<TwoFactorEmailCode, long> codes, IScopeEmailSenders? scopeSenders = null) =>
+            new(EmailCodes, codes, EmailSender.Object, scopeSenders ?? StubScopeEmailSenders.None,
                 InMemoryAtomicWrites.Instance, InMemoryWriteTransactions.Instance);
 
         public EnableTwoFactorAuthCommand Command(params string[] methods) => new()
@@ -638,7 +639,8 @@ public class EnableTwoFactorAuthCommandHandlerTests
         Assert.InRange(wait, TimeSpan.FromHours(10) - TimeSpan.FromMinutes(1), TimeSpan.FromHours(10));
     }
 
-    // AF-36h (FR-PE-16, #414): the send a setup reserved is given back when it fails before its code is stored.
+    // AF-36h (FR-PE-16, #414, #420): the send a setup reserved is given back when it fails before its code is
+    // handed to the sender.
 
     private const string WriteRefused = "The write was refused.";
 
@@ -657,14 +659,14 @@ public class EnableTwoFactorAuthCommandHandlerTests
     {
         public Task<IEnumerable<string>?> ReissueAsync(TwoFactorAuth twoFactorAuth, string email,
             CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException("A setup asks to be told when its code is stored.");
+            throw new NotSupportedException("A setup asks to be told when its code is handed to the sender.");
 
-        public Task<IEnumerable<string>?> ReissueAsync(TwoFactorAuth twoFactorAuth, string email, Action stored,
+        public Task<IEnumerable<string>?> ReissueAsync(TwoFactorAuth twoFactorAuth, string email, Action handingOver,
             CancellationToken cancellationToken = default)
         {
             try
             {
-                return Task.FromResult(reissue(stored));
+                return Task.FromResult(reissue(handingOver));
             }
             catch (Exception exception)
             {
@@ -732,9 +734,10 @@ public class EnableTwoFactorAuthCommandHandlerTests
     }
 
     [UnitFact]
-    public async Task GivenTheIssuerThrowsBeforeItsCodeIsStored_WhenSelectingEmail_ThenTheSendIsGivenBackAndTheFailureGoesOn()
+    public async Task GivenTheIssuerThrowsBeforeItsCodeIsHandedOver_WhenSelectingEmail_ThenTheSendIsGivenBackAndTheFailureGoesOn()
     {
-        // Given an issuer that throws with no code stored, as the victim of a deadlock does, or a commit that fails
+        // Given an issuer that throws with no code handed to the sender, as the victim of a deadlock does, or a
+        // commit that fails
         var fixture = await FixtureAsync();
         var before = SpendSome(fixture.Person);
         var failure = new InvalidOperationException("The transaction was ended.");
@@ -751,16 +754,38 @@ public class EnableTwoFactorAuthCommandHandlerTests
     }
 
     [UnitFact]
-    public async Task GivenTheIssuerThrowsOnceItsCodeIsStored_WhenSelectingEmail_ThenTheSendStaysCharged()
+    public async Task GivenTheReadOfTheScopesSenderThrows_WhenSelectingEmail_ThenTheSendIsGivenBackAndTheFailureGoesOn()
     {
-        // Given an issuer that stores its code and then throws: the read of the scope's sender, or the sender
+        // Given the read of the scope's sender (FR-SR-17) throwing: the code is stored by then, and is never
+        // handed to the sender (#420)
         var fixture = await FixtureAsync();
         var before = SpendSome(fixture.Person);
-        var issuer = new ScriptedIssuer(stored =>
-        {
-            stored();
+        var failure = new InvalidOperationException("The sender could not be read.");
+        var issuer = fixture.Issuer(fixture.EmailCodes, new FailingScopeEmailSenders(failure));
 
-            throw new InvalidOperationException("The sender could not be read.");
+        // When
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => fixture.Handler(issuer: issuer).HandleAsync(fixture.Command("Email")));
+
+        // Then — the request fails as it did, with its code stored and not mailed, and the send is given back
+        Assert.Same(failure, thrown);
+        Assert.Single(fixture.EmailCodes.Query().ToList());
+        VerifyNothingWasMailed(fixture);
+        Assert.Equal(before, AccountEmailBudgetState.Of(fixture.Person));
+        Assert.Empty(fixture.Log.Entries);
+    }
+
+    [UnitFact]
+    public async Task GivenTheIssuerThrowsOnceItsCodeIsHandedOver_WhenSelectingEmail_ThenTheSendStaysCharged()
+    {
+        // Given an issuer that hands its code to the sender and then throws, as a sender that fails does
+        var fixture = await FixtureAsync();
+        var before = SpendSome(fixture.Person);
+        var issuer = new ScriptedIssuer(handingOver =>
+        {
+            handingOver();
+
+            throw new InvalidOperationException("The sender failed.");
         });
 
         // When
