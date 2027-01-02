@@ -2800,6 +2800,21 @@
               }
             }
           },
+          "409": {
+            "description": "Conflict. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "413": {
             "description": "Payload Too Large. Kestrel refused the request body as the action read it: it is larger than the maximum request body size (30,000,000 bytes by default). The body's `data` is an empty string.",
             "content": {
@@ -2874,7 +2889,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. Or the commit of its transaction failed for a temporary reason, such as a lost connection or a database that was restarting: the database may or may not have applied it, and the request sent again is answered on what is stored by then. The database could not take one of this request's statements just then, a read included: it could not be reached, was shutting down, starting up or out of resources, or did not answer in time. The request was not at fault and may be sent again; the API does not retry it. For any of the database's failures the error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and the answer carries no `Retry-After`.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. Or the commit of its transaction failed for a temporary reason, such as a lost connection or a database that was restarting: the database may or may not have applied it, and the request sent again is answered on what is stored by then. The database could not take one of this request's statements just then, a read included: it could not be reached, was shutting down, starting up or out of resources, or did not answer in time. The request was not at fault and may be sent again; the API does not retry it. For any of the database's failures the error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and the answer carries no `Retry-After`.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -6764,6 +6779,21 @@
               }
             }
           },
+          "409": {
+            "description": "Conflict. The handler refused the request with a message the operation's status map answers with this status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReapplyErasuresCommandOutputDataOutput"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReapplyErasuresCommandOutputDataOutput"
+                }
+              }
+            }
+          },
           "413": {
             "description": "Payload Too Large. Kestrel refused the request body as the action read it: it is larger than the maximum request body size (30,000,000 bytes by default). The body's `data` is an empty string.",
             "content": {
@@ -6833,7 +6863,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. Or the commit of its transaction failed for a temporary reason, such as a lost connection or a database that was restarting: the database may or may not have applied it, and the request sent again is answered on what is stored by then. The database could not take one of this request's statements just then, a read included: it could not be reached, was shutting down, starting up or out of resources, or did not answer in time. The request was not at fault and may be sent again; the API does not retry it. For any of the database's failures the error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and the answer carries no `Retry-After`.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. Or the commit of its transaction failed for a temporary reason, such as a lost connection or a database that was restarting: the database may or may not have applied it, and the request sent again is answered on what is stored by then. The database could not take one of this request's statements just then, a read included: it could not be reached, was shutting down, starting up or out of resources, or did not answer in time. The request was not at fault and may be sent again; the API does not retry it. For any of the database's failures the error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and the answer carries no `Retry-After`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12453,7 +12483,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. Or the commit of its transaction failed for a temporary reason, such as a lost connection or a database that was restarting: the database may or may not have applied it, and the request sent again is answered on what is stored by then. The database could not take one of this request's statements just then, a read included: it could not be reached, was shutting down, starting up or out of resources, or did not answer in time. The request was not at fault and may be sent again; the API does not retry it. For any of the database's failures the error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and the answer carries no `Retry-After`.",
+            "description": "Service Unavailable. The handler refused the request with a message the operation's status map answers with this status. Password hashing is saturated: the request was not at fault, and may be retried after `Retry-After` seconds. The database ended this request's transaction to break a deadlock with another write: the transaction was rolled back, and the request may be sent again. Or the commit of its transaction failed for a temporary reason, such as a lost connection or a database that was restarting: the database may or may not have applied it, and the request sent again is answered on what is stored by then. The database could not take one of this request's statements just then, a read included: it could not be reached, was shutting down, starting up or out of resources, or did not answer in time. The request was not at fault and may be sent again; the API does not retry it. For any of the database's failures the error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and the answer carries no `Retry-After`.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",

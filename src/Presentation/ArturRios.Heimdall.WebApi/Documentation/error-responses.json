@@ -393,10 +393,16 @@
     "402": [
       "CustomerAccountMessages.AppUnavailable"
     ],
+    "409": [
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage"
+    ],
     "503": [
       "DataStore",
       "Deadlock",
-      "PasswordHashGate"
+      "PasswordHashGate",
+      "RelationalErrors.TransientMessage"
     ]
   },
   "Auth_PasswordRecovery": {
@@ -410,9 +416,15 @@
     "400": [
       "ErasureMessages.NoSubjectsToReapply"
     ],
+    "409": [
+      "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
+      "RelationalErrors.UniqueViolationMessage"
+    ],
     "503": [
       "DataStore",
-      "Deadlock"
+      "Deadlock",
+      "RelationalErrors.TransientMessage"
     ]
   },
   "Auth_RegenerateRecoveryCodes": {
@@ -1243,6 +1255,7 @@
       "PersonMessages.EmailAlreadyExists",
       "PersonMessages.EmailSignInMethodEnabled",
       "RelationalErrors.ConcurrencyMessage",
+      "RelationalErrors.IntegrityViolationMessage",
       "RelationalErrors.UniqueViolationMessage"
     ],
     "429": [
@@ -1253,7 +1266,8 @@
     "503": [
       "DataStore",
       "Deadlock",
-      "PasswordHashGate"
+      "PasswordHashGate",
+      "RelationalErrors.TransientMessage"
     ]
   },
   "Plan_List": {

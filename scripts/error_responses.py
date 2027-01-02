@@ -22,10 +22,14 @@ For each action that dispatches an input through the mediator:
 - each such message the map gives a status of 400 or more is listed under that status;
 - a handler that validates its input can also fail with a validator's own message, which no map
   holds: 400, listed as `IValidator`;
-- a handler that returns a write's errors (`WithErrors(<x>.Errors)`), when it or the code it reaches
+- a handler that returns a collection of errors (`WithErrors(...)`), when it or the code it reaches
   writes through an `IAsyncRepository`, can answer the repository's own failures, which
   DataAccessMessageMap maps (409 and 503): the write may be its own, or one a service makes inside its
-  transaction and hands the errors of back to it;
+  request and hands the errors of back to it. Whatever holds the collection counts -- a result's
+  `Errors` (`WithErrors(update.Errors)`), or the collection itself, as a service returns it
+  (`WithErrors(emailCodeErrors)`, the sign-in's, #424) or as the handler gathers it -- but for its
+  validator's failures, the one collection a handler returns that is no write's: 400, above. A
+  handler that logs a write's errors and returns none of them is listed with none;
 - code that derives a password hash through `PasswordHashGate.Shared` can meet a saturated gate,
   which PasswordHashSaturationFilter answers with 503 and `Retry-After: 5`: listed as
   `PasswordHashGate`;
@@ -83,6 +87,10 @@ DATABASE_ACCESS = re.compile(r"\bIAsync(?:ReadOnly)?Repository<|\bAppDbContext\b
 # A handler that catches whatever its work throws: ContainsItsFailuresAttribute, on the handler's class.
 CONTAINS_ITS_FAILURES = re.compile(r"\[\s*ContainsItsFailures(?:Attribute)?\s*\]")
 CATCH_ALL = re.compile(r"\bcatch\s*(?:\(\s*Exception\b|\{)")
+# A collection of errors a handler returns, and what tells its validator's failures from any other: each is a
+# FluentValidation failure, mapped to its message (`validation.Errors.Select(failure => failure.ErrorMessage)`).
+RETURNED_ERRORS = ".WithErrors("
+VALIDATION_FAILURE = re.compile(r"\.ErrorMessage\b")
 DATA_ACCESS = [
     "RelationalErrors.ConcurrencyMessage",
     "RelationalErrors.IntegrityViolationMessage",
@@ -280,6 +288,37 @@ def contains_its_failures(handler, code):
     return True
 
 
+def argument(code, start):
+    """The argument list that opens just before start, up to its closing parenthesis."""
+    depth = 1
+
+    for index in range(start, len(code)):
+        depth += {"(": 1, ")": -1}.get(code[index], 0)
+
+        if depth == 0:
+            return code[start:index]
+
+    raise SystemExit(f"Unbalanced parentheses after position {start}")
+
+
+def returns_a_writes_errors(code):
+    """Whether the handler returns a collection of errors that is not its validator's failures.
+
+    Such a collection is a write's in every handler: a repository's result, or what a service or a method
+    of the handler's own collected from one. Read by what is returned, not by the name or the type that
+    holds it, so that a new shape is listed without a change here (#424).
+    """
+    index = code.find(RETURNED_ERRORS)
+
+    while index >= 0:
+        if not VALIDATION_FAILURE.search(argument(code, index + len(RETURNED_ERRORS))):
+            return True
+
+        index = code.find(RETURNED_ERRORS, index + len(RETURNED_ERRORS))
+
+    return False
+
+
 def derive(root=REPO_ROOT):
     """{operation id: {status: [what can answer it]}}, for every operation whose handler can fail."""
     source = Source(root)
@@ -296,7 +335,7 @@ def derive(root=REPO_ROOT):
         reached_code = [source.code[path] for path in reached]
         symbols = {symbol for code in reached_code for symbol in MESSAGE_REFERENCE.findall(code)}
 
-        if (re.search(r"\.WithErrors\(\w+\.Errors\)", source.code[handler])
+        if (returns_a_writes_errors(source.code[handler])
                 and any("IAsyncRepository<" in code for code in reached_code)):
             symbols.update(DATA_ACCESS)
 

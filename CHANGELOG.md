@@ -24,6 +24,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The OpenAPI document lists the `409` a sign-in can answer, and that of the re-application of erasures (#424). The
+  catalogue of error responses the document is built from listed a repository's own failures (`409` for a unique
+  violation, another integrity rule or a row changed meanwhile, `503` for a temporary failure) only for a handler that
+  returns a write's errors as `WithErrors(<x>.Errors)`. Three handlers return them in another shape, as the collection
+  a service or a method of their own hands back: `POST /api/auth/login` (UC-11) those of the email code it stores for
+  a challenge (AF-11g, FR-2F-08), `POST /api/auth/erasure-reconciliation` (NFR-25) those of the tokens and the
+  two-factor configuration it removes, and `PUT /api/persons/{id}` (UC-08) those of the links it retires with an
+  address (FR-PE-17). So the document listed no `409` for the first two, and named the write's own message for the
+  `503` of none of the three, which it listed only as a failure thrown to the pipeline. `scripts/error_responses.py`
+  now reads any collection of errors a handler returns, but for its validator's failures, and a handler that logs a
+  write's errors and returns none (the password reset, the two-factor code resend) is still listed with none. The
+  catalogue and the document are regenerated: the sign-in and the re-application of erasures gain a `409`, and the
+  three gain the write's message under a `503` they already listed; the person's update already listed its `409`. No
+  other entry changes. Shown through HTTP against PostgreSQL: a sign-in whose two-factor configuration is deleted
+  between its read of it and the insert of its code, as a person turning two-factor off from another session
+  (UC-39) deletes it, is answered `409` "Conflict: the operation violates a data-integrity rule.", with a null `data`
+  and no code mailed. Nothing the API answers changes; a client generated from the document gains a `409` branch for
+  the two operations. Only a caller whose password checked out can get the sign-in's `409`, as for its `402` (AF-11j):
+  a wrong password, an unknown address and a deleted account are still answered the one `401` (AF-11a to AF-11e).
+
 - The OpenAPI document no longer lists a `503` for the two-factor code resend (#423). Since #412 (below)
   `POST /api/auth/2fa/challenge/resend` (UC-46) answers its one `200` whatever its reissue throws (FR-2F-16). The
   catalogue of error responses the document is built from is read from what a handler's code reaches and did not know

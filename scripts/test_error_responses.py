@@ -248,6 +248,116 @@ class DeriveTests(unittest.TestCase):
 
         self.assertEqual({"503": [error_responses.DATA_STORE]}, catalog["Widget_Update"])
 
+    # A service that writes through a repository inside the handler's request and hands the write's errors back
+    # as a collection of its own, with no result type around them: the sign-in's code issuer (#424).
+    CODE_ISSUER = {
+        "src/Application/Sample.Command/Services/IWidgetCodeIssuer.cs": textwrap.dedent("""\
+            public interface IWidgetCodeIssuer
+            {
+                Task<IEnumerable<string>?> ReissueAsync(Widget widget);
+            }
+            """),
+        "src/Application/Sample.Command/Services/WidgetCodeIssuer.cs": textwrap.dedent("""\
+            public sealed class WidgetCodeIssuer(IAsyncRepository<WidgetCode, long> codeWriter) : IWidgetCodeIssuer
+            {
+                public async Task<IEnumerable<string>?> ReissueAsync(Widget widget)
+                {
+                    var creation = await codeWriter.CreateAsync(new WidgetCode { WidgetId = widget.Id });
+
+                    return creation.Success ? null : creation.Errors;
+                }
+            }
+            """),
+    }
+    REPOSITORY_FAILURES = {
+        "409": [
+            "RelationalErrors.ConcurrencyMessage",
+            "RelationalErrors.IntegrityViolationMessage",
+            "RelationalErrors.UniqueViolationMessage",
+        ],
+        "503": [error_responses.DATA_STORE, "RelationalErrors.TransientMessage"],
+    }
+
+    def test_given_a_services_write_whose_errors_come_back_as_a_collection_when_derived_then_its_failures_are_listed(self):
+        body = """\
+            var codeErrors = await codeIssuer.ReissueAsync(widget);
+            if (codeErrors is not null)
+            {
+                return output.WithErrors(codeErrors);
+            }
+            """
+
+        catalog = self.derive(handler(body, parameters="IWidgetCodeIssuer codeIssuer"), self.CODE_ISSUER)
+
+        self.assertEqual(self.REPOSITORY_FAILURES, catalog["Widget_Update"])
+
+    def test_given_writes_errors_returned_joined_in_one_collection_when_derived_then_their_failures_are_listed(self):
+        body = """\
+            var first = await codeIssuer.ReissueAsync(widget) ?? [];
+            var second = await codeIssuer.ReissueAsync(other) ?? [];
+            return first.Any() || second.Any()
+                ? output.WithData(new UpdateWidgetCommandOutput()).WithErrors([.. first, .. second])
+                : output;
+            """
+
+        catalog = self.derive(handler(body, parameters="IWidgetCodeIssuer codeIssuer"), self.CODE_ISSUER)
+
+        self.assertEqual(self.REPOSITORY_FAILURES, catalog["Widget_Update"])
+
+    def test_given_a_write_and_only_the_validators_failures_returned_when_derived_then_no_failure_of_the_write_is_listed(self):
+        validator = {
+            "src/Application/Sample.Command/Input/Validation/UpdateWidgetCommandValidator.cs":
+                "public class UpdateWidgetCommandValidator : AbstractValidator<UpdateWidgetCommand>;\n",
+        }
+        body = """\
+            var validation = await validator.ValidateAsync(command);
+            if (!validation.IsValid)
+            {
+                return output.WithErrors(validation.Errors.Select(failure => failure.ErrorMessage));
+            }
+            await codeIssuer.ReissueAsync(widget);
+            """
+
+        catalog = self.derive(
+            handler(body, parameters="IValidator<UpdateWidgetCommand> validator, IWidgetCodeIssuer codeIssuer"),
+            {**self.CODE_ISSUER, **validator})
+
+        self.assertEqual(
+            {"400": [error_responses.VALIDATION], "503": [error_responses.DATA_STORE]}, catalog["Widget_Update"])
+
+    def test_given_a_writes_errors_logged_and_not_returned_when_derived_then_no_failure_of_the_write_is_listed(self):
+        body = """\
+            var codeErrors = await codeIssuer.ReissueAsync(widget);
+            if (codeErrors is not null)
+            {
+                logger.LogWarning("The widget's code could not be stored: {Errors}", string.Join(" | ", codeErrors));
+            }
+            """
+
+        catalog = self.derive(handler(body, parameters="IWidgetCodeIssuer codeIssuer"), self.CODE_ISSUER)
+
+        self.assertEqual({"503": [error_responses.DATA_STORE]}, catalog["Widget_Update"])
+
+    def test_given_a_handler_that_contains_its_failures_when_derived_then_a_collection_it_returns_is_still_listed(self):
+        body = """\
+            try
+            {
+                var codeErrors = await codeIssuer.ReissueAsync(widget);
+                if (codeErrors is not null) return output.WithErrors(codeErrors);
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(exception, "The widget was not updated");
+            }
+            """
+
+        catalog = self.derive(
+            handler(body, parameters="IWidgetCodeIssuer codeIssuer", attribute="[ContainsItsFailures]\n"),
+            self.CODE_ISSUER)
+
+        self.assertEqual(
+            {**self.REPOSITORY_FAILURES, "503": ["RelationalErrors.TransientMessage"]}, catalog["Widget_Update"])
+
     def test_given_a_read_only_repository_of_the_handlers_own_when_derived_then_the_data_stores_503_is_listed(self):
         catalog = self.derive(handler(
             "if (!await widgetReader.Query().AnyAsync()) return output.WithError(WidgetMessages.WidgetNotFound);",

@@ -189,6 +189,11 @@ the error statuses each handler can answer, which `scripts/error_responses.py` r
 passes). The Web API embeds that file and documents each operation's error responses from it, so a
 change to a handler, a validator or a status map changes the file too: commit it with the document.
 
+A handler that writes through a repository, itself or through a service, is listed with the repository's own
+failures (`409`, `503`) when it returns a collection of errors (`WithErrors(...)`) other than its validator's
+failures, whatever holds the collection: a result's `Errors`, or the collection a service hands back. A handler
+that logs a write's errors and returns none of them is listed with none.
+
 The script also lists the `503` the pipeline answers when a handler's code throws a temporary database
 failure or meets a saturated password-hash gate, wherever the code reaches either. A handler that
 catches whatever its work throws, and answers as if nothing had been thrown, says so with

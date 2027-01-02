@@ -10,12 +10,14 @@ using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Domain.Email;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
+using ArturRios.Heimdall.WebApi.Documentation;
 using ArturRios.Heimdall.WebApi.Tests.Support;
 using ArturRios.Util.Hashing;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Functional;
 using ArturRios.Util.WebApi.Middleware;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -40,12 +42,21 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 ///         trace, and it names neither the address, the code nor the challenge (NFR-22). A sign-in (UC-11) and
 ///         a setup (UC-36) answer the failure as any failed write is answered.
 ///     </para>
+///     <para>
+///         What a sign-in answers for it is what the catalogue of error responses must list for the sign-in, which
+///         the OpenAPI document is written from (#424): the <c>503</c> of a write the database may take later, and
+///         the <c>409</c> of one it refuses, shown with the real overlap, a configuration deleted under a sign-in
+///         held by <see cref="PauseAfter" />.
+///     </para>
 /// </remarks>
 [Collection(nameof(FunctionalCollection))]
 public class UnstoredTwoFactorCodeTests(PostgresFixture db)
 {
     private const string Codes = "two_factor_email_code";
     private const string FirstCode = "135790";
+
+    // The sign-in's operation id, as the catalogue of error responses and the OpenAPI document name it.
+    private const string SignIn = "Auth_Login";
 
     // The reissue is anonymous and answers every request alike (UC-46, FR-2F-16): the failure is logged.
 
@@ -149,6 +160,10 @@ public class UnstoredTwoFactorCodeTests(PostgresFixture db)
         Assert.Empty(await CodesAsync(person));
         Assert.Empty(api.Unhandled.Entries);
 
+        // And it is an answer the catalogue of error responses lists for the sign-in, by the write's own
+        // message and not only as a failure thrown to the pipeline (#424)
+        AssertCatalogued(SignIn, HttpStatusCode.ServiceUnavailable, nameof(RelationalErrors.TransientMessage));
+
         // And sent again, it goes through: the challenge's code is the one mailed
         using var retry = await LoginAsync(api, person);
         var body = await retry.Content.ReadAsStringAsync();
@@ -156,6 +171,48 @@ public class UnstoredTwoFactorCodeTests(PostgresFixture db)
         var mail = Assert.Single(api.Mailed(person.Email));
         using var verification = await VerifyAsync(api, Data(body).GetProperty("challengeToken").GetString()!, mail.Code);
         Assert.Equal(HttpStatusCode.OK, verification.StatusCode);
+    }
+
+    // The configuration can go between a sign-in's read of it and the insert of its code: the person turns
+    // two-factor off from another session (UC-39), which deletes it. The challenge's start and the lock then find
+    // no row and say nothing, and the insert breaks the code's foreign key: the repository's integrity
+    // violation, which the sign-in returns as it returns any error of that write (#424).
+
+    [FunctionalFact]
+    public async Task GivenTheConfigurationIsDeletedWhileAPersonSignsIn_WhenTheCodeCannotBeStored_ThenItAnswers409NothingIsMailedAndTheCatalogueListsIt()
+    {
+        // Given a sign-in held just after it started its challenge: no transaction is open, so it holds no lock
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { EmailPrefix = "configuration-gone" });
+        await SeedTwoFactorAsync(person, active: true, withCode: false);
+        var held = new PauseAfter("UPDATE", containing: "two_factor_auth");
+        using var api = StartApi(held);
+
+        var signIn = LoginAsync(api, person);
+        await held.Reached.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // When the configuration is deleted, as UC-39 deletes it, and the sign-in goes on (UC-11, AF-11g)
+        await using (var context = db.CreateContext())
+        {
+            Assert.Equal(1, await context.TwoFactorAuths.Where(x => x.PersonId == person.Id).ExecuteDeleteAsync());
+        }
+
+        held.Resume();
+        using var answered = await signIn;
+
+        // Then
+        var body = await answered.Content.ReadAsStringAsync();
+        Assert.True(HttpStatusCode.Conflict == answered.StatusCode, $"Answered {(int)answered.StatusCode} {body}");
+
+        var envelope = JsonDocument.Parse(body).RootElement;
+        Assert.Equal(JsonValueKind.Null, envelope.GetProperty("data").ValueKind);
+        Assert.Equal(
+            [RelationalErrors.IntegrityViolationMessage],
+            envelope.GetProperty("errors").EnumerateArray().Select(x => x.GetString()));
+        Assert.Empty(api.Mailed(person.Email));
+        Assert.Empty(api.Unhandled.Entries);
+
+        // And it is an answer the catalogue of error responses lists for the sign-in
+        AssertCatalogued(SignIn, HttpStatusCode.Conflict, nameof(RelationalErrors.IntegrityViolationMessage));
     }
 
     // A setup is the person's own, authenticated request (UC-36): it is answered, and the code a setup initiated
@@ -240,6 +297,20 @@ public class UnstoredTwoFactorCodeTests(PostgresFixture db)
         Assert.False(envelope.GetProperty("success").GetBoolean());
     }
 
+    /// <summary>
+    ///     The catalogue the OpenAPI document's error responses are written from lists, for the operation, the
+    ///     status just answered, and under it the repository's message that answered it.
+    /// </summary>
+    private static void AssertCatalogued(string operationId, HttpStatusCode status, string message)
+    {
+        var listed = ErrorResponseCatalog.For(operationId);
+
+        Assert.True(
+            listed.TryGetValue((int)status, out var entries) && entries.Contains($"{nameof(RelationalErrors)}.{message}"),
+            $"{operationId} answered {(int)status} with {nameof(RelationalErrors)}.{message}; the catalogue lists "
+            + (entries is null ? "no such status" : string.Join(", ", entries)) + " for it.");
+    }
+
     private static bool IsTheFailure((LogLevel Level, string Message) entry) =>
         entry.Level == LogLevel.Error && entry.Message.Contains("could not be stored");
 
@@ -308,11 +379,11 @@ public class UnstoredTwoFactorCodeTests(PostgresFixture db)
     }
 
     /// <summary>
-    ///     A host whose every context carries <paramref name="fault" />, whose codes go to a recorder, and whose
-    ///     exception middleware and reissue handler log into recorders: a failure a handler answers or logs
-    ///     never reaches the first.
+    ///     A host whose every context carries <paramref name="fault" /> (a command that fails, or one the request
+    ///     is held after), whose codes go to a recorder, and whose exception middleware and reissue handler log
+    ///     into recorders: a failure a handler answers or logs never reaches the first.
     /// </summary>
-    private static Api StartApi(FailingCommand fault)
+    private static Api StartApi(IInterceptor fault)
     {
         var codes = new RecordingCodeSender();
         var unhandled = new RecordingLogger<ExceptionMiddleware>();
