@@ -225,7 +225,7 @@ public class SetupCodeSendReturnedTests(PostgresFixture db)
         // is mailed
         await AssertTemporarilyUnavailableAsync(ended);
         var deadlock = Assert.IsType<PostgresException>(Assert.Single(api.Answered.Exceptions).GetBaseException());
-        Assert.Equal(DeadlockVictimFilter.DeadlockDetected, deadlock.SqlState);
+        Assert.Equal(TemporaryDatabaseFailureFilter.DeadlockDetected, deadlock.SqlState);
         Assert.Empty(api.Mailed(person.Email));
 
         // And the send is given back, the code held is still the live one, and the retry goes through at once

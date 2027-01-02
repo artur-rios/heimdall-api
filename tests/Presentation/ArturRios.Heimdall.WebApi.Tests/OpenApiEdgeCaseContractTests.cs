@@ -35,12 +35,13 @@ public partial class OpenApiResponseContractTests
     {
         [typeof(MfaPendingGuardFilter)] = [ErrorSource.Authentication],
         [typeof(SubjectRightsOnlyGuardFilter)] = [ErrorSource.SubjectRights],
-        [typeof(ActorLivenessFilter)] = [ErrorSource.Authentication],
+        [typeof(ActorLivenessFilter)] = [ErrorSource.Authentication, ErrorSource.DataStore],
         [typeof(PasswordHashSaturationFilter)] = [ErrorSource.PasswordHash],
-        [typeof(DeadlockVictimFilter)] = [ErrorSource.Deadlock],
-        // The same 503 and body, for a commit that failed for a temporary reason, documented with the deadlock
-        // victim's: the code that commits is code that runs the persistence layer's own statements (#413).
-        [typeof(TransientCommitFilter)] = [ErrorSource.Deadlock],
+        // One 503 and body for every temporary database failure that is thrown. The deadlock's victim and the
+        // failed commit are documented where the code runs the persistence layer's own statements, which is
+        // also the code that commits (#382, #413); any other statement's, wherever the code reaches the
+        // database at all, and on every authenticated operation, whose caller ActorLivenessFilter reads (#422).
+        [typeof(TemporaryDatabaseFailureFilter)] = [ErrorSource.Deadlock, ErrorSource.DataStore],
         // Answers nothing: it logs a 5xx something else answered.
         [typeof(ServerErrorLoggingFilter)] = [],
         [typeof(MalformedRequestFilter)] = [ErrorSource.Malformed],

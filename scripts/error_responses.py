@@ -32,9 +32,16 @@ For each action that dispatches an input through the mediator:
 - code that names an interface of the domain's `Persistence` folder, or reaches a class of the data
   project's, runs the persistence layer's own statements -- a set-based write, a lock statement, a
   save outside a repository -- which throw. One of them can be the statement PostgreSQL ends to
-  break a deadlock (40P01), which DeadlockVictimFilter answers with 503: listed as `Deadlock`. It
-  is also the only code that commits a transaction, and a commit that fails for a temporary reason
-  is answered the same 503 by TransientCommitFilter, so the one entry stands for both;
+  break a deadlock (40P01), which TemporaryDatabaseFailureFilter answers with 503: listed as
+  `Deadlock`. It is also the only code that commits a transaction, and a commit that fails for a
+  temporary reason is answered the same 503 by the same filter, so the one entry stands for both;
+- code that reaches the database at all -- the above, or a repository, a read-only one included, or
+  the context itself -- runs statements that a database which is unreachable, restarting or out of
+  resources fails. A save through a repository returns that failure (the 503 of
+  `RelationalErrors.TransientMessage`, above); any other statement throws it, and
+  TemporaryDatabaseFailureFilter answers the same 503: listed as `DataStore`. (An authenticated
+  operation can answer it whatever its handler does, since ActorLivenessFilter reads the caller
+  first: that is the action's metadata, which ErrorResponseFilter reads for itself.)
 - a 429 from code that takes an `IRetryAfterAdvisor` may carry a `Retry-After` header: listed as
   `IRetryAfterAdvisor`.
 
@@ -63,6 +70,10 @@ VALIDATION = "IValidator"
 PASSWORD_HASH = "PasswordHashGate"
 RETRY_ADVISOR = "IRetryAfterAdvisor"
 DEADLOCK = "Deadlock"
+DATA_STORE = "DataStore"
+# What reaches the database without going through the persistence layer's own classes: a repository of
+# the data-access library, read-only or not, and the context.
+DATABASE_ACCESS = re.compile(r"\bIAsync(?:ReadOnly)?Repository<|\bAppDbContext\b")
 DATA_ACCESS = [
     "RelationalErrors.ConcurrencyMessage",
     "RelationalErrors.IntegrityViolationMessage",
@@ -287,9 +298,15 @@ def derive(root=REPO_ROOT):
         if any("PasswordHashGate.Shared." in code for code in reached_code):
             add(503, PASSWORD_HASH)
 
-        if (any(path.parts[-3:-1] == PERSISTENCE_CLASSES for path in reached)
-                or any(source.persistence & set(IDENTIFIER.findall(code)) for code in reached_code)):
+        own_statements = (
+            any(path.parts[-3:-1] == PERSISTENCE_CLASSES for path in reached)
+            or any(source.persistence & set(IDENTIFIER.findall(code)) for code in reached_code))
+
+        if own_statements:
             add(503, DEADLOCK)
+
+        if own_statements or any(DATABASE_ACCESS.search(code) for code in reached_code):
+            add(503, DATA_STORE)
 
         if "429" in statuses and any(RETRY_ADVISOR in code for code in reached_code):
             add(429, RETRY_ADVISOR)

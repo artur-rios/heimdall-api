@@ -178,7 +178,7 @@ public class UniformResendAnswerTests(PostgresFixture db)
         // Then
         var cause = await AssertAnsweredAsForgedAndLoggedOnceAsync(api, person, challengeToken, forged, ended);
         var deadlock = Assert.IsType<PostgresException>(cause.GetBaseException());
-        Assert.Equal(DeadlockVictimFilter.DeadlockDetected, deadlock.SqlState);
+        Assert.Equal(TemporaryDatabaseFailureFilter.DeadlockDetected, deadlock.SqlState);
 
         // And the reissue stays charged, and the code held still signs in
         await AssertTheCodeHeldStillSignsInAsync(api, person, challengeToken, reissuesCharged: 1);

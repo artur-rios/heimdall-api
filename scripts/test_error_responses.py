@@ -76,7 +76,7 @@ public class WidgetController(CommandMediator commandMediator) : Controller
 """
 
 
-def handler(body, parameters="IAsyncReadOnlyRepository<Widget, long> widgetReader"):
+def handler(body, parameters="TimeProvider clock"):
     return textwrap.dedent(f"""\
         public class UpdateWidgetCommandHandler(
             {parameters})
@@ -194,7 +194,7 @@ class DeriveTests(unittest.TestCase):
                     "RelationalErrors.IntegrityViolationMessage",
                     "RelationalErrors.UniqueViolationMessage",
                 ],
-                "503": ["RelationalErrors.TransientMessage"],
+                "503": [error_responses.DATA_STORE, "RelationalErrors.TransientMessage"],
             },
             catalog["Widget_Update"])
 
@@ -224,11 +224,11 @@ class DeriveTests(unittest.TestCase):
                     "RelationalErrors.IntegrityViolationMessage",
                     "RelationalErrors.UniqueViolationMessage",
                 ],
-                "503": ["RelationalErrors.TransientMessage"],
+                "503": [error_responses.DATA_STORE, "RelationalErrors.TransientMessage"],
             },
             catalog["Widget_Update"])
 
-    def test_given_returned_errors_and_no_repository_write_reached_when_derived_then_no_failure_of_one_is_listed(self):
+    def test_given_returned_errors_and_only_a_read_reached_when_derived_then_the_data_stores_503_alone_is_listed(self):
         service = {
             "src/Application/Sample.Command/Services/WidgetCheck.cs": textwrap.dedent("""\
                 public sealed record WidgetCheckResult(IReadOnlyList<string> Errors);
@@ -246,7 +246,32 @@ class DeriveTests(unittest.TestCase):
 
         catalog = self.derive(handler(body, parameters="WidgetCheck widgetCheck"), service)
 
-        self.assertNotIn("Widget_Update", catalog)
+        self.assertEqual({"503": [error_responses.DATA_STORE]}, catalog["Widget_Update"])
+
+    def test_given_a_read_only_repository_of_the_handlers_own_when_derived_then_the_data_stores_503_is_listed(self):
+        catalog = self.derive(handler(
+            "if (!await widgetReader.Query().AnyAsync()) return output.WithError(WidgetMessages.WidgetNotFound);",
+            "IAsyncReadOnlyRepository<Widget, long> widgetReader"))
+
+        self.assertEqual(
+            {"404": ["WidgetMessages.WidgetNotFound"], "503": [error_responses.DATA_STORE]}, catalog["Widget_Update"])
+
+    def test_given_nothing_of_the_database_reached_when_derived_then_no_503_of_the_data_store_is_listed(self):
+        service = {
+            "src/Application/Sample.Command/Services/WidgetQueue.cs": textwrap.dedent("""\
+                public sealed class WidgetQueue
+                {
+                    public bool TryEnqueue(string name) => name.Length > 0;
+                }
+                """),
+        }
+
+        catalog = self.derive(
+            handler("if (!queue.TryEnqueue(command.Name)) return output.WithError(WidgetMessages.WidgetNotFound);",
+                    "WidgetQueue queue"),
+            service)
+
+        self.assertEqual({"404": ["WidgetMessages.WidgetNotFound"]}, catalog["Widget_Update"])
 
     def test_given_a_password_hash_reached_through_a_service_when_derived_then_the_gates_503_is_listed(self):
         service = {
@@ -285,7 +310,8 @@ class DeriveTests(unittest.TestCase):
             extra)
 
         self.assertEqual(
-            {"404": ["WidgetMessages.WidgetNotFound"], "503": [error_responses.DEADLOCK]}, catalog["Widget_Update"])
+            {"404": ["WidgetMessages.WidgetNotFound"], "503": [error_responses.DATA_STORE, error_responses.DEADLOCK]},
+            catalog["Widget_Update"])
 
     def test_given_a_persistence_class_reached_through_an_interface_of_the_application_when_derived_then_the_deadlocks_503_is_listed(self):
         extra = {
@@ -301,7 +327,7 @@ class DeriveTests(unittest.TestCase):
 
         catalog = self.derive(handler("await ledger.RecordAsync(1);", "IWidgetLedger ledger"), extra)
 
-        self.assertEqual({"503": [error_responses.DEADLOCK]}, catalog["Widget_Update"])
+        self.assertEqual({"503": [error_responses.DATA_STORE, error_responses.DEADLOCK]}, catalog["Widget_Update"])
 
     def test_given_a_persistence_record_and_no_interface_when_derived_then_no_deadlock_is_listed(self):
         extra = {

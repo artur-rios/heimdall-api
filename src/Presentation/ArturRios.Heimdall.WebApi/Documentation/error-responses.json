@@ -17,6 +17,7 @@
       "ApplicationCredentialMessages.CredentialLimitReached"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -29,6 +30,9 @@
     ],
     "404": [
       "ApplicationMessages.ApplicationNotFound"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "ApplicationCredential_Revoke": {
@@ -46,6 +50,7 @@
       "ApplicationCredentialMessages.CredentialAlreadyRevoked"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -64,12 +69,16 @@
       "CustomerAccountMessages.AppUnavailable"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
   "ApplicationToken_Self": {
     "401": [
       "ApplicationTokenMessages.TokenNotAccepted"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "Application_Create": {
@@ -96,6 +105,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "RelationalErrors.TransientMessage"
     ]
   },
@@ -115,6 +125,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "RelationalErrors.TransientMessage"
     ]
   },
@@ -127,6 +138,9 @@
     ],
     "404": [
       "ApplicationMessages.ApplicationNotFound"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "Application_HardDelete": {
@@ -139,6 +153,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "RelationalErrors.TransientMessage"
     ]
@@ -155,6 +170,9 @@
     ],
     "404": [
       "ApplicationMessages.ScopeNotFound"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "Application_SetRegistrationInvitations": {
@@ -172,6 +190,7 @@
       "ApplicationMessages.ApplicationNotFound"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -198,12 +217,21 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "RelationalErrors.TransientMessage"
     ]
   },
   "Audit_List": {
     "400": [
       "IValidator"
+    ],
+    "503": [
+      "DataStore"
+    ]
+  },
+  "Auth_CheckInvitationCode": {
+    "503": [
+      "DataStore"
     ]
   },
   "Auth_ConfirmTwoFactorAuth": {
@@ -220,6 +248,7 @@
       "TwoFactorMessages.AlreadyActive"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "PasswordHashGate",
       "RelationalErrors.TransientMessage"
@@ -238,6 +267,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "PasswordHashGate",
       "RelationalErrors.TransientMessage"
@@ -266,6 +296,7 @@
       "IRetryAfterAdvisor"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "PasswordHashGate",
       "RelationalErrors.TransientMessage"
@@ -274,11 +305,22 @@
   "Auth_ExportMyData": {
     "403": [
       "ErasureMessages.NotEligible"
+    ],
+    "503": [
+      "DataStore"
+    ]
+  },
+  "Auth_GetRegistrationMode": {
+    "503": [
+      "DataStore"
     ]
   },
   "Auth_GetTwoFactorStatus": {
     "403": [
       "TwoFactorMessages.NotEligible"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "Auth_GoogleSignIn": {
@@ -304,6 +346,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "RelationalErrors.TransientMessage"
     ]
@@ -311,6 +354,9 @@
   "Auth_GoogleSignOut": {
     "401": [
       "AuthMessages.GoogleAuthenticationFailed"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "Auth_LiftProcessingRestriction": {
@@ -321,6 +367,7 @@
       "ErasureMessages.NotRestricted"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "ErasureMessages.RestrictionLiftNotificationFailed"
     ]
@@ -328,6 +375,9 @@
   "Auth_ListErasureRequests": {
     "400": [
       "IValidator"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "Auth_Login": {
@@ -344,6 +394,7 @@
       "CustomerAccountMessages.AppUnavailable"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "PasswordHashGate"
     ]
@@ -360,6 +411,7 @@
       "ErasureMessages.NoSubjectsToReapply"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -376,6 +428,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "PasswordHashGate",
       "RelationalErrors.TransientMessage"
@@ -399,6 +452,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "PasswordHashGate",
       "RelationalErrors.TransientMessage"
@@ -419,6 +473,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "PasswordHashGate",
       "RelationalErrors.TransientMessage"
@@ -439,6 +494,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "PasswordHashGate",
       "RelationalErrors.TransientMessage"
@@ -463,6 +519,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "PasswordHashGate",
       "RelationalErrors.TransientMessage"
@@ -470,6 +527,7 @@
   },
   "Auth_ResendTwoFactorChallengeCode": {
     "503": [
+      "DataStore",
       "Deadlock",
       "PasswordHashGate"
     ]
@@ -492,6 +550,7 @@
       "IRetryAfterAdvisor"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "RelationalErrors.TransientMessage"
     ]
@@ -507,6 +566,7 @@
       "IValidator"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "PasswordHashGate"
     ]
@@ -522,6 +582,7 @@
       "ErasureMessages.ProcessingAlreadyRestricted"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -545,6 +606,7 @@
       "AuthMessages.ConfirmationPasswordRequired"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "PasswordHashGate",
       "RelationalErrors.TransientMessage"
@@ -560,6 +622,7 @@
       "CustomerAccountMessages.AppUnavailable"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "PasswordHashGate"
     ]
@@ -576,6 +639,7 @@
     ],
     "503": [
       "CustomerAccountMessages.BillingUnavailable",
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -600,7 +664,8 @@
       "CustomerAccountMessages.PlanChangeRefused"
     ],
     "503": [
-      "CustomerAccountMessages.BillingUnavailable"
+      "CustomerAccountMessages.BillingUnavailable",
+      "DataStore"
     ]
   },
   "CustomerAccount_EndComplimentary": {
@@ -621,6 +686,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "RelationalErrors.TransientMessage"
     ]
@@ -644,6 +710,7 @@
     ],
     "503": [
       "CustomerAccountMessages.BillingUnavailable",
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -656,6 +723,9 @@
     ],
     "404": [
       "CustomerAccountMessages.NoCustomerAccount"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "CustomerAccount_GrantComplimentary": {
@@ -682,6 +752,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "RelationalErrors.TransientMessage"
     ]
@@ -695,6 +766,9 @@
       "CustomerAccountMessages.PaymentOverdue",
       "CustomerAccountMessages.ScopeLimitReached",
       "CustomerAccountMessages.UserLimitReached"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "CustomerAccount_Open": {
@@ -721,6 +795,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "RelationalErrors.TransientMessage"
     ]
@@ -733,7 +808,8 @@
       "CustomerAccountMessages.NoBillingCustomer"
     ],
     "503": [
-      "CustomerAccountMessages.BillingUnavailable"
+      "CustomerAccountMessages.BillingUnavailable",
+      "DataStore"
     ]
   },
   "CustomerAccount_StartCheckout": {
@@ -754,6 +830,7 @@
     ],
     "503": [
       "CustomerAccountMessages.BillingUnavailable",
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -768,6 +845,7 @@
       "GoogleUserMessages.GoogleUserNotFound"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -780,6 +858,9 @@
     ],
     "404": [
       "GoogleUserMessages.GoogleUserNotFound"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "GoogleUser_HardDelete": {
@@ -792,6 +873,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "RelationalErrors.TransientMessage"
     ]
@@ -808,6 +890,9 @@
     ],
     "404": [
       "GoogleUserMessages.ScopeNotFound"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "Person_AddScopeOwner": {
@@ -824,6 +909,7 @@
       "PersonMessages.ScopeNotFound"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -839,6 +925,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "PasswordHashGate",
       "RelationalErrors.TransientMessage"
@@ -869,6 +956,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "PasswordHashGate",
       "RelationalErrors.TransientMessage"
@@ -897,6 +985,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "PasswordHashGate",
       "RelationalErrors.TransientMessage"
@@ -922,6 +1011,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "RelationalErrors.TransientMessage"
     ]
@@ -935,16 +1025,25 @@
     ],
     "404": [
       "PersonMessages.PersonNotFound"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "Person_GetDeletionImpact": {
     "404": [
       "PersonMessages.PersonNotFound"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "Person_GetMyDeletionImpact": {
     "404": [
       "PersonMessages.PersonNotFound"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "Person_HardDelete": {
@@ -963,6 +1062,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "RelationalErrors.TransientMessage"
     ]
@@ -979,6 +1079,9 @@
     ],
     "404": [
       "PersonMessages.ScopeNotFound"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "Person_ListScopeOwners": {
@@ -993,6 +1096,9 @@
     ],
     "404": [
       "PersonMessages.ScopeNotFound"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "Person_ListScopePersons": {
@@ -1007,11 +1113,17 @@
     ],
     "404": [
       "PersonMessages.ScopeNotFound"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "Person_ListSystemAdmins": {
     "400": [
       "IValidator"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "Person_PromoteScopeUser": {
@@ -1034,6 +1146,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -1053,6 +1166,7 @@
       "PersonMessages.ScopeWouldLoseLastOwner"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -1078,6 +1192,7 @@
       "PersonMessages.AccountEmailSentRecently"
     ],
     "503": [
+      "DataStore",
       "RelationalErrors.TransientMessage"
     ]
   },
@@ -1105,6 +1220,7 @@
       "PersonMessages.AccountEmailSentRecently"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "RelationalErrors.TransientMessage"
     ]
@@ -1142,8 +1258,14 @@
       "IRetryAfterAdvisor"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "PasswordHashGate"
+    ]
+  },
+  "Plan_List": {
+    "503": [
+      "DataStore"
     ]
   },
   "RegistrationInvitation_ListForHeimdall": {
@@ -1162,6 +1284,9 @@
     ],
     "404": [
       "ScopeMessages.ScopeNotFound"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "RegistrationInvitation_ListForScope": {
@@ -1180,6 +1305,9 @@
     ],
     "404": [
       "ScopeMessages.ScopeNotFound"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "RegistrationInvitation_RevokeForHeimdall": {
@@ -1203,6 +1331,7 @@
       "RegistrationInvitationMessages.InvitationAlreadyUsed"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -1227,6 +1356,7 @@
       "RegistrationInvitationMessages.InvitationAlreadyUsed"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -1261,6 +1391,7 @@
       "RegistrationInvitationMessages.InvitationsNotAccepted"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -1295,6 +1426,7 @@
       "RegistrationInvitationMessages.InvitationsNotAccepted"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -1306,6 +1438,7 @@
       "ScopeInvitationMessages.InvitationNotOpen"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -1314,6 +1447,7 @@
       "ScopeInvitationMessages.InvitationNotOpen"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -1329,11 +1463,17 @@
     ],
     "404": [
       "ScopeMessages.ScopeNotFound"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "ScopeInvitation_ListMine": {
     "400": [
       "IValidator"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "ScopeInvitation_Withdraw": {
@@ -1348,6 +1488,7 @@
       "ScopeMessages.ScopeNotFound"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -1373,6 +1514,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "RelationalErrors.TransientMessage"
     ]
   },
@@ -1392,6 +1534,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "RelationalErrors.TransientMessage"
     ]
   },
@@ -1404,6 +1547,9 @@
     ],
     "404": [
       "ScopePermissionMessages.ScopePermissionNotFound"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "ScopePermission_HardDelete": {
@@ -1416,6 +1562,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "RelationalErrors.TransientMessage"
     ]
   },
@@ -1431,6 +1578,9 @@
     ],
     "404": [
       "ScopePermissionMessages.ScopeNotFound"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "ScopePermission_Update": {
@@ -1455,6 +1605,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "RelationalErrors.TransientMessage"
     ]
   },
@@ -1482,6 +1633,7 @@
       "ScopeMessages.NameAlreadyExists"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "RelationalErrors.TransientMessage"
     ]
@@ -1497,6 +1649,7 @@
       "ScopeMessages.ScopeNotFound"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -1517,6 +1670,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "RelationalErrors.TransientMessage"
     ]
   },
@@ -1529,6 +1683,9 @@
     ],
     "404": [
       "ScopeMessages.ScopeNotFound"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "Scope_HardDelete": {
@@ -1541,6 +1698,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "RelationalErrors.TransientMessage"
     ]
@@ -1551,6 +1709,9 @@
     ],
     "403": [
       "ScopeMessages.NotAuthorizedToListScopes"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "Scope_ListPendingRegistrations": {
@@ -1565,6 +1726,9 @@
     ],
     "404": [
       "ScopeMessages.ScopeNotFound"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "Scope_MoveToCustomerAccount": {
@@ -1594,6 +1758,7 @@
       "ScopeMessages.NameAlreadyExists"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "RelationalErrors.TransientMessage"
     ]
@@ -1617,6 +1782,7 @@
       "ScopeMessages.ScopeNotFound"
     ],
     "503": [
+      "DataStore",
       "Deadlock",
       "ScopeMessages.EmailServiceUnreachable"
     ]
@@ -1639,6 +1805,7 @@
       "ScopeMessages.GoogleSignInRequiresOpenRegistration"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -1660,6 +1827,7 @@
       "ScopeMessages.CloseRequiresGoogleSignInOff"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -1681,6 +1849,7 @@
       "ScopeMessages.CloseRequiresGoogleSignInOff"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -1705,7 +1874,13 @@
       "ScopeMessages.NameAlreadyExists"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
+    ]
+  },
+  "System_GetRegistrationMode": {
+    "503": [
+      "DataStore"
     ]
   },
   "System_SetRegistrationMode": {
@@ -1720,6 +1895,7 @@
       "RelationalErrors.UniqueViolationMessage"
     ],
     "503": [
+      "DataStore",
       "RelationalErrors.TransientMessage"
     ]
   },
@@ -1728,6 +1904,7 @@
       "WaitingListMessages.InvalidLink"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
@@ -1745,12 +1922,16 @@
       "WaitingListMessages.InvalidLink"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   },
   "WaitingList_List": {
     "400": [
       "IValidator"
+    ],
+    "503": [
+      "DataStore"
     ]
   },
   "WaitingList_Remove": {
@@ -1758,6 +1939,7 @@
       "WaitingListMessages.EntryNotFound"
     ],
     "503": [
+      "DataStore",
       "Deadlock"
     ]
   }

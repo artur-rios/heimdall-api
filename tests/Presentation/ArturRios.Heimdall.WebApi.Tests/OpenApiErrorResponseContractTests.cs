@@ -21,8 +21,8 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 ///     check the derivation itself against the running code: that each message the catalog lists is
 ///     one its action's map really gives that status (by the message's text, as the server looks it
 ///     up), that the source names it, that every error a handler fails with directly is listed, and
-///     that the hashing paths, and the paths to the persistence layer's own statements (#382), are the
-///     ones the source reaches from both ends.
+///     that the hashing paths, the paths to the persistence layer's own statements (#382) and the paths to
+///     the database at all (#422) are the ones the source reaches from both ends.
 /// </remarks>
 public partial class OpenApiResponseContractTests
 {
@@ -33,14 +33,26 @@ public partial class OpenApiResponseContractTests
     private static readonly string[] s_markers =
     [
         ErrorResponseCatalog.Validation, ErrorResponseCatalog.PasswordHash, ErrorResponseCatalog.Deadlock,
-        ErrorResponseCatalog.RetryAdvisor
+        ErrorResponseCatalog.DataStore, ErrorResponseCatalog.RetryAdvisor
     ];
 
     // What ErrorResponseFilter writes for ErrorSource.Deadlock, as far as a reader needs to tell it apart.
     private const string DeadlockSentence = "to break a deadlock";
 
-    // And what it writes beside it for the other answer of that source: TransientCommitFilter's (#413).
+    // And what it writes beside it for the other answer of that source: a failed commit's (#413).
     private const string FailedCommitSentence = "the commit of its transaction failed for a temporary reason";
+
+    // What it writes for ErrorSource.DataStore: the same failure of any other statement (#422).
+    private const string DataStoreSentence = "could not take one of this request's statements just then";
+
+    // What says how the 503 of a temporary database failure is written, once, whichever of its sources apply.
+    private const string TemporarilyUnavailableBody =
+        "For any of the database's failures the error is `The data store is temporarily unavailable. Please retry.`, the body's `data` is null, and the answer carries no `Retry-After`.";
+
+    // What reaches the database outside the persistence layer's own classes, as scripts/error_responses.py's
+    // DATABASE_ACCESS has it: a repository of the data-access library, read-only or not, and the context.
+    [GeneratedRegex(@"\bIAsync(?:ReadOnly)?Repository<|\bAppDbContext\b")]
+    private static partial Regex DatabaseAccess();
 
     [GeneratedRegex(@"\binterface\s+(I\w+)")]
     private static partial Regex InterfaceDeclaration();
@@ -333,6 +345,122 @@ public partial class OpenApiResponseContractTests
                 ErrorResponseCatalog.For(operationId)[503].Contains(ErrorResponseCatalog.PasswordHash),
                 response.TryGetProperty("headers", out var headers) && headers.TryGetProperty("Retry-After", out _));
         }
+    }
+
+    [UnitFact]
+    public void GivenPathsToTheDatabase_WhenFoundFromTheSource_ThenExactlyThoseOperationsAndTheAuthenticatedOnesDocumentTheDataStores503()
+    {
+        using var document = LoadDocument();
+
+        // From the other end than the script: start at the code that reaches the database, which is the data
+        // project's Persistence folder, the names of the domain's interfaces for it, and every file that names a
+        // repository or the context, and mark every file that names a marked type, or an interface a marked type
+        // implements, until nothing changes. A handler is on such a path when it is marked.
+        var sources = FollowedSources();
+        var declared = sources.SelectMany(source => source.Declared).ToHashSet();
+        var marked = new HashSet<string>();
+        var names = Directory
+            .EnumerateFiles(Repository.PathTo("src", "Domain", "ArturRios.Heimdall.Domain", "Persistence"), "*.cs")
+            .SelectMany(path => InterfaceDeclaration().Matches(File.ReadAllText(path)).Select(match => match.Groups[1].Value))
+            .ToHashSet();
+
+        void Absorb(SourceFile source)
+        {
+            marked.Add(source.Path);
+            names.UnionWith(source.Declared);
+            names.UnionWith(source.Bases.Where(name => name.StartsWith('I') && declared.Contains(name)));
+        }
+
+        var persistence = Repository.PathTo("src", "Infrastructure", "ArturRios.Heimdall.Data", "Persistence");
+
+        foreach (var source in sources.Where(source => Path.GetDirectoryName(source.Path) == persistence
+                                                       || DatabaseAccess().IsMatch(source.Code)))
+        {
+            Absorb(source);
+        }
+
+        Assert.NotEmpty(marked);
+
+        bool changed;
+
+        do
+        {
+            changed = false;
+
+            foreach (var source in sources.Where(source => !marked.Contains(source.Path)))
+            {
+                if (source.Identifiers.Overlaps(names))
+                {
+                    Absorb(source);
+                    changed = true;
+                }
+            }
+        } while (changed);
+
+        var reaching = Actions()
+            .Select(action => action.OperationId)
+            .Where(operationId => MediatorInput().Match(ActionSourceOf(operationId)) is { Success: true } input
+                                  && marked.Contains(HandlerPath(input.Groups[1].Value)))
+            .ToHashSet();
+
+        // ActorLivenessFilter reads the caller of every operation that takes a person's token, before its action.
+        var authenticated = Operations(document)
+            .Where(operation => operation.Operation.GetProperty("security").GetArrayLength() > 0)
+            .Select(operation => operation.OperationId)
+            .ToHashSet();
+
+        var documenting = Operations(document)
+            .Where(operation => operation.Operation.GetProperty("responses").TryGetProperty("503", out var response)
+                                && response.GetProperty("description").GetString()!.Contains(DataStoreSentence, StringComparison.Ordinal))
+            .Select(operation => operation.OperationId)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        // One that only reads, and an anonymous one that reads.
+        Assert.Contains("Scope_GetById", reaching);
+        Assert.Contains("Auth_Login", reaching);
+        Assert.DoesNotContain("Auth_Login", authenticated);
+        Assert.NotEmpty(authenticated);
+        Assert.Equal(reaching.Union(authenticated).Order(StringComparer.Ordinal), documenting);
+
+        // The anonymous operations that answer from memory: they only hand the request to a queue, or read nothing.
+        string[] fromMemory =
+            ["About_About", "Auth_PasswordRecovery", "HealthCheck_HelloWorld", "SigningKeys_KeySet", "WaitingList_Join"];
+        Assert.All(fromMemory, operationId => Assert.DoesNotContain(operationId, documenting));
+
+        // The readiness probe answers its own 503, with its own body, and throws nothing (HealthCheck_Ready).
+        Assert.DoesNotContain("HealthCheck_Ready", documenting);
+
+        foreach (var operationId in reaching)
+        {
+            Assert.Contains(ErrorResponseCatalog.DataStore, ErrorResponseCatalog.For(operationId)[503]);
+        }
+
+        foreach (var operationId in documenting)
+        {
+            var response = Operations(document).Single(operation => operation.OperationId == operationId)
+                .Operation.GetProperty("responses").GetProperty("503");
+
+            // Said once, and last of what the filter answers: it holds for the deadlock's victim and the failed
+            // commit too, whose own sentences stand before it.
+            var description = response.GetProperty("description").GetString()!;
+            Assert.EndsWith(TemporarilyUnavailableBody, description, StringComparison.Ordinal);
+            Assert.Equal(description.IndexOf(TemporarilyUnavailableBody, StringComparison.Ordinal),
+                description.LastIndexOf(TemporarilyUnavailableBody, StringComparison.Ordinal));
+
+            // Answered as a repository write's transient failure is: no Retry-After of its own.
+            Assert.Equal(
+                ErrorResponseCatalog.For(operationId).TryGetValue(503, out var entries)
+                && entries.Contains(ErrorResponseCatalog.PasswordHash),
+                response.TryGetProperty("headers", out var headers) && headers.TryGetProperty("Retry-After", out _));
+        }
+
+        // A statement that can be a deadlock's victim, or a commit, is a statement that reaches the database: the
+        // operations that document those document this, which is where their 503's body is described.
+        Assert.All(
+            ErrorResponseCatalog.Entries.Where(entry => entry.Value.TryGetValue(503, out var listed)
+                                                        && listed.Contains(ErrorResponseCatalog.Deadlock)),
+            entry => Assert.Contains(ErrorResponseCatalog.DataStore, entry.Value[503]));
     }
 
     [UnitFact]
