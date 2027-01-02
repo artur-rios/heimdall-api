@@ -38,9 +38,10 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///         <c>503</c>, which only a genuine challenge could ever be, so the status said what the single
 ///         answer keeps to itself. Everything after the token's check therefore runs inside one catch
 ///         (<see cref="TryReissueAsync" />): what it throws is logged once, at Error, and the caller gets
-///         the one answer. The person asks again or signs in again. During a database outage this endpoint
-///         so answers <c>200</c> while sending nothing. That was accepted when this was decided: the answer
-///         only ever said that a code was sent if there was anything to send.
+///         the one answer. A reissue the gate sheds is logged at Warning instead, with a text of its own
+///         (#419): it is load, not a fault. The person asks again or signs in again. During a database
+///         outage this endpoint so answers <c>200</c> while sending nothing. That was accepted when this
+///         was decided: the answer only ever said that a code was sent if there was anything to send.
 ///     </para>
 ///     <para>
 ///         <b>It never extends the challenge.</b> Extending the window would mean returning a new
@@ -128,6 +129,17 @@ public class ResendTwoFactorChallengeCodeCommandHandler(
     ///         reissue failed and not why.
     ///     </para>
     ///     <para>
+    ///         <b>A shed is not a failure</b> (#419). When the password-hash gate is full it refuses the
+    ///         derivation of the new code (TH-03): the protection working, which clears on its own. Left to
+    ///         the pipeline it is answered <c>503</c> and kept out of the error log
+    ///         (<c>PasswordHashSaturationFilter</c>). Here the answer stays the one answer, since only a
+    ///         genuine challenge reaches the hashing, and the line is a Warning with a text of its own and
+    ///         no exception: a gate that sheds under load would otherwise fill the log with stack traces.
+    ///         The audit entry is that of any resend, so <c>CREDENTIAL_VERIFICATION_SHEDDING</c>, which
+    ///         counts the entries that carry the gate's refusal, does not count it: the Warning is its
+    ///         trace.
+    ///     </para>
+    ///     <para>
     ///         <b>A request that was aborted</b> is the one exception: the cancellation of the token this
     ///         was handled under goes on to the pipeline, which drops it quietly. Nobody reads an answer
     ///         to it, so there is none to keep uniform, and nothing failed, so it is not an Error. Any
@@ -143,6 +155,10 @@ public class ResendTwoFactorChallengeCodeCommandHandler(
             {
                 await ReissueAsync(target.Configuration, target.ChallengeId, target.Email, cancellationToken);
             }
+        }
+        catch (PasswordHashGateSaturatedException)
+        {
+            logger.LogWarning("A two-factor email code was not sent again: the password-hash gate shed its reissue");
         }
         catch (Exception exception) when (exception is not OperationCanceledException ||
                                           !cancellationToken.IsCancellationRequested)

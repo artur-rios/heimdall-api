@@ -229,6 +229,36 @@ public class ResendTwoFactorChallengeCodeCommandHandlerTests
     }
 
     [UnitFact]
+    public async Task GivenThePasswordHashGateShedsTheReissue_WhenResending_ThenTheAnswerIsUnchangedAndTheShedIsLoggedOnceAsAWarning()
+    {
+        // Given — #419: the gate was full and shed the derivation of the new code (TH-03). That is load, not
+        // a fault, so it is not an Error; the answer is still the one answer, since only a genuine challenge
+        // reaches the hashing and a 503 would tell it from a forged one (FR-2F-16).
+        var fixture = await FixtureAsync() with
+        {
+            EmailCodeIssuer = new RecordingEmailCodeIssuer
+            {
+                Throws = new PasswordHashGateSaturatedException(TimeSpan.FromSeconds(10))
+            }
+        };
+
+        // When
+        var output = await fixture.ResendAsync();
+
+        // Then — one line, with a text of its own
+        Assert.Single(fixture.EmailCodeIssuer.Reissues);
+
+        var (level, text) = Assert.Single(fixture.Log.Entries);
+        Assert.Equal(LogLevel.Warning, level);
+        Assert.Equal("A two-factor email code was not sent again: the password-hash gate shed its reissue", text);
+
+        // Then — and the reissue stays charged: the budget is spent before the code goes out (FR-2F-13)
+        Assert.Equal(1, Assert.Single([.. fixture.TwoFactorAuths.Query()]).EmailCodeReissueCount);
+
+        AssertIndistinguishable(output);
+    }
+
+    [UnitFact]
     public async Task GivenACancellationThatIsNotTheRequests_WhenResending_ThenItIsAFailureLikeAnyOther()
     {
         // Given — a cancellation raised inside the work while the request still stands, as a timeout of
