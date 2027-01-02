@@ -40,7 +40,8 @@ public class HardDeletePersonCommandHandlerTests
             Applications, Applications,
             PasswordResetTokens, PasswordResetTokens,
             EmailVerificationTokens, EmailVerificationTokens,
-            ErasedSubjects, Cascades, Transactions, Locks, NoCustomerScopeCascade.Instance);
+            ErasedSubjects, Cascades, Transactions, Locks, NoCustomerScopeCascade.Instance,
+            new RecordingServerErrorExplainer());
     }
 
     private static Fakes EmptyFakes() => new(

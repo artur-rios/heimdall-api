@@ -93,6 +93,7 @@ public class CustomerScopeCascadeTests
         // for a pass's log alone
         Assert.Equal([RelationalErrors.TransientMessage], suspension.Errors);
         Assert.Contains($"scopes [{gained.Id}]", suspension.Race);
+        Assert.Equal([MetAfterTheLocks("a scope")], Explained(suspension));
         Assert.False(gained.IsDeleted);
         Assert.Equal(CustomerAccountStatuses.Active, own.Status);
     }
@@ -122,6 +123,7 @@ public class CustomerScopeCascadeTests
         // Then
         Assert.Equal([RelationalErrors.TransientMessage], suspension.Errors);
         Assert.Contains($"customer accounts [{opened.Id}]", suspension.Race);
+        Assert.Equal([MetAfterTheLocks("a customer account")], Explained(suspension));
         Assert.Equal(CustomerAccountStatuses.Active, opened.Status);
         Assert.Empty(fakes.Locks.AccountLocks);
     }
@@ -225,6 +227,7 @@ public class CustomerScopeCascadeTests
         // Then — stopped before anything is deleted, and the other account was never locked out of order
         Assert.Equal([RelationalErrors.TransientMessage], finish.Errors);
         Assert.Contains($"scopes [] and customer accounts [{other.Id}]", finish.Race);
+        Assert.Equal([MetAfterTheLocks("a customer account")], Explained(finish));
         Assert.NotNull(fakes.Scopes.Query().SingleOrDefault(x => x.Id == scope.Id));
         Assert.NotNull(fakes.Accounts.Query().SingleOrDefault(x => x.Id == other.Id));
         Assert.Equal(holder.Id, own.PersonId);
@@ -248,6 +251,7 @@ public class CustomerScopeCascadeTests
         // Then
         Assert.Equal([RelationalErrors.TransientMessage], finish.Errors);
         Assert.Contains($"scopes [{gained.Id}]", finish.Race);
+        Assert.Equal([MetAfterTheLocks("a scope")], Explained(finish));
         Assert.NotNull(fakes.Scopes.Query().SingleOrDefault(x => x.Id == gained.Id));
         Assert.Equal(holder.Id, own.PersonId);
     }
@@ -426,7 +430,7 @@ public class CustomerScopeCascadeTests
     public void GivenARacedCascade_WhenAPassThrowsIt_ThenTheExceptionSaysWhatWasFoundUnlocked()
     {
         // Given
-        var raced = CustomerCascadeResult.Raced("The deletion would write scopes [7] it didn't lock.");
+        var raced = CustomerCascadeResult.Raced("The deletion would write scopes [7] it didn't lock.", scopes: 1, accounts: 0);
 
         // When
         var thrown = Assert.Throws<WriteFailedException>(raced.ThrowIfFailed);
@@ -435,6 +439,43 @@ public class CustomerScopeCascadeTests
         Assert.Equal("The deletion would write scopes [7] it didn't lock.", thrown.Message);
         Assert.Equal([RelationalErrors.TransientMessage], thrown.Errors);
         Assert.Equal([RelationalErrors.TransientMessage], raced.Errors);
+    }
+
+    // A request's handler answers the race as the data store's temporary failure, so its log line would read as an
+    // outage: the handler has the result say, for that line, that it was a race and with which kind of row (#426).
+
+    [UnitTheory]
+    [InlineData(1, 0, "a scope")]
+    [InlineData(3, 0, "scopes")]
+    [InlineData(0, 1, "a customer account")]
+    [InlineData(0, 2, "customer accounts")]
+    [InlineData(1, 1, "a scope and a customer account")]
+    [InlineData(2, 2, "scopes and customer accounts")]
+    public void GivenARacedCascade_WhenARequestsHandlerExplainsIt_ThenTheReasonNamesTheKindsAndNoRow(
+        int scopes, int accounts, string kinds)
+    {
+        // Given what the cascade found unlocked, which names the rows by their ids, for a pass's log
+        var raced = CustomerCascadeResult.Raced(
+            "The deletion would write scopes [7041, 7042, 7043] and customer accounts [9051, 9052] it didn't lock.",
+            scopes, accounts);
+
+        // When
+        var reason = Assert.Single(Explained(raced));
+
+        // Then the request's line is given the kinds alone: no id, and no number at all (NFR-22)
+        Assert.Equal(MetAfterTheLocks(kinds), reason);
+        Assert.DoesNotMatch(@"\d", reason);
+    }
+
+    [UnitFact]
+    public void GivenACascadeWhoseWriteFailed_WhenARequestsHandlerExplainsIt_ThenNoReasonIsGiven()
+    {
+        // Given a write the database could not take just then: the answer a race borrows, and here the truth
+        var failed = new CustomerCascadeResult([RelationalErrors.TransientMessage]);
+
+        // When, Then its line stays the one an outage gets
+        Assert.Empty(Explained(failed));
+        Assert.Empty(Explained(CustomerCascadeResult.Done));
     }
 
     [UnitFact]
@@ -450,6 +491,19 @@ public class CustomerScopeCascadeTests
         Assert.False(done.Failed);
         Assert.Empty(done.Errors);
     }
+
+    /// <summary>The reasons the result gives a request's log line (<see cref="CustomerCascadeResult.ExplainRace" />).</summary>
+    private static List<string> Explained(CustomerCascadeResult result)
+    {
+        var log = new RecordingServerErrorExplainer();
+
+        result.ExplainRace(log);
+
+        return log.Reasons;
+    }
+
+    private static string MetAfterTheLocks(string kinds) =>
+        $"the deletion met {kinds} of the person's committed after it took its locks";
 
     private static ScriptedRepository<T, long> Failing<T>(
         AsyncFakeRepository<T, long> inner, string? update = null, string? delete = null)

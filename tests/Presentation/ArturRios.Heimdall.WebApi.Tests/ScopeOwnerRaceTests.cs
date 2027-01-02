@@ -121,7 +121,8 @@ public class ScopeOwnerRaceTests(PostgresFixture db)
         var persons = new EfRepository<Person, long>(context);
 
         return new DeletePersonCommandHandler(persons, new ScopeOwnershipChecker(persons), new AtomicWrites(context),
-            new WriteTransactions(context), new InvariantLocks(context), TestCustomerScopeCascade.For(context));
+            new WriteTransactions(context), new InvariantLocks(context), TestCustomerScopeCascade.For(context),
+            TestServerErrors.OutsideARequest);
     }
 
     /// <summary>The scope's owners who are live, unrestricted and not awaiting erasure (NFR-12).</summary>

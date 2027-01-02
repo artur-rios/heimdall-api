@@ -41,7 +41,9 @@ namespace ArturRios.Heimdall.Command.Services;
 ///         <see cref="SuspendAsync" /> and <see cref="FinishAsync" /> write nothing then and answer
 ///         <see cref="CustomerCascadeResult.Raced" />, the data store's "temporarily unavailable" error: the
 ///         request is answered 503, as a deadlock's victim is (NFR-33), its transaction rolled back, and the same
-///         request sent again reads the row before it locks. It was thrown, and answered 500.
+///         request sent again reads the row before it locks. It was thrown, and answered 500. The handler that
+///         answers it says so for the request's log line (<see cref="CustomerCascadeResult.ExplainRace" />, #426):
+///         the answer is an outage's, and the line would otherwise read as one.
 ///     </para>
 ///     <para>
 ///         <b>What is still thrown is a mistake in the code</b>, which no retry mends: a write in a transaction
@@ -174,10 +176,35 @@ public sealed record CustomerCascadeResult(IReadOnlyList<string> Errors)
     ///     What was found unlocked, for <see cref="ThrowIfFailed" /> and so for a pass's log. Never for an answer: it
     ///     names rows by their ids.
     /// </param>
-    public static CustomerCascadeResult Raced(string found) => new([RelationalErrors.TransientMessage]) { Race = found };
+    /// <param name="scopes">How many scopes were found unlocked.</param>
+    /// <param name="accounts">How many customer accounts were found unlocked.</param>
+    public static CustomerCascadeResult Raced(string found, int scopes, int accounts) =>
+        new([RelationalErrors.TransientMessage]) { Race = found, RaceKinds = Kinds(scopes, accounts) };
 
     /// <summary>What a <see cref="Raced" /> result found unlocked; <c>null</c> for any other.</summary>
     public string? Race { get; private init; }
+
+    /// <summary>
+    ///     The kinds of row a <see cref="Raced" /> result found unlocked, "a scope", "customer accounts" or both,
+    ///     with no id and no count; <c>null</c> for any other.
+    /// </summary>
+    private string? RaceKinds { get; init; }
+
+    /// <summary>
+    ///     For a caller that answers a request, before it returns <see cref="Errors" />: says on the request's log
+    ///     line that the deletion met a row committed after its locks, and of which kind (#426). The race is
+    ///     answered as a database that could not take the write just then is, and without this its line reads as
+    ///     one: an operator could not tell a lost race, which a retry mends, from an outage. Only the kind is
+    ///     said, never which row: the line names nothing of the caller or the rows (NFR-22, NFR-33). Says nothing
+    ///     for a result that is not a race: a write that failed is what its errors say it is.
+    /// </summary>
+    public void ExplainRace(IServerErrorExplainer log)
+    {
+        if (RaceKinds is not null)
+        {
+            log.Explain($"the deletion met {RaceKinds} of the person's committed after it took its locks");
+        }
+    }
 
     public bool Failed => Errors.Count > 0;
 
@@ -195,6 +222,17 @@ public sealed record CustomerCascadeResult(IReadOnlyList<string> Errors)
         {
             throw new WriteFailedException(Race ?? string.Join(" | ", Errors), Errors);
         }
+    }
+
+    private static string Kinds(int scopes, int accounts)
+    {
+        string?[] kinds =
+        [
+            scopes switch { 0 => null, 1 => "a scope", _ => "scopes" },
+            accounts switch { 0 => null, 1 => "a customer account", _ => "customer accounts" }
+        ];
+
+        return string.Join(" and ", kinds.OfType<string>());
     }
 }
 
@@ -457,7 +495,8 @@ public class CustomerScopeCascade(
         }
 
         return CustomerCascadeResult.Raced(
-            $"The deletion would write {unlocked} it didn't lock: the person came to own them after the locks were taken.");
+            $"The deletion would write {unlocked} it didn't lock: the person came to own them after the locks were taken.",
+            scopes.Count, accounts.Count);
     }
 
     private Task<long?> AccountIdOfAsync(long personId) => accountReader.Query()

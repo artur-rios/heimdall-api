@@ -124,7 +124,8 @@ public class HardDeleteAtomicityTests(PostgresFixture db)
         new ScopeCascades(context),
         new WriteTransactions(context),
         new InvariantLocks(context),
-        TestCustomerScopeCascade.For(context));
+        TestCustomerScopeCascade.For(context),
+        TestServerErrors.OutsideARequest);
 
     private static HardDeleteScopeCommandHandler HardDeleteScopeHandler(AppDbContext context) => new(
         new EfRepository<Scope, long>(context),

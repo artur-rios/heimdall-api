@@ -1819,14 +1819,16 @@ public class LockOrderTests(PostgresFixture db)
         new ScopeCascades(context),
         new WriteTransactions(context),
         new InvariantLocks(context),
-        TestCustomerScopeCascade.For(context));
+        TestCustomerScopeCascade.For(context),
+        TestServerErrors.OutsideARequest);
 
     private static DeletePersonCommandHandler DeletePerson(AppDbContext context)
     {
         var persons = new EfRepository<Person, long>(context);
 
         return new DeletePersonCommandHandler(persons, new ScopeOwnershipChecker(persons), new AtomicWrites(context),
-            new WriteTransactions(context), new InvariantLocks(context), TestCustomerScopeCascade.For(context));
+            new WriteTransactions(context), new InvariantLocks(context), TestCustomerScopeCascade.For(context),
+            TestServerErrors.OutsideARequest);
     }
 
     private static OpenCustomerAccountCommandHandler OpenAccount(AppDbContext context)

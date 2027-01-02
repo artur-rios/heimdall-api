@@ -11,14 +11,15 @@ namespace ArturRios.Heimdall.WebApi.Registration;
 public static class WebApiServiceCollectionExtensions
 {
     /// <summary>
-    ///     Registers the accessors that read the acting person and the retry hint from the current HTTP
-    ///     request.
+    ///     Registers the accessors that read the acting person from the current HTTP request, and give it a
+    ///     handler's retry hint and the reason for a server error it returns.
     /// </summary>
     public static IServiceCollection AddRequestContext(this IServiceCollection services)
     {
         services.AddHttpContextAccessor();
         services.AddScoped<IActorAccessor, HttpContextActorAccessor>();
         services.AddScoped<IRetryAfterAdvisor, HttpResponseRetryAfterAdvisor>();
+        services.AddScoped<IServerErrorExplainer, HttpContextServerErrorExplainer>();
 
         return services;
     }

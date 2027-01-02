@@ -30,7 +30,8 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 ///     created meanwhile, or an account of theirs committed meanwhile, is not among them. The deletion refuses
 ///     itself whole, and the request is answered as a deadlock's victim is (NFR-33): <c>503</c> with the data
 ///     store's "temporarily unavailable" message, nothing kept, one Warning line, and the same request sent again
-///     goes through. It was answered <c>500</c>.
+///     goes through. It was answered <c>500</c>. The line says that the deletion met a row committed after its
+///     locks, and of which kind (#426): without that it is the line of a database that went away.
 /// </summary>
 /// <remarks>
 ///     The overlap is made, not hoped for, with the machinery of <see cref="LockOrderTests" />: one request is held
@@ -93,7 +94,7 @@ public class HolderDeletionRaceTests(PostgresFixture db)
         Assert.Equal(CustomerAccountStatuses.Active, kept.Status);
         Assert.Equal(Plan.GrowthId, kept.PlanId);
         Assert.Equal(holder.Id, kept.PersonId);
-        api.AssertLoggedOnce();
+        api.AssertLoggedOnce(met: "a scope");
 
         // And sent again, it goes through, and takes the new scope with the holder
         using var retry = await DeleteAsync(api, useCase, holder);
@@ -135,7 +136,7 @@ public class HolderDeletionRaceTests(PostgresFixture db)
         var kept = (await AccountAsync(account))!;
         Assert.Equal(CustomerAccountStatuses.Active, kept.Status);
         Assert.Equal(person.Id, kept.PersonId);
-        api.AssertLoggedOnce();
+        api.AssertLoggedOnce(met: "a customer account");
 
         // And sent again, it goes through, under the account's lock
         using var retry = await DeleteAsync(api, useCase, person);
@@ -523,14 +524,20 @@ public class HolderDeletionRaceTests(PostgresFixture db)
         RecordingLogger<ExceptionMiddleware> Unhandled) : IDisposable
     {
         /// <summary>
-        ///     One line for the 503, at Warning, naming the route by its template and nothing of the caller or the
-        ///     rows (NFR-22), with no exception beside it, and none for an unhandled exception.
+        ///     One line for the 503, at Warning, naming the route by its template and saying why (#426): the deletion
+        ///     met a row committed after its locks, and of which kind, so the line does not read as a database that
+        ///     went away. Nothing of the caller or the rows, no id of either kind (NFR-22), no exception beside it,
+        ///     and no line for an unhandled exception.
         /// </summary>
-        public void AssertLoggedOnce()
+        public void AssertLoggedOnce(string met)
         {
             var (level, message) = Assert.Single(Answered.Entries);
             Assert.Equal(LogLevel.Warning, level);
-            Assert.Matches(@"^Request to api/[a-z-]+(/\{\w+(:\w+)?\})?(/[a-z-]+)* answered 503 \(trace [0-9a-f]+\)$", message);
+            Assert.Matches(
+                @"^Request to api/[a-z-]+(/\{\w+(:\w+)?\})?(/[a-z-]+)* answered 503 \(trace [0-9a-f]+\): " +
+                $"the deletion met {met} of the person's committed after it took its locks$",
+                message);
+            Assert.DoesNotMatch(@"\d", message[message.IndexOf("): ", StringComparison.Ordinal)..]);
             Assert.Empty(Answered.Exceptions);
             Assert.Empty(Unhandled.Entries);
         }

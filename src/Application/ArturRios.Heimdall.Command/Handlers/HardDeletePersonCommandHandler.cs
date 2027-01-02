@@ -75,7 +75,8 @@ public class HardDeletePersonCommandHandler(
     IScopeCascades scopeCascades,
     IWriteTransactions transactions,
     IInvariantLocks locks,
-    ICustomerScopeCascade customerCascade)
+    ICustomerScopeCascade customerCascade,
+    IServerErrorExplainer serverErrors)
     : ICommandHandlerAsync<HardDeletePersonCommand, HardDeletePersonCommandOutput>
 {
     public async Task<DataOutput<HardDeletePersonCommandOutput?>> HandleAsync(HardDeletePersonCommand command, CancellationToken cancellationToken = default)
@@ -150,6 +151,9 @@ public class HardDeletePersonCommandHandler(
 
         if (cascade.Failed)
         {
+            // A lost race is answered as an outage is, so the request's log line says which it was (#426).
+            cascade.ExplainRace(serverErrors);
+
             return output.WithErrors(cascade.Errors);
         }
 

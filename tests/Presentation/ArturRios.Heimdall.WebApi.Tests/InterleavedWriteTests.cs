@@ -771,7 +771,8 @@ public class InterleavedWriteTests(PostgresFixture db)
         var persons = new EfRepository<Person, long>(context);
 
         return new DeletePersonCommandHandler(persons, new ScopeOwnershipChecker(persons), new AtomicWrites(context),
-            new WriteTransactions(context), new InvariantLocks(context), TestCustomerScopeCascade.For(context));
+            new WriteTransactions(context), new InvariantLocks(context), TestCustomerScopeCascade.For(context),
+            TestServerErrors.OutsideARequest);
     }
 
     private static AddScopeOwnerCommandHandler AddScopeOwner(AppDbContext context)

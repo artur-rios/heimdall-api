@@ -85,7 +85,8 @@ public class RequestErasureCommandHandler(
     IAtomicWrites atomicWrites,
     IWriteTransactions transactions,
     IInvariantLocks locks,
-    ICustomerScopeCascade customerCascade)
+    ICustomerScopeCascade customerCascade,
+    IServerErrorExplainer serverErrors)
     : ICommandHandlerAsync<RequestErasureCommand, RequestErasureCommandOutput>
 {
     public async Task<DataOutput<RequestErasureCommandOutput?>> HandleAsync(RequestErasureCommand command, CancellationToken cancellationToken = default)
@@ -229,6 +230,9 @@ public class RequestErasureCommandHandler(
 
             if (cascade.Failed)
             {
+                // A lost race is answered as an outage is, so the request's log line says which it was (#426).
+                cascade.ExplainRace(serverErrors);
+
                 return output.WithErrors(cascade.Errors);
             }
         }
