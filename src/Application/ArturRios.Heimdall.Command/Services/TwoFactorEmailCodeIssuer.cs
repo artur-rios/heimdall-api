@@ -42,8 +42,8 @@ public class TwoFactorEmailCodeIssuer(
         CancellationToken cancellationToken = default) =>
         ReissueAsync(twoFactorAuth, email, static () => { }, cancellationToken);
 
-    public async Task<IEnumerable<string>?> ReissueAsync(TwoFactorAuth twoFactorAuth, string email, Action stored,
-        CancellationToken cancellationToken = default)
+    public async Task<IEnumerable<string>?> ReissueAsync(TwoFactorAuth twoFactorAuth, string email,
+        Action handingOver, CancellationToken cancellationToken = default)
     {
         var code = CustomRandom.Text(new RandomStringOptions
         {
@@ -89,18 +89,20 @@ public class TwoFactorEmailCodeIssuer(
             }
 
             await transaction.CommitAsync();
-
-            // The code is stored: from here on a failure is no longer one of a code that could not be (#414).
-            stored();
         }
+
+        // FR-SR-17: a User's code comes from their scope's sender, an administrator's from Heimdall's.
+        var sender = await scopeEmailSenders.ForPersonIdAsync(twoFactorAuth.PersonId, cancellationToken);
+
+        // The code is stored and its sender read: the next thing done with it is the hand-over. A failure up
+        // to here mailed nothing, stored code or not (#414, #420); one from here on is the sender's.
+        handingOver();
 
         // Delivery is attempted only after the code is persisted, and its outcome is deliberately
         // not reported. A caller who receives nothing asks for another (UC-46) or logs in again;
         // telling them the send failed would say something about the address, and telling them it
         // succeeded would not be true of the inbox anyway.
-        // FR-SR-17: a User's code comes from their scope's sender, an administrator's from Heimdall's.
-        await emailSender.SendAsync(email, code, await scopeEmailSenders.ForPersonIdAsync(twoFactorAuth.PersonId,
-            cancellationToken));
+        await emailSender.SendAsync(email, code, sender);
 
         return null;
     }

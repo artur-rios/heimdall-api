@@ -26,19 +26,21 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 
 /// <summary>
 ///     The send an email two-factor setup reserves (UC-36, FR-2F-19) is given back when the setup fails before
-///     its code is stored (FR-PE-16, #414), through HTTP against the real database: the request answers its
-///     failure, nothing is mailed, the person's account-email budget is exactly what it was before the request,
-///     and the same request sent again goes through at once. It used to stay charged, so the retry was refused
-///     <c>429</c> until the cooldown ended, and at a first setup the person held no earlier code to use meanwhile.
+///     its code is handed to the sender (FR-PE-16, #414, #420), through HTTP against the real database: the
+///     request answers its failure, nothing is mailed, the person's account-email budget is exactly what it was
+///     before the request, and the same request sent again goes through at once. It used to stay charged, so the
+///     retry was refused <c>429</c> until the cooldown ended, and the person held no code that worked meanwhile.
 /// </summary>
 /// <remarks>
 ///     <para>
-///         <b>Where the line is.</b> Everything between the reservation and the commit of the new code gives
-///         the send back: the pending configuration's creation, the retirement of a code held, the new code's
-///         insert, the commit, and whatever is thrown there. Once the code is stored the send stands, whatever
-///         follows: the read of the scope's sender, a sender that throws, the configuration's last save. A
-///         commit the database applied and reported as lost cannot be told from one it never saw (#413), so
-///         its send is given back too: the code it stored was never mailed.
+///         <b>Where the line is.</b> Everything between the reservation and the hand-over of the new code to
+///         the sender gives the send back, stored code or not: the pending configuration's creation, the
+///         retirement of a code held, the new code's insert, the commit, the read of the scope's sender that
+///         follows it (#420), and whatever is thrown there. Once the code is handed to the sender the send
+///         stands, whatever follows: a sender that throws, the configuration's last save. A commit the
+///         database applied and reported as lost cannot be told from one it never saw (#413), so its send is
+///         given back too. That code, and the one a failed read of the sender leaves stored, was never mailed:
+///         the retry replaces it.
 ///     </para>
 ///     <para>
 ///         <b>How they are failed.</b> A statement or a commit by the switches of
@@ -65,7 +67,7 @@ public class SetupCodeSendReturnedTests(PostgresFixture db)
     private const string NotGivenBack = "The send reserved for a two-factor setup code";
     private static readonly TimeSpan s_bound = TimeSpan.FromSeconds(30);
 
-    // Up to the commit of the new code: the send is given back.
+    // Up to the hand-over of the new code to the sender: the send is given back.
 
     [FunctionalTheory]
     [InlineData(false, "INSERT", Configurations)]
@@ -233,7 +235,50 @@ public class SetupCodeSendReturnedTests(PostgresFixture db)
         await AssertTheRetryGoesThroughAsync(api, person, before);
     }
 
-    // Once the code is stored: the send stands.
+    [FunctionalTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GivenTheReadOfTheScopesSenderFailsOnceTheCodeIsStored_WhenAMemberInitiatesAnEmailSetup_ThenTheSendIsGivenBackAndTheRetryReplacesTheUnmailedCode(
+        bool pending)
+    {
+        // Given a scope's member with a budget in use, at their first setup or with a pending one whose code they
+        // hold, and the read of their scope's sender (FR-SR-17), which follows the commit of the code, failing
+        var scope = await Seeds.ScopeAsync(db);
+        var person = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { EmailPrefix = "send-back-read", MemberOf = scope });
+        var before = await SeedBudgetInUseAsync(person);
+        if (pending)
+        {
+            await SeedPendingSetupAsync(person);
+        }
+
+        var fault = new FailingCommand("SELECT", "scope", containing: "email_sender_address");
+        using var api = StartApi(fault);
+        api.Host.Authorize(TestTokens.For(person.PublicId, (int)Roles.User, scope.PublicId));
+
+        // When (UC-36)
+        using var failed = await EnableAsync(api);
+
+        // Then the request fails with its code stored and not mailed, and a code held retired
+        Assert.True(fault.Fired);
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+        Assert.Empty(api.Mailed(person.Email));
+        bool[] stored = pending ? [true, false] : [false];
+        Assert.Equal(stored, (await CodesAsync(person)).Select(code => code.Used));
+
+        // And the send is given back: nothing was handed to the sender (FR-PE-16, #420)
+        Assert.Equal(before, await BudgetAsync(person));
+        Assert.Empty(api.Setup.Entries);
+
+        // And sent again at once, the request is admitted and replaces the unmailed code: every earlier code is
+        // retired, and the one live code is the one mailed
+        var mail = await AssertTheRetryIsAdmittedAsync(api, person, before);
+        Assert.Equal([.. stored.Select(_ => true), false], (await CodesAsync(person)).Select(code => code.Used));
+
+        // And that code confirms the setup (UC-37)
+        await AssertConfirmsAsync(api, person, mail.Code);
+    }
+
+    // Once the code is handed to the sender: the send stands.
 
     [FunctionalFact]
     public async Task GivenTheSenderThrows_WhenAnEmailSetupIsInitiated_ThenTheSendStaysChargedAndTheRetryIsRefused()
@@ -276,31 +321,6 @@ public class SetupCodeSendReturnedTests(PostgresFixture db)
         Assert.Single(api.Mailed(person.Email));
 
         // And the send stays charged: asked again, it is refused
-        await AssertTheSendStaysChargedAsync(api, person, before);
-    }
-
-    [FunctionalFact]
-    public async Task GivenTheReadOfTheScopesSenderFailsOnceTheCodeIsStored_WhenAMemberInitiatesAnEmailSetup_ThenTheSendStaysChargedAndTheRetryIsRefused()
-    {
-        // Given a scope's member at their first setup, and the read of their scope's sender (FR-SR-17), which
-        // follows the commit of the code, failing
-        var scope = await Seeds.ScopeAsync(db);
-        var person = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { EmailPrefix = "send-kept-read", MemberOf = scope });
-        var before = await SeedBudgetInUseAsync(person);
-        var fault = new FailingCommand("SELECT", "scope", containing: "email_sender_address");
-        using var api = StartApi(fault);
-        api.Host.Authorize(TestTokens.For(person.PublicId, (int)Roles.User, scope.PublicId));
-
-        // When (UC-36)
-        using var failed = await EnableAsync(api);
-
-        // Then the request fails with its code stored and not mailed
-        Assert.True(fault.Fired);
-        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
-        Assert.Empty(api.Mailed(person.Email));
-        Assert.Equal([false], (await CodesAsync(person)).Select(code => code.Used));
-
-        // And the send stays charged: the code was stored (FR-PE-16 gives back a send whose code was not)
         await AssertTheSendStaysChargedAsync(api, person, before);
     }
 
@@ -403,7 +423,14 @@ public class SetupCodeSendReturnedTests(PostgresFixture db)
     ///     The same request sent again, inside what would be the cooldown of the send given back: it is admitted,
     ///     mails one code and charges it to the window that was open, and that code confirms the setup (UC-37).
     /// </summary>
-    private async Task AssertTheRetryGoesThroughAsync(Api api, Person person, Budget before)
+    private async Task AssertTheRetryGoesThroughAsync(Api api, Person person, Budget before) =>
+        await AssertConfirmsAsync(api, person, (await AssertTheRetryIsAdmittedAsync(api, person, before)).Code);
+
+    /// <summary>
+    ///     The first half of <see cref="AssertTheRetryGoesThroughAsync" />: the retry is admitted, mails one code,
+    ///     returned, and charges it to the window that was open.
+    /// </summary>
+    private async Task<Mail> AssertTheRetryIsAdmittedAsync(Api api, Person person, Budget before)
     {
         var sentAt = DateTime.UtcNow.AddSeconds(-1);
 
@@ -417,7 +444,7 @@ public class SetupCodeSendReturnedTests(PostgresFixture db)
         Assert.Equal(before.WindowEndsAt, charged.WindowEndsAt);
         Assert.InRange(charged.LastSentAt!.Value, sentAt, DateTime.UtcNow.AddSeconds(1));
 
-        await AssertConfirmsAsync(api, person, mail.Code);
+        return mail;
     }
 
     private async Task AssertConfirmsAsync(Api api, Person person, string code)

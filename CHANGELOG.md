@@ -24,6 +24,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- An email two-factor setup whose code is stored and never mailed no longer keeps its send counted (#420). Since
+  #414 (below) a setup with the email method (UC-36, `POST /api/auth/2fa/enable`) gives the send it reserved from
+  the person's account-email budget (FR-PE-16) back when it fails before its code is stored. One failure after
+  that was left out: the read of the scope's sender (FR-SR-17), which follows the commit of the code. When it
+  failed, nothing was mailed, the code the person held from an earlier setup was already retired, and the send
+  stayed counted: the same request sent again was refused `429` "An email of this kind was sent to you recently.
+  Try again in a few minutes." until the cooldown ended, and the person held no code that worked meanwhile.
+  Reproduced through HTTP against PostgreSQL with that read failed, at a first setup and over a pending one. The
+  send is now given back for any failure before the code is handed to the email sender, stored code or not: the
+  budget is put back as it was, the request still answers the failure it had, and the retry goes through at once,
+  retires the stored, unmailed code and mails a new one, which confirms the setup. Once the code is handed to the
+  sender the send stays counted, whatever the sender then does with it, as it does when the save of the
+  configuration that follows fails. This is for a setup's code only, as #414 is. FR-PE-16, FR-2F-19 and UC-36
+  (step 4, AF-36h) say so. No request or response changes shape, and there is no migration.
+
 - A two-factor code resend the password-hash gate sheds is logged as a warning, not as an error (#419). Since #412
   (below) whatever a genuine resend (UC-46, `POST /api/auth/2fa/challenge/resend`) throws after the check of its
   token is answered the uniform `200` and logged once at Error as "A two-factor email code was not sent again: its
@@ -59,9 +74,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   cooldown shorter than the request, such as 0), nothing is given back and the count stays at or above what was
   sent (NFR-27), shown with one request held and the other run beside it, and with ten racing. A commit that fails for a temporary reason may
   have been applied (#413): its send is given back too, since the code it stored was never mailed, and the retry
-  replaces that code. Once the code is stored the send stays counted, whatever follows: the read of the scope's
-  sender, the sender, the save of the configuration. If the return itself fails, the answer is unchanged, the send
-  stays counted as before, and the handler logs at Error "The send reserved for a two-factor setup code could not
+  replaces that code. Once the code is handed to the sender the send stays counted, whatever follows: the sender,
+  the save of the configuration (a failed read of the scope's sender, which lies between the commit and the
+  hand-over, is #420, above). If the return itself fails, the answer is unchanged, the send stays counted as
+  before, and the handler logs at Error "The send reserved for a two-factor setup code could not
   be given back: its return failed", with the exception and without the address (NFR-22); when it finds the budget
   changed it logs at Warning "The send reserved for a two-factor setup code was not given back: the account-email
   budget has changed since it was reserved". This is for a setup's code only: a verification link asked for again

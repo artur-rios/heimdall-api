@@ -289,27 +289,33 @@ public class TwoFactorEmailCodeIssuerTests
         Assert.Empty(fixture.Sent);
     }
 
+    // The moment a caller is told of (UC-36, FR-PE-16, #420): the hand-over of the code to the sender. Whatever
+    // fails before it mailed nothing.
+
     [UnitFact]
-    public async Task GivenACallerAsksWhenTheCodeIsStored_WhenReissuing_ThenItIsToldOnceAfterTheCommitAndBeforeTheMail()
+    public async Task GivenACallerAsksWhenTheCodeIsHandedOver_WhenReissuing_ThenItIsToldOnceAfterTheScopesSenderIsReadAndBeforeTheMail()
     {
-        // Given a caller that notes what had happened by the time it was told (UC-36, FR-PE-16)
-        var fixture = NewFixture();
-        var told = new List<(int Committed, int Sent)>();
+        // Given a caller that notes what had happened by the time it was told
+        var senders = new StubScopeEmailSenders();
+        var fixture = NewFixture() with { ScopeSenders = senders };
+        var told = new List<(int Committed, int SendersRead, int Sent)>();
 
         // When
         var errors = await fixture.Issuer().ReissueAsync(
-            fixture.TwoFactorAuth, Email, () => told.Add((fixture.Transactions.Committed, fixture.Sent.Count)));
+            fixture.TwoFactorAuth,
+            Email,
+            () => told.Add((fixture.Transactions.Committed, senders.PersonIdsAsked.Count, fixture.Sent.Count)));
 
-        // Then
+        // Then — the code is stored and its sender read, and nothing is mailed yet
         Assert.Null(errors);
-        Assert.Equal([(1, 0)], told);
+        Assert.Equal([(1, 1, 0)], told);
         Assert.Single(fixture.Sent);
     }
 
     [UnitTheory]
     [InlineData(true, false)]
     [InlineData(false, true)]
-    public async Task GivenAWriteOfTheReissueIsRefused_WhenACallerAsksWhenTheCodeIsStored_ThenItIsNeverTold(
+    public async Task GivenAWriteOfTheReissueIsRefused_WhenACallerAsksWhenTheCodeIsHandedOver_ThenItIsNeverTold(
         bool refuseCreate, bool refuseUpdate)
     {
         // Given a store that refuses the new code, or the retirement of the one outstanding
@@ -327,9 +333,30 @@ public class TwoFactorEmailCodeIssuerTests
     }
 
     [UnitFact]
-    public async Task GivenTheSenderThrows_WhenACallerAsksWhenTheCodeIsStored_ThenItWasToldBeforeTheFailure()
+    public async Task GivenTheReadOfTheScopesSenderThrows_WhenACallerAsksWhenTheCodeIsHandedOver_ThenItIsNeverToldThoughTheCodeIsStored()
     {
-        // Given a sender that throws: the code is stored by then, which is what the caller must be able to tell
+        // Given the read of the scope's sender (FR-SR-17), which follows the commit of the code, throwing
+        var failure = new InvalidOperationException("The sender could not be read.");
+        var fixture = NewFixture() with { ScopeSenders = new FailingScopeEmailSenders(failure) };
+        var told = 0;
+
+        // When
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => fixture.Issuer().ReissueAsync(fixture.TwoFactorAuth, Email, () => told++));
+
+        // Then — the code is stored, and nothing was handed to the sender: the caller is not told
+        Assert.Same(failure, thrown);
+        Assert.Equal(0, told);
+        Assert.Equal(1, fixture.Transactions.Committed);
+        Assert.Single(fixture.Codes());
+        Assert.Empty(fixture.Sent);
+    }
+
+    [UnitFact]
+    public async Task GivenTheSenderThrows_WhenACallerAsksWhenTheCodeIsHandedOver_ThenItWasToldBeforeTheFailure()
+    {
+        // Given a sender that throws: the code was handed to it by then, which is what the caller must be able
+        // to tell
         var fixture = NewFixture();
         fixture.Sender
             .Setup(sender => sender.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EmailSender?>()))

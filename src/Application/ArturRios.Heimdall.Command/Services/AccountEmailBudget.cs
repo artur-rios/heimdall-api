@@ -32,9 +32,10 @@ namespace ArturRios.Heimdall.Command.Services;
 ///         closed.
 ///     </para>
 ///     <para>
-///         <b>The one send that is given back</b> (#414) is a two-factor setup's whose code could not be
-///         stored: nothing was mailed, and at a first setup the person holds no earlier code to use while
-///         the cooldown runs, where a verification link or a changed address leaves them what they had.
+///         <b>The one send that is given back</b> (#414, #420) is a two-factor setup's whose code was never
+///         handed to the sender, stored or not: nothing was mailed, and the person holds no code that works
+///         while the cooldown runs (none at a first setup, a retired one once its replacement is stored),
+///         where a verification link or a changed address leaves them what they had.
 ///         <see cref="TryReturnAsync" /> puts the budget back as the reservation found it, by one
 ///         conditional write that applies only while the budget still is as that reservation left it
 ///         (<see cref="IAtomicWrites.TryReturnAccountEmailAsync" />), so it can only ever give back the

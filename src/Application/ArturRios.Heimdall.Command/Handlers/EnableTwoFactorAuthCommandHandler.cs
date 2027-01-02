@@ -56,16 +56,18 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///         never held back by it.
 ///     </para>
 ///     <para>
-///         <b>A reserved send that mailed nothing is given back</b> (AF-36h, FR-PE-16, #414). Whatever fails
-///         between the reservation and the commit of the new code — the pending configuration's creation, the
-///         retirement of an earlier code, the code's insert, the commit, an exception thrown there — leaves
-///         nothing mailed, and the send used to stay charged: the retry was refused for the cooldown, and at
-///         a first setup the person held no earlier code to use meanwhile. The budget is now put back as the
-///         reservation found it, by one conditional write that applies only while the budget still is as
-///         this request's reservation left it (<see cref="AccountEmailBudget.TryReturnAsync" />), and the
-///         request answers the failure it had. Once the code is stored the send stands, whatever follows:
-///         the read of the scope's sender, the sender, the configuration's last save. A return that fails, or
-///         that finds the budget changed, changes nothing of the answer: it is logged, and the send stays
+///         <b>A reserved send that mailed nothing is given back</b> (AF-36h, FR-PE-16, #414, #420). Whatever
+///         fails between the reservation and the hand-over of the new code to the sender — the pending
+///         configuration's creation, the retirement of an earlier code, the code's insert, the commit, the
+///         read of the scope's sender once the code is stored, an exception thrown there — leaves nothing
+///         mailed, and the send used to stay charged: the retry was refused for the cooldown, and the person
+///         held no code that worked meanwhile, at a first setup or once the one they held was retired. The
+///         budget is now put back as the reservation found it, by one conditional write that applies only
+///         while the budget still is as this request's reservation left it
+///         (<see cref="AccountEmailBudget.TryReturnAsync" />), and the request answers the failure it had; the
+///         retry replaces a code stored and never mailed. Once the code is handed to the sender the send
+///         stands, whatever follows: a sender that fails, the configuration's last save. A return that fails,
+///         or that finds the budget changed, changes nothing of the answer: it is logged, and the send stays
 ///         charged as it did before.
 ///     </para>
 /// </remarks>
@@ -164,25 +166,25 @@ public class EnableTwoFactorAuthCommandHandler(
             return output.WithError(refusal);
         }
 
-        // AF-36h (FR-PE-16, #414): until the new code is stored nothing can have been mailed, so a failure up
-        // to there gives the send back, whether it is answered or thrown. The request answers that failure
-        // either way.
+        // AF-36h (FR-PE-16, #414, #420): until the new code is handed to the sender nothing can have been
+        // mailed, so a failure up to there gives the send back, whether it is answered or thrown and whether
+        // the code was stored or not. The request answers that failure either way.
         var reserved = AccountEmailBudgetState.Of(person);
-        var codeStored = false;
+        var handedOver = false;
 
         try
         {
             var result = await InitiateAsync(
-                output, person, existing, wantsApp, wantsEmail, () => codeStored = true, cancellationToken);
+                output, person, existing, wantsApp, wantsEmail, () => handedOver = true, cancellationToken);
 
-            if (!result.Success && !codeStored)
+            if (!result.Success && !handedOver)
             {
                 await GiveBackAsync(person, reserved, replaced);
             }
 
             return result;
         }
-        catch when (!codeStored)
+        catch when (!handedOver)
         {
             await GiveBackAsync(person, reserved, replaced);
 
@@ -192,12 +194,12 @@ public class EnableTwoFactorAuthCommandHandler(
 
     /// <summary>
     ///     UC-36 steps 2 to 5, once the request is admitted: the pending configuration, the secret and the
-    ///     code of the methods selected. <paramref name="codeStored" /> is called when the email code is
-    ///     committed (<see cref="ITwoFactorEmailCodeIssuer" />).
+    ///     code of the methods selected. <paramref name="handingOver" /> is called just before the email code
+    ///     is handed to the sender (<see cref="ITwoFactorEmailCodeIssuer" />).
     /// </summary>
     private async Task<DataOutput<EnableTwoFactorAuthCommandOutput?>> InitiateAsync(
         DataOutput<EnableTwoFactorAuthCommandOutput?> output, Person person, TwoFactorAuth? existing,
-        bool wantsApp, bool wantsEmail, Action codeStored, CancellationToken cancellationToken)
+        bool wantsApp, bool wantsEmail, Action handingOver, CancellationToken cancellationToken)
     {
         // UC-36 step 2: create a pending row, or reuse the existing not-yet-confirmed one (AF-36d).
         var twoFactorAuth = existing;
@@ -256,7 +258,7 @@ public class EnableTwoFactorAuthCommandHandler(
         if (wantsEmail)
         {
             var reissue = await emailCodeIssuer.ReissueAsync(
-                twoFactorAuth, person.Email, codeStored, cancellationToken);
+                twoFactorAuth, person.Email, handingOver, cancellationToken);
 
             if (reissue is not null)
             {
