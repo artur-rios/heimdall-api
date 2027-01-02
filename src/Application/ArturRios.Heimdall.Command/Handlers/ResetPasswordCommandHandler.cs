@@ -9,7 +9,6 @@ using ArturRios.Mediator.Command.Interfaces;
 using ArturRios.Output;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 
 namespace ArturRios.Heimdall.Command.Handlers;
 
@@ -52,18 +51,35 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///         lets only one of two requests carrying it go on, and the transaction is what stops a failed
 ///         write from taking the token with it, so the person can follow the same link again. A write
 ///         refused because the person changed is not a failure, and the token stays spent (FR-PR-08).
-///         Retiring the person's other links runs after that transaction has committed: it is clean-up
-///         after a reset that has happened, so a failure there is logged and the reset is still
-///         reported as done.
+///     </para>
+///     <para>
+///         <b>The person's other links are retired by the same transaction</b> (#427). UC-12 issues a
+///         token per request without retiring the last, so a person who asked twice holds two live
+///         links. Once one of them has changed the password, the others are exactly what this use case
+///         exists to expire: a way to change it again, from an inbox that may be the reason the reset
+///         was needed. Nothing else ends them: a link carries no security stamp, and is refused only
+///         when spent, expired or its person no longer eligible. So they are marked as used with the
+///         password, or the password is not written at all: retired afterwards, in a transaction of
+///         their own, they stayed live whenever that second step did not run, as after a commit the
+///         database applied and reported as failed, whose retry is answered AF-13b and retires nothing.
+///         Already-expired tokens are left alone. They are refused by AF-13a either way, and rewriting
+///         them would only make a dead token report a different reason for being dead.
+///     </para>
+///     <para>
+///         <b>The links first, by id, then the person</b> (#260, #383). The transaction writes several
+///         of the person's links and the person's row, so it takes the links' locks in one statement,
+///         in ascending id order, before its first write
+///         (<see cref="IAtomicWrites.LockLivePasswordResetTokensAsync" />): the order of
+///         <see cref="IScopeCascades" />. A hard delete of the person or of their scope, and the reset
+///         another of their links makes, then wait at the first of them, holding nothing this reset
+///         asks for next.
 ///     </para>
 /// </remarks>
 public class ResetPasswordCommandHandler(
     IValidator<ResetPasswordCommand> validator,
     IAsyncReadOnlyRepository<PasswordResetToken, long> tokenReader,
-    IAsyncRepository<PasswordResetToken, long> tokenWriter,
     IAtomicWrites atomicWrites,
-    IWriteTransactions transactions,
-    ILogger<ResetPasswordCommandHandler> logger)
+    IWriteTransactions transactions)
     : ICommandHandlerAsync<ResetPasswordCommand, ResetPasswordCommandOutput>
 {
     public async Task<DataOutput<ResetPasswordCommandOutput?>> HandleAsync(ResetPasswordCommand command, CancellationToken cancellationToken = default)
@@ -134,6 +150,11 @@ public class ResetPasswordCommandHandler(
         // hash, so no row lock waits on Argon2.
         await using (var transaction = await transactions.BeginAsync())
         {
+            // Every live link of the person, the one presented among them, locked by id before any is
+            // written and before the person's row: the order every transaction takes them in (#383,
+            // IScopeCascades). The statements below then wait for none of them.
+            await atomicWrites.LockLivePasswordResetTokensAsync(token.PersonId, now);
+
             // UC-13 step 4, for the presented token, brought forward and made atomic: the token is
             // spent before the password changes, by a write only one request can win. Two requests
             // carrying the same token both pass the checks above; only one may set a password with it,
@@ -153,6 +174,15 @@ public class ResetPasswordCommandHandler(
             // rotation is needed.
             var written = await atomicWrites.TrySetPasswordAsync(person, newHash, newSalt, now);
 
+            // UC-13 step 4, for every other link the person still holds: retired by the transaction
+            // that wrote the password, so that no reset is kept without it (#427). Not when the write
+            // was refused: no password changed, and the links are left to AF-13e, or were retired by
+            // the address change that refused it (FR-PE-17).
+            if (written)
+            {
+                await atomicWrites.RetireLivePasswordResetTokensAsync(token.PersonId, now);
+            }
+
             // Committed whether or not the password was written: a write refused because the person
             // changed is an answer, not a failure, and the token stays spent (FR-PR-08). Only a write
             // that fails — an exception, here — leaves the transaction to roll back.
@@ -164,57 +194,9 @@ public class ResetPasswordCommandHandler(
             }
         }
 
-        // UC-13 step 4, for every other token the person still holds.
-        await RetireOtherTokensAsync(token, now);
-
         // UC-13 step 5.
         return output
             .WithData(new ResetPasswordCommandOutput())
             .WithMessage(AuthMessages.PasswordResetSuccessful);
-    }
-
-    /// <summary>
-    ///     UC-13 step 4, applied to every reset token the person still holds rather than only the one
-    ///     presented. UC-12 issues a token per request without retiring the last, so a person who
-    ///     clicked "forgot password" twice has two live links. Once one of them has changed the
-    ///     password, the others are exactly what this use case exists to expire: a way to change it
-    ///     again, from an inbox that may be the reason the reset was needed.
-    /// </summary>
-    /// <remarks>
-    ///     <para>
-    ///         Already-expired tokens are left alone. They are refused by AF-13a either way, and
-    ///         rewriting them would only make a dead token report a different reason for being dead.
-    ///     </para>
-    ///     <para>
-    ///         Best effort (#209): the password has already been reset, so a failure here is logged and
-    ///         not reported — the links it leaves live expire within the hour. It runs in a transaction
-    ///         of its own so that a failure retires none of them and leaves nothing pending for the
-    ///         next save, the audit entry's.
-    ///     </para>
-    /// </remarks>
-    private async Task RetireOtherTokensAsync(PasswordResetToken token, DateTime now)
-    {
-        try
-        {
-            await using var transaction = await transactions.BeginAsync();
-
-            // One row after another, each locked until the commit: by id, the order every write takes a
-            // person's links in (#383), which the shared retirement reads them in.
-            var errors = await PasswordResetTokenRetirement.RetireLiveAsync(tokenReader, tokenWriter, token.PersonId, now);
-
-            if (errors is not null)
-            {
-                logger.LogWarning("The other password reset links of a reset password could not be retired: {Errors}",
-                    string.Join(" | ", errors));
-
-                return;
-            }
-
-            await transaction.CommitAsync();
-        }
-        catch (Exception exception)
-        {
-            logger.LogWarning(exception, "The other password reset links of a reset password could not be retired");
-        }
     }
 }

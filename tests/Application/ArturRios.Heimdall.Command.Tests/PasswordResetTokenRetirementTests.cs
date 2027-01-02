@@ -6,7 +6,7 @@ using ArturRios.Util.Test.Mock;
 
 namespace ArturRios.Heimdall.Command.Tests;
 
-// Unit tests for PasswordResetTokenRetirement (UC-08's FR-PE-17, UC-13 step 4): the shared pass that marks a
+// Unit tests for PasswordResetTokenRetirement (UC-08's FR-PE-17): the pass that marks a
 // person's live reset tokens used, leaving expired and already-used tokens and other people's tokens alone.
 public class PasswordResetTokenRetirementTests
 {

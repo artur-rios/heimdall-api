@@ -1,7 +1,9 @@
 using System.Data.Common;
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using ArturRios.Data.Relational.Core.Repositories;
+using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
@@ -141,6 +143,37 @@ public class ThrownOutageTests(PostgresFixture db)
 
         // And sent again, it goes through
         await AssertRetryDeletesAsync(api, route, scope, member);
+    }
+
+    [FunctionalFact]
+    public async Task GivenTheRetirementOfAPersonsOtherResetLinksFailsForATemporaryReason_WhenAnswered_ThenItIs503NothingIsKeptAndARetryRetiresThem()
+    {
+        // Given a member holding two live reset links, and the statement that retires the one not followed
+        // failing: the second write of the table, after the one that spends the link presented, in the
+        // transaction that has by then written the password (#427)
+        var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = await Seeds.ScopeAsync(db) });
+        var token = await SeedResetTokenAsync(member);
+        var other = await SeedResetTokenAsync(member);
+        var request = new { token, newPassword = "N3w-Passw0rd!" };
+        var fault = new FailingCommand("UPDATE", "password_reset_token", occurrence: 2, transient: true);
+        using var api = StartApi(fault);
+
+        // When the link is followed (UC-13)
+        using var failed = await api.Host.Client.PostAsJsonAsync("/api/auth/password-reset", request);
+
+        // Then the request is told to retry, and nothing of the reset is kept: both links are live, and the
+        // password is the old one
+        Assert.True(fault.Fired);
+        await AssertTemporarilyUnavailableAsync(failed);
+        Assert.Equal(new[] { false, false }, await UsedAsync(token, other));
+        Assert.Equal(member.PasswordHash, await PasswordHashAsync(member));
+        Assert.IsType<InjectedDatabaseFault>(api.AssertLoggedOnceAsTemporary().GetBaseException());
+
+        // And sent again, it goes through, and the other link is retired with it
+        using var retry = await api.Host.Client.PostAsJsonAsync("/api/auth/password-reset", request);
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        Assert.Equal(new[] { true, true }, await UsedAsync(token, other));
+        Assert.NotEqual(member.PasswordHash, await PasswordHashAsync(member));
     }
 
     [FunctionalFact]
@@ -293,6 +326,42 @@ public class ThrownOutageTests(PostgresFixture db)
         {
             yield return current;
         }
+    }
+
+    private async Task<string> SeedResetTokenAsync(Person person)
+    {
+        var token = SingleUseToken.New();
+
+        await using var context = db.CreateContext();
+        context.PasswordResetTokens.Add(new PasswordResetToken
+        {
+            PersonId = person.Id,
+            TokenHash = SingleUseTokenHash.Of(token),
+            ExpiresAt = DateTime.UtcNow.AddHours(1)
+        });
+        await context.SaveChangesAsync();
+
+        return token;
+    }
+
+    /// <summary>Whether each of the reset links is spent, in the order given.</summary>
+    private async Task<bool[]> UsedAsync(params string[] tokens)
+    {
+        await using var context = db.CreateContext();
+        var used = new List<bool>();
+
+        foreach (var hash in tokens.Select(SingleUseTokenHash.Of))
+        {
+            used.Add(await context.PasswordResetTokens.Where(x => x.TokenHash == hash).Select(x => x.Used).SingleAsync());
+        }
+
+        return [.. used];
+    }
+
+    private async Task<byte[]> PasswordHashAsync(Person person)
+    {
+        await using var context = db.CreateContext();
+        return await context.Persons.Where(x => x.Id == person.Id).Select(x => x.PasswordHash).SingleAsync();
     }
 
     private async Task AssertNothingDeletedAsync(Scope scope, Person member)

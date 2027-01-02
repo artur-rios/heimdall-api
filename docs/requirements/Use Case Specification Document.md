@@ -1042,7 +1042,7 @@ requests; a person who receives nothing asks again, as for any email that does n
 | **Actors** | Anonymous |
 | **Description** | Set a new password using a valid reset token |
 | **Preconditions** | A valid, non-expired reset token exists |
-| **Postconditions** | Person's password is updated; the token is marked as used; every token the person held is revoked (FR-AU-11) |
+| **Postconditions** | Person's password is updated; the token is marked as used, and so is every other live reset token of the person; every token the person held is revoked (FR-AU-11) |
 
 **Main Flow:**
 
@@ -1057,8 +1057,13 @@ requests; a person who receives nothing asks again, as for any email that does n
    password beside the old stamp, and a write refused because the person changed meanwhile leaves the
    person, stamp included, as it was (answered as AF-13e). Marking the token and writing the password
    are one transaction: if the write fails, neither is kept, and the same link can be followed again
-   (#209). The person's other live reset tokens are then marked as used too; that is clean-up after the
-   reset, so a failure there is logged and does not change the answer.
+   (#209). The person's other live reset tokens are marked as used in that transaction too (#427): once a
+   reset has changed the password, no other reset link of the person works, for nothing else ends one (a
+   link carries no security stamp). If they cannot be retired, nothing of the reset is kept, the answer is
+   that failure's, and the same link can be followed again. A write refused because the person changed
+   retires none of them. The transaction takes the locks of the person's live links first, in ascending id
+   order, and then the person's row, the order the hard deletions take them in (NFR-33): another link of
+   the same person followed at the same moment waits for them, and is then answered AF-13b.
 5. The system returns success. The person signs in again with the new password; a session opened with
    the old one, by them or by anybody else, ends at its next request.
 
@@ -1067,7 +1072,7 @@ requests; a person who receives nothing asks again, as for any email that does n
 | ID | Condition | Outcome |
 | ---- | ----------- | --------- |
 | AF-13a | Token expired | Return `400 Bad Request` — "Token expired" |
-| AF-13b | Token already used — including by a request carrying the same token at the same time (NFR-27): exactly one of them sets a password | Return `400 Bad Request` — "Token already used" |
+| AF-13b | Token already used — including by a request carrying the same token at the same time (NFR-27): exactly one of them sets a password — or retired by the reset another of the person's links made (step 4) | Return `400 Bad Request` — "Token already used" |
 | AF-13c | Token not found | Return `400 Bad Request` — "Invalid token" |
 | AF-13d | New password fails validation | Return `400 Bad Request` with validation errors |
 | AF-13e | The token's person may no longer be acted on: since the link was mailed they were put under a restriction on processing (NFR-24), logically deleted or anonymised, or can no longer sign in (FR-AU-06, FR-AU-07); checked before the token's expiry and use, and again by the write in step 4 (FR-PR-08) | As AF-13c: `400 Bad Request` — "Invalid token". Nothing is written, the token included, so a restricted record is preserved |

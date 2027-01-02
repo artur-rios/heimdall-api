@@ -24,6 +24,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A password reset retires the person's other reset links in the transaction that writes the password (#427). A
+  person who asked for a link more than once holds several live ones (UC-12 issues one per request, UC-52 another),
+  and nothing but the reset that follows one of them ends the others: a link carries no security stamp. The reset
+  (UC-13, `POST /api/auth/password-reset`) spent its link and wrote the password in one transaction and retired the
+  others afterwards, in a second one, as clean-up whose failure was only logged. Whenever that second step did not
+  run, the other links kept working until they expired, against a password they were not issued for: when the
+  commit was applied by the database and reported as failed (`503` since #413; the retry is answered "Token already
+  used." and retired nothing), and when the retirement itself failed. Reproduced through HTTP against PostgreSQL
+  with such a commit and two live links: the second link answered `200` and set the password again. The other links
+  are now marked as used by the transaction that spends the link and writes the password, so a reset is kept with
+  them or not at all. It first locks the person's live links in ascending id order, in one statement, and then
+  writes the person's row: the order `IScopeCascades` sets (#260, #383), so a hard delete of the person or of their
+  scope waits for the reset, holding nothing it asks for next. A link past expiry is left as it is, and a reset
+  refused because the person changed meanwhile (AF-13e) retires nothing. **What changes for a caller:** a reset
+  whose other links cannot be retired is answered as that failure, `503` "The data store is temporarily unavailable.
+  Please retry." for a temporary one, with nothing kept and the link still good, where it answered `200` and left
+  the links live; and of two links of one person followed at the same moment only the first sets the password,
+  where both could, the second over the first: the second waits and is answered `400` "Token already used."
+  (AF-13b). No status is new to the endpoint, and the OpenAPI document is unchanged. **Operators:** the Warning
+  "The other password reset links of a reset password could not be retired" is no longer written; such a failure
+  is the request's own `503` or `500` line. No migration. The verification of an address (UC-14) still retires the
+  person's other verification links after its transaction: one left live only verifies the address it was mailed
+  to again.
+
 - The Warning line of a person's deletion that lost a race says so (#426). Since #402 a logical deletion (UC-09), a
   hard deletion (UC-10) or a person's own erasure request (UC-42) that finds a scope or a customer account of
   theirs committed after it took its locks is answered `503` "The data store is temporarily unavailable. Please

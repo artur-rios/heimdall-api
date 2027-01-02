@@ -252,6 +252,48 @@ public interface IAtomicWrites
     /// <summary>UC-13: spends a password reset token that is unexpired at <paramref name="now" />. Once.</summary>
     Task<bool> TryConsumePasswordResetTokenAsync(PasswordResetToken token, DateTime now);
 
+    /// <summary>
+    ///     UC-13 step 4, before the reset's first write: takes the row locks of every password reset token of the
+    ///     person <paramref name="personId" /> that is unused and unexpired at <paramref name="now" />, the one
+    ///     presented among them, in ascending id order and in one statement
+    ///     (<c>SELECT … ORDER BY id FOR UPDATE</c>), for the caller's <see cref="IWriteTransaction" />.
+    /// </summary>
+    /// <remarks>
+    ///     The reset writes several of a person's links, the one it spends and the others it retires
+    ///     (<see cref="RetireLivePasswordResetTokensAsync" />), and the person's row between them. Taken here, by
+    ///     id and before the person's row, they are taken as every transaction takes them
+    ///     (<see cref="IScopeCascades" />, #260, #383): a hard delete of the person or of their scope, or the
+    ///     reset another of their links makes, waits at the first of them holding nothing this one asks for next.
+    ///     A link another transaction spent or removed while this one waited is not among those locked.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    ///     No transaction is open: the locks would end with the statement.
+    /// </exception>
+    Task LockLivePasswordResetTokensAsync(long personId, DateTime now);
+
+    /// <summary>
+    ///     UC-13 step 4, after the password is written: marks as used every password reset token of the person
+    ///     <paramref name="personId" /> that is still unused and unexpired at <paramref name="now" />, in one
+    ///     statement, inside the transaction that wrote the password (#427). An expired token is left as it is
+    ///     (AF-13a answers it either way), and so is another person's.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         The caller holds those stored when it took its locks
+    ///         (<see cref="LockLivePasswordResetTokensAsync" />), so the statement waits for none of them, in
+    ///         whatever order it scans.
+    ///     </para>
+    ///     <para>
+    ///         A link issued since (UC-12, UC-52) is retired with them: it was stored before the reset was kept.
+    ///         Its insert is committed by then, and a transaction that takes the person's links by id reaches
+    ///         the ones held here first and waits there, so nobody holds it. The exception is a link with a
+    ///         lower id than one held here that is stored only after these locks were taken, two links issued at
+    ///         once and committed out of the order of their ids: such a transaction could hold it and wait here.
+    ///         A request PostgreSQL ends there is answered as NFR-33 says.
+    ///     </para>
+    /// </remarks>
+    Task RetireLivePasswordResetTokensAsync(long personId, DateTime now);
+
     /// <summary>UC-14: spends an email verification token that is unexpired at <paramref name="now" />. Once.</summary>
     Task<bool> TryConsumeEmailVerificationTokenAsync(EmailVerificationToken token, DateTime now);
 

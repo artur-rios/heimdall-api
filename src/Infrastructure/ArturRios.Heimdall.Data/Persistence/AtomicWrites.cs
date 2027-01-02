@@ -488,6 +488,23 @@ public sealed class AtomicWrites(AppDbContext context) : IAtomicWrites
         return consumed;
     }
 
+    public Task LockLivePasswordResetTokensAsync(long personId, DateTime now)
+    {
+        // The column names come from the model, never from input; the person and the time stay parameters.
+        var names = new IdOrderedRowLocks.Names(context);
+        var person = names.Column<PasswordResetToken>(nameof(PasswordResetToken.PersonId));
+        var used = names.Column<PasswordResetToken>(nameof(PasswordResetToken.Used));
+        var expiresAt = names.Column<PasswordResetToken>(nameof(PasswordResetToken.ExpiresAt));
+
+        return IdOrderedRowLocks.TakeAsync<PasswordResetToken>(
+            context, $"{person} = {{0}} AND NOT {used} AND {expiresAt} > {{1}}", personId, now);
+    }
+
+    public Task RetireLivePasswordResetTokensAsync(long personId, DateTime now) =>
+        context.PasswordResetTokens
+            .Where(x => x.PersonId == personId && !x.Used && x.ExpiresAt > now)
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.Used, true));
+
     public async Task<bool> TryConsumeEmailVerificationTokenAsync(EmailVerificationToken token, DateTime now)
     {
         var consumed = await context.EmailVerificationTokens
