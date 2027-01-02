@@ -189,6 +189,13 @@ the error statuses each handler can answer, which `scripts/error_responses.py` r
 passes). The Web API embeds that file and documents each operation's error responses from it, so a
 change to a handler, a validator or a status map changes the file too: commit it with the document.
 
+The script also lists the `503` the pipeline answers when a handler's code throws a temporary database
+failure or meets a saturated password-hash gate, wherever the code reaches either. A handler that
+catches whatever its work throws, and answers as if nothing had been thrown, says so with
+`[ContainsItsFailures]` on its class, and is listed with none of those. The script takes the handler's
+word for it, so `OpenApiResponseContractTests` lists each handler that carries the attribute with the
+tests that hold it to it through HTTP.
+
 ## Documentation
 
 The documentation site lives in heimdall-docs, at <https://git.techcraftsmen.net/artur-rios/heimdall-docs> (its GitHub

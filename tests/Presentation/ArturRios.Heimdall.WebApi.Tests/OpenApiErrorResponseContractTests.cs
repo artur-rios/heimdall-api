@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ArturRios.Data.Relational.Core.Repositories;
+using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.WebApi.Documentation;
 using ArturRios.Heimdall.WebApi.Security;
 using ArturRios.Heimdall.WebApi.Tests.Support;
@@ -22,7 +23,8 @@ namespace ArturRios.Heimdall.WebApi.Tests;
 ///     one its action's map really gives that status (by the message's text, as the server looks it
 ///     up), that the source names it, that every error a handler fails with directly is listed, and
 ///     that the hashing paths, the paths to the persistence layer's own statements (#382) and the paths to
-///     the database at all (#422) are the ones the source reaches from both ends.
+///     the database at all (#422) are the ones the source reaches from both ends, and that a handler which
+///     contains its failures documents none of their 503s (#423).
 /// </remarks>
 public partial class OpenApiResponseContractTests
 {
@@ -35,6 +37,19 @@ public partial class OpenApiResponseContractTests
         ErrorResponseCatalog.Validation, ErrorResponseCatalog.PasswordHash, ErrorResponseCatalog.Deadlock,
         ErrorResponseCatalog.DataStore, ErrorResponseCatalog.RetryAdvisor
     ];
+
+    // The statuses of a failure that is thrown, which the pipeline's filters answer: a handler that contains its
+    // failures ([ContainsItsFailures]) lists none of them.
+    private static readonly string[] s_thrownMarkers =
+        [ErrorResponseCatalog.PasswordHash, ErrorResponseCatalog.Deadlock, ErrorResponseCatalog.DataStore];
+
+    // The operations whose handler contains its failures, each with the tests that hold it to the attribute's
+    // promise through HTTP: every statement of its work failing in turn, and all of them at once. A handler
+    // marked without them fails the audit below.
+    private static readonly Dictionary<string, Type> s_containedFailures = new()
+    {
+        ["Auth_ResendTwoFactorChallengeCode"] = typeof(UniformResendAnswerTests)
+    };
 
     // What ErrorResponseFilter writes for ErrorSource.Deadlock, as far as a reader needs to tell it apart.
     private const string DeadlockSentence = "to break a deadlock";
@@ -233,12 +248,17 @@ public partial class OpenApiResponseContractTests
             }
         } while (changed);
 
-        var hashing = Actions()
+        var reached = Actions()
             .Select(action => action.OperationId)
             .Where(operationId => MediatorInput().Match(ActionSourceOf(operationId)) is { Success: true } input
                                   && marked.Contains(HandlerPath(input.Groups[1].Value)))
             .Order(StringComparer.Ordinal)
             .ToList();
+
+        // A handler that contains its failures logs a saturated gate and answers as ever: the resend, which
+        // hashes the code it issues inside its catch (#423).
+        var contained = OperationsContainingTheirFailures();
+        var hashing = reached.Where(operationId => !contained.Contains(operationId)).ToList();
 
         // The gate's 503 is the only one that carries Retry-After.
         var documenting = Operations(document)
@@ -250,6 +270,8 @@ public partial class OpenApiResponseContractTests
             .ToList();
 
         Assert.Contains("Auth_Login", hashing);
+        Assert.Contains("Auth_ResendTwoFactorChallengeCode", reached);
+        Assert.DoesNotContain("Auth_ResendTwoFactorChallengeCode", hashing);
         Assert.Equal(hashing, documenting);
 
         foreach (var operationId in hashing)
@@ -309,12 +331,17 @@ public partial class OpenApiResponseContractTests
             }
         } while (changed);
 
-        var reaching = Actions()
+        var reached = Actions()
             .Select(action => action.OperationId)
             .Where(operationId => MediatorInput().Match(ActionSourceOf(operationId)) is { Success: true } input
                                   && marked.Contains(HandlerPath(input.Groups[1].Value)))
             .Order(StringComparer.Ordinal)
             .ToList();
+
+        // A handler that contains its failures logs the statement PostgreSQL ended, or the commit that failed,
+        // and answers as ever: the resend, whose reissue locks and commits inside its catch (#423).
+        var contained = OperationsContainingTheirFailures();
+        var reaching = reached.Where(operationId => !contained.Contains(operationId)).ToList();
 
         var documenting = Operations(document)
             .Where(operation => operation.Operation.GetProperty("responses").TryGetProperty("503", out var response)
@@ -327,6 +354,8 @@ public partial class OpenApiResponseContractTests
         Assert.Contains("Scope_HardDelete", reaching);
         Assert.Contains("Auth_ResetPassword", reaching);
         Assert.DoesNotContain("Scope_GetById", reaching);
+        Assert.Contains("Auth_ResendTwoFactorChallengeCode", reached);
+        Assert.DoesNotContain("Auth_ResendTwoFactorChallengeCode", reaching);
         Assert.Equal(reaching, documenting);
 
         foreach (var operationId in reaching)
@@ -397,11 +426,17 @@ public partial class OpenApiResponseContractTests
             }
         } while (changed);
 
-        var reaching = Actions()
+        var reached = Actions()
             .Select(action => action.OperationId)
             .Where(operationId => MediatorInput().Match(ActionSourceOf(operationId)) is { Success: true } input
                                   && marked.Contains(HandlerPath(input.Groups[1].Value)))
             .ToHashSet();
+
+        // A handler that contains its failures logs the statement the database failed and answers as ever: the
+        // resend, whose every read and write is inside its catch (#423). It is anonymous, so nothing reads a
+        // caller for it either.
+        var contained = OperationsContainingTheirFailures();
+        var reaching = reached.Where(operationId => !contained.Contains(operationId)).ToHashSet();
 
         // ActorLivenessFilter reads the caller of every operation that takes a person's token, before its action.
         var authenticated = Operations(document)
@@ -421,6 +456,9 @@ public partial class OpenApiResponseContractTests
         Assert.Contains("Auth_Login", reaching);
         Assert.DoesNotContain("Auth_Login", authenticated);
         Assert.NotEmpty(authenticated);
+        Assert.Contains("Auth_ResendTwoFactorChallengeCode", reached);
+        Assert.DoesNotContain("Auth_ResendTwoFactorChallengeCode", reaching);
+        Assert.DoesNotContain("Auth_ResendTwoFactorChallengeCode", authenticated);
         Assert.Equal(reaching.Union(authenticated).Order(StringComparer.Ordinal), documenting);
 
         // The anonymous operations that answer from memory: they only hand the request to a queue, or read nothing.
@@ -461,6 +499,43 @@ public partial class OpenApiResponseContractTests
             ErrorResponseCatalog.Entries.Where(entry => entry.Value.TryGetValue(503, out var listed)
                                                         && listed.Contains(ErrorResponseCatalog.Deadlock)),
             entry => Assert.Contains(ErrorResponseCatalog.DataStore, entry.Value[503]));
+    }
+
+    [UnitFact]
+    public void GivenHandlersThatContainTheirFailures_WhenCatalogAndDocumentRead_ThenNeitherListsA503OfWhatTheyThrow()
+    {
+        using var document = LoadDocument();
+        var operations = Operations(document).ToDictionary(operation => operation.OperationId);
+
+        // The attribute is a promise the script cannot check, so each handler that carries it is listed here
+        // with the tests that hold it to the promise through HTTP.
+        var contained = OperationsContainingTheirFailures();
+
+        Assert.Equal(s_containedFailures.Keys.Order(StringComparer.Ordinal), contained.Order(StringComparer.Ordinal));
+
+        // And no other class carries it: the script reads it on a handler's own file alone.
+        Assert.Equal(
+            contained.Count,
+            typeof(ContainsItsFailuresAttribute).Assembly.GetTypes()
+                .Count(type => type.GetCustomAttribute<ContainsItsFailuresAttribute>() is not null));
+
+        foreach (var operationId in contained)
+        {
+            Assert.DoesNotContain(
+                ErrorResponseCatalog.For(operationId).Values.SelectMany(entries => entries),
+                entry => s_thrownMarkers.Contains(entry));
+        }
+
+        // The resend returns no error and is anonymous, so nothing is left that answers 503: the catalogue has
+        // no entry for it and the document lists none (FR-2F-16, #412). What the pipeline around the handler
+        // answers stays: the 400 of a body that cannot be bound, the limiters' 429, and the 500 of a failure
+        // outside the catch, such as the check of the token's.
+        const string resend = "Auth_ResendTwoFactorChallengeCode";
+
+        Assert.Empty(ErrorResponseCatalog.For(resend));
+        Assert.Equal(
+            ["200", "400", "408", "413", "414", "415", "429", "431", "500", "502", "504", "505"],
+            Statuses(operations[resend].Operation));
     }
 
     [UnitFact]
@@ -630,6 +705,26 @@ public partial class OpenApiResponseContractTests
         Assert.True(field is not null, $"{symbol} is not a message constant");
 
         return (string)field.GetValue(null)!;
+    }
+
+    /// <summary>
+    ///     The operations whose handler carries <see cref="ContainsItsFailuresAttribute" />, read from the compiled
+    ///     handlers: the other end from the script, which reads the attribute's name in the handler's source.
+    /// </summary>
+    private static HashSet<string> OperationsContainingTheirFailures()
+    {
+        var handlers = typeof(ContainsItsFailuresAttribute).Assembly.GetTypes()
+            .Where(type => type.GetCustomAttribute<ContainsItsFailuresAttribute>() is not null)
+            .Select(type => type.Name)
+            .ToHashSet();
+
+        return
+        [
+            .. Actions()
+                .Select(action => action.OperationId)
+                .Where(operationId => MediatorInput().Match(ActionSourceOf(operationId)) is { Success: true } input
+                                      && handlers.Contains($"{input.Groups[1].Value}Handler"))
+        ];
     }
 
     private static string HandlerPath(string input) =>

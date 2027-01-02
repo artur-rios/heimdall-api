@@ -44,6 +44,12 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///         was decided: the answer only ever said that a code was sent if there was anything to send.
 ///     </para>
 ///     <para>
+///         <b>So the document lists no <c>503</c> for it</b> (#423). <see cref="ContainsItsFailuresAttribute" />
+///         says so to the catalogue of error responses, which otherwise lists the <c>503</c> of every failure
+///         the code reaches. The promise it carries is this handler's to keep: nothing outside the catch
+///         reaches the database or derives a password hash.
+///     </para>
+///     <para>
 ///         <b>It never extends the challenge.</b> Extending the window would mean returning a new
 ///         challenge token, and one could only be returned for a challenge that was real — exactly
 ///         the oracle above. So a reissue puts a fresh code inside the existing window and never
@@ -66,6 +72,7 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///         makes the budget per-challenge rather than per-account.
 ///     </para>
 /// </remarks>
+[ContainsItsFailures]
 public class ResendTwoFactorChallengeCodeCommandHandler(
     IAsyncReadOnlyRepository<Person, long> personReader,
     IAsyncReadOnlyRepository<TwoFactorAuth, long> twoFactorReader,

@@ -76,8 +76,8 @@ public class WidgetController(CommandMediator commandMediator) : Controller
 """
 
 
-def handler(body, parameters="TimeProvider clock"):
-    return textwrap.dedent(f"""\
+def handler(body, parameters="TimeProvider clock", attribute=""):
+    return attribute + textwrap.dedent(f"""\
         public class UpdateWidgetCommandHandler(
             {parameters})
             : ICommandHandlerAsync<UpdateWidgetCommand, UpdateWidgetCommandOutput>
@@ -340,6 +340,106 @@ class DeriveTests(unittest.TestCase):
             extra)
 
         self.assertEqual({"404": ["WidgetMessages.WidgetNotFound"]}, catalog["Widget_Update"])
+
+    # A handler that reaches everything the pipeline answers 503 for when it is thrown: a repository, a lock
+    # statement of the persistence layer's own and the password-hash gate, all inside the one catch.
+    THROWING = {
+        "src/Domain/ArturRios.Heimdall.Domain/Persistence/IWidgetLocks.cs":
+            "public interface IWidgetLocks\n{\n    Task LockAsync(long widgetId);\n}\n",
+    }
+    THROWING_PARAMETERS = "IAsyncReadOnlyRepository<Widget, long> widgetReader, IWidgetLocks locks"
+    THROWING_BODY = """\
+        try
+        {
+            await locks.LockAsync(1);
+            await widgetReader.Query().AnyAsync();
+            await PasswordHashGate.Shared.TextMatchesAsync(command.Name, "hash", "salt");
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "The widget was not updated");
+        }
+        """
+
+    def test_given_a_handler_that_throws_to_the_pipeline_when_derived_then_each_503_of_a_thrown_failure_is_listed(self):
+        catalog = self.derive(handler(self.THROWING_BODY, self.THROWING_PARAMETERS), self.THROWING)
+
+        self.assertEqual(
+            {"503": [error_responses.DATA_STORE, error_responses.DEADLOCK, error_responses.PASSWORD_HASH]},
+            catalog["Widget_Update"])
+
+    def test_given_a_handler_that_contains_its_failures_when_derived_then_no_503_of_a_thrown_failure_is_listed(self):
+        catalog = self.derive(
+            handler(self.THROWING_BODY, self.THROWING_PARAMETERS, "[ContainsItsFailures]\n"), self.THROWING)
+
+        self.assertNotIn("Widget_Update", catalog)
+
+    def test_given_a_handler_that_contains_its_failures_when_derived_then_the_errors_it_returns_are_still_listed(self):
+        body = self.THROWING_BODY + """\
+            if (command.Id == default) return output.WithError(WidgetMessages.WidgetNotFound);
+            var update = await widgetWriter.UpdateAsync(widget);
+            if (!update.Success) return output.WithErrors(update.Errors);
+            """
+
+        catalog = self.derive(
+            handler(body, self.THROWING_PARAMETERS + ", IAsyncRepository<Widget, long> widgetWriter",
+                    "[ContainsItsFailures]\n"),
+            self.THROWING)
+
+        self.assertEqual(
+            {
+                "404": ["WidgetMessages.WidgetNotFound"],
+                "409": [
+                    "RelationalErrors.ConcurrencyMessage",
+                    "RelationalErrors.IntegrityViolationMessage",
+                    "RelationalErrors.UniqueViolationMessage",
+                ],
+                "503": ["RelationalErrors.TransientMessage"],
+            },
+            catalog["Widget_Update"])
+
+    def test_given_the_marker_named_only_in_a_comment_when_derived_then_the_503_of_a_thrown_failure_is_listed(self):
+        catalog = self.derive(
+            handler(self.THROWING_BODY, self.THROWING_PARAMETERS, "// [ContainsItsFailures] was considered.\n"),
+            self.THROWING)
+
+        self.assertEqual(
+            {"503": [error_responses.DATA_STORE, error_responses.DEADLOCK, error_responses.PASSWORD_HASH]},
+            catalog["Widget_Update"])
+
+    def test_given_the_marker_on_a_service_the_handler_reaches_when_derived_then_the_503_of_a_thrown_failure_is_listed(self):
+        service = {
+            "src/Application/Sample.Command/Services/WidgetCheck.cs": textwrap.dedent("""\
+                [ContainsItsFailures]
+                public sealed class WidgetCheck(IAsyncReadOnlyRepository<Widget, long> widgetReader)
+                {
+                    public async Task<bool> ExistsAsync()
+                    {
+                        try
+                        {
+                            return await widgetReader.Query().AnyAsync();
+                        }
+                        catch (Exception)
+                        {
+                            return false;
+                        }
+                    }
+                }
+                """),
+        }
+
+        catalog = self.derive(handler("await widgetCheck.ExistsAsync();", "WidgetCheck widgetCheck"), service)
+
+        self.assertEqual({"503": [error_responses.DATA_STORE]}, catalog["Widget_Update"])
+
+    def test_given_the_marker_on_a_handler_that_catches_nothing_when_derived_then_it_is_refused(self):
+        with self.assertRaises(SystemExit) as refused:
+            self.derive(handler(
+                "await widgetReader.Query().AnyAsync();", "IAsyncReadOnlyRepository<Widget, long> widgetReader",
+                "[ContainsItsFailures]\n"))
+
+        self.assertIn("UpdateWidgetCommandHandler.cs", str(refused.exception))
+        self.assertIn("ContainsItsFailures", str(refused.exception))
 
     def test_given_the_repository_when_derived_then_the_committed_catalog_is_current(self):
         self.assertEqual(

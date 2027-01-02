@@ -107,7 +107,10 @@ public enum ErrorSource
 ///     <c>--check</c> fails when the committed file is out of date. Each entry is a status and what
 ///     answers it: message constants (<c>ScopeMessages.ScopeNotFound</c>), and the markers
 ///     <see cref="Validation" />, <see cref="PasswordHash" />, <see cref="Deadlock" />,
-///     <see cref="DataStore" /> and <see cref="RetryAdvisor" />.
+///     <see cref="DataStore" /> and <see cref="RetryAdvisor" />. <see cref="PasswordHash" />,
+///     <see cref="Deadlock" /> and <see cref="DataStore" /> stand for a failure that is thrown to the
+///     pipeline's filters, so a handler that catches whatever its work throws and says so
+///     (<c>[ContainsItsFailures]</c>, the two-factor code resend) is listed with none of them (#423).
 /// </remarks>
 public static class ErrorResponseCatalog
 {
