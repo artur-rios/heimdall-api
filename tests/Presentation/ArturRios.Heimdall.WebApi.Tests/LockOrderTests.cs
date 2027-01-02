@@ -107,34 +107,37 @@ public class LockOrderTests(PostgresFixture db)
     }
 
     [FunctionalFact]
-    public async Task GivenAResetRetiringThePersonsOtherLinks_WhenAnotherOfTheirLinksIsFollowed_ThenBothFinish()
+    public async Task GivenAResetHoldingThePersonsLinks_WhenAnotherOfTheirLinksIsFollowed_ThenOnlyTheFirstResetsThePassword()
     {
         // Given a person with four reset links: two that are followed, and between them two that are not, the
-        // later of those stored first; and the reset of the first held once it has retired one of the two
+        // later of those stored first; and the reset of the first held once it has written the password, with
+        // the other links still to retire (#427)
         var scope = await Seeds.ScopeAsync(db);
         var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope });
         var token = await SeedResetTokenAsync(member);
         await SeedLinksStoredLaterFirstAsync("password_reset_token", member);
         var another = await SeedResetTokenAsync(member);
-        var hold = RetiredLink("password_reset_token");
-        var log = new RecordingLogger<ResetPasswordCommandHandler>();
+        var hold = WrotePassword();
         await using var held = Runtime(hold);
         await using var other = Runtime();
 
-        // When the other link is followed, and its reset goes on to retire the same two links
+        // When the other link is followed
         var (reset, second, blocked) = await OverlapAsync(
             hold,
-            () => ResetPassword(held, log).HandleAsync(new ResetPasswordCommand { Token = token, NewPassword = "N3w-Passw0rd!" }),
+            () => ResetPassword(held).HandleAsync(new ResetPasswordCommand { Token = token, NewPassword = "N3w-Passw0rd!" }),
             other,
-            () => ResetPassword(other, log).HandleAsync(new ResetPasswordCommand { Token = another, NewPassword = "An0ther-Passw0rd!" }));
+            () => ResetPassword(other).HandleAsync(new ResetPasswordCommand { Token = another, NewPassword = "An0ther-Passw0rd!" }));
 
-        // Then the second waited at the link the first held, both went through, and no link is left to follow
+        // Then the second waited at the first of the person's links, holding none of them, and found its own
+        // retired by the reset that went through (AF-13b): no link is left to follow, and the password is the
+        // first's
         Assert.True(blocked);
         Assert.True(reset.Success, string.Join(" | ", reset.Errors));
-        Assert.True(second.Success, string.Join(" | ", second.Errors));
-        Assert.Empty(log.Entries);
+        Assert.Equal([AuthMessages.TokenAlreadyUsed], second.Errors);
         await using var check = db.CreateContext();
         Assert.False(await check.PasswordResetTokens.AnyAsync(x => x.PersonId == member.Id && !x.Used));
+        var stored = await check.Persons.SingleAsync(x => x.Id == member.Id);
+        Assert.True(Hash.TextMatches("N3w-Passw0rd!", stored.PasswordHash, stored.Salt, PasswordHashing.Configuration));
     }
 
     [FunctionalFact]
@@ -170,34 +173,138 @@ public class LockOrderTests(PostgresFixture db)
     }
 
     [FunctionalFact]
-    public async Task GivenAResetRetiringThePersonsOtherLinks_WhenThePersonIsHardDeleted_ThenBothFinish()
+    public async Task GivenAResetHoldingThePersonsLinks_WhenThePersonIsHardDeleted_ThenBothFinish()
     {
-        // Given a member with two more reset links than the one followed, the later of them stored first, and a
-        // reset held once it has retired one of the two
+        // Given a member with three more reset links than the one followed, one issued before it and two after,
+        // the later of those stored first; and a reset held once it has written the password, with the other
+        // links still to retire (#427)
         var scope = await Seeds.ScopeAsync(db);
         var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope });
+        await SeedResetTokenAsync(member);
         var token = await SeedResetTokenAsync(member);
         await SeedLinksStoredLaterFirstAsync("password_reset_token", member);
-        var hold = RetiredLink("password_reset_token");
-        var log = new RecordingLogger<ResetPasswordCommandHandler>();
+        var hold = WrotePassword();
         await using var held = Runtime(hold);
         await using var other = Runtime();
 
-        // When the person is hard-deleted while the reset is about to retire the other link
+        // When the person is hard-deleted, which takes their links by id, the earlier one first
         var (reset, deletion, blocked) = await OverlapAsync(
             hold,
-            () => ResetPassword(held, log).HandleAsync(new ResetPasswordCommand { Token = token, NewPassword = "N3w-Passw0rd!" }),
+            () => ResetPassword(held).HandleAsync(new ResetPasswordCommand { Token = token, NewPassword = "N3w-Passw0rd!" }),
             other,
             () => HardDeletePerson(other).HandleAsync(
                 new HardDeletePersonCommand { Id = member.PublicId, ActingPersonId = Guid.NewGuid() }));
 
-        // Then the deletion waited at the link the reset held, holding none it had still to retire, and both went
-        // through
+        // Then the deletion waited at the first link, which the reset took with the rest before it wrote any,
+        // holding none the reset had still to retire, and both went through
         Assert.True(blocked);
         Assert.True(reset.Success, string.Join(" | ", reset.Errors));
         Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
-        Assert.Empty(log.Entries);
         await AssertGoneAsync(member);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPersonHardDeleteHoldingTheirLinks_WhenOneOfThemIsFollowed_ThenBothFinish()
+    {
+        // Given a member holding two reset links, and their hard delete held once it has removed them, before it
+        // removes the person
+        var person = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = await Seeds.ScopeAsync(db) });
+        await SeedResetTokenAsync(person);
+        var token = await SeedResetTokenAsync(person);
+        var hold = new PauseAfter("DELETE FROM heimdall.password_reset_token");
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When the later link is followed, and its reset asks for the person's links, the earlier one first
+        var (deletion, reset, blocked) = await OverlapAsync(
+            hold,
+            () => HardDeletePerson(held).HandleAsync(
+                new HardDeletePersonCommand { Id = person.PublicId, ActingPersonId = Guid.NewGuid() }),
+            other,
+            () => ResetPassword(other).HandleAsync(new ResetPasswordCommand { Token = token, NewPassword = "N3w-Passw0rd!" }));
+
+        // Then the reset waited at the links holding nothing, least of all the person's row, and the deletion
+        // went through. The reset then found its link gone, and is answered as for one it can no longer spend
+        Assert.True(blocked);
+        Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
+        Assert.Equal([AuthMessages.TokenAlreadyUsed], reset.Errors);
+        await AssertGoneAsync(person);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAResetHoldingThePersonsLinks_WhenAnotherLinkIsIssuedForThem_ThenNeitherWaitsAndNoLinkIsLeft()
+    {
+        // Given a member with a reset link, and a reset held once it has written the password, holding the
+        // link and the person's row
+        var scope = await Seeds.ScopeAsync(db);
+        var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope });
+        var token = await SeedResetTokenAsync(member);
+        var hold = WrotePassword();
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When another link is issued for the person (UC-12, UC-52): an insert, whose foreign key asks for no
+        // more of the person's row than a reset leaves free
+        var (reset, issue, blocked) = await OverlapAsync(
+            hold,
+            () => ResetPassword(held).HandleAsync(new ResetPasswordCommand { Token = token, NewPassword = "N3w-Passw0rd!" }),
+            other,
+            () => ResetLinkService(other).IssueAndSendAsync(member));
+
+        // Then the issue did not wait, both went through, and the reset retired the new link with the rest: it
+        // was stored before the password's transaction ended
+        Assert.False(blocked);
+        Assert.True(reset.Success, string.Join(" | ", reset.Errors));
+        Assert.False(issue.Failed, string.Join(" | ", issue.Errors));
+        await using var check = db.CreateContext();
+        Assert.Equal(2, await check.PasswordResetTokens.CountAsync(x => x.PersonId == member.Id));
+        Assert.False(await check.PasswordResetTokens.AnyAsync(x => x.PersonId == member.Id && !x.Used));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAResetHoldingThePersonsLinks_WhenThePurgeRuns_ThenNeitherWaits()
+    {
+        // Given a member with two live reset links and one a month past expiry, and a reset held once it has
+        // written the password, holding the live ones
+        var scope = await Seeds.ScopeAsync(db);
+        var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope });
+        var token = await SeedResetTokenAsync(member);
+        await SeedResetTokenAsync(member);
+        long expired;
+
+        await using (var seed = db.CreateContext())
+        {
+            var stale = new PasswordResetToken
+            {
+                PersonId = member.Id,
+                TokenHash = SingleUseTokenHash.Of(SingleUseToken.New()),
+                ExpiresAt = DateTime.UtcNow.AddDays(-30)
+            };
+            seed.PasswordResetTokens.Add(stale);
+            await seed.SaveChangesAsync();
+            expired = stale.Id;
+        }
+
+        var hold = WrotePassword();
+        await using var held = Runtime(hold);
+        await using var other = Runtime();
+
+        // When the purge (NFR-19) runs: it takes links past expiry, which a reset neither locks nor writes, and
+        // waits for no row in any case
+        var (reset, purge, blocked) = await OverlapAsync(
+            hold,
+            () => ResetPassword(held).HandleAsync(new ResetPasswordCommand { Token = token, NewPassword = "N3w-Passw0rd!" }),
+            other,
+            () => TokenRetentionPurgeTests.Handler(other, s_everyRowDue).HandleAsync(new PurgeExpiredTokensCommand()));
+
+        // Then the purge did not wait and removed the expired link, and the reset went through and retired the
+        // live ones
+        Assert.False(blocked);
+        Assert.True(purge.Success, string.Join(" | ", purge.Errors));
+        Assert.True(reset.Success, string.Join(" | ", reset.Errors));
+        await using var check = db.CreateContext();
+        Assert.False(await check.PasswordResetTokens.AnyAsync(x => x.Id == expired));
+        Assert.Equal(2, await check.PasswordResetTokens.CountAsync(x => x.PersonId == member.Id && x.Used));
     }
 
     [FunctionalFact]
@@ -231,24 +338,24 @@ public class LockOrderTests(PostgresFixture db)
     }
 
     [FunctionalFact]
-    public async Task GivenAResetRetiringTheMembersOtherLinks_WhenTheirScopeIsHardDeleted_ThenBothFinish()
+    public async Task GivenAResetHoldingTheMembersLinks_WhenTheirScopeIsHardDeleted_ThenBothFinish()
     {
-        // Given a member with two more reset links than the one followed, the later of them stored first, and a
-        // reset held once it has retired one of the two
+        // Given a member with three more reset links than the one followed, one issued before it and two after,
+        // the later of those stored first; and a reset held once it has written the password, with the other
+        // links still to retire (#427)
         var scope = await Seeds.ScopeAsync(db);
         var member = await Seeds.PersonAsync(db, Roles.User, new PersonOptions { MemberOf = scope });
+        await SeedResetTokenAsync(member);
         var token = await SeedResetTokenAsync(member);
         await SeedLinksStoredLaterFirstAsync("password_reset_token", member);
-        var hold = RetiredLink("password_reset_token");
-        var log = new RecordingLogger<ResetPasswordCommandHandler>();
+        var hold = WrotePassword();
         await using var held = Runtime(hold);
         await using var other = Runtime();
 
-        // When the scope is hard-deleted, which deletes its members' links in one statement, while the reset is
-        // about to retire the other link
+        // When the scope is hard-deleted, which takes its members' links by id, the earlier one first
         var (reset, deletion, blocked) = await OverlapAsync(
             hold,
-            () => ResetPassword(held, log).HandleAsync(new ResetPasswordCommand { Token = token, NewPassword = "N3w-Passw0rd!" }),
+            () => ResetPassword(held).HandleAsync(new ResetPasswordCommand { Token = token, NewPassword = "N3w-Passw0rd!" }),
             other,
             () => HardDeleteScope(other).HandleAsync(new HardDeleteScopeCommand { Id = scope.PublicId }));
 
@@ -256,7 +363,6 @@ public class LockOrderTests(PostgresFixture db)
         Assert.True(blocked);
         Assert.True(reset.Success, string.Join(" | ", reset.Errors));
         Assert.True(deletion.Success, string.Join(" | ", deletion.Errors));
-        Assert.Empty(log.Entries);
         await AssertGoneAsync(scope, member);
     }
 
@@ -1837,14 +1943,11 @@ public class LockOrderTests(PostgresFixture db)
     private AppDbContext Runtime(params IInterceptor[] interceptors) =>
         PostgresFixture.CreateContext(db.RuntimeConnectionString, interceptors);
 
-    private static ResetPasswordCommandHandler ResetPassword(
-        AppDbContext context, ILogger<ResetPasswordCommandHandler>? logger = null) => new(
+    private static ResetPasswordCommandHandler ResetPassword(AppDbContext context) => new(
         new ResetPasswordCommandValidator(),
         new EfRepository<PasswordResetToken, long>(context),
-        new EfRepository<PasswordResetToken, long>(context),
         new AtomicWrites(context),
-        new WriteTransactions(context),
-        logger ?? NullLogger<ResetPasswordCommandHandler>.Instance);
+        new WriteTransactions(context));
 
     private static VerifyEmailCommandHandler VerifyEmail(
         AppDbContext context, ILogger<VerifyEmailCommandHandler>? logger = null) => new(
@@ -1930,10 +2033,17 @@ public class LockOrderTests(PostgresFixture db)
         new WriteTransactions(context),
         new AtomicWrites(context));
 
-    private sealed class NoLinkSender : IEmailVerificationSender
+    private sealed class NoLinkSender : IEmailVerificationSender, IPasswordResetSender
     {
         public Task SendAsync(string email, string token, string? linkBase, EmailSender? sender) => Task.CompletedTask;
     }
+
+    /// <summary>The issue of a password reset link (UC-12, UC-52), which mails nothing.</summary>
+    private static PasswordResetService ResetLinkService(AppDbContext context) => new(
+        new EfRepository<PasswordResetToken, long>(context),
+        new EfRepository<Scope, long>(context),
+        new NoLinkSender(),
+        new PasswordResetOptions());
 
     private static ConfirmTwoFactorAuthCommandHandler ConfirmTwoFactor(AppDbContext context) => new(
         new EfRepository<Person, long>(context),
@@ -2125,11 +2235,17 @@ public class LockOrderTests(PostgresFixture db)
     }
 
     /// <summary>
-    ///     Holds a redemption once it has retired one of the person's other links in <paramref name="table" />:
+    ///     Holds a verification once it has retired one of the person's other links in <paramref name="table" />:
     ///     the save of a link it read, which writes the whole row, not the conditional write that spends the link
     ///     presented.
     /// </summary>
     private static PauseAfter RetiredLink(string table) => new($"UPDATE heimdall.{table}", "SET expires_at");
+
+    /// <summary>
+    ///     Holds a reset once it has written the password (UC-13): it has spent the link presented and holds the
+    ///     person's row, and the statement that retires their other links is the one it sends next (#427).
+    /// </summary>
+    private static PauseAfter WrotePassword() => new("UPDATE heimdall.person");
 
     /// <summary>
     ///     A second factor enabled and not yet confirmed (UC-36): the authenticator app, or the email method with

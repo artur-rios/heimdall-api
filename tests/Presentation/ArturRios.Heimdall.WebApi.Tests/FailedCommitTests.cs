@@ -131,6 +131,37 @@ public class FailedCommitTests(PostgresFixture db)
     }
 
     [FunctionalFact]
+    public async Task GivenAResetWhoseCommitWasAppliedAndReportedAsFailed_WhenAnotherLinkOfThePersonIsFollowed_ThenItNoLongerResetsThePassword()
+    {
+        // Given a person holding two live reset links, and the commit of the reset the first one makes applied
+        // by the database and then reported as lost
+        var person = await SeedMemberAsync();
+        var token = await SeedResetTokenAsync(person);
+        var other = await SeedResetTokenAsync(person);
+        var fault = new FailingCommit("UPDATE", ResetTokens, applied: true);
+        using var api = StartApi(fault);
+
+        // When the first link is followed, and followed again as the 503 asks
+        using var failed = await ResetAsync(api, token);
+        using var retry = await ResetAsync(api, token);
+
+        // Then the reset happened, whatever the two answers said
+        Assert.True(fault.Fired);
+        await AssertTemporarilyUnavailableAsync(failed);
+        Assert.Equal(HttpStatusCode.BadRequest, retry.StatusCode);
+        var reset = await PasswordHashAsync(person);
+        Assert.NotEqual(person.PasswordHash, reset);
+
+        // And the other link was retired with it (#427): following it is answered as a spent link is (AF-13b),
+        // and the password stays the one the reset set
+        using var second = await ResetAsync(api, other);
+        var answer = await second.Content.ReadAsStringAsync();
+        Assert.True(HttpStatusCode.BadRequest == second.StatusCode, $"The person's other link answered {(int)second.StatusCode}: {answer}");
+        Assert.Contains(AuthMessages.TokenAlreadyUsed, answer);
+        Assert.Equal(reset, await PasswordHashAsync(person));
+    }
+
+    [FunctionalFact]
     public async Task GivenTheCommitOfATransactionThePersistenceLayerOpensFailsForATemporaryReason_WhenAnswered_ThenItIs503NothingIsKeptAndARetryGoesThrough()
     {
         // Given an application, and the commit of the transaction that stores a credential of it failing

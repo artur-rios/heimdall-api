@@ -60,6 +60,47 @@ public class SingleUseWriteFailureTests(PostgresFixture db)
     }
 
     [FunctionalFact]
+    public async Task GivenTheRetirementOfThePersonsOtherLinksFails_WhenResettingPassword_ThenNothingIsKeptAndTheTokenIsStillUsable()
+    {
+        // Given a person holding two live reset links
+        var person = await Seeds.PersonAsync(db, Roles.SystemAdmin, new PersonOptions { Name = "atomic-retire", EmailPrefix = "atomic-retire" });
+        var token = SingleUseToken.New();
+        var other = SingleUseToken.New();
+        await SeedResetTokenAsync(person, token);
+        await SeedResetTokenAsync(person, other);
+        var before = await PersonAsync(person.Id);
+
+        // The second write of the table: the first spends the link presented, the next retires the other one.
+        var fault = new FailingCommand("UPDATE", "password_reset_token", occurrence: 2);
+
+        // When one is followed and the write that retires the other fails
+        await using (var context = db.CreateContext(fault))
+        {
+            await Assert.ThrowsAnyAsync<Exception>(() => ResetPasswordHandler(context)
+                .HandleAsync(new ResetPasswordCommand { Token = token, NewPassword = NewPassword }));
+        }
+
+        // Then nothing of the reset was kept (#427): both links are live, and the password and the stamp are the
+        // old ones
+        Assert.True(fault.Fired);
+        Assert.False((await ResetTokenAsync(token)).Used);
+        Assert.False((await ResetTokenAsync(other)).Used);
+        var after = await PersonAsync(person.Id);
+        Assert.Equal(before.PasswordHash, after.PasswordHash);
+        Assert.Equal(before.SecurityStamp, after.SecurityStamp);
+
+        // And the next attempt with the link resets the password and retires the other link with it
+        await using var retry = db.CreateContext();
+        var output = await ResetPasswordHandler(retry)
+            .HandleAsync(new ResetPasswordCommand { Token = token, NewPassword = NewPassword });
+
+        Assert.True(output.Success, string.Join(" | ", output.Errors));
+        Assert.True((await ResetTokenAsync(token)).Used);
+        Assert.True((await ResetTokenAsync(other)).Used);
+        Assert.NotEqual(before.PasswordHash, (await PersonAsync(person.Id)).PasswordHash);
+    }
+
+    [FunctionalFact]
     public async Task GivenTheVerifiedFlagWriteFails_WhenVerifyingEmail_ThenTheTokenIsStillUsable()
     {
         // Given
@@ -209,10 +250,8 @@ public class SingleUseWriteFailureTests(PostgresFixture db)
     private static ResetPasswordCommandHandler ResetPasswordHandler(AppDbContext context) => new(
         new ResetPasswordCommandValidator(),
         new EfRepository<PasswordResetToken, long>(context),
-        new EfRepository<PasswordResetToken, long>(context),
         new AtomicWrites(context),
-        new WriteTransactions(context),
-        NullLogger<ResetPasswordCommandHandler>.Instance);
+        new WriteTransactions(context));
 
     private static VerifyEmailCommandHandler VerifyEmailHandler(AppDbContext context) => new(
         new VerifyEmailCommandValidator(),

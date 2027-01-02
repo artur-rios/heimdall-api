@@ -586,8 +586,9 @@ public partial class OpenApiResponseContractTests
             .ToList();
 
         // A result's Errors; the bare collections of a service (the sign-in's code, #424), of a static helper
-        // and of the handler's own method; and two that reach a write and return none of its errors: the reset
-        // logs what its retirement of the other links returns, and the resend what its reissue does (FR-2F-16).
+        // and of the handler's own method; and two that return none: the reset, whose writes are conditional
+        // statements that throw, the retirement of the other links included (#427), and the resend, which logs
+        // what its reissue returns (FR-2F-16).
         Assert.Contains("Scope_HardDelete", returning);
         Assert.Contains("Auth_Login", returning);
         Assert.Contains("Auth_ReapplyErasures", returning);

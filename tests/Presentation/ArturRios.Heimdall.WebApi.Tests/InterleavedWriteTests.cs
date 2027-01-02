@@ -743,10 +743,8 @@ public class InterleavedWriteTests(PostgresFixture db)
     private static ResetPasswordCommandHandler ResetPassword(AppDbContext context) => new(
         new ResetPasswordCommandValidator(),
         new EfRepository<PasswordResetToken, long>(context),
-        new EfRepository<PasswordResetToken, long>(context),
         new AtomicWrites(context),
-        new WriteTransactions(context),
-        NullLogger<ResetPasswordCommandHandler>.Instance);
+        new WriteTransactions(context));
 
     private static VerifyEmailCommandHandler VerifyEmail(AppDbContext context) => new(
         new VerifyEmailCommandValidator(),

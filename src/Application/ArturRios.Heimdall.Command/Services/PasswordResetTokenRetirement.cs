@@ -7,9 +7,10 @@ namespace ArturRios.Heimdall.Command.Services;
 /// <summary>
 ///     Retires a person's outstanding password-reset links when their address changes (UC-08,
 ///     FR-PE-17): a reset link was mailed to the address being replaced, and it would otherwise let
-///     whoever reads that mailbox set the password for the rest of its lifetime. Also when one of them
-///     has reset the password (UC-13 step 4). The counterpart of
-///     <see cref="EmailVerificationTokenRetirement" />, and it leaves the same things alone.
+///     whoever reads that mailbox set the password for the rest of its lifetime. The counterpart of
+///     <see cref="EmailVerificationTokenRetirement" />, and it leaves the same things alone. A reset
+///     retires the person's other links itself, in the transaction that writes the password (UC-13
+///     step 4, #427: <c>IAtomicWrites.RetireLivePasswordResetTokensAsync</c>).
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -19,11 +20,11 @@ namespace ArturRios.Heimdall.Command.Services;
 ///     </para>
 ///     <para>
 ///         <b>In ascending id order</b> (#383). Each token is its own write, so inside a caller's
-///         transaction — UC-13's — the rows are locked one after another. Read with no order they came as
-///         the table stores them, which is not the order of their ids, while the hard delete of the person
-///         (UC-10) removes the same rows by id: each could hold one and wait for the other, and PostgreSQL
-///         ended one with <c>40P01</c>. By id is the order every write takes a person's links in
-///         (<c>IScopeCascades</c>).
+///         transaction, as UC-13's retirement ran until #427, the rows are locked one after another. Read
+///         with no order they came as the table stores them, which is not the order of their ids, while the
+///         hard delete of the person (UC-10) removes the same rows by id: each could hold one and wait for
+///         the other, and PostgreSQL ended one with <c>40P01</c>. By id is the order every write takes a
+///         person's links in (<c>IScopeCascades</c>).
 ///     </para>
 /// </remarks>
 public static class PasswordResetTokenRetirement

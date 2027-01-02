@@ -55,6 +55,19 @@ public sealed class InMemoryAtomicWrites : IAtomicWrites
     public IQueryable<Person>? Persons { get; init; }
 
     /// <summary>
+    ///     The password reset tokens the test's fake repository holds, for the write that reaches past the
+    ///     token it was handed: <see cref="RetireLivePasswordResetTokensAsync" />'s other links of the person.
+    ///     Required by that write and read by no other.
+    /// </summary>
+    public IQueryable<PasswordResetToken>? PasswordResetTokens { get; init; }
+
+    /// <summary>
+    ///     Called as <see cref="RetireLivePasswordResetTokensAsync" /> is about to write, so a test can fail the
+    ///     retirement of a person's other links.
+    /// </summary>
+    public Action? OnPasswordResetTokenRetirement { get; init; }
+
+    /// <summary>
     ///     Called with the account before a conditional write to its row evaluates its condition, as
     ///     <see cref="BeforeConditionalWrite" /> is for a person's.
     /// </summary>
@@ -347,6 +360,24 @@ public sealed class InMemoryAtomicWrites : IAtomicWrites
         token.Used = true;
 
         return Task.FromResult(true);
+    }
+
+    /// <summary>Nothing to lock in memory: the functional tests take the locks against PostgreSQL.</summary>
+    public Task LockLivePasswordResetTokensAsync(long personId, DateTime now) => Task.CompletedTask;
+
+    public Task RetireLivePasswordResetTokensAsync(long personId, DateTime now)
+    {
+        var tokens = PasswordResetTokens ?? throw new InvalidOperationException(
+            $"{nameof(RetireLivePasswordResetTokensAsync)} needs {nameof(PasswordResetTokens)} to find the person's other links.");
+
+        OnPasswordResetTokenRetirement?.Invoke();
+
+        foreach (var live in tokens.Where(x => x.PersonId == personId && !x.Used && x.ExpiresAt > now).ToList())
+        {
+            live.Used = true;
+        }
+
+        return Task.CompletedTask;
     }
 
     public Task<bool> TryConsumeEmailVerificationTokenAsync(EmailVerificationToken token, DateTime now)

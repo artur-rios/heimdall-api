@@ -56,6 +56,13 @@ public sealed record ScopeMemberIds(
 ///         the anonymisation pass's — go by id as EF Core sends them.
 ///     </para>
 ///     <para>
+///         A reset (UC-13) retires the person's other reset links in the transaction that spends the one
+///         presented and writes the password (#427), so it writes several of them with the person's row in
+///         between. It locks every live link of the person by id, in one statement, before it writes any
+///         (<see cref="IAtomicWrites.LockLivePasswordResetTokensAsync" />): the link presented is taken at its
+///         place among the others, and all of them before the person's row, as the list has them.
+///     </para>
+///     <para>
 ///         A scope's pending registrations go the same way (#392). A save deletes several of them by id: the
 ///         confirmation of one (UC-47), which removes its address's others once its person is created and its
 ///         transaction, with the scope's lock, has ended. So <see cref="DeleteMembersAsync" /> locks the

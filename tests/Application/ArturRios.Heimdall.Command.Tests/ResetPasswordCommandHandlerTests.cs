@@ -1,4 +1,3 @@
-using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
 using ArturRios.Heimdall.Command.Services;
@@ -6,14 +5,11 @@ using ArturRios.Heimdall.Command.Tests.Support;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
 using ArturRios.Heimdall.Shared.Messages;
-using ArturRios.Output;
 using ArturRios.Util.Hashing;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
 using FluentValidation;
 using FluentValidation.Results;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace ArturRios.Heimdall.Command.Tests;
@@ -38,8 +34,8 @@ public class ResetPasswordCommandHandlerTests
         Person Person)
     {
         public ResetPasswordCommandHandler Handler(IValidator<ResetPasswordCommand>? validator = null) =>
-            new(validator ?? PassingValidator(), Tokens, Tokens, InMemoryAtomicWrites.Instance,
-                InMemoryWriteTransactions.Instance, NullLogger<ResetPasswordCommandHandler>.Instance);
+            new(validator ?? PassingValidator(), Tokens, new InMemoryAtomicWrites { PasswordResetTokens = Tokens.Query() },
+                InMemoryWriteTransactions.Instance);
     }
 
     private static IValidator<ResetPasswordCommand> PassingValidator()
@@ -186,32 +182,56 @@ public class ResetPasswordCommandHandlerTests
     }
 
     [UnitFact]
-    public async Task GivenTheOtherTokensCannotBeRetired_WhenHandlingResetPassword_ThenTheResetStillSucceeds()
+    public async Task GivenTheOtherTokensCannotBeRetired_WhenHandlingResetPassword_ThenTheResetIsNotCommitted()
     {
-        // Given two live links, and a store that refuses to retire the one not clicked (#209)
+        // Given two live links, and a store that fails when the one not clicked is retired (#427)
         var fixture = await FixtureAsync();
-        var tokens = new FailingUpdateTokens();
-        await TokenForAsync(tokens, fixture.Person, "first-token");
-        var clicked = await TokenForAsync(tokens, fixture.Person, "second-token");
+        await TokenForAsync(fixture.Tokens, fixture.Person, "first-token");
+        await TokenForAsync(fixture.Tokens, fixture.Person, "second-token");
         var transactions = new InMemoryWriteTransactions();
-        var logger = new RecordingLogger<ResetPasswordCommandHandler>();
-        var handler = new ResetPasswordCommandHandler(PassingValidator(), tokens, tokens, InMemoryAtomicWrites.Instance,
-            transactions, logger);
+        var atomicWrites = new InMemoryAtomicWrites
+        {
+            PasswordResetTokens = fixture.Tokens.Query(),
+            OnPasswordResetTokenRetirement = () => throw new InvalidOperationException("The update was refused.")
+        };
+        var handler = new ResetPasswordCommandHandler(PassingValidator(), fixture.Tokens, atomicWrites, transactions);
+
+        // When
+        await Assert.ThrowsAsync<InvalidOperationException>(() => handler.HandleAsync(Command("second-token")));
+
+        // Then the failure is the reset's: retiring the other link is part of it, so its one transaction is
+        // left to roll back, and the link and the password with it (the functional tests show the rollback)
+        Assert.Equal(1, transactions.Begun);
+        Assert.Equal(0, transactions.Committed);
+        Assert.Equal(1, transactions.RolledBack);
+    }
+
+    [UnitFact]
+    public async Task GivenSeveralLiveTokens_WhenHandlingResetPassword_ThenTheyAreRetiredInTheTransactionOfTheReset()
+    {
+        // Given two live links, and writes that record how many transactions had committed when the other
+        // link was retired
+        var fixture = await FixtureAsync();
+        var sibling = await TokenForAsync(fixture.Tokens, fixture.Person, "first-token");
+        await TokenForAsync(fixture.Tokens, fixture.Person, "second-token");
+        var transactions = new InMemoryWriteTransactions();
+        int? committedAtRetirement = null;
+        var atomicWrites = new InMemoryAtomicWrites
+        {
+            PasswordResetTokens = fixture.Tokens.Query(),
+            OnPasswordResetTokenRetirement = () => committedAtRetirement = transactions.Committed
+        };
+        var handler = new ResetPasswordCommandHandler(PassingValidator(), fixture.Tokens, atomicWrites, transactions);
 
         // When
         var output = await handler.HandleAsync(Command("second-token"));
 
-        // Then the password was reset with the clicked token, and the reset is reported as the success
-        // it is: retiring the other link is clean-up after the write, not part of it
+        // Then the other link was retired before the reset's one transaction committed (#427)
         Assert.True(output.Success);
-        Assert.Contains(AuthMessages.PasswordResetSuccessful, output.Messages);
-        Assert.True(clicked.Used);
-        Assert.True(Hash.TextMatches(NewPassword, fixture.Person.PasswordHash, fixture.Person.Salt, PasswordHashing.Configuration));
-
-        // Then — the reset's own transaction committed, the clean-up's did not, and the failure was logged
-        Assert.Equal(2, transactions.Begun);
+        Assert.True(sibling.Used);
+        Assert.Equal(0, committedAtRetirement);
+        Assert.Equal(1, transactions.Begun);
         Assert.Equal(1, transactions.Committed);
-        Assert.Equal(LogLevel.Warning, Assert.Single(logger.Entries).Level);
     }
 
     [UnitFact]
@@ -498,11 +518,14 @@ public class ResetPasswordCommandHandlerTests
         var original = fixture.Person.SecurityStamp;
         Guid? beforeTheWrite = null;
 
-        var atomicWrites = new InMemoryAtomicWrites { OnPasswordWrite = person => beforeTheWrite = person.SecurityStamp };
+        var atomicWrites = new InMemoryAtomicWrites
+        {
+            PasswordResetTokens = fixture.Tokens.Query(),
+            OnPasswordWrite = person => beforeTheWrite = person.SecurityStamp
+        };
 
         var handler = new ResetPasswordCommandHandler(
-            PassingValidator(), fixture.Tokens, fixture.Tokens, atomicWrites,
-            InMemoryWriteTransactions.Instance, NullLogger<ResetPasswordCommandHandler>.Instance);
+            PassingValidator(), fixture.Tokens, atomicWrites, InMemoryWriteTransactions.Instance);
 
         // When
         var output = await handler.HandleAsync(Command("race-token"));
@@ -523,17 +546,18 @@ public class ResetPasswordCommandHandlerTests
     {
         // Given the person eligible when the token is found, and changed before the write
         var fixture = await FixtureAsync();
+        var sibling = await TokenForAsync(fixture.Tokens, fixture.Person, "other-token");
         await TokenForAsync(fixture.Tokens, fixture.Person, "race-token");
         var stamp = fixture.Person.SecurityStamp;
 
         var atomicWrites = new InMemoryAtomicWrites
         {
+            PasswordResetTokens = fixture.Tokens.Query(),
             BeforeConditionalWrite = person => MakeIneligible(person, state)
         };
 
         var handler = new ResetPasswordCommandHandler(
-            PassingValidator(), fixture.Tokens, fixture.Tokens, atomicWrites,
-            InMemoryWriteTransactions.Instance, NullLogger<ResetPasswordCommandHandler>.Instance);
+            PassingValidator(), fixture.Tokens, atomicWrites, InMemoryWriteTransactions.Instance);
 
         // When
         var output = await handler.HandleAsync(Command("race-token"));
@@ -542,15 +566,8 @@ public class ResetPasswordCommandHandlerTests
         Assert.Equal([AuthMessages.TokenInvalid], output.Errors);
         Assert.True(Hash.TextMatches(OldPassword, fixture.Person.PasswordHash, fixture.Person.Salt, PasswordHashing.Configuration));
         Assert.Equal(stamp, fixture.Person.SecurityStamp);
-    }
 
-    // A token store whose updates fail as they do when the database is unavailable; reading, creating
-    // and the atomic consumption (InMemoryAtomicWrites) are unaffected.
-    private sealed class FailingUpdateTokens
-        : AsyncFakeRepository<PasswordResetToken, long>, IAsyncRepository<PasswordResetToken, long>
-    {
-        Task<DataOutput<PasswordResetToken>> IAsyncRepository<PasswordResetToken, long>.UpdateAsync(
-            PasswordResetToken entity, CancellationToken cancellationToken) =>
-            Task.FromResult(DataOutput<PasswordResetToken>.New.WithError("The update was refused."));
+        // Then — no password changed, so the person's other link is left as it was
+        Assert.False(sibling.Used);
     }
 }
