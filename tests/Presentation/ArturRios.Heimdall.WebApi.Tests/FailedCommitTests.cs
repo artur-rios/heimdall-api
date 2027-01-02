@@ -184,7 +184,7 @@ public class FailedCommitTests(PostgresFixture db)
         // Given a reset link, and the commit that spends it ended as a deadlock's victim is (40P01)
         var person = await SeedMemberAsync();
         var token = await SeedResetTokenAsync(person);
-        var fault = new FailingCommit("UPDATE", ResetTokens, sqlState: DeadlockVictimFilter.DeadlockDetected);
+        var fault = new FailingCommit("UPDATE", ResetTokens, sqlState: TemporaryDatabaseFailureFilter.DeadlockDetected);
         using var api = StartApi(fault);
 
         // When the link is followed
@@ -195,7 +195,7 @@ public class FailedCommitTests(PostgresFixture db)
         await AssertTemporarilyUnavailableAsync(failed);
         Assert.False(await SpentAsync(token));
         var ended = Assert.IsType<InjectedDatabaseFault>(api.AssertLoggedOnceAsTemporary().GetBaseException());
-        Assert.Equal(DeadlockVictimFilter.DeadlockDetected, ended.SqlState);
+        Assert.Equal(TemporaryDatabaseFailureFilter.DeadlockDetected, ended.SqlState);
     }
 
     private static Task<HttpResponseMessage> ResetAsync(Api api, string token) =>

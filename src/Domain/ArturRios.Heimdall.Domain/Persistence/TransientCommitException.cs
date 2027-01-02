@@ -9,9 +9,10 @@ namespace ArturRios.Heimdall.Domain.Persistence;
 ///         <b>Why a type of its own.</b> The same failure of a save through a repository comes back as the
 ///         repository's "temporarily unavailable" error, which a request answers <c>503</c>. A commit has no
 ///         result to carry an error in, so it throws, and the provider's exception alone does not say that it
-///         was the commit that failed: a read or a lock statement can raise the same one, and those are not
-///         answered this way. This type says so, to whatever answers the request
-///         (<c>TransientCommitFilter</c>) and to whoever reads the log.
+///         was the commit that failed: a read or a lock statement can raise the same one. A request is
+///         answered <c>503</c> for those too (<c>TemporaryDatabaseFailureFilter</c>, #422), but what the
+///         failure leaves behind differs, below. This type says which it was, to whatever catches it (a
+///         scheduled pass, the two-factor resend) and to whoever reads the log.
 ///     </para>
 ///     <para>
 ///         <b>Whether the transaction was kept is not known.</b> A commit that never reached the database is

@@ -25,10 +25,10 @@ namespace ArturRios.Heimdall.WebApi.Security;
 ///         personal data the retention schedule would then have to cover (NFR-22). 503 is logged at
 ///         Warning instead — in this API it is always a deliberate answer (a saturated password-hash
 ///         gate, which <see cref="PasswordHashSaturationFilter" /> keeps out of the error log, a
-///         readiness probe reporting the database down, or a write the database could not take just
+///         readiness probe reporting the database down, or a statement the database could not take just
 ///         then: a repository's transient failure, the request ended to break a deadlock, a commit that
-///         failed for a temporary reason, #413, or a holder's deletion that found a row of theirs committed
-///         after its locks, #402), and a
+///         failed for a temporary reason, #413, the same failure of any other statement, a read included,
+///         #422, or a holder's deletion that found a row of theirs committed after its locks, #402), and a
 ///         probe every few seconds would otherwise bury real faults.
 ///     </para>
 ///     <para>
@@ -37,12 +37,12 @@ namespace ArturRios.Heimdall.WebApi.Security;
 ///         writes one Warning per window with the cause, which is the only line an outage should cost.
 ///     </para>
 ///     <para>
-///         An exception filter that answers a 5xx for an exception hands it over with
+///         A filter that answers a 5xx for an exception hands it over with
 ///         <see cref="Explain" />, and the line carries it: the filter has handled the exception, so
 ///         <c>ExceptionMiddleware</c> never sees it, and without it the log would say that a request was
-///         answered 503 and not why. <see cref="DeadlockVictimFilter" /> does (#382), and so does
-///         <see cref="TransientCommitFilter" /> (#413). The exception goes beside the line, as the
-///         middleware logs the ones it catches, never into its text.
+///         answered 503 and not why. <see cref="TemporaryDatabaseFailureFilter" /> does (#382, #413, #422),
+///         and so does <see cref="ActorLivenessFilter" /> for its own read. The exception goes beside the
+///         line, as the middleware logs the ones it catches, never into its text.
 ///     </para>
 /// </remarks>
 public class ServerErrorLoggingFilter(ILogger<ServerErrorLoggingFilter> logger) : IAlwaysRunResultFilter

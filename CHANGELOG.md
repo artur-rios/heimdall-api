@@ -24,6 +24,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A temporary failure of the database is answered `503` whichever statement meets it (#422). When the connection was
+  lost or the database was shutting down, restarting or out of resources, a save through a repository answered `503`
+  "The data store is temporarily unavailable. Please retry.", and so did a deadlock's victim (#382) and a failed
+  commit (#413). The same failure thrown by anything else was answered `500` "Internal server error, please try again
+  later", as for a fault nobody can act on: a read, a lock statement, an update or delete of several rows, a save
+  outside a repository. Every request with a person's token starts with a read of its caller, so during an outage most
+  of the API answered `500`. Reproduced through HTTP against PostgreSQL, with a request's server process ended between
+  two of its statements (`57P01`) and with a lock statement left waiting past its command timeout. One filter now
+  answers all of them (it replaces the deadlock's and the commit's), by one rule, the data-access library's for a save
+  applied to the database provider's own exception; the read of the caller asks the same rule. The answer is NFR-33's:
+  `503`, that message as the only error, a null `data` and no `Retry-After`, logged once at Warning with the route
+  template, the status, the trace id and the failure. **What a client should know:** any operation that reaches the
+  database can now answer this `503`, a `GET` included; the request was not at fault and may be sent again, and the
+  API does not retry it. That covers a connection that could not be opened or was lost, a connection pool with none
+  left, a database shutting down, starting up or out of resources, and a command that timed out, a wait of thirty
+  seconds for a lock among them. A request that writes in one transaction keeps nothing; one that writes statement by
+  statement keeps the statements before the one that failed, as it already did when that one was a save. `500` stays
+  the answer for everything else: a failure the library does not call transient, a statement the database cancelled
+  (`57014`), and a timeout or lost connection that is not the database's, such as the email service's or a billing
+  provider's. The two-factor code resend keeps its `200` (#412), the readiness probe its own `503` and body, and a
+  billing provider's webhook is answered `503` where it was answered `500`: a failed delivery either way, for the
+  provider to send again. The OpenAPI document lists the `503` on every operation that takes a person's token or whose
+  handler reaches the database: 106 of the 112 operations, 34 of which listed no `503` before. The six without it read
+  nothing, hand the request to a queue, or answer a failure of their own: the about, liveness, readiness and key-set
+  routes, the password recovery request and the waiting list's join. **Operators:** while the database is down the log
+  holds one Warning line a request, "Request to {Route} answered 503", with the database's error beside it, where it
+  held an Error line from the exception middleware; an alert that counts `500`s or Error lines to notice an outage
+  must count these. No setting, migration or request changes.
+
 - A two-factor setup with no method can no longer be confirmed, and a setup no longer stores one (#421). A
   configuration has at least one method (System Requirements §4.9), and nothing kept it so. A first setup (UC-36,
   `POST /api/auth/2fa/enable`) inserted the pending configuration with neither method and recorded the methods in its

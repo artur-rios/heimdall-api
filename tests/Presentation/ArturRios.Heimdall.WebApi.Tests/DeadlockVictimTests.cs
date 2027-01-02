@@ -495,7 +495,7 @@ public class DeadlockVictimTests(PostgresFixture db)
             {
                 var cause = Assert.Single(Answered.Exceptions);
                 var ended = Assert.IsType<PostgresException>(cause.GetBaseException());
-                Assert.Equal(DeadlockVictimFilter.DeadlockDetected, ended.SqlState);
+                Assert.Equal(TemporaryDatabaseFailureFilter.DeadlockDetected, ended.SqlState);
 
                 // What PostgreSQL and the provider say of it: a relation and a tuple's position at most, and
                 // no statement, parameter or address.

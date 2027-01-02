@@ -112,16 +112,14 @@ public static class WebApiServiceCollectionExtensions
             // can meet it, and each has its own message map.
             options.Filters.Add<PasswordHashSaturationFilter>();
 
-            // Answers the request PostgreSQL ended to break a deadlock (40P01) as a repository write
-            // answers its transient failure, 503, wherever the abort was raised (#382). An exception
-            // filter for the same reason: any statement that takes a lock can be the one ended, in any
-            // use case, and the ones outside a repository throw.
-            options.Filters.Add<DeadlockVictimFilter>();
-
-            // Answers the request whose commit failed for a temporary reason (a lost connection, a database
-            // restarting) the same way (#413): a commit throws where a repository's save returns the failure.
-            // Its place beside the filter above does not matter: the two give one answer.
-            options.Filters.Add<TransientCommitFilter>();
+            // Answers a temporary database failure that reaches the pipeline as an exception the way a
+            // repository write answers the one it returns, 503, whichever statement met it: the request ended
+            // to break a deadlock (#382), a commit (#413), a read, a lock statement or a statement that writes
+            // several rows (#422). An exception filter for the same reason as the one above: any statement of
+            // any use case can be the one, and the ones outside a repository's save throw. One filter, so the
+            // cases cannot come to be answered differently; ActorLivenessFilter, whose read no exception filter
+            // sees, asks the same rule.
+            options.Filters.Add<TemporaryDatabaseFailureFilter>();
 
             // A server-side line for every 5xx the pipeline produces as a result, which nothing else
             // writes (#227); an unhandled exception is already logged by ExceptionMiddleware.

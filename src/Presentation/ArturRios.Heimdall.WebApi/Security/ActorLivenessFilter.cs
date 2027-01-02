@@ -52,6 +52,12 @@ namespace ArturRios.Heimdall.WebApi.Security;
 ///         pipeline already attached and never requires authentication of its own, so
 ///         <c>[AllowAnonymous]</c> endpoints are unaffected.
 ///     </para>
+///     <para>
+///         A lookup the database fails for a temporary reason says nothing about the token, so the request is
+///         answered as the same failure of any other statement is, <c>503</c> and "temporarily unavailable",
+///         and not refused: <see cref="TemporaryDatabaseFailureFilter.IsTemporary" /> decides which, and any
+///         other failure of the lookup stays the unhandled error it was (NFR-33, #422).
+///     </para>
 /// </remarks>
 public class ActorLivenessFilter(
     IAsyncReadOnlyRepository<Person, long> personReader,
@@ -92,7 +98,21 @@ public class ActorLivenessFilter(
 
         var subjectRight = context.ActionDescriptor.EndpointMetadata.OfType<DataSubjectRightAttribute>().Any();
 
-        var error = await RefusalReasonAsync(user, subjectRight);
+        string? error;
+
+        try
+        {
+            error = await RefusalReasonAsync(user, subjectRight);
+        }
+        catch (Exception exception) when (TemporaryDatabaseFailureFilter.IsTemporary(exception))
+        {
+            // The database could not be read just then, which says nothing about the token: the caller is told
+            // to retry, as for the same failure of any statement of the action's (NFR-33, #422). An exception
+            // filter never sees what an authorization filter throws, so it is answered here, by the same rule.
+            TemporarilyUnavailableAnswer.Give(context, exception);
+
+            return;
+        }
 
         if (error is null)
         {
