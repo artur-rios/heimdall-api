@@ -49,6 +49,8 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///     <para>
 ///         <b>Failures.</b> An account whose step throws is logged at Error, counted, and skipped. It fails the
 ///         run, with the output still set, while the other accounts' work stays committed (ruling 9) and audited. A
+///         write a repository returns as failed is thrown like any other failure of a step, as a
+///         <see cref="WriteFailedException" /> that carries the repository's errors (#425). A
 ///         notice is recorded before it is sent and only sent when this run recorded it; a failed send is counted, not
 ///         retried, and doesn't fail the run.
 ///     </para>
@@ -276,8 +278,8 @@ public class RunCustomerBillingCommandHandler(
 
             if (purge.Errors.Count > 0)
             {
-                throw new InvalidOperationException(
-                    $"Deleting the account's scopes failed: {string.Join("; ", purge.Errors)}");
+                throw new WriteFailedException(
+                    $"Deleting the account's scopes failed: {string.Join("; ", purge.Errors)}", purge.Errors);
             }
 
             await locks.LockCustomerAccountAsync(due.Id);
@@ -740,8 +742,8 @@ public class RunCustomerBillingCommandHandler(
 
         if (!update.Success)
         {
-            throw new InvalidOperationException(
-                $"Saving the customer account failed: {string.Join("; ", update.Errors)}");
+            throw new WriteFailedException(
+                $"Saving the customer account failed: {string.Join("; ", update.Errors)}", update.Errors);
         }
     }
 

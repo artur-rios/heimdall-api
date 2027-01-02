@@ -415,9 +415,10 @@ public class CustomerScopeCascadeTests
         var failed = new CustomerCascadeResult([RelationalErrors.TransientMessage, RelationalErrors.GenericMessage]);
 
         // When
-        var thrown = Assert.Throws<InvalidOperationException>(failed.ThrowIfFailed);
+        var thrown = Assert.Throws<WriteFailedException>(failed.ThrowIfFailed);
 
-        // Then
+        // Then the errors are the cascade's, as a list (#425), and the message is them, for the pass's log
+        Assert.Equal([RelationalErrors.TransientMessage, RelationalErrors.GenericMessage], thrown.Errors);
         Assert.Equal($"{RelationalErrors.TransientMessage} | {RelationalErrors.GenericMessage}", thrown.Message);
     }
 
@@ -428,10 +429,11 @@ public class CustomerScopeCascadeTests
         var raced = CustomerCascadeResult.Raced("The deletion would write scopes [7] it didn't lock.");
 
         // When
-        var thrown = Assert.Throws<InvalidOperationException>(raced.ThrowIfFailed);
+        var thrown = Assert.Throws<WriteFailedException>(raced.ThrowIfFailed);
 
         // Then — the pass's log says what happened, where a request is only told to retry
         Assert.Equal("The deletion would write scopes [7] it didn't lock.", thrown.Message);
+        Assert.Equal([RelationalErrors.TransientMessage], thrown.Errors);
         Assert.Equal([RelationalErrors.TransientMessage], raced.Errors);
     }
 

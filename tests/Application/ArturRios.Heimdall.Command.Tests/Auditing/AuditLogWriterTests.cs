@@ -1,5 +1,6 @@
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Heimdall.Command.Auditing;
+using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Shared.Security;
 using ArturRios.Output;
@@ -90,20 +91,21 @@ public class AuditLogWriterTests
     }
 
     [UnitFact]
-    public async Task GivenRepositoryReturnsFailure_WhenWritingEntry_ThenItThrowsWithTheErrorAndAction()
+    public async Task GivenRepositoryReturnsFailure_WhenWritingEntry_ThenItThrowsTheWritesErrorsAndTheAction()
     {
         // Given a repository that reports a failed insert through its output instead of throwing,
         // as EfRepository does for a failed SaveChanges
         var repository = new Mock<IAsyncRepository<AuditLog, long>>();
         repository.Setup(r => r.CreateAsync(It.IsAny<AuditLog>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(DataOutput<long>.New.WithError("insert failed"));
+            .ReturnsAsync(DataOutput<long>.New.WithErrors(["insert failed", "and why"]));
         var writer = new AuditLogWriter(repository.Object, Actor(Guid.NewGuid(), 1));
 
         // When
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+        var exception = await Assert.ThrowsAsync<WriteFailedException>(
             () => writer.WriteAsync("DeletePersonCommand", Guid.NewGuid(), succeeded: true, failureReason: null));
 
-        // Then
+        // Then the errors are the repository's, as it returned them (#425), and the message says which entry
+        Assert.Equal(["insert failed", "and why"], exception.Errors);
         Assert.Contains("insert failed", exception.Message);
         Assert.Contains("DeletePersonCommand", exception.Message);
     }

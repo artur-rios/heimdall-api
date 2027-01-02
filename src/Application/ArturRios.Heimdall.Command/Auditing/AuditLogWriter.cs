@@ -1,4 +1,5 @@
 using ArturRios.Data.Relational.Core.Interfaces;
+using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Shared.Security;
 
@@ -31,14 +32,15 @@ public class AuditLogWriter(IAsyncRepository<AuditLog, long> repository, IActorA
         };
 
         // The repository reports a failed insert in its output instead of throwing. Surface it, so
-        // the caller's catch-and-warn sees it; the message carries the action and the repository's
-        // own error text only, never the entry's actor or other personal data.
+        // the caller's catch-and-warn sees it, with the repository's errors as it returned them (#425);
+        // the message carries the action and those errors only, never the entry's actor or other
+        // personal data.
         var output = await repository.CreateAsync(entry);
 
         if (!output.Success)
         {
-            throw new InvalidOperationException(
-                $"Failed to save audit log entry for {action}: {string.Join("; ", output.Errors)}");
+            throw new WriteFailedException(
+                $"Failed to save audit log entry for {action}: {string.Join("; ", output.Errors)}", output.Errors);
         }
     }
 }

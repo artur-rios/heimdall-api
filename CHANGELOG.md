@@ -24,6 +24,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A write the customer billing pass, the anonymisation pass or the audit writer cannot store is logged with its
+  errors, not with their text alone (#425). A repository returns a failed save as its errors ("The data store is
+  temporarily unavailable. Please retry." for a deadlock's victim or a lost connection, a conflict, "A data-access
+  error occurred."). The two passes, which answer nobody, and the audit writer, whose caller logs a lost entry and
+  lets the command's answer stand (NFR-09), threw them on as an `InvalidOperationException` whose message was the
+  errors joined, the shape #390 took out of the requests. They now throw a `WriteFailedException` that carries the
+  errors as the repository returned them, beside the same message. No request reaches any of the four places: each
+  is caught where it is thrown, so no answer changes, and no pass does anything differently: the failed account or
+  person is rolled back, counted and taken again by the next run, and an audit entry the database cannot take still
+  costs only the entry. **Operators:** the exception beside three log lines changes its type and nothing else: the
+  Error lines `The customer billing step "<step>" failed for account <id>` and those of the anonymisation pass, and
+  the Warning `Failed to write audit log entry for <command>`. The database's own error is still in EF Core's line
+  for the failed save. Shown against PostgreSQL with a fault on each write: the save of an account and the delete of
+  a scope in the billing pass, the delete of a scope and the update of an account in the anonymisation pass, and,
+  through HTTP, the insert of an audit entry, whose command is still answered `201`.
 - The OpenAPI document lists the `409` a sign-in can answer, and that of the re-application of erasures (#424). The
   catalogue of error responses the document is built from listed a repository's own failures (`409` for a unique
   violation, another integrity rule or a row changed meanwhile, `503` for a temporary failure) only for a handler that
