@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using ArturRios.Billing;
+using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Heimdall.Command.Auditing;
 using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
@@ -1065,6 +1066,10 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
             Assert.Equal(0, failed.Data.DeletionsCompleted);
             Assert.Single(logs.Entries,
                 x => x.Level == LogLevel.Error && x.Message.Contains(account.PublicId.ToString()));
+
+            // And what is logged beside it carries the delete's errors, as the repository returned them (#425)
+            var thrown = Assert.IsType<WriteFailedException>(Assert.Single(logs.Exceptions));
+            Assert.Equal([RelationalErrors.GenericMessage], thrown.Errors);
         }
 
         // And nothing of the deletion is kept: the scope it purged is back, and the account is still due
@@ -1081,6 +1086,99 @@ public class RunCustomerBillingTests(PostgresFixture db) : IAsyncLifetime
         {
             Assert.False(await context.CustomerAccounts.AnyAsync(x => x.Id == account.Id));
         }
+    }
+
+    // A write of the pass's own that fails (#425). The repository returns the failure as its errors, and the step
+    // throws them to the pass, which counts and logs the account and leaves it to the next run: they were the text
+    // of an InvalidOperationException, and are now the errors themselves. What the pass does is unchanged.
+
+    [FunctionalTheory]
+    [InlineData(true, RelationalErrors.TransientMessage)]
+    [InlineData(false, RelationalErrors.GenericMessage)]
+    public async Task GivenGraceEnded_WhenSavingTheAccountFails_ThenTheStepIsLoggedWithTheWritesErrorsAndTheNextRunSuspends(
+        bool transient, string error)
+    {
+        // Given an account whose grace has ended, and a fault on the write that suspends it
+        var account = await GraceEndedAsync(NewId("sub"));
+        var fault = new FailingCommand("UPDATE", "customer_account", transient: transient);
+        var logs = new RecordingLogger<RunCustomerBillingCommandHandler>();
+
+        // When
+        using (var failing = StartHost(
+                   new FakeBillingProvider(), new RecordingNoticeSender(), new FakeTimeProvider(s_now), logs: logs,
+                   configure: services => services.ConfigureDbContext<AppDbContext>(
+                       options => options.AddInterceptors(fault))))
+        {
+            var failed = await RunAsync(failing);
+
+            // Then the account's step is counted as failed, and fails the run
+            Assert.True(fault.Fired);
+            Assert.Equal([CustomerBillingMessages.StepFailed], failed.Errors);
+            Assert.Equal(1, failed.Data!.AccountsFailed);
+            Assert.Equal(0, failed.Data.Suspended);
+
+            // And its one Error line names the account, and carries the save's errors as the repository returned them
+            Assert.Single(logs.Entries,
+                x => x.Level == LogLevel.Error && x.Message.Contains(account.PublicId.ToString()));
+            var thrown = Assert.IsType<WriteFailedException>(Assert.Single(logs.Exceptions));
+            Assert.Equal([error], thrown.Errors);
+        }
+
+        // And nothing of the suspension is kept
+        var kept = await ReadAccountAsync(account.Id);
+        Assert.Equal(CustomerAccountStatuses.PastDue, kept.Status);
+        Assert.Null(kept.SuspendedAt);
+        Assert.Empty(await NoticesAsync(account.Id));
+
+        // And the next run suspends it
+        using var host = StartHost(new FakeBillingProvider(), new RecordingNoticeSender(), new FakeTimeProvider(s_now));
+        var result = await RunAsync(host);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(CustomerAccountStatuses.Suspended, (await ReadAccountAsync(account.Id)).Status);
+    }
+
+    [FunctionalFact]
+    public async Task GivenDeletionDue_WhenDeletingAScopeFails_ThenTheStepIsLoggedWithTheWritesErrorsAndTheNextRunDeletes()
+    {
+        // Given an account whose deletion is due, and a fault, a temporary one, on the delete of its scope
+        var account = await DeletionDueAsync();
+        var scope = await CustomerSeeds.BilledScopeAsync(db, account);
+        var fault = new FailingCommand("DELETE", "scope", transient: true);
+        var logs = new RecordingLogger<RunCustomerBillingCommandHandler>();
+
+        // When
+        using (var failing = StartHost(
+                   new FakeBillingProvider(), new RecordingNoticeSender(), new FakeTimeProvider(s_now), logs: logs,
+                   configure: services => services.ConfigureDbContext<AppDbContext>(
+                       options => options.AddInterceptors(fault))))
+        {
+            var failed = await RunAsync(failing);
+
+            // Then the account's step is counted as failed, and fails the run
+            Assert.True(fault.Fired);
+            Assert.Equal([CustomerBillingMessages.StepFailed], failed.Errors);
+            Assert.Equal(1, failed.Data!.AccountsFailed);
+            Assert.Equal(0, failed.Data.DeletionsCompleted);
+
+            // And its one Error line names the account, and carries the purge's errors as the repository returned them
+            Assert.Single(logs.Entries,
+                x => x.Level == LogLevel.Error && x.Message.Contains(account.PublicId.ToString()));
+            var thrown = Assert.IsType<WriteFailedException>(Assert.Single(logs.Exceptions));
+            Assert.Equal([RelationalErrors.TransientMessage], thrown.Errors);
+        }
+
+        // And nothing is deleted, and the account is still due
+        Assert.True(await ScopeExistsAsync(scope));
+        Assert.Equal(CustomerAccountStatuses.Suspended, (await ReadAccountAsync(account.Id)).Status);
+
+        // And the next run deletes the scope and takes the account off its plan
+        using var host = StartHost(new FakeBillingProvider(), new RecordingNoticeSender(), new FakeTimeProvider(s_now));
+        var result = await RunAsync(host);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.False(await ScopeExistsAsync(scope));
+        Assert.Equal(CustomerAccountStatuses.NoPlan, (await ReadAccountAsync(account.Id)).Status);
     }
 
     [FunctionalFact]

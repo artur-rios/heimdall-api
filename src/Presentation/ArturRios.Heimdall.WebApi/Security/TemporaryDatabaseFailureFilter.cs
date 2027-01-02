@@ -104,7 +104,10 @@ public class TemporaryDatabaseFailureFilter : IExceptionFilter
     ///         An exception that carries a repository's error as its text alone is not recognised either: the
     ///         library has replaced the provider's exception with its message by then. No request raises one: a
     ///         service that writes through a repository inside a handler's transaction hands the write's errors
-    ///         back to the handler (<c>ScopePurge</c>, <c>ICustomerScopeCascade</c>), which answers them.
+    ///         back to the handler (<c>ScopePurge</c>, <c>ICustomerScopeCascade</c>), which answers them. The
+    ///         scheduled passes and the audit writer throw such errors as a <c>WriteFailedException</c>, which
+    ///         keeps them as errors and is caught where it is thrown (#425); it never reaches this filter, and
+    ///         is not recognised here.
     ///     </para>
     /// </remarks>
     public static bool IsTemporary(Exception exception) =>

@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ArturRios.Data.Relational.Core.Repositories;
+using ArturRios.Heimdall.Command.Handlers;
 using ArturRios.Heimdall.Command.Input;
+using ArturRios.Heimdall.Command.Services;
 using ArturRios.Heimdall.Data.Configuration;
 using ArturRios.Heimdall.Domain.Entities;
 using ArturRios.Heimdall.Domain.Enums;
@@ -111,16 +113,22 @@ public class CustomerScopeCascadeFailureTests(PostgresFixture db)
         }
 
         var fault = new FailingCommand("DELETE", "scope");
+        var logs = new RecordingLogger<AnonymiseExpiredDeletionsCommandHandler>();
 
         // When
         await using (var context = db.CreateContext(fault))
         {
-            var run = await IdentityAnonymisationTests.Handler(context).HandleAsync(new AnonymiseExpiredDeletionsCommand());
+            var run = await IdentityAnonymisationTests.Handler(context, logger: logs)
+                .HandleAsync(new AnonymiseExpiredDeletionsCommand());
 
             // Then the run reports that it was interrupted, and does not name the person as anonymised
             Assert.True(fault.Fired);
             Assert.Contains(RetentionMessages.AnonymisationInterrupted, run.Errors);
             Assert.DoesNotContain(customer.Holder.PublicId, run.Data!.AnonymisedIds);
+
+            // And what it logs carries the delete's errors, as the repository returned them (#425)
+            var thrown = Assert.Single(logs.Exceptions.OfType<WriteFailedException>());
+            Assert.Equal([RelationalErrors.GenericMessage], thrown.Errors);
         }
 
         // And nothing of the person's erasure was kept
@@ -153,16 +161,22 @@ public class CustomerScopeCascadeFailureTests(PostgresFixture db)
                 .SetProperty(x => x.ErasureBlockedReason, ErasureMessages.BlockedByLastScopeOwnership));
         }
 
-        var fault = new FailingCommand("UPDATE", "customer_account");
+        var fault = new FailingCommand("UPDATE", "customer_account", transient: true);
+        var logs = new RecordingLogger<AnonymiseExpiredDeletionsCommandHandler>();
 
         // When
         await using (var context = db.CreateContext(fault))
         {
-            var run = await IdentityAnonymisationTests.Handler(context).HandleAsync(new AnonymiseExpiredDeletionsCommand());
+            var run = await IdentityAnonymisationTests.Handler(context, logger: logs)
+                .HandleAsync(new AnonymiseExpiredDeletionsCommand());
 
             // Then the run reports the retry that failed
             Assert.True(fault.Fired);
             Assert.Contains(RetentionMessages.BlockedErasureRetryFailed, run.Errors);
+
+            // And what it logs carries the update's errors, as the repository returned them (#425)
+            var thrown = Assert.Single(logs.Exceptions.OfType<WriteFailedException>());
+            Assert.Equal([RelationalErrors.TransientMessage], thrown.Errors);
         }
 
         // And the person is not suspended, with their scope and their account as they were

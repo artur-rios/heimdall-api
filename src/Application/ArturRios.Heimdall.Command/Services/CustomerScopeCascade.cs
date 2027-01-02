@@ -185,11 +185,15 @@ public sealed record CustomerCascadeResult(IReadOnlyList<string> Errors)
     ///     For a caller that answers nobody, a scheduled pass: throws the errors, or what a race found, so the
     ///     pass's transaction rolls back and the pass handles the step as it does any that throws.
     /// </summary>
+    /// <exception cref="WriteFailedException">
+    ///     The result failed. It carries <see cref="Errors" /> as they are (#425); its message is what a race
+    ///     found, or else the errors, for the pass's log.
+    /// </exception>
     public void ThrowIfFailed()
     {
         if (Failed)
         {
-            throw new InvalidOperationException(Race ?? string.Join(" | ", Errors));
+            throw new WriteFailedException(Race ?? string.Join(" | ", Errors), Errors);
         }
     }
 }
