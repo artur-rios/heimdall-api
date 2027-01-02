@@ -1918,7 +1918,7 @@ sequenceDiagram
 | **Actors** | User, Scope Admin, System Admin |
 | **Description** | Begin opting an authenticated person into two-factor authentication, selecting an authenticator-app method, an email method, or both; and read a person's own current two-factor state. Setup is inactive until confirmed by UC-37. There are two operations: (a) initiate setup, via `POST /api/auth/2fa/enable`; and (b) read the caller's own status, via `GET /api/auth/2fa` |
 | **Preconditions** | Actor is authenticated; for (a), the person has no active two-factor configuration (`TWO_FACTOR_AUTH.IsActive` is not already `true`); for (b), none beyond authentication |
-| **Postconditions** | For (a): a `TWO_FACTOR_AUTH` row exists for the person with `IsActive = false`; for the App method, a TOTP secret has been generated and returned; for the Email method, a first code has been emailed. For (b): nothing is changed |
+| **Postconditions** | For (a): a `TWO_FACTOR_AUTH` row exists for the person with `IsActive = false` and the method(s) selected; for the App method, a TOTP secret has been generated and returned; for the Email method, a first code has been emailed. For (b): nothing is changed |
 
 **Main Flow (a — initiate setup):**
 
@@ -1940,7 +1940,7 @@ sequenceDiagram
 ```
 
 1. Caller sends `POST /api/auth/2fa/enable` with the method(s) they want: `App`, `Email`, or both, and their `currentPassword` (FR-2F-18).
-2. The system confirms the caller has no already-active two-factor configuration, that their account-email budget would admit a send when `Email` is selected (AF-36f, AF-36g), and that `currentPassword` matches their password (AF-36e); with `Email`, it then reserves the send (FR-2F-19), and creates (or reuses a not-yet-confirmed) `TWO_FACTOR_AUTH` row for them.
+2. The system confirms the caller has no already-active two-factor configuration, that their account-email budget would admit a send when `Email` is selected (AF-36f, AF-36g), and that `currentPassword` matches their password (AF-36e); with `Email`, it then reserves the send (FR-2F-19), and creates (or reuses a not-yet-confirmed) `TWO_FACTOR_AUTH` row for them. The row is written with the selection on it: a new row is inserted with its method(s), and a not-yet-confirmed one goes from its earlier selection to the new one in one write, so a row never has neither method (System Requirements §4.9, #421), whatever fails in the steps that follow and whenever it is read between them. A first setup that fails after this step leaves the pending row with the method(s) selected; UC-37 refuses it for the code it lacks (AF-37b, AF-37c), and the same request sent again replaces it (AF-36d).
 3. If `App` was selected, the system generates a random TOTP secret (RFC 6238), stores it encrypted, and returns an `otpauth://` provisioning URI for QR scanning. The plaintext secret is never stored — only the encrypted form.
 4. If `Email` was selected, the system generates a random 6-digit code, stores it (hashed, 10-minute expiry), and sends it through the email service. Retiring the code of an earlier, unconfirmed setup (AF-36d) and storing the new one are one transaction (#403): if the new code cannot be stored, the request is answered as any failed write is (`503 Service Unavailable` when the database may accept it later), nothing is mailed, the send reserved in step 2 is returned (AF-36h), and a code already mailed still confirms. If the code is stored and the setup then fails before it is handed to the email service (the scope's sender, FR-SR-17, cannot be read), nothing is mailed and the send is returned too (AF-36h, #420): a code already mailed is retired by then, and the same request sent again replaces the stored, unmailed code.
 5. The system returns success, confirming which method(s) are pending confirmation. Nothing is active yet — UC-37 finishes the job.
@@ -1979,7 +1979,7 @@ sequenceDiagram
 | **Name** | Confirm Two-Factor Authentication Setup |
 | **Actors** | User, Scope Admin, System Admin |
 | **Description** | Prove control of every method selected in UC-36 to activate two-factor authentication and receive the one-time set of recovery codes |
-| **Preconditions** | A pending (`IsActive = false`) `TWO_FACTOR_AUTH` row exists for the person, from UC-36 |
+| **Preconditions** | A pending (`IsActive = false`) `TWO_FACTOR_AUTH` row exists for the person, from UC-36, with at least one method |
 | **Postconditions** | `TWO_FACTOR_AUTH.IsActive` is `true`; exactly ten recovery codes exist, hashed, and were returned to the caller in plaintext this one time; every token the person held is revoked, the one that confirmed included (FR-AU-11) |
 
 **Main Flow:**
@@ -2015,7 +2015,7 @@ sequenceDiagram
 
 | ID | Condition | Outcome |
 | ---- | ----------- | --------- |
-| AF-37a | No pending setup exists for the person | Return `404 Not Found` |
+| AF-37a | No pending setup exists for the person: they have no `TWO_FACTOR_AUTH` row, or a pending one with neither method (System Requirements §4.9), which a setup that failed between its writes could leave before #421 | Return `404 Not Found` — "No pending two-factor authentication setup exists." Checked before anything is charged or compared, so nothing is changed: no code is spent, no recovery code is issued, and the row is not activated. A row with no method asks no code of anybody, and confirming it would activate a second factor no sign-in could ask for; UC-36 sent again gives it its method(s) (AF-36d) |
 | AF-37b | `appCode` missing or incorrect, when `AppEnabled` — or the re-authentication budget is paused (FR-AU-13) | Return `401 Unauthorized` — "The password or code is incorrect." |
 | AF-37c | `emailCode` missing, incorrect, expired, already used, or retired after five wrong guesses (FR-2F-13), when `EmailEnabled` | Return `401 Unauthorized` — "The password or code is incorrect.", the same answer as AF-37b. The code is not spent |
 | AF-37d | Setup is already active (repeated confirm) | Return `409 Conflict` |

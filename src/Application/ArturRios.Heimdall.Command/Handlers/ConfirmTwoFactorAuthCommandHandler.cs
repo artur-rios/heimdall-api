@@ -29,6 +29,15 @@ namespace ArturRios.Heimdall.Command.Handlers;
 ///         inventing a second refusal UC-37 does not define.
 ///     </para>
 ///     <para>
+///         <b>A row with no method is AF-37a too</b> (#421). A configuration has at least one method
+///         (System Requirements §4.9), and a pending one is a setup in progress only by the methods it
+///         selected. A row with neither — one a setup before #421 left when it failed between its
+///         writes, or was read between them — asks no code of anybody, so it used to be confirmed by an
+///         empty request: ten recovery codes, and an active configuration no sign-in could offer a method
+///         for. It is refused as the missing row is, before anything is charged, spent or written, and
+///         the same setup sent again (UC-36, AF-36d) gives it its methods.
+///     </para>
+///     <para>
 ///         The Email and App checks both run, in that order, and a request that fails either one
 ///         activates nothing — the pending row stays pending and can be confirmed by a later attempt.
 ///         The email code goes first because checking it spends nothing, where an app code that
@@ -97,6 +106,14 @@ public class ConfirmTwoFactorAuthCommandHandler(
         if (twoFactorAuth.IsActive)
         {
             return output.WithError(TwoFactorMessages.AlreadyActive);
+        }
+
+        // AF-37a (§4.9, #421): a row with neither method is no setup in progress. Before the charge and
+        // the codes, as the missing row is: each check below is asked only of a method that is enabled, so
+        // this row would pass them all with no code and be activated with nothing a sign-in could ask for.
+        if (twoFactorAuth is { AppEnabled: false, EmailEnabled: false })
+        {
+            return output.WithError(TwoFactorMessages.NoPendingSetup);
         }
 
         // FR-AU-13: the codes are a re-authentication like any other made under a bearer token, so

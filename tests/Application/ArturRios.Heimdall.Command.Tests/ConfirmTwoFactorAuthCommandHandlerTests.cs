@@ -290,6 +290,31 @@ public class ConfirmTwoFactorAuthCommandHandlerTests
         Assert.Contains(TwoFactorMessages.NoPendingSetup, output.Errors);
     }
 
+    [UnitTheory]
+    [InlineData(null, null)]
+    [InlineData("123456", EmailCode)]
+    public async Task GivenAPendingConfigurationWithNoMethod_WhenHandlingConfirmTwoFactorAuth_ThenReturnsNoPendingSetupErrorAndChangesNothing(
+        string? appCode, string? emailCode)
+    {
+        // Given — AF-37a's third shape (§4.9, #421): a row with neither method, which asks no code of
+        // anybody, and a live email code stored against it
+        var fixture = await FixtureAsync();
+        var twoFactorAuth = await SeedPendingAsync(fixture, appEnabled: false, emailEnabled: false);
+        var stored = await SeedEmailCodeAsync(fixture, twoFactorAuth.Id);
+        var stamp = fixture.Person.SecurityStamp;
+
+        // When
+        var output = await fixture.Handler().HandleAsync(fixture.Command(appCode, emailCode));
+
+        // Then — refused before anything is charged, spent, issued or activated
+        Assert.Equal([TwoFactorMessages.NoPendingSetup], output.Errors);
+        Assert.False(Assert.Single([.. fixture.TwoFactorAuths.Query()]).IsActive);
+        Assert.Empty(fixture.RecoveryCodes.Query().ToList());
+        Assert.False(stored.Used);
+        Assert.Equal(0, fixture.Person.FailedReauthenticationAttempts);
+        Assert.Equal(stamp, fixture.Person.SecurityStamp);
+    }
+
     [UnitFact]
     public async Task GivenCallerNamesNoEligiblePerson_WhenHandlingConfirmTwoFactorAuth_ThenReturnsNoPendingSetupError()
     {
